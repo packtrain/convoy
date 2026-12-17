@@ -1,0 +1,53 @@
+import { v } from "convex/values";
+import { internalMutation } from "../_generated/server";
+import { internal } from "../_generated/api";
+import type { EventHandler } from "../lib/eventRegistry";
+import { automationTriggerValidator } from "../lib/contracts/automations";
+import { getPullRequestById } from "../integrations/github/lib/integrationPullRequestsRepo";
+import { getRepositoryLinkById, paginateActiveRepositoryLinksForRepository } from "../integrations/github/lib/integrationRepositoryLinksRepo";
+import { listActiveAutomationsForTrigger } from "./lib/automationsRepo";
+
+// How an event reaches an Automation (docs/specs/automations.md#how-an-event-reaches-an-automation).
+
+/** The bus handler: one fan-out job per event, so a sync batch never nears the scheduler's per-mutation limit. */
+export const automationsHandler: EventHandler<"pull_request.opened"> = {
+  name: "automations",
+  async handle(ctx, event) {
+    await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { triggerKind: event.type, pullRequestId: event.subject.id, eventId: event.eventId });
+  },
+};
+
+const LINKS_PER_PAGE = 100;
+
+/**
+ * Without `linkId`: one job per link to the repository, so per project that connected it, a page at a time.
+ * With it: one run per active Automation of the link's project.
+ */
+export const fanOut = internalMutation({
+  args: {
+    triggerKind: automationTriggerValidator.fields.kind,
+    pullRequestId: v.id("integrationPullRequests"),
+    eventId: v.id("events"),
+    linkId: v.optional(v.id("integrationRepositoryLinks")),
+    cursor: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { linkId, cursor, ...rest } = args;
+    if (linkId) {
+      const link = await getRepositoryLinkById(ctx, linkId);
+      if (link?.status !== "active") return null;
+      for (const automation of await listActiveAutomationsForTrigger(ctx, link.projectId, args.triggerKind)) {
+        await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, pullRequestId: args.pullRequestId, eventId: args.eventId, linkId });
+      }
+      return null;
+    }
+    const pullRequest = await getPullRequestById(ctx, args.pullRequestId);
+    if (!pullRequest) return null;
+    const page = await paginateActiveRepositoryLinksForRepository(ctx, pullRequest.repositoryId, { numItems: LINKS_PER_PAGE, cursor: cursor ?? null });
+    for (const link of page.page) await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { ...rest, linkId: link._id });
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { ...rest, cursor: page.continueCursor });
+    return null;
+  },
+});
+

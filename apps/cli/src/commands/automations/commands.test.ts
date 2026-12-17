@@ -14,7 +14,12 @@ vi.mock("../../cli.js", () => ({
 import { api } from "../../convex/_generated/api.js";
 import { resetCommandOptions } from "../test-helpers.js";
 import { createAutomationCommand } from "./create.js";
+import { limitAutomationsCommand } from "./limit.js";
+import { runsAutomationCommand } from "./runs.js";
+import { formatCondition } from "./formatters.js";
+import { parseWhere } from "./parsers.js";
 import { deleteAutomationCommand } from "./delete.js";
+import { getAutomationCommand } from "./get.js";
 import { listAutomationsCommand } from "./list.js";
 import { pauseAutomationCommand, resumeAutomationCommand } from "./pause.js";
 import { updateAutomationCommand } from "./update.js";
@@ -107,5 +112,148 @@ describe("automations commands", () => {
     await invoke(deleteAutomationCommand, {}, ["auto_1"]);
     expect(mutation).toHaveBeenLastCalledWith(api.automations.core.remove, { automationId: "auto_1" });
     expect(output()).toContain("Review PRs deleted");
+  });
+
+  it("--where repeats into conditions; a repository is named owner/name and sent as its ID", async () => {
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return stored;
+      if (name === getFunctionName(api.automations.core.repositories)) return [{ id: "repo_1", name: "acme/web" }];
+      return projects;
+    });
+    mutation.mockResolvedValueOnce("auto_1");
+    const where = ["repository=Acme/Web", "target-branch=main,release", "labels=bug+ui", "author=octocat", "title~login"];
+    await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where });
+    expect(mutation.mock.lastCall?.[1].trigger).toEqual({
+      kind: "pull_request.opened",
+      conditions: [
+        { field: "repository", operator: "any_of", values: ["repo_1"] },
+        { field: "target_branch", operator: "any_of", values: ["main", "release"] },
+        { field: "labels", operator: "all_of", values: ["bug", "ui"] },
+        { field: "author", operator: "any_of", values: ["octocat"] },
+        { field: "title", operator: "contains", values: ["login"] },
+      ],
+    });
+    await expect(
+      invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["repository=acme/api"] })
+    ).rejects.toThrow('Repository "acme/api" is not connected to this project. Connected: acme/web');
+    await expect(invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["title"] })).rejects.toThrow(
+      'Invalid --where "title"'
+    );
+
+    // On update, --where replaces the conditions and keeps the Trigger; --no-where drops them.
+    await invoke(updateAutomationCommand, { where: ["title~fix"] }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, {
+      automationId: "auto_1",
+      trigger: { kind: "pull_request.opened", conditions: [{ field: "title", operator: "contains", values: ["fix"] }] },
+    });
+    query.mockResolvedValue({ ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "title", operator: "contains", values: ["fix"] }] } });
+    await invoke(updateAutomationCommand, { where: false }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, { automationId: "auto_1", trigger: { kind: "pull_request.opened", conditions: [] } });
+  });
+
+  it("runs prints each run with why it was skipped; limit prints and sets Runs per hour", async () => {
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return stored;
+      if (name === getFunctionName(api.automations.core.runs))
+        return {
+          page: [
+            { _id: "run_2", at: 0, aboutLabel: "acme/web#5 PR 5", outcome: "skipped", reason: "unavailable", missing: "cli_profile", actingUserName: "Bob" },
+            { _id: "run_1", at: 0, aboutLabel: "acme/web#4 PR 4", outcome: "ran", threadId: "thread_1" },
+          ],
+          isDone: true,
+          continueCursor: "",
+        };
+      if (name === getFunctionName(api.automations.core.runLimit)) return { runsPerHour: 100, canChange: true };
+      return projects;
+    });
+    await invoke(runsAutomationCommand, { limit: "5" }, ["auto_1"]);
+    expect(query).toHaveBeenCalledWith(api.automations.core.runs, { automationId: "auto_1", paginationOpts: { numItems: 5, cursor: null } });
+    // Each run names the member it ran as, not today's Acting user.
+    expect(output()).toContain("acme/web#5 PR 5\n    skipped: Bob's CLI profile is gone");
+    expect(output()).toContain("acme/web#4 PR 4\n    ran · thread thread_1");
+    await expect(invoke(runsAutomationCommand, { limit: "500" }, ["auto_1"])).rejects.toThrow("--limit must be a whole number from 1 to 100");
+
+    await invoke(limitAutomationsCommand, {});
+    expect(output()).toContain("Runs per hour: 100");
+    await invoke(limitAutomationsCommand, {}, ["2"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.setRunLimit, { projectId: "proj_1", runsPerHour: 2 });
+  });
+
+  it("+ means all of on labels only; a backslash keeps a literal separator, and get prints conditions back the same way", () => {
+    const options = { repositories: [{ id: "repo_1", name: "acme/web" }] };
+    expect(parseWhere("labels=c\\+\\+", options)).toEqual({ field: "labels", operator: "any_of", values: ["c++"] });
+    expect(parseWhere("target-branch=release+hotfix", options)).toEqual({ field: "target_branch", operator: "any_of", values: ["release+hotfix"] });
+    expect(parseWhere("labels=a\\,b,c", options)).toEqual({ field: "labels", operator: "any_of", values: ["a,b", "c"] });
+    // A backslash before anything else is part of the name.
+    expect(parseWhere("labels=team\\ops", options)).toEqual({ field: "labels", operator: "any_of", values: ["team\\ops"] });
+    expect(parseWhere("labels=a\\\\", options)).toEqual({ field: "labels", operator: "any_of", values: ["a\\"] });
+    expect(() => parseWhere("labels=a+", options)).toThrow('Invalid --where "labels=a+"');
+    expect(() => parseWhere("labels=a+b,c", options)).toThrow("Use either , (one of) or + (all of)");
+    for (const condition of [
+      { field: "labels", operator: "all_of" as const, values: ["c++", "a,b"] },
+      { field: "target_branch", operator: "any_of" as const, values: ["release+hotfix", "main"] },
+      { field: "title", operator: "contains" as const, values: ["a, b + c"] },
+      { field: "title", operator: "ends_with" as const, values: ["fix"] },
+      { field: "target_branch", operator: "starts_with" as const, values: ["release/"] },
+      { field: "target_branch", operator: "contains" as const, values: ["hot"] },
+      { field: "repository", operator: "any_of" as const, values: ["repo_1"] },
+    ]) {
+      expect(parseWhere(formatCondition(condition, options.repositories), options)).toEqual(condition);
+    }
+    expect(formatCondition({ field: "repository", operator: "any_of", values: ["repo_1"] }, options.repositories)).toBe("repository=acme/web");
+    expect(parseWhere("target-branch^=release/", options)).toEqual({ field: "target_branch", operator: "starts_with", values: ["release/"] });
+    expect(parseWhere("title$=fix", options)).toEqual({ field: "title", operator: "ends_with", values: ["fix"] });
+  });
+
+  it("Commander collects repeated --where; --no-where is on update only and drops the conditions", async () => {
+    const parse = async (command: Command, argv: string[]) => {
+      resetCommandOptions(command);
+      await command.parseAsync(argv, { from: "user" });
+      return command.opts();
+    };
+    query.mockResolvedValue(stored);
+    expect((await parse(updateAutomationCommand, ["auto_1", "--where", "title~a", "--where", "labels=b"])).where).toEqual(["title~a", "labels=b"]);
+    expect((await parse(updateAutomationCommand, ["auto_1", "--no-where", "--where", "title~a"])).where).toEqual(["title~a"]);
+    expect((await parse(updateAutomationCommand, ["auto_1", "--no-where"])).where).toBe(false);
+    // Neither flag keeps the stored conditions: a fresh command, since resetting options rewrites the defaults.
+    vi.resetModules();
+    const fresh = await import("./update.js");
+    expect(fresh.updateAutomationCommand.getOptionValue("where")).toBeUndefined();
+    expect(createAutomationCommand.options.some((option) => option.long === "--no-where")).toBe(false);
+  });
+
+  it("list shows each rule's conditions", async () => {
+    const filtered = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "any_of", values: ["main"] }] } };
+    query.mockResolvedValueOnce(projects).mockResolvedValueOnce([filtered]).mockResolvedValueOnce([]);
+    await invoke(listAutomationsCommand, {});
+    expect(output()).toContain("where target-branch=main");
+  });
+
+  it("repository names for printing come from the parse, a failed lookup only drops them, and JSON reads none", async () => {
+    const repositories = vi.fn(async () => [{ id: "repo_1", name: "acme/web" }]);
+    const withRepository = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "repository", operator: "any_of", values: ["repo_1"] }] } };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return withRepository;
+      if (name === getFunctionName(api.automations.core.repositories)) return repositories();
+      if (name === getFunctionName(api.automations.core.list)) return [withRepository];
+      return projects;
+    });
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["repository=acme/web"] });
+    expect(repositories).toHaveBeenCalledTimes(1);
+    expect(output()).toContain("Where: repository=acme/web");
+
+    // A write that saved still succeeds when the names cannot be read; the ID stands in.
+    repositories.mockRejectedValueOnce(new Error("offline"));
+    await invoke(getAutomationCommand, {}, ["auto_1"]);
+    expect(output()).toContain("Where: repository=repo_1");
+
+    repositories.mockClear();
+    await invoke(getAutomationCommand, { output: "json" }, ["auto_1"]);
+    await invoke(listAutomationsCommand, { output: "json" });
+    expect(repositories).not.toHaveBeenCalled();
   });
 });

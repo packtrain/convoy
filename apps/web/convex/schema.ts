@@ -91,10 +91,12 @@ import {
 import { appEventValidator, eventSubjectValidator } from "./lib/contracts/appEvents";
 import {
   automationActionValidator,
+  automationLastRunValidator,
   automationMissingValidator,
   automationRunAboutValidator,
   automationRunAsValidator,
   automationRunOutcomeValidator,
+  automationRunWindowValidator,
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
@@ -325,6 +327,8 @@ export default defineSchema({
     pinnedSystemLists: v.optional(v.array(pinnedSystemTaskListValidator)),
     // When a member last opened it in the web app, at most once a day (docs/specs/recurring-tasks.md#inactive-project).
     lastOpenedAt: v.optional(v.number()),
+    // Runs per hour for each Automation; absent means 100 (docs/specs/automations.md#the-run-limit).
+    automations: v.optional(v.object({ runsPerHour: v.number() })),
     isArchived: v.boolean(),
     createdBy: v.id("users"),
     createdAt: v.number(),
@@ -840,6 +844,10 @@ export default defineSchema({
     actions: v.array(automationActionValidator),
     // How many `automationRuns` rows are kept, so the oldest goes past the cap.
     runCount: v.optional(v.number()),
+    // The run limit's current hour (docs/specs/automations.md#the-run-limit).
+    runWindow: v.optional(automationRunWindowValidator),
+    // For the settings list's last result and warning.
+    lastRun: v.optional(automationLastRunValidator),
   })
     // An event reads by all three; the settings list by project.
     .index("by_projectId_and_triggerKind_and_paused", ["projectId", "trigger.kind", "paused"]),
@@ -856,6 +864,8 @@ export default defineSchema({
     missing: v.optional(automationMissingValidator),
     error: v.optional(v.string()), // a `failed` skip's error
     threadId: v.optional(v.id("cliThreads")),
+    // Who it ran as, so the runs list links a thread only for its owner without reading the thread.
+    actingUserId: v.optional(v.id("users")),
   }).index("by_automationId", ["automationId"]),
 
   // Per-recipient notifications (OS-1354) — the hub every delivery channel consumes.

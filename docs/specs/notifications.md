@@ -26,7 +26,7 @@ Table `notifications` (`convex/schema.ts`):
   organization the user is currently in. Optional in the schema for rows
   predating the field. A one-time backfill (since removed) stamped them and
   deleted rows whose project was gone.
-- `projectId`, `subject` (same subject union as bus events: task or thread).
+- `projectId`, `subject` (same subject union as bus events: task, thread, or automation).
 - `read` / `readAt` — unread flag.
 - `snapshot` — denormalized render data copied at fan-out time so the inbox
   renders without joins. One shape for both subject kinds, all fields
@@ -140,6 +140,22 @@ in the ingest mutation; failures are isolated per handler by the bus.
    `thread.waiting_input` — the request's creation already emitted it, and a
    coalesced reinsert would mint a fresh row id and toast the owner twice.
 
+### Automation paused
+
+`automation.paused`, with the `automation` subject kind: the run limit paused
+an Automation ([Automations → The run limit](automations.md#the-run-limit)).
+
+1. **Recipient**: the Automation's Acting user. The event has no actor.
+2. **Snapshot**: `actorName` is the Automation's name, `automationRuns` the
+   runs it had in that hour, which can be more than a limit lowered since. The row reads "Review PRs was paused after 100
+   runs in an hour" and links to the Automation's page. It needs
+   `PROJECT_VIEW`, as the page does.
+3. **Defaults**: toast and in-app on, in its own "Automations" group.
+4. **Older tabs**: `list` and `recent` take `renders`, the types the client
+   draws. A tab opened before it existed sends none and gets every type
+   except `automation.paused`, which its renderer would throw on. Its unread
+   badge still counts the row until it reloads.
+
 ## Inbox API (`convex/notifications/core.ts`)
 
 Every read is **scoped to one organization**: `list`, `unreadCount`, `recent`
@@ -157,7 +173,7 @@ caller's own rows, so it can only narrow their own feed. `markRead` /
   `actorAvatarUrl` (the snapshot stays frozen; the avatar is live).
 - **No rows are hidden.** Accessibility is resolved per subject kind, matching
   what the link's destination enforces: task rows require `TASK_VIEW`, thread
-  rows require `CLI_THREAD` (a project viewer keeps task links but gets
+  rows require `CLI_THREAD`, automation rows `PROJECT_VIEW` (a project viewer keeps task links but gets
   "No access" thread rows). If the recipient lacks that permission on the
   project (membership lost or downgraded, project or org deleted), the feed
   item just comes back without `orgSlug`/`projectAlias` and the client renders
@@ -412,7 +428,7 @@ API (`convex/notifications/preferences.ts`):
 UI — two surfaces, both driven by
 `lib/notifications/hooks/use-notification-preferences.ts` (list subscription
 + optimistic `set`, so toggles flip instantly) and the shared group catalog
-`lib/notifications/preference-groups.ts` ("Tasks" and "Agent runs" groups
+`lib/notifications/preference-groups.ts` ("Tasks", "Agent runs", and "Automations" groups
 with per-type labels):
 
 - **Settings section** (`components/blocks/user/settings/notifications-section.tsx`,

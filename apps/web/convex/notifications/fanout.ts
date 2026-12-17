@@ -5,6 +5,7 @@ import type { NotificationSnapshot, NotificationType } from "../lib/contracts/no
 import { getTaskById } from "../tasks/lib/tasksRepo";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { getUserById } from "../users/lib/usersRepo";
+import { getAutomationById } from "../automations/lib/automationsRepo";
 import { getAuthorLabel, getThreadActorLabel, getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { expandCliNormalizedEvent } from "../cli/lib/chunks/normalizedEvents";
 import { isForeignNarrativeSource } from "../lib/contracts/validators";
@@ -22,12 +23,17 @@ import {
 
 type TaskEvent = Extract<DispatchedEvent, { subject: { kind: "task" } }>;
 type ThreadEvent = Extract<DispatchedEvent, { subject: { kind: "thread" } }>;
+type AutomationEvent = Extract<DispatchedEvent, { subject: { kind: "automation" } }>;
 /** The events notifications handle: GitHub events go to Automations only. */
-type NotifiedEvent = TaskEvent | ThreadEvent;
+type NotifiedEvent = TaskEvent | ThreadEvent | AutomationEvent;
 
 // TS narrows unions only on top-level discriminants, not `subject.kind`.
 function isTaskEvent(event: NotifiedEvent): event is TaskEvent {
   return event.subject.kind === "task";
+}
+
+function isAutomationEvent(event: NotifiedEvent): event is AutomationEvent {
+  return event.subject.kind === "automation";
 }
 
 /** Status changes to Done/Canceled surface as their own "completed" type. */
@@ -222,6 +228,20 @@ async function fanOutThreadEvent(ctx: MutationCtx, event: ThreadEvent): Promise<
   });
 }
 
+/** The run limit paused an Automation: its Acting user is told (docs/specs/automations.md#the-run-limit). */
+async function fanOutAutomationEvent(ctx: MutationCtx, event: AutomationEvent): Promise<void> {
+  const automation = await getAutomationById(ctx, event.subject.id);
+  const project = automation && (await getProjectById(ctx, automation.projectId));
+  if (!automation || !project) return;
+  await insertForRecipients(ctx, event, {
+    recipients: new Set([event.payload.actingUserId]),
+    organizationId: project.organizationId,
+    projectId: project._id,
+    type: event.type,
+    snapshot: { actorName: automation.name, automationRuns: event.payload.runs },
+  });
+}
+
 /**
  * Bus fan-out handler (docs/specs/notifications.md): event → per-recipient
  * notification rows with a frozen render snapshot.
@@ -231,6 +251,9 @@ export const notificationsFanout: EventHandler<NotifiedEvent["type"]> = {
   handle: async (ctx, event) => {
     if (isTaskEvent(event)) {
       return fanOutTaskEvent(ctx, event);
+    }
+    if (isAutomationEvent(event)) {
+      return fanOutAutomationEvent(ctx, event);
     }
     return fanOutThreadEvent(ctx, event);
   },

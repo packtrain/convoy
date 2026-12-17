@@ -17,7 +17,8 @@ export const notificationTypeValidator = v.union(
   v.literal("task.comment_added"),
   v.literal("thread.completed"),
   v.literal("thread.failed"),
-  v.literal("thread.waiting_input")
+  v.literal("thread.waiting_input"),
+  v.literal("automation.paused")
 );
 export type NotificationType = Infer<typeof notificationTypeValidator>;
 
@@ -62,6 +63,7 @@ const NOTIFICATION_TYPE_SET = {
   "thread.completed": true,
   "thread.failed": true,
   "thread.waiting_input": true,
+  "automation.paused": true,
 } satisfies Record<NotificationType, true>;
 export const NOTIFICATION_TYPES = Object.keys(NOTIFICATION_TYPE_SET) as readonly NotificationType[];
 
@@ -89,5 +91,7 @@ export const notificationSnapshotValidator = v.object({
   newStatus: v.optional(statusValidator),
   /** `thread.failed` from an agent's stop (OS-2875): rendered as a stop, not a failure. */
   threadStoppedByAgent: v.optional(v.literal(true)),
+  /** `automation.paused`: the runs it had in that hour, which can pass a lowered limit. The Automation's name is `actorName`. */
+  automationRuns: v.optional(v.number()),
 });
 export type NotificationSnapshot = Infer<typeof notificationSnapshotValidator>;

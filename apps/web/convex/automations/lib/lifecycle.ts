@@ -1,3 +1,4 @@
+import { ConvexError, getDocumentSize } from "convex/values";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
@@ -6,9 +7,15 @@ import { hasProjectAccess } from "../../lib/access/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import {
   ACTION_CATALOG,
+  CONDITION_FIELDS,
+  TEXT_OPERATORS,
   TRIGGER_CATALOG,
   actionFits,
   type AutomationAction,
+  type AutomationCondition,
+  type AutomationConditionField,
+  type AutomationConditionOperator,
+  type AutomationFieldValues,
   type AutomationMissing,
   type AutomationTrigger,
   type StartThreadAction,
@@ -19,13 +26,15 @@ import { getThreadTarget } from "../../cli/lib/cliProfilesRepo";
 import { getProjectAgentById } from "../../agents/lib/projectAgentsRepo";
 import { errors } from "../errors";
 import { automationBranchName, automationThreadTitle } from "./naming";
-import { MAX_AUTOMATION_PROMPT_LENGTH } from "./constants";
+import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./constants";
 
 const ABOUT_LABEL = { pull_request: "a pull request", issue: "an issue", task: "a task", commit: "a commit" } as const;
 
-/** What `create` and `update` store: v1 takes one fitting Action, no conditions, and Run as Me. */
-export function requireValidRule(trigger: AutomationTrigger, actions: AutomationAction[]): void {
-  ensure(trigger.conditions.length === 0 && trigger.outsideAuthors === undefined).isTrue(errors.AUTOMATION_CONDITIONS_UNSUPPORTED);
+/** What `create` and `update` store: v1 takes one fitting Action, the Trigger's conditions, and Run as Me. Returns the Trigger tidied. */
+export function requireValidRule(trigger: AutomationTrigger, actions: AutomationAction[]): AutomationTrigger {
+  ensure(trigger.outsideAuthors === undefined).isTrue(errors.AUTOMATION_OUTSIDE_AUTHORS_UNSUPPORTED);
+  const conditions = trigger.conditions.map((condition) => requireValidCondition(trigger, condition));
+  ensure(new Set(conditions.map((condition) => condition.field)).size === conditions.length).isTrue(errors.AUTOMATION_CONDITION_REPEATED);
   ensure(actions.length).eq(1, errors.AUTOMATION_ONE_ACTION);
   for (const action of actions) {
     const { prompt } = action.composer;
@@ -38,6 +47,33 @@ export function requireValidRule(trigger: AutomationTrigger, actions: Automation
     const needed = (needs ?? []).map((about) => ABOUT_LABEL[about]).join(" or ");
     ensure(actionFits(action.kind, trigger.kind)).isTrue(errors.automationActionDoesNotFit(label, needed, triggerEntry.label));
   }
+  return { ...trigger, conditions };
+}
+
+/**
+ * The saved rule leaves room for what runs add, so the stored row stays inside the byte budget and a project's 200 rules
+ * fit in one transaction (docs/specs/automations.md#conditions). Runtime fields are measured as the reserve, not as stored.
+ */
+export function requireStoredSize(automation: Omit<Doc<"automations">, "_id" | "_creationTime"> | Doc<"automations">): void {
+  const { _id, _creationTime, runCount, runWindow, lastRun, pauseReason, ...rule } = automation as Doc<"automations">;
+  void [_id, _creationTime, runCount, runWindow, lastRun, pauseReason];
+  ensure(getDocumentSize(rule)).lte(MAX_AUTOMATION_BYTES - AUTOMATION_RUNTIME_RESERVE, errors.AUTOMATION_TOO_LARGE);
+}
+
+/** A field the Trigger has, an operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. */
+function requireValidCondition(trigger: AutomationTrigger, condition: AutomationCondition): AutomationCondition {
+  const field = TRIGGER_CATALOG[trigger.kind].fields.find((name) => name === condition.field);
+  if (field === undefined) throw new ConvexError(errors.automationConditionUnknown(condition.field, TRIGGER_CATALOG[trigger.kind].label));
+  const { label, operators } = CONDITION_FIELDS[field];
+  const operator = operators.find((name) => name === condition.operator);
+  if (operator === undefined) throw new ConvexError(errors.automationConditionOperator(label, condition.operator));
+  // Matching ignores case, so `Main` and `main` are one value; the first spelling stays.
+  const trimmed = condition.values.map((value) => value.trim()).filter(Boolean);
+  const values = trimmed.filter((value, index) => trimmed.findIndex((other) => other.toLowerCase() === value.toLowerCase()) === index);
+  const text = TEXT_OPERATORS[operator];
+  const count = text ? values.length === 1 : values.length >= 1 && values.length <= MAX_CONDITION_VALUES;
+  ensure(count && values.every((value) => value.length <= MAX_CONDITION_VALUE_LENGTH)).isTrue(errors.automationConditionValues(label, text));
+  return { field, operator, values };
 }
 
 /** The Start a thread Action's profile is the caller's own in the project, and its agent is the project's. */
@@ -70,6 +106,37 @@ export async function findUnavailable(ctx: QueryCtx | MutationCtx, automation: D
     }
   }
   return null;
+}
+
+/** How each operator tests an event's values, lowercased, against the condition's. */
+const MATCHES: Record<AutomationConditionOperator, (has: readonly string[], wanted: readonly string[]) => boolean> = {
+  any_of: (has, wanted) => wanted.some((item) => has.includes(item)),
+  all_of: (has, wanted) => wanted.every((item) => has.includes(item)),
+  contains: (has, [text = ""]) => has.some((item) => item.includes(text)),
+  starts_with: (has, [text = ""]) => has.some((item) => item.startsWith(text)),
+  ends_with: (has, [text = ""]) => has.some((item) => item.endsWith(text)),
+};
+
+/** Every condition passes. Matching ignores case; text is plain, no patterns (docs/specs/automations.md#conditions). */
+export function conditionsPass(conditions: readonly AutomationCondition[], fields: AutomationFieldValues): boolean {
+  return conditions.every(({ field, operator, values }) => {
+    const value = fields[field as AutomationConditionField];
+    if (value === undefined) return false;
+    const has = (typeof value === "string" ? [value] : value).map((item) => item.toLowerCase());
+    return MATCHES[operator](has, values.map((item) => item.toLowerCase()));
+  });
+}
+
+/** A pull request's values for its Trigger's conditions. The repository is matched by id, so a rename breaks nothing. */
+export function pullRequestFields(pullRequest: Doc<"integrationPullRequests">): AutomationFieldValues {
+  return {
+    repository: [pullRequest.repositoryId],
+    target_branch: [pullRequest.baseRef],
+    labels: pullRequest.labels,
+    author: [pullRequest.author],
+    title: pullRequest.title,
+    description: pullRequest.description,
+  };
 }
 
 const TITLE_MAX = 100;

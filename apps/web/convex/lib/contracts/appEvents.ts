@@ -5,9 +5,10 @@ import { statusValidator } from "./validators";
 const taskSubjectValidator = v.object({ kind: v.literal("task"), id: v.id("tasks") });
 const threadSubjectValidator = v.object({ kind: v.literal("thread"), id: v.id("cliThreads") });
 const pullRequestSubjectValidator = v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") });
+const automationSubjectValidator = v.object({ kind: v.literal("automation"), id: v.id("automations") });
 
 /** Subject the event is about. One member per subject kind. */
-export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubjectValidator, pullRequestSubjectValidator);
+export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubjectValidator, pullRequestSubjectValidator, automationSubjectValidator);
 
 const common = {
   // Optional so future system-originated events (automations, schedulers) fit.
@@ -23,6 +24,7 @@ const common = {
 const taskBase = { ...common, subject: taskSubjectValidator };
 const threadBase = { ...common, subject: threadSubjectValidator };
 const pullRequestBase = { ...common, subject: pullRequestSubjectValidator };
+const automationBase = { ...common, subject: automationSubjectValidator };
 
 // The run's assistant message: the fan-out reads its tail for the
 // notification's reply excerpt. Optional — some wind-down paths (browser
@@ -73,7 +75,9 @@ export const appEventValidator = v.union(
   v.object({ ...threadBase, type: v.literal("thread.failed"), payload: threadLifecyclePayload }),
   v.object({ ...threadBase, type: v.literal("thread.waiting_input"), payload: threadLifecyclePayload }),
   // GitHub transitions the sync sees as it writes the stored row (docs/specs/automations.md#github-transitions).
-  v.object({ ...pullRequestBase, type: v.literal("pull_request.opened"), payload: v.object({}) })
+  v.object({ ...pullRequestBase, type: v.literal("pull_request.opened"), payload: v.object({}) }),
+  // The run limit paused it after `runs` runs; the Acting user is who it ran as then (docs/specs/automations.md#the-run-limit).
+  v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) })
 );
 
 export type AppEvent = Infer<typeof appEventValidator>;

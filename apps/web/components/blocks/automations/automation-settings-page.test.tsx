@@ -2,25 +2,55 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AutomationSettingsPage } from "./automation-settings-page";
 
 // New file: no test renders the Automation page. Which fields Save sends decides who the Acting user becomes.
 const live = vi.hoisted(() => ({ automation: null as unknown, paths: [{ id: "path_1", kind: "repo" }] as { id: string; kind?: string; parentPathId?: string }[] }));
 const updateMock = vi.hoisted(() => vi.fn());
+const setPausedMock = vi.hoisted(() => vi.fn());
+const runs = vi.hoisted(() => ({ results: [] as unknown[] }));
+const reads = vi.hoisted(() => ({ failOptions: false, failRepositories: false }));
+const convexClient = vi.hoisted(() => ({
+  query: async (ref: string) => {
+    if (ref === "repositories") {
+      if (reads.failRepositories) throw new Error("Too many bytes read");
+      return [{ id: "repo_1", name: "acme/web" }];
+    }
+    if (reads.failOptions) throw new Error("Too many bytes read");
+    return { targetBranches: ["main", "release"], labels: ["bug"], authors: ["octocat"] };
+  },
+}));
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/errors", () => ({ showConvexErrorToast: toastMock }));
 vi.mock("convex/react", () => ({
+  useConvex: () => convexClient,
+  usePaginatedQuery: () => ({ results: runs.results, status: "Exhausted", loadMore: vi.fn() }),
   useQuery: (ref: string, args: unknown) =>
     args === "skip"
       ? undefined
       : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, checkouts: [{ repository: "acme/web", checkout: "web" }] } as Record<string, unknown>)[ref],
-  useMutation: (ref: string) => (ref === "update" ? updateMock : vi.fn()),
+  useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "setPaused" ? setPausedMock : vi.fn()),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     projects: { core: { getByAlias: "project" } },
     users: { core: { current: "viewer" } },
     agents: { projectAgents: { listByProject: "agents" } },
-    automations: { core: { get: "automation", hasConnectedRepository: "hasRepository", checkouts: "checkouts", create: "create", update: "update", remove: "remove" } },
+    automations: {
+      core: {
+        get: "automation",
+        hasConnectedRepository: "hasRepository",
+        checkouts: "checkouts",
+        create: "create",
+        update: "update",
+        remove: "remove",
+        setPaused: "setPaused",
+        conditionOptions: "conditionOptions",
+        repositories: "repositories",
+        runs: "runs",
+      },
+    },
   },
 }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1", organizationSlug: "acme", projectAlias: "WEB" }) }));
@@ -50,6 +80,9 @@ const stored = {
 
 describe("AutomationSettingsPage", () => {
   beforeAll(() => {
+    // Radix Select uses pointer capture and scrollIntoView, which jsdom lacks.
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.scrollIntoView ??= () => {};
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -62,6 +95,11 @@ describe("AutomationSettingsPage", () => {
   afterEach(() => {
     cleanup();
     updateMock.mockReset();
+    setPausedMock.mockReset();
+    toastMock.mockReset();
+    runs.results = [];
+    reads.failOptions = false;
+    reads.failRepositories = false;
   });
 
   test("a rename sends only the name, though another tab flipped Background thread meanwhile", () => {
@@ -129,5 +167,115 @@ describe("AutomationSettingsPage", () => {
     live.automation = stored;
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     expect(screen.getByText("acme/web").closest("li")?.textContent).toContain("web");
+  });
+
+  test("conditions picked from the options, or typed, save as the Trigger; a condition with no value keeps Save off", async () => {
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    const addCondition = async (field: string) => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Add condition" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: field }));
+    };
+    await addCondition("Target branch");
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText(/Pick a value for each condition/)).toBeTruthy();
+
+    await addCondition("Title");
+    fireEvent.change(screen.getByLabelText("Title contains"), { target: { value: "login" } });
+    // The menu hands focus back to its button after it closes; a popover opened before that would see focus leave it.
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("Add condition"));
+    fireEvent.click(screen.getByLabelText("Target branch values"));
+    // A name no stored pull request uses yet is typed; Enter takes it.
+    const search = await screen.findByPlaceholderText("Search target branch...");
+    fireEvent.change(search, { target: { value: "hotfix" } });
+    expect(screen.getByRole("button", { name: /Use .hotfix./ })).toBeTruthy();
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "release" }));
+    // The page's description follows the form.
+    await waitFor(() => expect(screen.getByText(/When a pull request opens into hotfix or release and 1 more condition passes, start a thread/)).toBeTruthy());
+
+    fireEvent.click(save);
+    expect(updateMock).toHaveBeenCalledWith({
+      automationId: "auto_1",
+      trigger: {
+        kind: "pull_request.opened",
+        conditions: [
+          { field: "target_branch", operator: "any_of", values: ["hotfix", "release"] },
+          { field: "title", operator: "contains", values: ["login"] },
+        ],
+      },
+    });
+  });
+
+  test("a run limit pause shows the warning with Resume, and the runs list links only the viewer's threads", () => {
+    live.automation = { ...stored, paused: true, pauseReason: "run_limit", runWindow: { startedAt: 0, count: 2 } };
+    runs.results = [
+      { _id: "run_2", at: Date.now(), about: { kind: "pull_request", id: "pr_2" }, aboutLabel: "acme/web#5 PR 5", outcome: "skipped", reason: "run_limit" },
+      { _id: "run_1", at: Date.now(), about: { kind: "pull_request", id: "pr_1" }, aboutLabel: "acme/web#4 PR 4", outcome: "ran", threadId: "thread_1" },
+      { _id: "run_0", at: Date.now(), about: { kind: "pull_request", id: "pr_0" }, aboutLabel: "acme/web#3 PR 3", outcome: "ran" },
+    ];
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByRole("alert").textContent).toContain("Paused after 2 runs in an hour");
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    expect(setPausedMock).toHaveBeenCalledWith({ automationId: "auto_1", paused: false });
+    expect(screen.getByText("acme/web#5 PR 5").closest("li")?.textContent).toContain("Runs per hour reached");
+    expect(screen.getAllByRole("link", { name: "Open thread" }).map((link) => link.getAttribute("href"))).toEqual(["/o/acme/WEB/threads/thread_1"]);
+  });
+
+  test("a repository condition reads its name, and the description follows; a failed option read leaves typed values working", async () => {
+    reads.failOptions = true;
+    live.automation = {
+      ...stored,
+      trigger: {
+        kind: "pull_request.opened",
+        conditions: [
+          { field: "target_branch", operator: "any_of", values: ["main"] },
+          { field: "repository", operator: "any_of", values: ["repo_1", "repo_gone"] },
+        ],
+      },
+    };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    // Repository first, whichever was added first.
+    await waitFor(() => expect(screen.getByText("When a pull request opens in acme/web or a disconnected repository into main, start a thread.")).toBeTruthy());
+    expect(screen.getByLabelText("Repository values").textContent).toBe("acme/web, Disconnected repository");
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.any(Error), "Could not load the condition values"));
+    fireEvent.click(screen.getByLabelText("Target branch values"));
+    fireEvent.change(await screen.findByPlaceholderText("Search target branch..."), { target: { value: "release" } });
+    expect(screen.getByRole("button", { name: /Use .release./ })).toBeTruthy();
+  });
+
+  test("a failed repository read calls no stored repository disconnected", async () => {
+    reads.failRepositories = true;
+    live.automation = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "repository", operator: "any_of", values: ["repo_1"] }] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    await waitFor(() => expect(screen.getByLabelText("Repository values").textContent).toBe("Unknown repository"));
+    expect(screen.getByText("When a pull request opens and 1 more condition passes, start a thread.")).toBeTruthy();
+    expect(toastMock).toHaveBeenCalledWith(expect.any(Error), "Could not load the connected repositories");
+  });
+
+  test("a stored branch and a suggestion that differ only in case are one pick", async () => {
+    live.automation = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "any_of", values: ["Main"] }] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.click(screen.getByLabelText("Target branch values"));
+    await screen.findByRole("button", { name: "release" });
+    expect(screen.getAllByRole("button", { name: /^main$/i }).map((button) => [button.textContent, button.getAttribute("data-checked")])).toEqual([["Main", "true"]]);
+  });
+
+  test("a branch switched to Starts with keeps its first pick as the text, and the description says so", async () => {
+    // Closest: the case test above, which stays on Is.
+    live.automation = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "any_of", values: ["release/", "main"] }] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    const operator = screen.getByRole("combobox", { name: "Target branch operator" });
+    expect(operator.textContent).toBe("Is");
+    fireEvent.keyDown(operator, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Starts with" }));
+    expect((screen.getByLabelText("Target branch starts with") as HTMLInputElement).value).toBe("release/");
+    expect(screen.getByText("When a pull request opens into a branch starting with release/, start a thread.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({
+      automationId: "auto_1",
+      trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "starts_with", values: ["release/"] }] },
+    });
   });
 });

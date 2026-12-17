@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { MoreHorizontal, Plus, Zap } from "lucide-react";
+import { AlertTriangle, MoreHorizontal, Plus, Settings, Zap } from "lucide-react";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
 import { EmptyState } from "@/components/custom/empty-state";
@@ -11,13 +11,17 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
-import { TRIGGER_UI, ruleInWords } from "./automation-catalog";
+import { formatRelativeTime } from "@/lib/format-relative-time";
+import { TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
+import { AutomationSettingsDialog } from "./automation-settings-dialog";
+import { useRepositoryNames } from "./use-condition-options";
 
 interface ProjectAutomationsSectionProps {
   projectId: Id<"projects"> | null;
@@ -33,6 +37,9 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
   const remove = useMutation(api.automations.core.remove);
   const [deleting, setDeleting] = useState<AutomationReturn | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const runLimit = useQuery(api.automations.core.runLimit, projectId ? { projectId } : "skip");
+  const repositoryNames = useRepositoryNames(projectId);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const newHref = appRoute.projectAutomationNew(organizationSlug, projectAlias);
 
   if (automations === undefined) return <AutomationListSkeleton />;
@@ -68,9 +75,17 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
     }
   };
 
+  const empty = automations.length === 0;
   return (
     <section className="flex flex-1 flex-col space-y-5">
-      {automations.length === 0 ? (
+      {/* Runs per hour can be set before the first Automation and after the last. */}
+      <div className="flex items-center justify-between gap-2">
+        {(empty ? null : newButton("outline")) ?? <span />}
+        <Button variant="ghost" size="icon-sm" aria-label="Automation settings" disabled={!runLimit} onClick={() => setSettingsOpen(true)}>
+          <Settings />
+        </Button>
+      </div>
+      {empty ? (
         <EmptyState
           fill
           icon={Zap}
@@ -80,13 +95,13 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
         />
       ) : (
         <>
-          {newButton("outline")}
           <SettingsCatalogListFrame>
             {automations.map((automation) => (
               <AutomationRow
                 key={automation._id}
                 automation={automation}
                 href={appRoute.projectAutomationDetail(organizationSlug, projectAlias, automation._id)}
+                repositoryNames={repositoryNames}
                 onTogglePaused={() => void togglePaused(automation)}
                 onDelete={() => setDeleting(automation)}
               />
@@ -94,6 +109,9 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
           </SettingsCatalogListFrame>
         </>
       )}
+      {settingsOpen && projectId && runLimit ? (
+        <AutomationSettingsDialog projectId={projectId} runsPerHour={runLimit.runsPerHour} canChange={runLimit.canChange} onClose={() => setSettingsOpen(false)} />
+      ) : null}
       <SettingsCatalogDeleteDialog
         title="Delete automation?"
         description={`Delete ${deleting?.name ?? "this automation"}? Threads it started stay.`}
@@ -111,16 +129,22 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
 function AutomationRow({
   automation,
   href,
+  repositoryNames,
   onTogglePaused,
   onDelete,
 }: {
   automation: AutomationReturn;
   href: ReturnType<typeof appRoute.projectAutomationDetail>;
+  repositoryNames: ReadonlyMap<string, string> | null | undefined;
   onTogglePaused: () => void;
   onDelete: () => void;
 }) {
   const navigation = useNavigation();
   const Icon = TRIGGER_UI[automation.trigger.kind].icon;
+  // A problem takes the last result's place (docs/specs/automations.md#ui).
+  const problem = automationProblem(automation);
+  const { lastRun } = automation;
+  const lastResult = lastRun ? `${lastRun.outcome === "ran" ? "ran" : lastRun.reason === "failed" ? "failed" : "skipped"} ${formatRelativeTime(lastRun.at).toLowerCase()}` : null;
   return (
     <div className="flex w-full items-stretch transition-colors hover:bg-muted/50">
       <AppLink
@@ -133,10 +157,20 @@ function AutomationRow({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{automation.name}</span>
+            {problem ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={problem} />
+                </TooltipTrigger>
+                <TooltipContent>{problem}</TooltipContent>
+              </Tooltip>
+            ) : null}
             {automation.paused ? <Badge variant="outline">Paused</Badge> : null}
           </span>
           <span className="block truncate text-xs text-muted-foreground">
-            {ruleInWords(automation.trigger.kind, automation.actions.map((action) => action.kind))} · as {automation.actingUser.name}
+            {ruleInWords(automation.trigger.kind, automation.actions.map((action) => action.kind), automation.trigger.conditions, repositoryNames ?? undefined)} · as{" "}
+            {automation.actingUser.name}
+            {problem ? <span className="text-warning"> · {problem}</span> : lastResult ? ` · ${lastResult}` : null}
           </span>
         </span>
       </AppLink>
@@ -171,7 +205,10 @@ function AutomationRow({
 function AutomationListSkeleton() {
   return (
     <div className="space-y-5" aria-label="Loading automations">
-      <Skeleton className="h-9 w-40 rounded-md" />
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-9 w-40 rounded-md" />
+        <Skeleton className="size-7 rounded-md" />
+      </div>
       <SettingsCatalogListFrame>
         {Array.from({ length: 3 }).map((_, index) => (
           <div key={index} className="flex items-center gap-3 p-4">

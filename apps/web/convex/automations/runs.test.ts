@@ -1,10 +1,13 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { makeFunctionReference } from "convex/server";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { authorizedSetup, connectedProject, drain, fakePullRequest, signedWebhook, stubGithubAppEnv, type FakeGithub } from "../../convex-testing/github";
 import { buildPathEntry } from "../../convex-testing";
+import type { AutomationCondition } from "../lib/contracts/automations";
+import { NOTIFICATION_TYPES } from "../lib/contracts/notifications";
 
 // docs/specs/automations.md: Pull request opened → Start a thread, end to end through the webhook, the sync, and the bus.
 
@@ -27,7 +30,13 @@ function pullRequestWebhook(number: number, action = "opened") {
 
 const REMOTE = "git@github.com:acme/repo-1.git";
 
-type AutomationOptions = { workspace?: "worktree"; background?: boolean; name?: string; paths?: ReturnType<typeof buildPathEntry>[] };
+type AutomationOptions = {
+  workspace?: "worktree";
+  background?: boolean;
+  name?: string;
+  paths?: ReturnType<typeof buildPathEntry>[];
+  conditions?: AutomationCondition[];
+};
 
 /** One Automation in `projectId` on a new profile of the owner's; it stores the first path. */
 async function addAutomation(setup: Awaited<ReturnType<typeof connectedProject>>, projectId: Id<"projects">, options: AutomationOptions = {}) {
@@ -37,7 +46,7 @@ async function addAutomation(setup: Awaited<ReturnType<typeof connectedProject>>
   const automationId = await setup.asUser.mutation(api.automations.core.create, {
     projectId,
     name: options.name ?? "Review PRs",
-    trigger: { kind: "pull_request.opened", conditions: [] },
+    trigger: { kind: "pull_request.opened", conditions: options.conditions ?? [] },
     actions: [
       {
         kind: "start_thread",
@@ -106,6 +115,17 @@ describe("pull request opened starts a thread", () => {
 
     const runs = await setup.t.run((run) => run.db.query("automationRuns").collect());
     expect(runs).toMatchObject([{ outcome: "ran", threadId: thread._id, aboutLabel: "acme/repo-1#3 Fix the login redirect" }]);
+    expect((await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId }))?.lastRun).toMatchObject({ outcome: "ran" });
+    // The runs list links the thread for its owner only: threads are private to them.
+    const page = { automationId: setup.automationId, paginationOpts: { numItems: 10, cursor: null } };
+    expect((await setup.asUser.query(api.automations.core.runs, page)).page).toMatchObject([{ outcome: "ran", threadId: thread._id }]);
+    const teammate = await setup.ctx.user();
+    await setup.ctx.orgMember(setup.org._id, teammate._id, "member");
+    await setup.ctx.projectMember(setup.project._id, teammate._id, "member");
+    const [seen] = (await setup.ctx.asUser(teammate).query(api.automations.core.runs, page)).page;
+    expect(seen).toMatchObject({ outcome: "ran", aboutLabel: "acme/repo-1#3 Fix the login redirect" });
+    expect(seen.threadId).toBeUndefined();
+    expect((await setup.ctx.asUser(await setup.ctx.user()).query(api.automations.core.runs, page)).page).toEqual([]);
   });
 
   test("the thread list shows it as an Automation background thread, and the badge reads its name", async () => {
@@ -249,6 +269,167 @@ describe("pull request opened starts a thread", () => {
     expect(await threads(setup)).toHaveLength(0);
     const runs = await setup.t.run((run) => run.db.query("automationRuns").collect());
     expect(runs).toMatchObject([{ outcome: "skipped", reason: "unavailable", missing: "cli_profile" }]);
+    // The row's warning reads the last run, and a member who saves their own profile takes it over and clears it.
+    expect((await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId }))?.lastRun).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "cli_profile" });
+    const teammate = await setup.ctx.user();
+    await setup.ctx.orgMember(setup.org._id, teammate._id, "member");
+    await setup.ctx.projectMember(setup.project._id, teammate._id, "member");
+    const path = buildPathEntry({ gitRemoteUrl: REMOTE });
+    const profile = await setup.ctx.cliProfile(teammate._id, setup.project._id, { paths: [path] });
+    const [action] = (await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId }))!.actions;
+    const asTeammate = setup.ctx.asUser(teammate);
+    await asTeammate.mutation(api.automations.core.update, { automationId: setup.automationId, actions: [{ ...action, composer: { ...action.composer, profileId: profile._id, pathId: path.id } }] });
+    expect(await asTeammate.query(api.automations.core.get, { automationId: setup.automationId })).toMatchObject({ actingUser: { _id: teammate._id } });
+    expect((await asTeammate.query(api.automations.core.get, { automationId: setup.automationId }))?.lastRun).toBeUndefined();
+    // The old run still names the member it ran as, not the new Acting user.
+    const page = await asTeammate.query(api.automations.core.runs, { automationId: setup.automationId, paginationOpts: { numItems: 10, cursor: null } });
+    expect(page.page).toMatchObject([{ reason: "unavailable", actingUserName: setup.user.name }]);
+  });
+});
+
+// docs/specs/automations.md#conditions. Closest: "an old pull request, one from outside the repository…" drops events
+// by the fixed rules; these need an Automation that stores conditions.
+describe("conditions", () => {
+  test("a pull request that fails a condition starts nothing and leaves no run; one that passes them all starts a thread", async () => {
+    const setup = await connectedProject();
+    const repositoryId = await setup.t.run(async (run) => (await run.db.query("integrationRepositories").first())!._id);
+    await addAutomation(setup, setup.project._id, {
+      conditions: [
+        { field: "repository", operator: "any_of", values: [repositoryId] },
+        { field: "target_branch", operator: "any_of", values: ["main"] },
+        { field: "labels", operator: "all_of", values: ["bug", "UI"] },
+        { field: "author", operator: "any_of", values: ["Octocat"] },
+        { field: "title", operator: "contains", values: ["LOGIN"] },
+        { field: "description", operator: "contains", values: ["redirect"] },
+      ],
+    });
+    const passing = { title: "Fix the login page", body: "The redirect loops.", labels: ["bug", "ui"] };
+    openPull(setup.github, 3, { ...passing, baseRef: "release" });
+    openPull(setup.github, 4, { ...passing, labels: ["bug"] });
+    openPull(setup.github, 5, { ...passing, title: "Fix the logout page" });
+    openPull(setup.github, 6, { ...passing, body: "" });
+    openPull(setup.github, 7, passing);
+    for (const number of [3, 4, 5, 6, 7]) {
+      await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number));
+      await drain(setup.t, 20_000);
+    }
+    expect((await threads(setup)).map((thread) => thread.attachedPullRequest?.number)).toEqual([7]);
+    expect(await setup.t.run((run) => run.db.query("automationRuns").collect())).toHaveLength(1);
+  });
+
+  test("Starts with, Ends with, and Contains match text ignoring case", async () => {
+    // Closest: the test above, whose rule fixes the branch with Is.
+    const setup = await connectedProject();
+    await addAutomation(setup, setup.project._id, {
+      conditions: [
+        { field: "target_branch", operator: "starts_with", values: ["release/"] },
+        { field: "title", operator: "ends_with", values: ["FIX"] },
+      ],
+    });
+    openPull(setup.github, 3, { baseRef: "main", title: "Login fix" });
+    openPull(setup.github, 4, { baseRef: "Release/2.4", title: "Fix login" });
+    openPull(setup.github, 5, { baseRef: "Release/2.4", title: "Login fix" });
+    for (const number of [3, 4, 5]) await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number));
+    await drain(setup.t, 20_000);
+    expect((await threads(setup)).map((thread) => thread.attachedPullRequest?.number)).toEqual([5]);
+  });
+
+  test("labels Any of passes with one of them, and the condition pickers offer what the repository's pull requests use", async () => {
+    const setup = await connectedProject();
+    await addAutomation(setup, setup.project._id, { conditions: [{ field: "labels", operator: "any_of", values: ["bug", "ui"] }] });
+    openPull(setup.github, 3, { labels: ["ui"], baseRef: "release" });
+    openPull(setup.github, 4, { labels: ["docs"] });
+    for (const number of [3, 4]) await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number));
+    await drain(setup.t, 20_000);
+    expect((await threads(setup)).map((thread) => thread.attachedPullRequest?.number)).toEqual([3]);
+
+    const options = await setup.asUser.query(api.automations.core.conditionOptions, { projectId: setup.project._id });
+    expect(options).toMatchObject({ authors: ["octocat"], labels: ["docs", "ui"] });
+    expect(await setup.asUser.query(api.automations.core.repositories, { projectId: setup.project._id })).toMatchObject([{ name: "acme/repo-1" }]);
+    expect(options?.targetBranches).toEqual(["main", "release"]);
+  });
+});
+
+// docs/specs/automations.md#the-run-limit. Closest: "a paused Automation starts nothing…" pauses by hand; here the limit does.
+describe("the run limit", () => {
+  test("at Runs per hour 2, the third pull request pauses the Automation, records the skip, and notifies its Acting user", async () => {
+    const setup = await automationProject();
+    await setup.asUser.mutation(api.automations.core.setRunLimit, { projectId: setup.project._id, runsPerHour: 2 });
+    for (const number of [3, 4, 5, 6]) {
+      openPull(setup.github, number);
+      await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number));
+      await drain(setup.t, 20_000);
+    }
+    expect(await threads(setup)).toHaveLength(2);
+    const automation = await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId });
+    expect(automation).toMatchObject({ paused: true, pauseReason: "run_limit", lastRun: { outcome: "skipped", reason: "run_limit" }, runWindow: { count: 2 } });
+    // Paused, the fourth pull request leaves nothing.
+    const runs = await setup.asUser.query(api.automations.core.runs, { automationId: setup.automationId, paginationOpts: { numItems: 10, cursor: null } });
+    expect(runs.page.map((run) => [run.aboutLabel, run.outcome, run.reason])).toEqual([
+      ["acme/repo-1#5 PR 5", "skipped", "run_limit"],
+      ["acme/repo-1#4 PR 4", "ran", undefined],
+      ["acme/repo-1#3 PR 3", "ran", undefined],
+    ]);
+    const notifications = await setup.t.run((run) => run.db.query("notifications").collect());
+    expect(notifications).toMatchObject([
+      { userId: setup.user._id, type: "automation.paused", subject: { kind: "automation", id: setup.automationId }, snapshot: { actorName: "Review PRs", automationRuns: 2 } },
+    ]);
+
+    // The Acting user's inbox reads it back, with the link to the Automation.
+    const feed = await setup.asUser.query(api.notifications.core.list, {
+      organizationId: setup.org._id,
+      paginationOpts: { numItems: 10, cursor: null },
+      renders: [...NOTIFICATION_TYPES],
+    });
+    expect(feed.page).toMatchObject([{ type: "automation.paused", projectAlias: setup.project.alias }]);
+
+    // Pausing it again keeps the reason; resuming inside the hour starts a new window, so the next pull request runs.
+    await setup.asUser.mutation(api.automations.core.setPaused, { automationId: setup.automationId, paused: true });
+    expect((await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId }))?.pauseReason).toBe("run_limit");
+    await setup.asUser.mutation(api.automations.core.setPaused, { automationId: setup.automationId, paused: false });
+    await setup.asUser.mutation(api.automations.core.setRunLimit, { projectId: setup.project._id, runsPerHour: 3 });
+    for (const number of [7, 8, 9]) {
+      openPull(setup.github, number);
+      await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number));
+      await drain(setup.t, 20_000);
+    }
+    expect(await threads(setup)).toHaveLength(5);
+    // A second Resume on an active Automation keeps the hour's count.
+    await setup.asUser.mutation(api.automations.core.setPaused, { automationId: setup.automationId, paused: false });
+    expect((await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId }))?.runWindow?.count).toBe(3);
+
+    // A lowered limit pauses it at the next event, and the notification counts the runs it had, as the row does.
+    await setup.asUser.mutation(api.automations.core.setRunLimit, { projectId: setup.project._id, runsPerHour: 1 });
+    openPull(setup.github, 10);
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(10));
+    await drain(setup.t, 20_000);
+    expect(await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId })).toMatchObject({ paused: true, runWindow: { count: 3 } });
+    // The unread first notice coalesces into this one, which carries the second hour's count.
+    const paused = await setup.t.run((run) => run.db.query("notifications").collect());
+    expect(paused.map((row) => [row._id === feed.page[0]._id, row.snapshot.automationRuns])).toEqual([[false, 3]]);
+
+    // A run an hour after the window started opens a new one.
+    await setup.asUser.mutation(api.automations.core.setRunLimit, { projectId: setup.project._id, runsPerHour: 2 });
+    await setup.t.run((run) => run.db.patch("automations", setup.automationId as Id<"automations">, { paused: false, pauseReason: undefined }));
+    vi.advanceTimersByTime(60 * 60_000);
+    openPull(setup.github, 11);
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(11));
+    await drain(setup.t, 20_000);
+    expect((await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId }))?.runWindow?.count).toBe(1);
+  });
+
+  test("skipped runs do not count toward the limit", async () => {
+    const setup = await automationProject();
+    await setup.asUser.mutation(api.automations.core.setRunLimit, { projectId: setup.project._id, runsPerHour: 1 });
+    await setup.t.run((run) => run.db.patch("cliProfiles", setup.profile._id, { isDeleted: true }));
+    for (const number of [3, 4]) {
+      openPull(setup.github, number);
+      await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number));
+    }
+    await drain(setup.t, 20_000);
+    const automation = await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId });
+    expect(automation).toMatchObject({ paused: false, lastRun: { reason: "unavailable" } });
+    expect(automation?.runWindow).toBeUndefined();
   });
 });
 
@@ -293,12 +474,22 @@ describe("which project and checkout", () => {
       // 100 more projects on the repository: 101 links, past one page.
       for (let index = 0; index < 100; index++) await run.db.insert("integrationRepositoryLinks", { ...link, projectId: await run.db.insert("projects", project) });
     });
-    await setup.t.mutation(internal.automations.runs.fanOut, { triggerKind: "pull_request.opened", pullRequestId, eventId: await anEventId(setup) });
+    await setup.t.mutation(internal.automations.fanout.fanOut, { triggerKind: "pull_request.opened", pullRequestId, eventId: await anEventId(setup) });
     await drain(setup.t, 5_000);
     const jobs = await setup.t.run((run) => run.db.system.query("_scheduled_functions").collect());
-    const projectJobs = jobs.filter((job) => job.name === "automations/runs:fanOut" && (job.args[0] as { linkId?: string }).linkId);
+    const projectJobs = jobs.filter((job) => job.name === "automations/fanout:fanOut" && (job.args[0] as { linkId?: string }).linkId);
     expect(new Set(projectJobs.map((job) => (job.args[0] as { linkId: string }).linkId)).size).toBe(101);
     expect(projectJobs).toHaveLength(101);
+  });
+
+  // Extends the fan-out tests: a job queued under slice 1's name, before this deploy, still runs.
+  test("a fan-out job queued under its old name runs the Automations", async () => {
+    const setup = await automationProject();
+    const pullRequestId = await setup.t.run(async (run) => (await run.db.query("integrationPullRequests").first())!._id);
+    const legacy = makeFunctionReference<"mutation">("automations/runs:fanOut");
+    await setup.t.mutation(legacy, { triggerKind: "pull_request.opened", pullRequestId, eventId: await anEventId(setup), linkId: setup.repositoryLinkId });
+    await drain(setup.t, 5_000);
+    expect(await threads(setup)).toHaveLength(1);
   });
 
   test("a stored path that is gone falls back to another checkout of the repository on the profile", async () => {
@@ -367,7 +558,7 @@ describe("which project and checkout", () => {
       ],
     });
     const scheduled = await setup.t.run((run) => run.db.system.query("_scheduled_functions").collect());
-    expect(scheduled.filter((job) => job.state.kind === "pending" && job.name.startsWith("automations/")).map((job) => job.name)).toEqual(["automations/runs:fanOut"]);
+    expect(scheduled.filter((job) => job.state.kind === "pending" && job.name.startsWith("automations/")).map((job) => job.name)).toEqual(["automations/fanout:fanOut"]);
   });
 });
 

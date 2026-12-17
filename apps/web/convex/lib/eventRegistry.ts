@@ -2,7 +2,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import type { AppEventOf, AppEventType } from "./contracts/appEvents";
 import { notificationsFanout } from "../notifications/fanout";
-import { automationsHandler } from "../automations/runs";
+import { automationsHandler } from "../automations/fanout";
 
 /**
  * An ingested event as seen by handlers: the emitted event plus its row id.
@@ -39,6 +39,7 @@ const registry: { readonly [T in AppEventType]?: readonly HandlerSlot<T>[] } = {
   "thread.failed": [notificationsFanout],
   "thread.waiting_input": [notificationsFanout],
   "pull_request.opened": [automationsHandler],
+  "automation.paused": [notificationsFanout],
 };
 
 export function handlersFor<T extends AppEventType>(type: T): readonly EventHandler<T>[] {

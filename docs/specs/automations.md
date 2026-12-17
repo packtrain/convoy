@@ -5,8 +5,9 @@ something. "When a pull request opens in contoso/convoy, start a thread that
 reviews it." "When an issue gets the label bug, create a task in the Bugs
 list and start a thread on it."
 
-Tracking: OS-2801. Status: slice 1 built (OS-3010): Pull request opened,
-Start a thread, the settings section, and the CLI. This spec replaces the
+Tracking: OS-2801. Status: slices 1 and 2 built. Slice 1 (OS-3010): Pull
+request opened, Start a thread, the settings section, and the CLI. Slice 2
+(OS-3011): conditions, run history, and the run limit. This spec replaces the
 Triggers design (OS-2643), which was never built.
 
 Vocabulary is in [CONTEXT.md](../../CONTEXT.md): Automation, Trigger, Action,
@@ -45,9 +46,10 @@ Automation.
 
 Every Trigger says what its event is about and publishes a list of named
 fields. Conditions, the details block of a thread's first message, and
-Create a task all read that one list. Templates will read it too. The list
-lands in the catalog with slice 2, when conditions become its second reader;
-in slice 1 the details block picks its lines itself.
+Create a task all read that one list. Templates will read it too. Since slice
+2 each Trigger in `TRIGGER_CATALOG` lists the fields its conditions can test,
+and `CONDITION_FIELDS` gives each field its label and operators. The details
+block still picks its lines itself until templates need the full list.
 
 | Trigger | About | Fields | Slice |
 |---|---|---|---|
@@ -120,7 +122,7 @@ so nothing needs a migration.
 | `paused`, `pauseReason` | `pauseReason` is `run_limit` when the run limit paused it |
 | `actingUserId` | The member who last saved it |
 | `runAs` | `member` or `project` |
-| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`), and `values`, and for an issue Trigger `outsideAuthors` |
+| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`, `starts_with`, `ends_with`), and `values`, and for an issue Trigger `outsideAuthors` |
 | `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt |
 | `runWindow` | When the current hour started and how many runs it has had |
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
@@ -133,8 +135,8 @@ so nothing needs a migration.
   (label, author, branch) is stored by name.
 - The run count and the last run live on the Automation's own row. Every run
   rewrites it, and the settings list updates live.
-- Archiving a project sets `paused` on each of its Automations, so an event
-  never reads the project.
+- Archiving a project sets `paused` on each of its Automations. An archived
+  project is hidden, not frozen, so they pause as its Recurring tasks do.
 
 **`automationRuns`**, one row per run, skipped ones included:
 
@@ -146,6 +148,7 @@ so nothing needs a migration.
 | `outcome`, `reason`, `missing` | `ran` or `skipped`, the skip reason, and what an `unavailable` skip found gone |
 | `error` | A `failed` skip's error text |
 | `threadId`, `taskId` | What came of the run |
+| `actingUserId` | Who it ran as, so the runs list links a thread only for its owner without reading the thread |
 
 Fields on existing tables:
 
@@ -160,7 +163,8 @@ Fields on existing tables:
 | attribution | kind `automation` | Slice 5: "Alice, by the automation Triage bugs" |
 | `integrationPullRequests`, later `integrationIssues` | `authorAssociation`, `authorIsBot` | The author rule |
 | `integrationPullRequests` | `fromFork` | The head branch is in another repository, so a worktree starts from the target branch |
-| `projects` | `automations.runsPerHour` | Absent means 100 |
+| `projects` | `automations.runsPerHour` | Absent means 100. The project return validator in `projects/lib/validators.ts` lists it too |
+| `events`, `notifications` | `automation` subject and the `automation.paused` type | [The run limit](#the-run-limit)'s notification |
 
 ## Conditions
 
@@ -168,24 +172,59 @@ All conditions that are set must pass. A field left empty means any.
 
 | Trigger | Conditions |
 |---|---|
-| Pull request opened, merged, closed | repository, target branch, labels, author, title contains, description contains |
-| Issue opened, closed | repository, labels, author, title contains, description contains |
-| Label added to an issue | repository, which label, title contains, description contains |
-| Task created | List, task type, label, title contains, description contains |
-| Task status changed | new status, old status, List, task type, label, title contains, description contains |
+| Pull request opened, merged, closed | repository, target branch, labels, author, title, description contains |
+| Issue opened, closed | repository, labels, author, title, description contains |
+| Label added to an issue | repository, which label, title, description contains |
+| Task created | List, task type, label, title, description contains |
+| Task status changed | new status, old status, List, task type, label, title, description contains |
 
 - Repository, target branch, author, List, task type, and the statuses take
-  one or more values, and one of them must match.
+  one or more values, and one of them must match. The target branch can
+  instead take one text: **Starts with** (`release/`) or **Contains**.
+- The title takes one text and **Contains**, **Starts with**, or **Ends
+  with**. The description takes **Contains** only: the start or end of a
+  pull request's body rarely means anything.
 - Labels take one or more labels and a choice: **Any of** passes when the
   pull request or issue has at least one of them, **All of** when it has
   every one.
-- "Contains" ignores case and matches plain text. No patterns.
+- The text operators ignore case and match plain text. No patterns. The picked
+  values ignore case too, so `Main` matches a pull request into `main`.
+- A repository is stored by its `integrationRepositories` id. Branches,
+  labels, and authors are stored by name.
+- A condition holds 1 to 20 values of at most 100 characters, and a text
+  operator exactly one. A Trigger takes one condition per field.
+- A whole stored rule is at most 32 KiB, measured with Convex's
+  `getDocumentSize`. Save measures the rule without what runs add (the run
+  count, the last run, the hour, the pause reason) and keeps 512 bytes free
+  for them, so a later rename never fails on a run's fields. The character
+  caps leave room for multibyte text and slash command refs to pass it, so
+  the byte budget is what keeps 200 rules at 6.25 MiB. Archiving reads them
+  twice (the list, then each patch), 12.5 MiB, under one transaction's
+  16 MiB. Save refuses a larger rule: "This automation is too large to
+  save". A test archives 200 rules at the budget with Convex's transaction
+  limits on. Save trims the values, drops
+  repeats ignoring case, and refuses a field the Trigger does not have or an
+  operator the field does not take.
 - A task's description is matched against its Markdown projection.
 - Convoy stores issue titles but not issue descriptions. An Automation with
   a "description contains" condition on an issue reads the issue from GitHub
   before its conditions are checked. Without that condition there is no
   read.
 - An event that fails a condition is dropped silently and leaves no run.
+- The Repository picker lists `automations.core.repositories`, the
+  Connected repositories as `owner/name`. A stored id with no Connected
+  repository reads "Disconnected repository". After a failed read it reads
+  "Unknown repository", and the rule's words leave the repository out. The CLI resolves `owner/name`
+  with the same query, and the list and the page name the repository in the
+  rule's words with it.
+- The other pickers offer values from `automations.core.conditionOptions`:
+  the target branches, labels, and authors of the 20 newest stored pull
+  requests of the first 5 repositories. Each stored row carries its whole
+  description, so the scan stays small. They also take a typed name, since a
+  value may not be on any stored pull request yet.
+- The form and the list read both once when they open, not as
+  subscriptions, because every sync rewrites the rows they come from. A
+  failed read shows a toast, and typed values still work.
 - Priority and assignee conditions come when someone asks.
 
 ## How an event reaches an Automation
@@ -376,7 +415,23 @@ of those five more. The run limit stops a burst, however it started.
 - Nothing resumes it but a person. The events that arrived while it was
   paused are gone.
 - The count is a fixed hourly window stored on the Automation: when the
-  window started and how many runs it has had. Skipped runs do not count.
+  window started and how many runs it has had. Skipped runs do not count. A
+  run more than an hour after the window started opens a new one.
+- The limit acts on the event after the last allowed run: with Runs per hour
+  2, the third pull request within the hour is the one that pauses it. That
+  event is recorded as a skipped run with the reason `run_limit`, so the
+  history says why, and the bus carries `automation.paused` to the
+  notifications fan-out ([notifications](notifications.md#automation-paused)).
+  The event carries the runs the hour had and the Acting user at that moment,
+  so the notification goes to who it ran as and counts what the row shows.
+  An Automation that never gets a third event is never paused.
+- Resume starts a new hour, so the next event runs. Pausing an Automation
+  the limit paused keeps its reason and its warning. Resuming an active
+  Automation, or pausing a paused one, changes nothing, so a repeated Resume
+  keeps the hour's count.
+- The run reads the project for its Runs per hour: one read by id.
+- Runs per hour is a whole number from 1 to 10,000. `PROJECT_UPDATE` sets
+  it, through `automations.core.setRunLimit`.
 
 ## Who an Automation runs as
 
@@ -389,12 +444,16 @@ Run as is stored as a choice from the first slice: **Me** or **Project**.
 - **Project** is the project's service account from team environments
   (OS-2648). It is offered once OS-2921 ships. Until then the server accepts
   Me only.
-- Pause, resume, rename, and delete keep the Acting user.
+- Pause, resume, rename, and delete keep the Acting user. Resume clears the
+  run limit's reason and its hour.
 - When the Acting user loses `CLI_THREAD` in the project or leaves it,
   nothing is deleted. Every event is skipped as `unavailable` and the
   Automation shows "Alice can no longer start threads in this project".
   Another member fixes it by opening the Automation, picking their own CLI
-  profile and path, and saving.
+  profile and path, and saving. That save clears the row's warning, which
+  reads the last run. Only a save that changes the Acting user, the CLI
+  profile, the path, or the Project agent clears it; a prompt or condition
+  edit cannot fix what was gone, so the warning stays.
 - An offline CLI profile does not skip the event. The thread queues as
   `pending` and runs when the profile connects, as a manual send does.
 - A task an Automation creates is credited to whoever it runs as. Its
@@ -621,7 +680,7 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
 |---|---|---|
 | `round_limit` | The Automation already ran 3 times in a row on its own work, or 20 other Automations ran on the way to this event | "Skipped, round limit reached" |
 | `unavailable` | The Acting user, CLI profile, Project agent, or List is gone, or the profile has no [checkout](#which-checkout) of the event's repository | A warning that names what is gone |
-| `run_limit` | The Automation reached the project's Runs per hour | "Paused after 100 runs in an hour" |
+| `run_limit` | The Automation reached the project's Runs per hour | "Skipped, Runs per hour reached; the automation paused". The row and the page say "Paused after 100 runs in an hour" |
 | `failed` | Starting the thread was refused, for example a deleted slash command in the prompt or a head branch a new worktree cannot start from. `error` keeps the message | "Failed:" and the message |
 
 A `failed` run comes from a `ConvexError` thrown by the thread's create path,
@@ -666,9 +725,11 @@ convoy automations limit [<runsPerHour>]
   `checks-failed`. Each arrives in its Trigger's slice.
 - `--do` takes `thread`, `task`, or `guide`. A pair that does not fit is
   refused with the server's message.
-- `--where` is one condition and repeats. `field=value` passes when the
+- `--where` is one condition and repeats. On `update` the `--where` flags
+  replace the stored conditions, and `--no-where` drops them all. `field=value` passes when the
   field is the value, `field=a,b` when it is one of them, `labels=a+b` when
-  it has all of them, and `field~text` when it contains the text. `--where "target-branch=main" --where
+  it has all of them, and `field~text`, `field^=text`, `field$=text` when it
+  contains, starts with, or ends with the text. `--where "target-branch^=release/" --where
   "title~login"`.
 - `--outside-authors` is for the issue Triggers. It turns on "Also run for
   issues from people outside the repository".
@@ -686,6 +747,18 @@ convoy automations limit [<runsPerHour>]
   `--no-agent` drops the Project agent, and `--no-foreground` turns the
   Background thread toggle back on.
 - `limit` prints the project's Runs per hour, or sets it.
+- `runs` prints the newest 20 runs, or `--limit` up to 100: what each was
+  about, the outcome, and the thread for your own runs. A skipped run names
+  the member it ran as, who may no longer be the Acting user.
+- `+` means "all of" on `labels` only. Mixing `,` and `+` in one value is
+  refused. A backslash keeps a literal `,`, `+`, or backslash
+  (`labels=c\+\+`); before any other character it is part of the name. `get`
+  and `list` print conditions the same way, with repositories as
+  `owner/name`, so a printed condition can be pasted back. The names come
+  from the read `--where` already made, no read is made for `--output json`,
+  and a failed read prints the ids instead of failing the command.
+- `--no-where` is on `update` only.
+- A repository in `--where` is `owner/name`; the CLI sends its id.
 
 No MCP tool. Agents in Convoy threads have a shell, and an Automation is set
 up by a person a few times per project.
@@ -703,7 +776,10 @@ The list:
   the rule in words and the last result: "When a pull request opens in
   contoso/convoy into main, start a thread · ran 2 hours ago".
 - A problem shows as a warning icon after the name and takes the last
-  result's place. The icon's tooltip says what it is: "Round limit reached",
+  result's place. A `failed` last run is one too: "The last run could not
+  start a thread. See its runs". The row reads the Automation's own `lastRun` and
+  `pauseReason`, so the list needs no reads per row. The row keeps "as
+  Alice" after the rule. The icon's tooltip says what it is: "Round limit reached",
   "Paused after 100 runs in an hour", or what is gone (the Acting user, CLI
   profile, agent, or List).
 - Each row has a pause switch and a menu with Edit and Delete. The row
@@ -711,7 +787,10 @@ The list:
 - "New automation" sits above the list, and in the empty state when there
   are none.
 - A settings button at the right of that row opens a dialog, "Automation
-  settings", with Runs per hour.
+  settings", with Runs per hour. It shows with no Automations too, so the
+  number can be set before the first one. The section subscribes to
+  `automations.core.runLimit`, the call the CLI uses, rather than reading the
+  project doc.
 - A pull request or issue Trigger with no Connected repository shows an
   empty state that links to Integrations.
 - Members without `CLI_THREAD` see the list read-only.
@@ -719,7 +798,9 @@ The list:
 
 An Automation's page, for New and Edit, is a settings edit page with a back
 link to the list. Its description is the rule in words, which follows the
-form as the user changes it.
+form as the user changes it. It names the repository and the target branch
+("into main or release", "into a branch starting with release/") and counts
+the other conditions ("and 2 more conditions pass").
 
 - **Details:** the name.
 - **When:** the Trigger and its conditions. The Trigger and the Action are
@@ -733,8 +814,10 @@ form as the user changes it.
   A value is picked, not typed: a searchable dropdown that shows each option
   as the rest of the app does (a label with its color, a status with its
   badge, a List with its icon), with several picks where the field allows
-  them. Labels have an Any of or All of select as their operator. Only
-  "contains" takes typed text. An issue Trigger has the outside authors
+  them. A field with more than one operator has a select for it: Any of or
+  All of on Labels, Is, Starts with, or Contains on the target branch, and
+  Contains, Starts with, or Ends with on the title. The text operators take
+  typed text, and switching to one keeps the first pick as the text. An issue Trigger has the outside authors
   switch under its conditions, with its warning
   ([Rules every event passes](#rules-every-event-passes)).
 - **Do:** the Action, from the ones that fit the Trigger, and its settings:
@@ -752,9 +835,10 @@ form as the user changes it.
 - **Runs:** the recent runs, newest first, a page at a time with "Load
   more". Each has what the event was about, the outcome, and a link to its
   thread or task. A skipped run says why. A member sees a thread link only for their own threads, since threads
-  are private to their owner.
+  are private to their owner. The list subscribes to
+  `automations.core.runs`, which pages the Automation's runs newest first.
 - An Automation paused by the run limit shows a warning with Resume at the
-  top of the page.
+  top of the page. An `unavailable` last run shows its warning there too.
 - Delete is at the bottom left, Cancel and Save at the bottom right.
 
 ## Module boundary

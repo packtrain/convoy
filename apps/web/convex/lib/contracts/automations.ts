@@ -11,11 +11,31 @@ export type AutomationAbout = "pull_request" | "issue" | "task" | "commit";
 export const AUTOMATION_TRIGGER_KINDS = ["pull_request.opened"] as const;
 export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGER_KINDS)[number];
 
-/** `prompt` is a new Automation's default, which the user edits freely (docs/specs/automations.md#default-prompts). */
-export const TRIGGER_CATALOG: Record<AutomationTriggerKind, { label: string; about: AutomationAbout; prompt: string }> = {
+export const AUTOMATION_CONDITION_OPERATORS = ["any_of", "all_of", "contains", "starts_with", "ends_with"] as const;
+export type AutomationConditionOperator = (typeof AUTOMATION_CONDITION_OPERATORS)[number];
+/** The operators that take one typed text instead of picks. */
+export const TEXT_OPERATORS: Record<AutomationConditionOperator, boolean> = { any_of: false, all_of: false, contains: true, starts_with: true, ends_with: true };
+
+/** The fields a condition can test, with the operators each takes (docs/specs/automations.md#conditions). */
+export const CONDITION_FIELDS = {
+  repository: { label: "Repository", operators: ["any_of"] },
+  target_branch: { label: "Target branch", operators: ["any_of", "starts_with", "contains"] },
+  labels: { label: "Labels", operators: ["any_of", "all_of"] },
+  author: { label: "Author", operators: ["any_of"] },
+  title: { label: "Title", operators: ["contains", "starts_with", "ends_with"] },
+  description: { label: "Description", operators: ["contains"] },
+} as const satisfies Record<string, { label: string; operators: readonly AutomationConditionOperator[] }>;
+export type AutomationConditionField = keyof typeof CONDITION_FIELDS;
+
+/**
+ * `prompt` is a new Automation's default, which the user edits freely (docs/specs/automations.md#default-prompts).
+ * `fields` are the ones its conditions can test.
+ */
+export const TRIGGER_CATALOG: Record<AutomationTriggerKind, { label: string; about: AutomationAbout; prompt: string; fields: readonly AutomationConditionField[] }> = {
   "pull_request.opened": {
     label: "Pull request opened",
     about: "pull_request",
+    fields: ["repository", "target_branch", "labels", "author", "title", "description"],
     prompt: [
       "A pull request was opened in this repository. The details are below this prompt.",
       "",
@@ -42,13 +62,17 @@ export function actionFits(action: AutomationActionKind, trigger: AutomationTrig
 
 export const automationConditionValidator = v.object({
   field: v.string(),
-  operator: v.union(v.literal("any_of"), v.literal("all_of"), v.literal("contains")),
+  operator: v.union(...AUTOMATION_CONDITION_OPERATORS.map((operator) => v.literal(operator))),
   values: v.array(v.string()),
 });
+export type AutomationCondition = Infer<typeof automationConditionValidator>;
+
+/** An event's value for each field: a list for the picked fields, the text for title and description. */
+export type AutomationFieldValues = Partial<Record<AutomationConditionField, readonly string[] | string>>;
 
 export const automationTriggerValidator = v.object({
   kind: v.union(...AUTOMATION_TRIGGER_KINDS.map((kind) => v.literal(kind))),
-  // All must pass. v1 stores none.
+  // All must pass.
   conditions: v.array(automationConditionValidator),
   // Issue Triggers only (slice 5).
   outsideAuthors: v.optional(v.boolean()),
@@ -80,3 +104,19 @@ export type AutomationMissing = (typeof AUTOMATION_MISSING)[number];
 export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"));
 export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"));
 export const automationMissingValidator = v.union(...AUTOMATION_MISSING.map((missing) => v.literal(missing)));
+
+/** The last run, on the Automation's row for the settings list. */
+export const automationLastRunValidator = v.object({
+  at: v.number(),
+  outcome: automationRunOutcomeValidator,
+  reason: v.optional(automationSkipReasonValidator),
+  missing: v.optional(automationMissingValidator),
+});
+export type AutomationLastRun = Infer<typeof automationLastRunValidator>;
+
+/** The run limit's fixed hourly window: when it started and how many runs it has had (docs/specs/automations.md#the-run-limit). */
+export const automationRunWindowValidator = v.object({ startedAt: v.number(), count: v.number() });
+
+/** Runs per hour when the project sets none. */
+export const DEFAULT_RUNS_PER_HOUR = 100;
+export const MAX_RUNS_PER_HOUR = 10_000;

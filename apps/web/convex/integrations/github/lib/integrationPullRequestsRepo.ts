@@ -24,6 +24,15 @@ export async function getPullRequestByNumber(
     .unique();
 }
 
+/** The repository's newest pull requests by number, any state. */
+export async function listNewestPullRequests(ctx: Ctx, repositoryId: Id<"integrationRepositories">, limit: number): Promise<Doc<"integrationPullRequests">[]> {
+  return ctx.db
+    .query("integrationPullRequests")
+    .withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId))
+    .order("desc")
+    .take(limit);
+}
+
 /** A PR named `owner/name#number`, stored in one of `links`' repositories; null outside them. */
 export async function findLinkedPullRequest(
   ctx: Ctx,

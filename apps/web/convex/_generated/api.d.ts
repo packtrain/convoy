@@ -40,6 +40,7 @@ import type * as artifacts_lib_validators from "../artifacts/lib/validators.js";
 import type * as auth from "../auth.js";
 import type * as automations_core from "../automations/core.js";
 import type * as automations_errors from "../automations/errors.js";
+import type * as automations_fanout from "../automations/fanout.js";
 import type * as automations_lib_automationRunsRepo from "../automations/lib/automationRunsRepo.js";
 import type * as automations_lib_automationsRepo from "../automations/lib/automationsRepo.js";
 import type * as automations_lib_constants from "../automations/lib/constants.js";
@@ -485,6 +486,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   "automations/core": typeof automations_core;
   "automations/errors": typeof automations_errors;
+  "automations/fanout": typeof automations_fanout;
   "automations/lib/automationRunsRepo": typeof automations_lib_automationRunsRepo;
   "automations/lib/automationsRepo": typeof automations_lib_automationsRepo;
   "automations/lib/constants": typeof automations_lib_constants;

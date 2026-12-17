@@ -5,6 +5,8 @@ import { getAutomationCommand } from "./get.js";
 import { listAutomationsCommand } from "./list.js";
 import { pauseAutomationCommand, resumeAutomationCommand } from "./pause.js";
 import { updateAutomationCommand } from "./update.js";
+import { runsAutomationCommand } from "./runs.js";
+import { limitAutomationsCommand } from "./limit.js";
 
 export const automationsCommand = new Command("automations")
   .description("Rules that start a thread when something happens in the project")
@@ -14,4 +16,6 @@ export const automationsCommand = new Command("automations")
   .addCommand(updateAutomationCommand)
   .addCommand(pauseAutomationCommand)
   .addCommand(resumeAutomationCommand)
-  .addCommand(deleteAutomationCommand);
+  .addCommand(deleteAutomationCommand)
+  .addCommand(runsAutomationCommand)
+  .addCommand(limitAutomationsCommand);

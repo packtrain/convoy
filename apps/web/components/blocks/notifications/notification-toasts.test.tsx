@@ -142,6 +142,21 @@ function deliver(row: Record<string, unknown>) {
   rerender(<NotificationToasts />);
 }
 
+// Closest: the sound tests deliver a thread row; an automation row has its own text, link, and no sound.
+describe("NotificationToasts automation rows", () => {
+  test("an Automation the run limit paused toasts its name and count, opens its page, and plays no sound", () => {
+    deliver(
+      feedRow({ type: "automation.paused", subject: { kind: "automation", id: "auto_1" }, snapshot: { actorName: "Review PRs", automationRuns: 2 } })
+    );
+    const [title, options] = toastMock.mock.calls[0] as [ReactNode, { description: ReactNode; action: { onClick: () => void } }];
+    expect(render(<>{title}</>).container.textContent).toBe("Review PRs was paused after 2 runs in an hour");
+    expect(render(<>{options.description}</>).container.textContent).toContain("Open it to resume.");
+    options.action.onClick();
+    expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/web/settings/automations/auto_1" }));
+    expect(playSoundMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("NotificationToasts sound (OS-1754)", () => {
   test("plays once for an agent-run row it toasts, passing the type and row id", () => {
     deliver(feedRow({}));

@@ -3,5 +3,12 @@ export const MAX_AUTOMATIONS_PER_PROJECT = 200;
 export const MAX_AUTOMATION_NAME_LENGTH = 100;
 /** Runs kept per Automation; the oldest goes past this. */
 export const MAX_AUTOMATION_RUNS = 100;
-/** Keeps 200 full rows inside one transaction's read limit, since list and Trigger matching read the composer. */
+/** The prompt's characters; the row's bytes are bounded by MAX_AUTOMATION_BYTES. */
 export const MAX_AUTOMATION_PROMPT_LENGTH = 8_000;
+/** A stored row's bytes: 200 rows are 6.25 MiB, read twice by archive (list, then patch) inside one transaction's 16 MiB. */
+export const MAX_AUTOMATION_BYTES = 32 * 1024;
+/** Room a save leaves for what runs add later: the run count, the last run, the hour, and the pause reason. */
+export const AUTOMATION_RUNTIME_RESERVE = 512;
+/** Picks per condition, and the length of each value. The row's bytes are bounded by MAX_AUTOMATION_BYTES. */
+export const MAX_CONDITION_VALUES = 20;
+export const MAX_CONDITION_VALUE_LENGTH = 100;

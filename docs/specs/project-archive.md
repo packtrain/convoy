@@ -31,6 +31,9 @@ OS-2528. Archiving hides a project from navigation. It does not freeze it.
   confirmation says so, and the Unarchive confirmation repeats it when the
   project has a paused one. See
   [recurring-tasks.md](recurring-tasks.md#archived-project).
+- Automations pause on archive and stay paused on unarchive, as Recurring
+  tasks do: an archived project is hidden, not frozen. The Archive
+  confirmation says so. See [automations.md](automations.md#stopping).
 
 ## Who can archive
 
