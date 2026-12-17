@@ -337,7 +337,7 @@ function ArtifactVisibilityMenu({
     <DropdownMenu>
       <TooltipExt content="Who can see this">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="h-7 cursor-pointer gap-1 px-2 text-xs text-muted-foreground" aria-label={`Visibility: ${label}`}>
+          <Button variant="ghost" size="sm" className="h-7 cursor-pointer gap-1 px-2 text-xs" aria-label={`Visibility: ${label}`}>
             <Icon className="size-3.5" />
             {label}
             <ChevronDown className="size-3" />
