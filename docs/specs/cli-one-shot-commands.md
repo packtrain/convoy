@@ -46,6 +46,7 @@ Commands covered:
 - `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] ...`
 - `convoy artifacts update <artifactId> [--private | --team] ...`
 - `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project)`
+- `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
 - `convoy artifacts delete <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks artifacts ...` is an alias that hands its arguments to
@@ -648,6 +649,16 @@ does not repeat". `--limit` takes a whole number from 1.
 - JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
   move to the project. Text output says `Location: project` and claims no
   visibility: a project artifact sent there stays as it is.
+
+### `artifacts pin` / `artifacts unpin`
+
+- Call `artifacts.artifacts.pinArtifact` / `unpinArtifact`.
+- Pin a project's Team artifact to the project sidebar, for everyone in the
+  project ([project-artifacts.md](project-artifacts.md#pins)). Both need
+  edit access and are idempotent. `pin` fails with the server's message on a
+  task artifact, a private one, or a 21st pin; `unpin` on an artifact that
+  isn't pinned changes nothing.
+- JSON output returns `{ artifactId, pinned }`.
 
 ### `artifacts delete`
 

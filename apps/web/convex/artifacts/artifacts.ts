@@ -3,8 +3,10 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
-import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
+import { getAuthenticatedAccess, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
+import { filterProjectsByAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
+import { getOrgMembership } from "../lib/accessRepo";
+import { listUnarchivedProjectsByOrganization } from "../projects/lib/projectsRepo";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { exactReplace } from "../lib/shared/strings";
 import { editSyncedDocMarkdown } from "../lib/collaboration/sync";
@@ -44,14 +46,17 @@ import {
   artifactOwnerFilterValidator,
   artifactVisibilityValidator,
   canHaveLiveDoc,
+  pinnedArtifactsEntryValidator,
   taskArtifactSummaryValidator,
   taskArtifactValidator,
   toTaskArtifact,
+  toPinnedArtifact,
   toTaskArtifactSummary,
 } from "./lib/validators";
 import { exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
 import { errors as taskErrors } from "../tasks/errors";
 import { getReadableArtifact, requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
+import { deleteArtifactPin, getArtifactPin, insertArtifactPin, listArtifactPinsByProject } from "./lib/artifactPinsRepo";
 import { errors } from "./errors";
 
 /**
@@ -309,12 +314,10 @@ export const updateTaskArtifact = mutation({
       ensure(artifact.taskId === undefined).isTrue(errors.ARTIFACT_PRIVATE_PROJECT_ONLY);
       ensure(artifact.createdBy === user._id).isTrue(errors.ARTIFACT_VISIBILITY_OWNER_ONLY);
     }
-    // A visibility-only call isn't an edit (docs/specs/project-artifacts.md#visibility).
+    // A visibility switch isn't an edit (docs/specs/project-artifacts.md#visibility). Comments stay put either way.
+    if (visibility !== undefined) await setArtifactVisibility(ctx, artifact._id, visibility);
     const edits = [args.name, args.content, args.preview, args.runId];
-    if (args.visibility !== undefined && edits.every((value) => value === undefined)) {
-      if (visibility !== undefined) await setArtifactVisibility(ctx, artifact._id, visibility);
-      return null;
-    }
+    if (args.visibility !== undefined && edits.every((value) => value === undefined)) return null;
 
     const name = mapDefined(args.name, normalizeArtifactName);
     const fileName =
@@ -334,8 +337,6 @@ export const updateTaskArtifact = mutation({
       fileName,
       content: await resolveContentWrite(ctx, artifact, args.content),
       preview: mapDefined(args.preview, (raw) => normalizeArtifactPreview(raw, artifact.contentType)),
-      // Comments stay put either way: they follow the artifact's access.
-      visibility,
       runId: mapClearable(args.runId, normalizeArtifactRunId),
     });
 
@@ -486,5 +487,60 @@ export const deleteTaskArtifact = mutation({
     });
 
     return null;
+  },
+});
+
+const MAX_PINNED_ARTIFACTS = 20;
+
+/** Pins a project's Team artifact to its sidebar for everyone; idempotent (docs/specs/project-artifacts.md#pins). */
+export const pinArtifact = mutation({
+  args: { artifactId: v.id("artifacts"), apiKey: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { user, artifact } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
+    ensure(artifact.taskId === undefined).isTrue(errors.ARTIFACT_PIN_PROJECT_ONLY);
+    ensure(artifact.visibility === "private").isFalse(errors.ARTIFACT_PIN_PRIVATE);
+    if (await getArtifactPin(ctx, artifact._id)) return null;
+    const pins = await listArtifactPinsByProject(ctx, artifact.projectId, MAX_PINNED_ARTIFACTS);
+    ensure(pins.length < MAX_PINNED_ARTIFACTS).isTrue(errors.artifactPinLimit(MAX_PINNED_ARTIFACTS));
+    await insertArtifactPin(ctx, artifact, user._id);
+    return null;
+  },
+});
+
+/** Unpins for everyone; a no-op when the artifact isn't pinned. */
+export const unpinArtifact = mutation({
+  args: { artifactId: v.id("artifacts"), apiKey: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { artifact } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
+    await deleteArtifactPin(ctx, artifact._id);
+    return null;
+  },
+});
+
+/** Pinned artifacts of every project the caller can read in the organization, for the sidebar's one subscription. */
+export const listPinnedArtifactsForOrganization = query({
+  args: { organizationId: v.id("organizations") },
+  returns: v.array(pinnedArtifactsEntryValidator),
+  handler: async (ctx, args) => {
+    const user = await getOptionalAuthenticatedUser(ctx);
+    const membership = user ? await getOrgMembership(ctx, user._id, args.organizationId) : null;
+    if (!user || !membership) return [];
+    const projects = await filterProjectsByAccess(
+      ctx,
+      user._id,
+      membership,
+      await listUnarchivedProjectsByOrganization(ctx, args.organizationId),
+      ProjectPermission.TASK_VIEW
+    );
+    // Pins exist only on Team artifacts: going private, into a task, or away deletes the pin.
+    // Every readable project gets an entry, so a missing one tells the UI the project is archived.
+    return Promise.all(
+      projects.map(async (project) => ({
+        projectId: project._id,
+        artifacts: (await listArtifactPinsByProject(ctx, project._id, MAX_PINNED_ARTIFACTS)).map(toPinnedArtifact),
+      }))
+    );
   },
 });

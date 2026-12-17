@@ -814,6 +814,19 @@ export default defineSchema({
     .index("by_project_and_createdBy_and_visibility_and_nameSortKey", ["projectId", "createdBy", "visibility", "nameSortKey"])
     .searchIndex("search_name", { searchField: "name", filterFields: ["projectId", "visibility", "createdBy", "contentType"] }),
 
+  // A team-wide sidebar pin of a project Team artifact (docs/specs/project-artifacts.md#pins).
+  // Its own table, with the name copied, so edits to a pinned artifact don't rerun the sidebar.
+  artifactPins: defineTable({
+    projectId: v.id("projects"),
+    artifactId: v.id("artifacts"),
+    name: v.string(),
+    contentType: v.union(v.literal("markdown"), v.literal("html")),
+    pinnedAt: v.number(),
+    pinnedBy: v.id("users"),
+  })
+    .index("by_project_and_pinnedAt", ["projectId", "pinnedAt"])
+    .index("by_artifact", ["artifactId"]),
+
   // One row per artifact, so list reads don't load bodies.
   artifactContents: defineTable({
     artifactId: v.id("artifacts"),

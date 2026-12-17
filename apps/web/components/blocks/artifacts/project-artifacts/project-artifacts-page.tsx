@@ -5,7 +5,8 @@ import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDownWideNarrow, ChevronDown, FileCode, FileLock, FileText, LayoutGrid, List, Lock, Plus } from "lucide-react";
+import { ArrowDownWideNarrow, ChevronDown, Copy, FileCode, FileLock, FileText, LayoutGrid, List, Lock, MoreHorizontal, Pin, PinOff, Plus } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
@@ -29,6 +30,7 @@ import { useLastResolvedValue } from "@/hooks/react/use-last-resolved-value";
 import { useAppConvexAuth } from "@/lib/auth/hooks";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { artifactNameFromFile, getArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
+import { useProjectArtifactPins, type ArtifactPin } from "@/lib/artifacts/hooks/use-artifact-pin";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
 import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -139,6 +141,7 @@ export function ProjectArtifactsPage() {
   // Members move artifacts between the page and a task's Resources (docs/specs/project-artifacts.md#moving).
   const canMove = projectId !== undefined && readOnlyReason === null;
   const moveDrop = useArtifactMoveDrop({ projectId: canMove ? projectId : undefined, to: "project" });
+  const pinFor = useProjectArtifactPins(projectId, { canEdit: canMove });
   const dragProps = (artifact: ArtifactSummary) =>
     canMove
       ? {
@@ -250,6 +253,7 @@ export function ProjectArtifactsPage() {
                 <ArtifactCard
                   key={artifact._id}
                   artifact={artifact}
+                  pin={pinFor?.(artifact) ?? null}
                   href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
                   dragProps={dragProps(artifact)}
                 />
@@ -261,6 +265,7 @@ export function ProjectArtifactsPage() {
                 <ArtifactRow
                   key={artifact._id}
                   artifact={artifact}
+                  pin={pinFor?.(artifact) ?? null}
                   href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
                   dragProps={dragProps(artifact)}
                 />
@@ -333,44 +338,105 @@ function updatedLabel(updatedAt: number) {
 
 type ItemProps = {
   artifact: ArtifactSummary;
+  /** Null for viewers, task artifacts and private ones (docs/specs/project-artifacts.md#pins). */
+  pin: ArtifactPin | null;
   href: ReturnType<typeof appRoute.projectArtifact>;
   dragProps: { draggable?: boolean; onDragStart?: (event: DragEvent<HTMLElement>) => void };
 };
 
-/** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
-function ArtifactCard({ artifact, href, dragProps }: ItemProps) {
+// Only where the input can hover: a touch tablet at `md` width would tap invisible buttons.
+const HOVER_ONLY = "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
+
+async function copyArtifactId(artifactId: string) {
+  try {
+    await navigator.clipboard.writeText(artifactId);
+    toast.success("Artifact ID copied to clipboard");
+  } catch {
+    toast.error("Could not copy the artifact ID");
+  }
+}
+
+/** Pin and `...`, shown on hover; a pinned artifact keeps its pin in view (docs/specs/project-artifacts.md#artifacts-page). */
+function ArtifactActions({ artifact, pin, className }: { artifact: ArtifactSummary; pin: ArtifactPin | null; className?: string }) {
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const PinIcon = pin?.isPinned ? PinOff : Pin;
   return (
-    <AppLink
-      href={href}
-      {...dragProps}
-      aria-label={artifact.visibility === "private" ? `${artifact.name}, private` : artifact.name}
-      className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <span className="flex items-center gap-1.5">
-        <ArtifactIcon contentType={artifact.contentType} />
-        <PrivateLock artifact={artifact} />
-      </span>
-      <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium">
-        {artifact.name}
-      </span>
-      <span className="mt-0.5 text-xs text-muted-foreground">{updatedLabel(artifact.updatedAt)}</span>
-      {artifact.preview ? (
-        <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground/70 mask-b-from-20%">{artifact.preview}</p>
+    <div className={cn("flex items-center gap-0.5", className)}>
+      {pin ? (
+        <TooltipExt content={pin.label}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`${pin.label}: ${artifact.name}`}
+            onClick={pin.toggle}
+            className={cn("size-7 text-muted-foreground", !pin.isPinned && !isMenuOpen && HOVER_ONLY)}
+          >
+            <Pin className={cn(pin.isPinned && "fill-current")} />
+          </Button>
+        </TooltipExt>
       ) : null}
-    </AppLink>
+      <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${artifact.name}`} className={cn("size-7 text-muted-foreground", !isMenuOpen && HOVER_ONLY)}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          {pin ? (
+            <DropdownMenuItem onSelect={pin.toggle}>
+              <PinIcon /> {pin.label}
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onSelect={() => void copyArtifactId(artifact._id)}>
+            <Copy /> Copy ID
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 
-function ArtifactRow({ artifact, href, dragProps }: ItemProps) {
+/** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
+function ArtifactCard({ artifact, pin, href, dragProps }: ItemProps) {
   return (
-    <AppLink href={href} {...dragProps} className="flex items-center gap-3 px-4 py-3 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
-      <ArtifactIcon contentType={artifact.contentType} />
-      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
-        <PrivateLock artifact={artifact} />
-      </span>
-      <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{formatCompactRelativeTime(artifact.updatedAt)}</span>
-    </AppLink>
+    <div className="group relative">
+      <AppLink
+        href={href}
+        {...dragProps}
+        aria-label={artifact.visibility === "private" ? `${artifact.name}, private` : artifact.name}
+        className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex items-center gap-1.5">
+          <ArtifactIcon contentType={artifact.contentType} />
+          <PrivateLock artifact={artifact} />
+        </span>
+        <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium">
+          {artifact.name}
+        </span>
+        <span className="mt-0.5 text-xs text-muted-foreground">{updatedLabel(artifact.updatedAt)}</span>
+        {artifact.preview ? (
+          <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground/70 mask-b-from-20%">{artifact.preview}</p>
+        ) : null}
+      </AppLink>
+      <ArtifactActions artifact={artifact} pin={pin} className="absolute top-2 right-2" />
+    </div>
+  );
+}
+
+function ArtifactRow({ artifact, pin, href, dragProps }: ItemProps) {
+  return (
+    <div className="group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
+      {/* The right padding keeps the name and time clear of the actions. */}
+      <AppLink href={href} {...dragProps} className="flex items-center gap-3 py-3 pr-20 pl-4">
+        <ArtifactIcon contentType={artifact.contentType} />
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
+          <PrivateLock artifact={artifact} />
+        </span>
+        <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{formatCompactRelativeTime(artifact.updatedAt)}</span>
+      </AppLink>
+      <ArtifactActions artifact={artifact} pin={pin} className="absolute top-1/2 right-2 -translate-y-1/2" />
+    </div>
   );
 }
 

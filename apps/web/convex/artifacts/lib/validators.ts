@@ -81,3 +81,13 @@ export function toTaskArtifact(artifact: Doc<"artifacts">, content: string) {
 }
 
 export type TaskArtifactSummary = Infer<typeof taskArtifactSummaryValidator>;
+
+/** A project's pinned artifacts, for the sidebar (docs/specs/project-artifacts.md#pins). */
+export const pinnedArtifactsEntryValidator = v.object({
+  projectId: v.id("projects"),
+  artifacts: v.array(v.object({ _id: v.id("artifacts"), name: v.string(), contentType: artifactContentTypeValidator })),
+});
+
+export function toPinnedArtifact({ artifactId, name, contentType }: Doc<"artifactPins">) {
+  return { _id: artifactId, name, contentType };
+}

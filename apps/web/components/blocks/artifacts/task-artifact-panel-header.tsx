@@ -12,6 +12,7 @@ import {
   Maximize2,
   MessageSquareText,
   Minimize2,
+  Pin,
   UnfoldHorizontal,
   Users,
   X,
@@ -36,6 +37,7 @@ import {
   useArtifactNameAutosave,
   type UseArtifactNameAutosaveArgs,
 } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
+import { useProjectArtifactPins, type PinnableArtifact } from "@/lib/artifacts/hooks/use-artifact-pin";
 import { cn } from "@/lib/utils";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 
@@ -63,7 +65,7 @@ export function TaskArtifactPanelHeader({
   taskBreadcrumb,
   taskRefId,
 }: Omit<UseArtifactNameAutosaveArgs, "artifact"> & {
-  artifact: UseArtifactNameAutosaveArgs["artifact"] & { taskId?: Id<"tasks">; visibility?: ArtifactVisibility; createdBy: Id<"users"> };
+  artifact: UseArtifactNameAutosaveArgs["artifact"] & PinnableArtifact & { projectId: Id<"projects">; createdBy: Id<"users"> };
   isHtml: boolean;
   isSourceMode: boolean;
   onToggleSourceMode: () => void;
@@ -196,6 +198,7 @@ export function TaskArtifactPanelHeader({
         {!disabled && !artifact.taskId && artifact.visibility ? (
           <ArtifactVisibilityMenu artifactId={artifact._id} visibility={artifact.visibility} ownerId={artifact.createdBy} />
         ) : null}
+        <ArtifactPinButton artifact={artifact} canEdit={!disabled} />
         {/* PDF goes through the print dialog (docs/specs/task-artifacts.md#download-as-pdf). */}
         <DropdownMenu>
           <TooltipExt content="Download artifact">
@@ -293,5 +296,24 @@ function ArtifactVisibilityMenu({ artifactId, visibility, ownerId }: { artifactI
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Pins a project's Team artifact to the sidebar for the team (docs/specs/project-artifacts.md#pins). */
+function ArtifactPinButton({ artifact, canEdit }: { artifact: PinnableArtifact & { projectId: Id<"projects"> }; canEdit: boolean }) {
+  const pin = useProjectArtifactPins(artifact.projectId, { canEdit })?.(artifact) ?? null;
+  if (!pin) return null;
+  return (
+    <TooltipExt content={pin.label}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className={cn("cursor-pointer", pin.isPinned && "text-foreground")}
+        onClick={pin.toggle}
+        aria-label={pin.label}
+      >
+        <Pin className={cn(pin.isPinned && "fill-current")} />
+      </Button>
+    </TooltipExt>
   );
 }

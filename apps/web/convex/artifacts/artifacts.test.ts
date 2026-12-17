@@ -1539,4 +1539,108 @@ describe("artifacts", () => {
     });
   });
 
+  // docs/specs/project-artifacts.md#pins. No pin test existed; the Lists' pin tests are another domain.
+  describe("pins", () => {
+    async function setupPins() {
+      const ctx = createTestContext();
+      const setup = await ctx.setupProject();
+      const { org, project } = setup;
+      const member = await ctx.user();
+      await ctx.orgMember(org._id, member._id, "member");
+      await ctx.projectMember(project._id, member._id, "member");
+      const viewer = await ctx.user();
+      await ctx.orgMember(org._id, viewer._id, "member");
+      await ctx.projectMember(project._id, viewer._id, "viewer");
+      const outsider = await ctx.user();
+      await ctx.orgMember(org._id, outsider._id, "member");
+      const create = (name: string, visibility: "private" | "team" = "team") =>
+        setup.asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name, content: name, visibility });
+      return { ctx, ...setup, member, asMember: ctx.asUser(member), asViewer: ctx.asUser(viewer), asOutsider: ctx.asUser(outsider), create };
+    }
+    const pinnedNames = async (as: { query: TestConvex["query"] }, organizationId: Id<"organizations">) =>
+      (await as.query(api.artifacts.artifacts.listPinnedArtifactsForOrganization, { organizationId })).map((entry) => ({
+        projectId: entry.projectId,
+        names: entry.artifacts.map((artifact) => artifact.name),
+      }));
+
+    test("a pin is team-wide and in pin order, isn't an edit, follows a rename, and members pin while viewers only see", async () => {
+      vi.useFakeTimers();
+      try {
+        const { org, project, asUser, asMember, asViewer, asOutsider, t, create } = await setupPins();
+        const plan = await create("Plan");
+        const runbook = await create("Runbook");
+        const before = await t.run((run) => run.db.get("artifacts", plan));
+
+        vi.advanceTimersByTime(1000);
+        await asUser.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: runbook });
+        vi.advanceTimersByTime(1000);
+        await asMember.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: plan });
+        // Idempotent: a second pin keeps its place.
+        vi.advanceTimersByTime(1000);
+        await asMember.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: runbook });
+        // Viewers make no writes (docs/specs/read-only-viewer-ux.md).
+        await expect(asViewer.mutation(api.artifacts.artifacts.unpinArtifact, { artifactId: plan })).rejects.toThrow();
+        await expect(asViewer.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: plan })).rejects.toThrow();
+
+        const expected = [{ projectId: project._id, names: ["Runbook", "Plan"] }];
+        expect(await pinnedNames(asUser, org._id)).toEqual(expected);
+        expect(await pinnedNames(asViewer, org._id)).toEqual(expected);
+        expect(await pinnedNames(asOutsider, org._id)).toEqual([]);
+        expect(await pinnedNames(t, org._id)).toEqual([]);
+        expect(await t.run((run) => run.db.get("artifacts", plan))).toEqual(before);
+
+        await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: plan, name: "Launch plan" });
+        expect(await pinnedNames(asUser, org._id)).toEqual([{ projectId: project._id, names: ["Runbook", "Launch plan"] }]);
+
+        await asMember.mutation(api.artifacts.artifacts.unpinArtifact, { artifactId: runbook });
+        await asMember.mutation(api.artifacts.artifacts.unpinArtifact, { artifactId: runbook });
+        expect(await pinnedNames(asUser, org._id)).toEqual([{ projectId: project._id, names: ["Launch plan"] }]);
+        await expect(asOutsider.mutation(api.artifacts.artifacts.unpinArtifact, { artifactId: plan })).rejects.toThrow();
+
+        // An archived project leaves the sidebar, so it has no entry and the UI shows no pin controls; its pins come back with it.
+        await asUser.mutation(api.projects.core.setArchived, { id: project._id, isArchived: true });
+        expect(await pinnedNames(asUser, org._id)).toEqual([]);
+        await asUser.mutation(api.projects.core.setArchived, { id: project._id, isArchived: false });
+        expect(await pinnedNames(asUser, org._id)).toEqual([{ projectId: project._id, names: ["Launch plan"] }]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("task artifacts and private artifacts can't be pinned, and a project holds 20 pins", async () => {
+      const { ctx, project, user, asUser, asMember, create } = await setupPins();
+      const task = await ctx.task(project._id, user._id);
+      const onTask = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "On a task" });
+      await expect(asUser.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: onTask })).rejects.toThrow(errors.ARTIFACT_PIN_PROJECT_ONLY);
+      const secret = await create("Secret", "private");
+      await expect(asUser.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: secret })).rejects.toThrow(errors.ARTIFACT_PIN_PRIVATE);
+      await expect(asMember.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: secret })).rejects.toThrow(errors.ARTIFACT_NOT_FOUND);
+
+      for (let index = 0; index < 20; index += 1) {
+        await asUser.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: await create(`Doc ${index}`) });
+      }
+      await expect(asUser.mutation(api.artifacts.artifacts.pinArtifact, { artifactId: await create("One more") })).rejects.toThrow(
+        errors.artifactPinLimit(20)
+      );
+    });
+
+    test("Team to Private, a move into a task, and a delete remove the pin", async () => {
+      const { ctx, org, project, user, asUser, t, create } = await setupPins();
+      const plan = await create("Plan");
+      const runbook = await create("Runbook");
+      const notes = await create("Notes");
+      const task = await ctx.task(project._id, user._id);
+      for (const artifactId of [plan, runbook, notes]) await asUser.mutation(api.artifacts.artifacts.pinArtifact, { artifactId });
+
+      // With an edit in the same call, too.
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: plan, visibility: "private", name: "My plan" });
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId: runbook, taskId: task._id });
+      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId: notes });
+
+      // Every readable project has an entry, pinned or not: a missing one means archived.
+      expect(await pinnedNames(asUser, org._id)).toEqual([{ projectId: project._id, names: [] }]);
+      expect(await t.run((run) => run.db.query("artifactPins").collect())).toEqual([]);
+    });
+  });
+
 });

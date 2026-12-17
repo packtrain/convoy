@@ -5,6 +5,7 @@ import { createTaskArtifactCommand } from "./create.js";
 import { updateTaskArtifactCommand } from "./update.js";
 import { replaceTaskArtifactCommand } from "./replace.js";
 import { moveTaskArtifactCommand } from "./move.js";
+import { pinArtifactCommand, unpinArtifactCommand } from "./pin.js";
 import { deleteTaskArtifactCommand } from "./delete.js";
 import { artifactCommentsCommand } from "./comments/index.js";
 import { uploadArtifactImageCommand } from "./upload-image.js";
@@ -19,6 +20,8 @@ export const artifactsCommand = new Command("artifacts")
   .addCommand(updateTaskArtifactCommand)
   .addCommand(replaceTaskArtifactCommand)
   .addCommand(moveTaskArtifactCommand)
+  .addCommand(pinArtifactCommand)
+  .addCommand(unpinArtifactCommand)
   .addCommand(deleteTaskArtifactCommand)
   .addCommand(uploadArtifactImageCommand)
   .addCommand(artifactCommentsCommand);

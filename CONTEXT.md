@@ -207,6 +207,10 @@ _Avoid_: Shared artifact, global artifact
 A project artifact only its owner and the owner's agents can see. The other visibility is **Team**: every project member.
 _Avoid_: Draft, personal doc
 
+**Artifact pin**:
+A team-wide shortcut to a project's Team artifact in the project's sidebar. Everyone in the project sees the same pins.
+_Avoid_: Favorite, bookmark
+
 **Artifact preview**:
 An Artifact's plain-text summary of at most 500 characters, shown on cards and lists without loading its content. Markdown Artifacts derive it on save; the writer supplies it for HTML.
 _Avoid_: Excerpt, description

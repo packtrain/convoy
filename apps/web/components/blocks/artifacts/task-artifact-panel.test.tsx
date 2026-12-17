@@ -63,17 +63,28 @@ vi.mock("@/lib/artifacts/hooks/use-artifact-comments", () => ({
 vi.mock("@/lib/auth/hooks", () => ({ useAppUser: () => ({ user: null }) }));
 // The header's Private/Team menu reads the viewer and saves through updateTaskArtifact.
 const updateArtifactMock = vi.hoisted(() => vi.fn(async (_args: unknown) => null));
+// The header's pin reads the sidebar's pins and calls pin/unpin, named here so a test tells them apart.
+const pinMock = vi.hoisted(() => vi.fn<(name: string, args: unknown) => Promise<null>>(async () => null));
+const pinned = vi.hoisted(() => ({ ids: [] as string[] }));
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   const { api } = await import("@/convex/_generated/api");
   return {
-    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => {
+    useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args === "skip") return undefined;
+      if (getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.listPinnedArtifactsForOrganization)) {
+        return [{ projectId: "project_1", artifacts: pinned.ids.map((_id) => ({ _id, name: "Plan", contentType: "markdown" })) }];
+      }
       if (getFunctionName(fn) !== getFunctionName(api.users.core.current)) throw new Error(`Unmocked query ${getFunctionName(fn)}`);
       return { _id: "user_owner" };
     },
-    useMutation: () => updateArtifactMock,
+    useMutation: (fn: Parameters<typeof getFunctionName>[0]) =>
+      getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.updateTaskArtifact)
+        ? updateArtifactMock
+        : (args: unknown) => pinMock(getFunctionName(fn), args),
   };
 });
+vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
 vi.mock("@/lib/navigation/use-route-params", () => ({
   useRouteParams: () => ({ organizationSlug: "acme", projectAlias: "OS" }),
 }));
@@ -748,7 +759,8 @@ describe("TaskArtifactPanel", () => {
   });
 
   // docs/specs/project-artifacts.md#visibility
-  test("the owner of a project artifact switches it between Private and Team; others and task artifacts get no menu", async () => {
+  // Pins (docs/specs/project-artifacts.md#pins) share this setup: a pin shows only on project Team artifacts, for anyone.
+  test("the owner of a project artifact switches it between Private and Team; others and task artifacts get no menu, and only Team project artifacts pin", async () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     const projectArtifact = { _id: "artifact_p", projectId: "project_1", name: "Plan", content: "x", contentType: "markdown", visibility: "private" };
     const renderPanel = (artifact: Record<string, unknown>) => {
@@ -758,14 +770,23 @@ describe("TaskArtifactPanel", () => {
     };
 
     renderPanel({ ...projectArtifact, createdBy: "user_owner" });
+    expect(screen.queryByRole("button", { name: /sidebar/ })).toBeNull();
     fireEvent.keyDown(screen.getByRole("button", { name: "Visibility: Private" }), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /Team/ }));
     expect(updateArtifactMock).toHaveBeenCalledWith({ artifactId: "artifact_p", visibility: "team" });
 
     renderPanel({ ...projectArtifact, createdBy: "user_other", visibility: "team" });
     expect(screen.queryByRole("button", { name: /Visibility/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pin to sidebar" }));
+    expect(pinMock).toHaveBeenLastCalledWith("artifacts/artifacts:pinArtifact", { artifactId: "artifact_p" });
+    pinned.ids = ["artifact_p"];
+    renderPanel({ ...projectArtifact, createdBy: "user_other", visibility: "team" });
+    fireEvent.click(screen.getByRole("button", { name: "Unpin from sidebar" }));
+    expect(pinMock).toHaveBeenLastCalledWith("artifacts/artifacts:unpinArtifact", { artifactId: "artifact_p" });
+    pinned.ids = [];
     renderPanel({ ...projectArtifact, createdBy: "user_owner", visibility: undefined, taskId: "task_1" });
     expect(screen.queryByRole("button", { name: /Visibility/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /sidebar/ })).toBeNull();
   });
 
   test("applies provided CSS width token to loading state wrapper", () => {

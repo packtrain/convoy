@@ -6,6 +6,7 @@ import { deleteDocPresence, deleteSyncedDoc, readSyncedDoc } from "../../lib/col
 import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import type { Attribution } from "../../lib/contracts/attribution";
 import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
+import { deleteArtifactPin, renameArtifactPin } from "./artifactPinsRepo";
 import {
   canHaveLiveDoc,
   type ArtifactListSort,
@@ -268,16 +269,15 @@ export type TaskArtifactPatch = {
   content?: string;
   /** Non-Markdown only; Markdown derives it from `content` in `patchArtifactContentCopy`. */
   preview?: string;
-  /** Project artifacts only. */
-  visibility?: ArtifactVisibility;
   // An explicitly `undefined` runId clears the field (Convex removes fields
   // patched to `undefined`).
   runId?: string;
 };
 
-/** A visibility switch only: who can see it changes, not what it says, so "Last updated" stays put. */
+/** A visibility switch only: who can see it changes, not what it says, so "Last updated" stays put. Private drops the pin. */
 export async function setArtifactVisibility(ctx: MutationCtx, artifactId: Id<"artifacts">, visibility: ArtifactVisibility): Promise<void> {
   await ctx.db.patch("artifacts", artifactId, { visibility });
+  if (visibility === "private") await deleteArtifactPin(ctx, artifactId);
 }
 
 /** Patch an artifact, stamping `updatedBy`/`updatedAt`. */
@@ -290,6 +290,7 @@ export async function updateArtifact(
 ): Promise<void> {
   // The copy write derives a Markdown preview; a non-Markdown one comes from the writer or stays.
   if (content !== undefined) await patchArtifactContentCopy(ctx, artifact, content);
+  if (patch.name !== undefined) await renameArtifactPin(ctx, artifact._id, patch.name);
   await ctx.db.patch("artifacts", artifact._id, {
     ...patch,
     ...(patch.name !== undefined && { nameSortKey: toArtifactNameSortKey(patch.name) }),
@@ -309,8 +310,9 @@ export async function readArtifactMarkdown(ctx: Ctx, artifact: Doc<"artifacts">)
   return doc ? codec.serialize(doc) : readArtifactContent(ctx, artifact);
 }
 
-/** Delete an artifact, cascading its content, comments (roots and replies) and live doc. */
+/** Delete an artifact, cascading its content, comments (roots and replies), pin and live doc. */
 export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts">): Promise<void> {
+  await deleteArtifactPin(ctx, artifact._id);
   for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifact._id)) {
     await ctx.db.delete("artifactComments", comment._id);
   }
@@ -346,4 +348,6 @@ export async function moveArtifact(
   for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifact._id)) {
     await ctx.db.patch("artifactComments", comment._id, { taskId });
   }
+  // Only project artifacts are pinned (docs/specs/project-artifacts.md#pins).
+  if (taskId) await deleteArtifactPin(ctx, artifact._id);
 }

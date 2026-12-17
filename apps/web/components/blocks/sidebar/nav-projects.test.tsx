@@ -794,6 +794,57 @@ describe("NavProjects", () => {
     }
   });
 
+  // docs/specs/project-artifacts.md#pins. The drop test above renders no pinned rows, so this one can't extend it.
+  test("pinned artifacts sit under Artifacts, unpin and drag for members only, and are current on their page", () => {
+    const projectId = "project_abc" as Id<"projects">;
+    const unpin = createMutationMock();
+    useMutationMock.mockImplementation((fn: Parameters<typeof getFunctionName>[0]) =>
+      getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.unpinArtifact) ? unpin : createMutationMock()
+    );
+    unpin.mockResolvedValue(null);
+    let pins: unknown = undefined;
+    const renderAs = (role: "member" | "viewer") => {
+      cleanup();
+      useQueryMock.mockImplementation(withProjectRole(role, (fn) => {
+        switch (getFunctionName(fn as Parameters<typeof getFunctionName>[0])) {
+          case getFunctionName(api.projects.core.listByOrganization):
+            return [{ _id: projectId, name: "Alpha", alias: "ABC", myRole: role }];
+          case getFunctionName(api.tasks.lists.listPinnedForOrganization):
+            return [];
+          case getFunctionName(api.artifacts.artifacts.listPinnedArtifactsForOrganization):
+            return pins;
+          default: return undefined;
+        }
+      }));
+      render(<NavProjects organizationId={"org_1" as Id<"organizations">} organizationSlug="org" />);
+    };
+    usePathnameMock.mockReturnValue("/o/org/ABC/artifacts/artifact_1");
+    window.history.replaceState(null, "", "/o/org/ABC/artifacts/artifact_1");
+
+    // While pins load, Artifacts isn't highlighted first only to hand it to the pinned row.
+    renderAs("member");
+    expect(screen.getByRole("link", { name: "Artifacts" }).getAttribute("aria-current")).toBeNull();
+
+    pins = [{ projectId, artifacts: [{ _id: "artifact_1", name: "Runbook", contentType: "markdown" }] }];
+    renderAs("viewer");
+    expect(screen.getByRole("link", { name: "Runbook" }).getAttribute("draggable")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unpin Runbook from sidebar" })).toBeNull();
+
+    renderAs("member");
+
+    const artifacts = screen.getByRole("link", { name: "Artifacts" });
+    const runbook = screen.getByRole("link", { name: "Runbook" });
+    expect(runbook.getAttribute("href")).toBe("/o/org/ABC/artifacts/artifact_1");
+    expect(artifacts.compareDocumentPosition(runbook) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The pinned row, not Artifacts, is current on its page.
+    expect(runbook.getAttribute("aria-current")).toBe("page");
+    expect(artifacts.getAttribute("aria-current")).toBeNull();
+    expect(runbook.getAttribute("draggable")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Unpin Runbook from sidebar" }));
+    expect(unpin).toHaveBeenCalledWith({ artifactId: "artifact_1" });
+  });
+
   test("an open delete confirmation closes when the org delete permission goes away", () => {
     let orgRole = "admin";
     usePathnameMock.mockReturnValue("/o/org/ABC");

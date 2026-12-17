@@ -20,8 +20,8 @@ Terms to add to `CONTEXT.md`:
 - **Artifact preview**: an artifact's plain-text card summary (see `preview`
   below).
 
-OS-2860 added Project artifact, Private artifact, and Artifact preview. The
-version and pin terms land with their slices.
+OS-2860 added Project artifact, Private artifact, and Artifact preview, and
+OS-2863 Artifact pin. The version term lands with its slice.
 
 ## Data model
 
@@ -123,12 +123,33 @@ reads whole documents, so content on the artifact row made every list read
 pull every body. Only get, download, the editor and its snapshot write touch
 this table.
 
-### Pins (fields on `artifacts`)
+### `artifactPins` (new)
 
-`pinnedAt?: number` and `pinnedBy?: Id<"users">`, indexed
-`[projectId, pinnedAt]` for the sidebar, the same shape as
-`taskLists.by_project_and_isPinned_and_rank`. Pins are team-wide in v1.
-Per-user pins would add an `artifactPins` table later.
+`{ projectId, artifactId, name, contentType, pinnedAt, pinnedBy }`, indexed
+`[projectId, pinnedAt]` for the sidebar and by artifact. Pins are team-wide in
+v1; per-user pins would add a `userId`.
+
+- **Why a table, not fields on `artifacts`.** The sidebar subscribes to every
+  readable project's pin range. With pin fields on the artifact, that range
+  would cover whole artifact rows, so each content save of a pinned artifact
+  (about every 3 s while someone types) would rerun the sidebar for every
+  online member who can read the project. A pin row changes only on pin,
+  unpin, and rename, so typing reruns nothing.
+- `name` and `contentType` are copied so the sidebar reads no artifact. A
+  rename updates the copy; `contentType` never changes.
+- Only project Team artifacts have a pin row. Team → Private, a move into a
+  task, and a delete remove it, so the sidebar never reads a task or filters
+  out a private row. A pin isn't an edit: the artifact isn't written.
+- `listPinnedArtifactsForOrganization` feeds the sidebar in one subscription
+  per org, like `listPinnedForOrganization`: the org's unarchived projects,
+  the caller's memberships, then one pin range per project the caller can
+  read (`TASK_VIEW`), at most 20 rows each, with an entry for every such
+  project even when it has no pins. The Artifacts page reads it once (not
+  per card) and the artifact header reads it too: same args, so Convex
+  shares the subscription. Summaries carry no pin fields.
+- An archived project leaves the sidebar, so it has no entry, and its
+  artifacts show no pin controls: a pin there would show nowhere. Its pins
+  stay stored and return when it's unarchived.
 
 ### `artifactVersions` (new)
 
@@ -167,9 +188,12 @@ artifact's visibility check. Comment rows keep everything else.
   has a private "Plan" gets `plan-2.md`, which tells them some artifact of that
   name exists, not whose or what it holds. v1 accepts this; scoping private
   file names to their owner is a follow-up.
-- **Pins** are team-wide. Anyone who can see a Team artifact can pin or
-  unpin it. Private artifacts can't be pinned, and Team → Private clears the
-  pin.
+- **Pins** are team-wide. Members who can edit a Team artifact
+  (`TASK_UPDATE`) pin and unpin it; viewers see pins but get no pin controls,
+  as in [read-only viewer UX](read-only-viewer-ux.md). Pinning a List needs
+  `LIST_PIN` instead: a List pin rearranges task navigation, an artifact pin
+  is a shortcut to a document members already edit. Private artifacts and
+  task artifacts can't be pinned, and Team → Private clears the pin.
 
 ## Visibility
 
@@ -183,8 +207,7 @@ artifact's visibility check. Comment rows keep everything else.
   so `updatedAt` and `updatedBy` stay and the card keeps its place under "Last
   updated". Sending the current visibility changes nothing.
 - **Team → Private** keeps comments. Other members lose access, and their
-  comments stay stored. It will clear the pin once pins exist
-  ([OS-2863](#pins)).
+  comments stay stored. It clears the pin ([Pins](#pins)).
 - **Private → Team** makes the artifact and its comments visible to members.
 - **Other members' private artifacts never appear** in lists, search, the
   sidebar, `@` mentions, MCP, or the CLI.
@@ -213,6 +236,8 @@ Rules:
   (`expectedTaskId`, null for the project). If the artifact moved since, the
   server rejects the move and asks for a new drag.
 - `artifactCount` drops on the task it leaves and rises on the task it joins.
+- A move into a task clears the pin: only project artifacts are pinned. The
+  confirm dialog doesn't mention it.
 - A drop target accepts only the other direction: the Artifacts page and the
   sidebar item take a task artifact, a task's Resources a project artifact.
   Task rows in a table keep taking task artifacts only, with no dialog
@@ -225,8 +250,8 @@ Rules:
 - **Known gap:** the Artifacts page never shows a task's Resources. Dragging a
   project artifact into a task, or a task artifact onto the page, takes a
   second window or tab; in one window the sidebar's Artifacts item is the only
-  target. Pinned sidebar rows ([OS-2863](#pins)) add an in-window source; the
-  wider UX is OS-3059.
+  target. Members can drag a pinned sidebar row ([Pins](#pins)) onto a task's
+  Resources, an in-window source; the wider UX is OS-3059.
 
 ## Lifecycle
 
@@ -254,10 +279,18 @@ Rules:
 ## Pins
 
 - Pinned artifacts render under the project in the left sidebar, below the
-  fixed **Artifacts** item, in pin order. Unpin from the sidebar row or the
-  artifact.
-- At most 20 pins per project.
+  fixed **Artifacts** item, oldest pin first. Unpin from the sidebar row (on
+  hover) or the artifact. The collapsed sidebar's project menu lists them too.
+- A pinned row is current on its artifact's page, and the Artifacts item
+  isn't then.
+- Members pin and unpin from a card's or row's pin button and `...` menu, the
+  artifact header's pin button, and the sidebar row. Pinning a pinned
+  artifact, or unpinning one that isn't, changes nothing.
+- Hover-only controls (the card pin, `...`, the sidebar Unpin) hide only where
+  the input can hover; on touch they stay in view.
+- At most 20 pins per project; the 21st fails with a message to unpin one.
 - Everyone in the project sees the same pins.
+- CLI: `convoy artifacts pin|unpin <id>`. No MCP tool ([MCP](#mcp)).
 
 ## Artifacts page
 
@@ -291,8 +324,9 @@ sidebar's **Artifacts** sub-item sits under Threads.
   - "Updated …";
   - the `preview`, fading out.
 
-  Pin and `...` appear on hover.
-- **List rows** show icon, name, lock, pin, and the relative time.
+  Pin and `...` appear on hover; a pinned artifact keeps its pin in view.
+- **List rows** show icon, name, lock, and the relative time, with the same pin
+  and `...` at the end.
 - **The `...` menu:** Send to thread, Pin/Unpin, Copy ID,
   Delete….
 - **Opening an artifact** uses the existing full-page route. Its "Back to task"
@@ -305,8 +339,9 @@ sidebar's **Artifacts** sub-item sits under Threads.
   no comments ([task artifacts](task-artifacts.md)).
 - OS-2860 shipped search, the layout toggle, Type, Sort, New document, and
   Upload; OS-2861 the owner filter, Private document, the lock, and the
-  header's Private/Team menu. Viewers see no create actions. Pins and the
-  `...` menu come with their slices.
+  header's Private/Team menu. Viewers see no create actions. OS-2863 added
+  pins and the `...` menu with Pin/Unpin and Copy ID; Send to thread and
+  Delete… join it with their slices.
 - **The header** shows the Private/Team menu (owner only), pin,
   version history, comments, Download, and Send to thread.
 
@@ -427,7 +462,7 @@ recipient who has lost access sees a "No access" row.
 - Public links, and sharing with a chosen set of users (v2).
 - Artifact links: a task listing a project artifact without owning it. An
   optional follow-up; it adds a join table and link chips.
-- Per-user pins (a later `artifactPins` table).
+- Per-user pins (a `userId` on `artifactPins`).
 - Search over artifact content, and artifacts in the command palette (OS-2858).
 - Live co-editing; descriptions come first in OS-2849.
 - Folders or nesting.

@@ -71,6 +71,8 @@ describe("deriveProjectRouteState", () => {
     ).toEqual({
       activeProjectAlias: "ABC",
       activeSection: "artifacts",
+      // A pinned sidebar row is current on its own page.
+      activeArtifactId: "artifact_123",
     });
   });
 

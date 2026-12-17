@@ -14,17 +14,30 @@ import { ProjectArtifactsPage } from "./index";
 let results: unknown[] = [];
 let pageStatus = "Exhausted";
 let role: "member" | "viewer" = "member";
+let pinnedIds: string[] | null = [];
 const paginatedArgs = vi.fn();
 const loadMore = vi.fn();
 const createArtifact = vi.fn<(args: unknown) => Promise<string>>(async () => "artifact_new");
+const mutate = vi.fn<(name: string, args: unknown) => Promise<null>>(async () => null);
 const toastError = vi.fn();
-vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args), success: vi.fn() } }));
+const toastSuccess = vi.fn();
+vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args), success: (...args: unknown[]) => toastSuccess(...args) } }));
 const push = vi.fn();
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) =>
-    getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias) ? { _id: "project_1" } : withProjectRole(role)(fn, args),
-  useMutation: () => createArtifact,
+    args === "skip"
+      ? undefined
+      : getFunctionName(fn) === getFunctionName(api.projects.core.getByAlias)
+        ? { _id: "project_1" }
+        : getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.listPinnedArtifactsForOrganization)
+          ? // null: an archived project, which has no entry.
+            pinnedIds && [{ projectId: "project_1", artifacts: pinnedIds.map((_id) => ({ _id, name: "Pinned", contentType: "markdown" })) }]
+          : withProjectRole(role)(fn, args),
+  useMutation: (fn: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.createTaskArtifact)
+      ? createArtifact
+      : (args: unknown) => mutate(getFunctionName(fn), args),
 }));
 // The helpers' hook pins each loaded page's end, so a rerun can't skip or repeat rows across pages.
 vi.mock("convex-helpers/react", () => ({
@@ -34,7 +47,10 @@ vi.mock("convex-helpers/react", () => ({
   },
 }));
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
-vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
+vi.mock("@/lib/routing/current-org-project-context", () => ({
+  useCurrentOrgProject: () => ({ organizationId: "org_1" }),
+  useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }),
+}));
 vi.mock("@/hooks/react/use-debounce", () => ({ useDebounce: <T,>(value: T) => value }));
 vi.mock("@/lib/navigation", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/navigation")>()),
@@ -47,6 +63,7 @@ afterEach(() => {
   results = [];
   pageStatus = "Exhausted";
   role = "member";
+  pinnedIds = [];
   vi.clearAllMocks();
   localStorage.clear();
   clearLastResolvedValueCacheForTests();
@@ -85,6 +102,43 @@ describe("ProjectArtifactsPage", () => {
     // Cards drag onto a task's Resources; a private one says so, for the "becomes Team" warning.
     const payload = JSON.parse(dragStart(screen.getByRole("link", { name: "Report, private" })).get(RESOURCE_DRAG_MIME) ?? "");
     expect(payload).toEqual({ kind: "artifact", projectId: "project_1", resourceId: "a2", name: "Report", isPrivate: true });
+  });
+
+  // docs/specs/project-artifacts.md#pins. The card test above has no actions, so this one can't extend it.
+  test("cards pin and unpin from the button and the ... menu; private ones have no pin", async () => {
+    results = [artifact("a1", "Runbook"), artifact("a2", "Plan"), artifact("a3", "Notes", { visibility: "private" })].map((item) => ({
+      ...item,
+      projectId: "project_1",
+    }));
+    pinnedIds = ["a2"];
+    render(<ProjectArtifactsPage />);
+
+    expect(screen.getAllByRole("button", { name: /^Pin to sidebar/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Pin to sidebar: Runbook" }));
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.pinArtifact), { artifactId: "a1" });
+    fireEvent.click(screen.getByRole("button", { name: "Unpin from sidebar: Plan" }));
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.unpinArtifact), { artifactId: "a2" });
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Plan" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Unpin from sidebar" }));
+    expect(mutate).toHaveBeenCalledTimes(3);
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.unpinArtifact), { artifactId: "a2" });
+
+    // A denied clipboard write says so instead of claiming success.
+    const writeText = vi.fn(async () => Promise.reject(new Error("denied")));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Notes" }), { button: 0, ctrlKey: false });
+    expect(screen.queryByRole("menuitem", { name: /Pin/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy ID" }));
+    expect(writeText).toHaveBeenCalledWith("a3");
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not copy the artifact ID"));
+    expect(toastSuccess).not.toHaveBeenCalled();
+
+    // An archived project is out of the sidebar, so its cards offer no pin.
+    cleanup();
+    pinnedIds = null;
+    render(<ProjectArtifactsPage />);
+    expect(screen.queryByRole("button", { name: /sidebar/ })).toBeNull();
   });
 
   test("type, sort, and search go to the server", async () => {
@@ -183,6 +237,8 @@ describe("ProjectArtifactsPage", () => {
     expect(dragStart(screen.getByRole("link", { name: /Runbook/ })).size).toBe(0);
     expect(screen.queryByRole("button", { name: /New document/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "More ways to create an artifact" })).toBeNull();
+    // Pins are a team-wide write (docs/specs/project-artifacts.md#pins).
+    expect(screen.queryByRole("button", { name: /sidebar/ })).toBeNull();
   });
 
   test("the first page loads as card-shaped skeletons", () => {
