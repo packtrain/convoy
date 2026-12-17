@@ -25,20 +25,27 @@ to them.
 
 ## Viewer and edit mode
 
-- Every thread image opens today's `AttachmentLightbox`. On an image that can be
-  annotated, the lightbox shows a pencil button (Annotate) next to Download and
-  Close.
-- The pencil hands the image to the annotator, an overlay with the lightbox's
-  black look, already in edit mode. The annotator has no swipe, zoom or slide
-  navigation, because they fight drawing. A toolbar appears in a band at the
-  bottom; the annotator reserves that band in view mode too, so turning edit
-  mode on or off moves nothing.
-- A composer image pill opens the annotator directly: in view mode with the
-  pencil, or in edit mode once it has marks.
+- A thread image that can be annotated opens straight in the annotator, ready
+  to draw: there's no view mode and no pencil to click. Other files, videos,
+  GIFs and SVGs, and every image in a view without a composer, open today's
+  `AttachmentLightbox`.
+- The annotator is an overlay with the lightbox's black look. It has no swipe or
+  zoom, because they fight drawing. The toolbar sits in a band at the top, with
+  Cancel and Save at its end. The bottom band shows "N/M" (when the message has
+  more than one such image), the file name, and the caption. Cancel closes the
+  annotator without saving; there's no separate close button.
+- Arrows at the sides (and ← →) move to the message's other images that can be
+  annotated. While the current image has unsaved marks they're disabled: save
+  or undo first, so nothing is lost by moving on.
+- A composer image pill opens the annotator directly.
 - An image more than twice as tall as it is wide is shown at a readable width
-  (up to 48rem) and scrolls, in both modes. Other images fit the overlay.
+  (up to 48rem) and scrolls. Other images fit the overlay.
 - Tools, each with a key: Select (V), Note (N), Arrow (A), Draw (D). Undo (⌘Z),
   Delete (⌫).
+  - Each tool is an icon button with its key in small type in the bottom-right
+    corner; the name shows on hover. The toolbar, its buttons and the file-name
+    box have rounded corners, not pill ends. Cancel and Save are as tall as the
+    tool buttons, so the toolbar's padding is the same on every side.
   - Note: click to drop a numbered dot. Its comment box opens above the dot
     (below it near the top edge) on mouse up, and only if the press didn't drag.
     The box looks like the thread comment input, without attachments or
@@ -53,29 +60,36 @@ to them.
   - While you drag near the top or bottom of a scrolling image, it scrolls.
     After the drag, the view scrolls so the mark's whole crop is on screen.
   - Drawing tools show a crosshair cursor. Select shows the default one.
-  - On touch, a swipe scrolls a tall image in view mode and with Select. A
-    drawing tool draws, and a mark always drags.
+  - On touch, a swipe scrolls a tall image with Select. A drawing tool draws,
+    and a mark always drags.
 - An image that can't load says so, with Close, instead of a spinner.
-- Esc closes an open comment box first, then leaves edit mode (dropping unsaved
-  changes), then closes the viewer.
+- Esc closes an open comment box or drops the selection first, then closes the
+  viewer without saving.
 - Undo takes back one action at a time: adding, moving or deleting a mark,
   moving one arrow end, one comment edit (from opening its box to closing it),
   resizing a crop frame, and flipping Send whole image. Opening a comment box
   and closing it without a change adds no step. The history starts empty each
-  time edit mode starts.
+  time the annotator opens.
 - There's no text-label tool. A numbered note says the same thing and reaches
   the agent as text.
 - Marks use one fixed ink (`#e11d48`) so the result looks the same in light and
-  dark threads. Sizes scale with the image width. At 1200px wide: dot radius 15
-  with a 3px white ring and a 15px number, arrow stroke 7, freehand stroke 6.
+  dark threads. At 1200px wide: dot radius 11 with a 2px white ring and a 12px
+  number, arrow stroke 4, freehand stroke 4. A wider image scales them up with
+  its width. A narrower one keeps the 1200px sizes, because scaling down made
+  marks on small screenshots too thin to see.
+- An arrowhead is a quarter of the arrow's length, at least 10 and at most 20
+  (at 1200px wide), so a short arrow gets a small head and a long one stops
+  growing.
 
 ### Saving
 
 - Opening a thread image and saving adds a pill to the composer: "Add to
   message". If the composer already has a pill for that image, the viewer starts
   from that pill's marks and Save updates it.
-- Opening a composer pill and saving updates that pill. A pill that already has
-  marks opens straight in edit mode.
+- Saving a thread image keeps the annotator open on it and shows a toast:
+  "Added to message", or "Updated in message" when it edits an existing pill.
+  The next image is an arrow away. A composer pill closes on save.
+- Opening a composer pill and saving updates that pill.
 - Removing every mark: a pill made from a thread image disappears. Your own
   image goes back to a plain attachment.
 - The pill is today's `ThreadAttachmentPill`. Its name becomes
@@ -99,12 +113,11 @@ around the marks are sent.
 - Bands less than 120px apart merge. Marks at the top and bottom give two
   crops; marks close together give one.
 - In the viewer the crops show as dark dashed frames (`zinc-900`, 2px, square
-  corners) labeled "Crop N · height". Everything outside them is dimmed. Frames
-  show in view mode too, read-only, so an annotated image always shows what
-  will be sent.
-- In edit mode each frame has a handle on its top and bottom edges, centered on
-  the border. Dragging one resizes the frame, to at least 120px. A frame can't
-  shrink past a mark: the mark's own band merges back in. A resized frame that
+  corners) labeled "Crop N · height". Everything outside them is dimmed, so an
+  annotated image always shows what will be sent.
+- Each frame has a handle on its top and bottom edges, centered on the border.
+  Dragging one resizes the frame, to at least 120px. A frame can't shrink past
+  a mark: the mark's own band merges back in. A resized frame that
   no longer covers any mark is dropped.
 - **Send whole image**, a switch in the toolbar shown only for tall images,
   turns cropping off.
@@ -208,8 +221,11 @@ editing the message edits marks rather than drawing on flattened crops.
   image: the ink-colored number, then the comment, or "No comment" in muted
   text. Numbers run across crops, so one list per image reads the same as one
   per crop.
-- Clicking a crop opens the lightbox on that crop. Annotate opens the original
-  with the stored marks, and saving adds a new composer pill. The sent message
+- When the message has more than one image, each list is headed by its
+  image's original file name, truncated to one line. Every image's notes start
+  at 1, so without the heading the lists read as one jumbled list.
+- Clicking a crop opens the annotator on the original with the stored marks,
+  and saving adds a new composer pill. The sent message
   doesn't change.
 
 ## Editing a queued message, and Stop then edit
@@ -285,12 +301,12 @@ wiring point below needs its own small piece:
 - `useComposerAnnotations`: the composer's side, used by its pill row, its
   overflow menu and Send. It renders the marks-only pills and the annotator, labels your own images, and says why Send is blocked.
   Hosts only provide the state.
-- `useThreadImageAnnotation`: the lightbox pencil for thread images.
+- `useThreadImageAnnotation`: opens a thread's images in the annotator, with
+  arrows between them.
 - `AnnotationNotes`: the numbered comment list under a sent message's images.
 
 Thin wiring points outside it:
 
-- `AttachmentLightbox`: the pencil button and the edit-mode slot.
 - `useThreadMessageAttachmentUpload`: annotated pills, rendering and uploading
   at Send in `prepareAttachmentsForSubmit`, grouping restored crops, and the
   draft fields.
@@ -304,6 +320,6 @@ Thin wiring points outside it:
 
 ## Keyboard
 
-The viewer's keys (V, N, A, D, ⌘Z, ⌫, Esc) only work while edit mode is on and
-no comment box has focus. They're listed in
+The viewer's keys (V, N, A, D, ⌘Z, ⌫, ← →, Esc) only work while no comment box has
+focus. They're listed in
 [keyboard-navigation.md](keyboard-navigation.md) and the shortcuts sheet.

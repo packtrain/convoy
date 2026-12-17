@@ -29,7 +29,7 @@ export interface ThreadMessageAttachment {
   annotation?: ImageAnnotation;
 }
 
-type ResolvedAttachment = ThreadMessageAttachment & { url: string | null; originalUrl?: string | null; annotate?: () => void };
+type ResolvedAttachment = ThreadMessageAttachment & { url: string | null; originalUrl?: string | null };
 type ResolvedUrls = { url: string | null; originalUrl?: string | null };
 type AttachmentGroup = { kind: "images" | "files"; items: ResolvedAttachment[] };
 
@@ -136,15 +136,14 @@ export function ResponseAttachments({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convex, key, messageId, shouldRead]);
 
-  const { annotate, annotator } = useThreadImageAnnotation();
+  const annotation = useThreadImageAnnotation();
   const resolvedAttachments = useMemo<ResolvedAttachment[]>(
     () =>
       attachments.map((attachment) => {
         const resolvedUrls = urls?.get(attachment.storageId);
-        const withUrls = { ...attachment, url: resolvedUrls?.url ?? null, originalUrl: resolvedUrls?.originalUrl };
-        return { ...withUrls, annotate: annotate(withUrls) };
+        return { ...attachment, url: resolvedUrls?.url ?? null, originalUrl: resolvedUrls?.originalUrl };
       }),
-    [annotate, attachments, urls]
+    [attachments, urls]
   );
   const previewableAttachments = useMemo(
     () => resolvedAttachments.filter((attachment) => !failedImageIds.has(attachment.storageId)),
@@ -168,6 +167,13 @@ export function ResponseAttachments({
   const openAttachment = (attachment: ResolvedAttachment) => {
     if (!attachment.url) {
       toast.error(`Attachment unavailable: ${attachment.fileName}`);
+      return;
+    }
+    // An image the reader can annotate opens ready to draw, with arrows to the message's other such images.
+    const annotatable = previewableAttachments.filter(annotation.canAnnotate);
+    const index = annotatable.indexOf(attachment);
+    if (index >= 0) {
+      annotation.open(annotatable, index);
       return;
     }
     if (failedImageIds.has(attachment.storageId) || !tryOpenPreview(attachment)) {
@@ -328,7 +334,7 @@ export function ResponseAttachments({
         );
       })}
       <AttachmentLightbox {...lightboxProps} />
-      {annotator}
+      {annotation.annotator}
     </div>
   );
 }

@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUpRight, MapPin, MousePointer2, PenLine, Pencil, Trash2, Undo2, X } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, MousePointer2, PenLine, Trash2, Undo2 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Spinner } from "@/components/custom/spinner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogPortal, DialogTitle } from "@/components/ui/dialog";
-import { Kbd } from "@/components/ui/kbd";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { AnnotatedImage, CropFrames, NotePopover } from "./annotated-image";
@@ -20,6 +19,7 @@ import {
   extent,
   isTall,
   markScale,
+  marksSignature,
   moveShape,
   newMarkId,
   overlaps,
@@ -41,9 +41,12 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: typeof MapPin }[] =
 /** The annotator portals out of a composer pill, but React events still bubble to the composer's form and handlers. */
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 const stopBubbling = { onClick: stop, onSubmit: stop, onPointerDown: stop, onMouseDown: stop, onFocus: stop, onBlur: stop };
-/** Bands reserved in both modes, so turning on edit mode moves nothing. */
+/** The toolbar's band above the image and the file name's below it. */
 const TOP_BAND = 64;
-const BOTTOM_BAND = 72;
+const BOTTOM_BAND = 64;
+
+/** A thread image's place among the message's images: "2/3", its caption, and arrows to its neighbors. */
+type Nav = { position?: string; caption?: string; onPrev?: () => void; onNext?: () => void };
 
 /** The image's natural size, "error" when it can't load, null while loading. */
 function useImageSize(src: string): ImageSize | "error" | null {
@@ -58,22 +61,21 @@ function useImageSize(src: string): ImageSize | "error" | null {
 }
 
 /**
- * The annotation viewer: the lightbox's look, with a pencil that turns on edit mode in place.
+ * The annotation viewer: the lightbox's look, with the drawing tools ready.
  * Spec: docs/specs/cli-thread-image-annotations.md#viewer-and-edit-mode.
  */
 export function ImageAnnotator({
   src,
   fileName,
   marks: initial,
-  startInEdit = false,
   saveLabel,
   onSave,
   onClose,
-}: {
+  ...nav
+}: Nav & {
   src: string;
   fileName: string;
   marks: Marks;
-  startInEdit?: boolean;
   saveLabel: string;
   onSave: (marks: Marks, size: ImageSize) => void;
   onClose: () => void;
@@ -83,7 +85,7 @@ export function ImageAnnotator({
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
       <DialogPortal>
         {size && size !== "error" ? (
-          <AnnotatorContent src={src} fileName={fileName} size={size} initial={initial} startInEdit={startInEdit} saveLabel={saveLabel} onSave={onSave} onClose={onClose} />
+          <AnnotatorContent src={src} fileName={fileName} size={size} initial={initial} saveLabel={saveLabel} onSave={onSave} onClose={onClose} {...nav} />
         ) : (
           <DialogPrimitive.Content aria-describedby={undefined} onKeyDown={(e) => e.stopPropagation()} {...stopBubbling} className="fixed inset-0 z-50 flex items-center justify-center bg-black outline-none">
             <DialogTitle className="sr-only">{fileName}</DialogTitle>
@@ -109,26 +111,29 @@ function AnnotatorContent({
   fileName,
   size,
   initial,
-  startInEdit,
   saveLabel,
   onSave,
   onClose,
-}: {
+  position,
+  caption,
+  onPrev,
+  onNext,
+}: Nav & {
   src: string;
   fileName: string;
   size: ImageSize;
   initial: Marks;
-  startInEdit: boolean;
   saveLabel: string;
   onSave: (marks: Marks, size: ImageSize) => void;
   onClose: () => void;
 }) {
   const tall = isTall(size);
   const k = markScale(size);
-  const [editing, setEditing] = useState(startInEdit);
   const [shapes, setShapes] = useState(initial.shapes);
   const [frames, setFrames] = useState(initial.frames);
   const [whole, setWhole] = useState(initial.whole ?? false);
+  /** The marks as last saved; moving to another image waits until nothing differs. */
+  const [savedSignature, setSavedSignature] = useState(() => marksSignature(initial));
   /** `base`: the crops when the edge drag started, so merging mid-drag can't renumber the frame being dragged. */
   const [frameDrag, setFrameDrag] = useState<{ base: Band[]; index: number; edge: keyof Band; moved?: boolean } | null>(null);
   /** Undo stack: every add, move, delete, comment edit, frame resize and crop switch. */
@@ -143,6 +148,7 @@ function AnnotatorContent({
   const svgRef = useRef<SVGSVGElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const crops = cropsFor(size, { shapes, frames, whole });
+  const unsaved = marksSignature({ shapes, frames, whole }) !== savedSignature;
   // Shown in view mode too, so an annotated image always shows what will be sent.
   const showFrames = tall && !whole && shapes.length > 0;
   const openNote = shapes.find((s): s is Extract<Shape, { kind: "note" }> => s.id === openNoteId && s.kind === "note") ?? null;
@@ -179,7 +185,7 @@ function AnnotatorContent({
   // On the dialog, not the window: stopping the event here keeps the page's own shortcuts (N, D…) out.
   const onKeyDown = (e: ReactKeyboardEvent) => {
     e.stopPropagation();
-    if (!editing || e.target instanceof HTMLTextAreaElement) return;
+    if (e.target instanceof HTMLTextAreaElement) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
@@ -190,6 +196,8 @@ function AnnotatorContent({
       remove(selectedId);
       return;
     }
+    if (!unsaved && e.key === "ArrowLeft" && onPrev) return onPrev();
+    if (!unsaved && e.key === "ArrowRight" && onNext) return onNext();
     const hit = TOOLS.find((t) => t.key.toLowerCase() === e.key.toLowerCase());
     if (hit && !e.metaKey && !e.ctrlKey && !e.altKey) setTool(hit.tool);
   };
@@ -286,16 +294,13 @@ function AnnotatorContent({
   };
 
   const setComment = (id: string, comment: string) => setShapes((s) => s.map((x) => (x.id === id && x.kind === "note" ? { ...x, comment } : x)));
-  const stopEditing = () => {
-    setShapes(initial.shapes);
-    setFrames(initial.frames);
-    setWhole(initial.whole ?? false);
-    setPast([]);
-    setEditing(false);
-    deselect();
-  };
   const name = shapes.length ? annotatedName(fileName) : fileName;
-  const overlayButton = "flex size-10 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white";
+  const save = () => {
+    setSavedSignature(marksSignature({ shapes, frames, whole }));
+    onSave({ shapes, frames, whole }, size);
+  };
+  const navButton = "absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent";
+  const navTitle = unsaved ? `${saveLabel} first, or undo your marks` : undefined;
 
   return (
     <DialogPrimitive.Content
@@ -303,108 +308,112 @@ function AnnotatorContent({
       className="fixed inset-0 z-50 bg-black text-white outline-none"
       onKeyDown={onKeyDown}
       {...stopBubbling}
-      // Escape closes an open comment, then leaves edit mode, then closes the viewer.
+      // Escape closes an open comment or drops the selection, then closes the viewer.
       onEscapeKeyDown={(e) => {
-        if (!editing) return;
+        if (!selectedId && !openNoteId) return;
         e.preventDefault();
-        if (selectedId || openNoteId) deselect();
-        else stopEditing();
+        deselect();
       }}
     >
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center p-4">
-        <div className="flex max-w-[min(80vw,40rem)] items-baseline gap-2 rounded-full border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
+      {/* A tall image scrolls at a readable width instead of shrinking to fit the screen. */}
+      <div ref={scrollRef} className={cn("absolute inset-x-0 flex justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")} style={{ top: TOP_BAND, bottom: BOTTOM_BAND }}>
+        <div
+          className={cn("relative", tall && "mb-6", tool !== "select" ? "cursor-crosshair" : "cursor-default")}
+          style={{ width: tall ? "min(100%, 48rem)" : `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + BOTTOM_BAND + 16}px) * ${size.width / size.height}))` }}
+        >
+          <AnnotatedImage
+            svgRef={svgRef}
+            drawing={tool !== "select"}
+            src={src}
+            size={size}
+            shapes={shapes}
+            draft={draft}
+            selectedId={selectedId}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onShapePointerDown={onShapePointerDown}
+          />
+          {showFrames ? <CropFrames size={size} frames={crops} onEdgeDown={onFrameEdgeDown} /> : null}
+          {openNote ? <NotePopover key={openNote.id} size={size} note={openNote} onChange={(c) => setComment(openNote.id, c)} onDone={deselect} /> : null}
+        </div>
+      </div>
+
+      <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-center px-4" style={{ height: TOP_BAND }}>
+        <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-background/90 p-1 text-foreground shadow-sm backdrop-blur-sm">
+          {TOOLS.map(({ tool: t, label, key, icon: Icon }) => (
+            <button
+              key={t}
+              type="button"
+              aria-label={label}
+              aria-pressed={tool === t}
+              title={`${label} — ${key}`}
+              onClick={() => setTool(t)}
+              className={cn("relative flex size-8 items-center justify-center rounded-md", tool === t ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}
+            >
+              <Icon className="size-4" />
+              <span aria-hidden="true" className="absolute right-0.5 bottom-0.5 text-[9px] leading-none text-muted-foreground">
+                {key}
+              </span>
+            </button>
+          ))}
+          <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+          <Button type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label="Undo" title="Undo (⌘Z)" disabled={!past.length} onClick={undo}>
+            <Undo2 className="size-4" />
+          </Button>
+          <Button type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label="Delete selected" title="Delete (⌫)" disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>
+            <Trash2 className="size-4" />
+          </Button>
+          <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+          {tall ? (
+            <>
+              <label className="flex shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
+                <Switch
+                  size="sm"
+                  checked={whole}
+                  onCheckedChange={(on) => {
+                    checkpoint();
+                    setWhole(on);
+                  }}
+                />
+                Send whole image
+              </label>
+              <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+            </>
+          ) : null}
+          <Button type="button" variant="ghost" size="sm" className="h-8 px-3" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" size="sm" className="h-8 px-3" disabled={!shapes.length && !initial.shapes.length} onClick={save}>
+            {saveLabel}
+          </Button>
+        </div>
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-center px-4" style={{ height: BOTTOM_BAND }}>
+        <div className="flex max-w-[min(80vw,40rem)] items-baseline gap-2 rounded-lg border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
+          {position ? <span className="shrink-0 tabular-nums text-muted-foreground">{position}</span> : null}
           <DialogTitle className="truncate text-sm font-normal">{name}</DialogTitle>
           {showFrames ? (
             <span className="shrink-0 text-muted-foreground">
               · {crops.length} {crops.length === 1 ? "crop" : "crops"}
             </span>
           ) : null}
+          {caption ? (
+            <span className="truncate text-muted-foreground">
+              · {caption}
+            </span>
+          ) : null}
         </div>
       </div>
-      <div className="absolute top-3 right-3 z-10 flex gap-1">
-        {editing ? null : (
-          <button type="button" aria-label="Annotate" title="Annotate" onClick={() => setEditing(true)} className={overlayButton}>
-            <Pencil className="size-5" strokeWidth={1.75} />
-          </button>
-        )}
-        <button type="button" aria-label="Close" onClick={onClose} className={overlayButton}>
-          <X className="size-5" strokeWidth={1.75} />
+      {onPrev ? (
+        <button type="button" aria-label="Previous image" title={navTitle} disabled={unsaved} onClick={onPrev} className={cn(navButton, "left-3")}>
+          <ChevronLeft className="size-6" strokeWidth={1.75} />
         </button>
-      </div>
-
-      {/* A tall image scrolls at a readable width instead of shrinking to fit the screen. */}
-      <div ref={scrollRef} className={cn("absolute inset-x-0 flex justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")} style={{ top: TOP_BAND, bottom: BOTTOM_BAND }}>
-        <div
-          className={cn("relative", tall && "mb-6", editing && tool !== "select" ? "cursor-crosshair" : "cursor-default")}
-          style={{ width: tall ? "min(100%, 48rem)" : `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + BOTTOM_BAND + 16}px) * ${size.width / size.height}))` }}
-        >
-          <AnnotatedImage
-            svgRef={svgRef}
-            drawing={editing && tool !== "select"}
-            src={src}
-            size={size}
-            shapes={shapes}
-            draft={draft}
-            selectedId={editing ? selectedId : null}
-            onPointerDown={editing ? onPointerDown : undefined}
-            onPointerMove={editing ? onPointerMove : undefined}
-            onPointerUp={editing ? onPointerUp : undefined}
-            onShapePointerDown={editing ? onShapePointerDown : undefined}
-          />
-          {showFrames ? <CropFrames size={size} frames={crops} onEdgeDown={editing ? onFrameEdgeDown : undefined} /> : null}
-          {editing && openNote ? <NotePopover key={openNote.id} size={size} note={openNote} onChange={(c) => setComment(openNote.id, c)} onDone={deselect} /> : null}
-        </div>
-      </div>
-
-      {editing ? (
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-center px-4" style={{ height: BOTTOM_BAND }}>
-          <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border bg-background/90 p-1 pl-1.5 text-foreground shadow-sm backdrop-blur-sm">
-            {TOOLS.map(({ tool: t, label, key, icon: Icon }) => (
-              <button
-                key={t}
-                type="button"
-                aria-pressed={tool === t}
-                title={`${label} (${key})`}
-                onClick={() => setTool(t)}
-                className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs", tool === t ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-              >
-                <Icon className="size-3.5" />
-                {label}
-                <Kbd className="hidden sm:inline-flex">{key}</Kbd>
-              </button>
-            ))}
-            <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-            <Button type="button" variant="ghost" size="icon-sm" className="rounded-full" aria-label="Undo" title="Undo (⌘Z)" disabled={!past.length} onClick={undo}>
-              <Undo2 className="size-4" />
-            </Button>
-            <Button type="button" variant="ghost" size="icon-sm" className="rounded-full" aria-label="Delete selected" title="Delete (⌫)" disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>
-              <Trash2 className="size-4" />
-            </Button>
-            <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-            {tall ? (
-              <>
-                <label className="flex shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
-                  <Switch
-                    size="sm"
-                    checked={whole}
-                    onCheckedChange={(on) => {
-                      checkpoint();
-                      setWhole(on);
-                    }}
-                  />
-                  Send whole image
-                </label>
-                <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-              </>
-            ) : null}
-            <Button type="button" variant="ghost" size="sm" className="rounded-full" onClick={stopEditing}>
-              Cancel
-            </Button>
-            <Button type="button" size="sm" className="rounded-full" disabled={!shapes.length && !initial.shapes.length} onClick={() => onSave({ shapes, frames, whole }, size)}>
-              {saveLabel}
-            </Button>
-          </div>
-        </div>
+      ) : null}
+      {onNext ? (
+        <button type="button" aria-label="Next image" title={navTitle} disabled={unsaved} onClick={onNext} className={cn(navButton, "right-3")}>
+          <ChevronRight className="size-6" strokeWidth={1.75} />
+        </button>
       ) : null}
     </DialogPrimitive.Content>
   );

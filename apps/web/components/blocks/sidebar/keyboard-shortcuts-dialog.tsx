@@ -230,14 +230,15 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
-    // docs/specs/cli-thread-image-annotations.md#keyboard: only in the annotator's edit mode.
+    // docs/specs/cli-thread-image-annotations.md#keyboard: only in the annotator.
     title: "Image annotation",
     threads: true,
     shortcuts: [
       { label: "Select / Note / Arrow / Draw", hotkeys: ["V", "N", "A", "D"] },
       { label: "Undo", hotkeys: ["Mod+Z"] },
       { label: "Delete selected mark", hotkeys: ["Backspace"] },
-      { label: "Close comment, leave edit mode, close", hotkeys: ["Escape"] },
+      { label: "Previous / next image", hotkeys: ["ArrowLeft", "ArrowRight"] },
+      { label: "Close comment, then close", hotkeys: ["Escape"] },
     ],
   },
   {

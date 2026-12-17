@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useState, type ComponentProps } from "react";
 import { FileImage } from "lucide-react";
+import { toast } from "sonner";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ImageAnnotation } from "@/convex/lib/contracts/validators";
 import { usePromptInputAttachments } from "@/components/ai-elements/prompt-input";
@@ -18,9 +19,9 @@ export const ImageAnnotationsProvider = ImageAnnotationsContext.Provider;
 const isAnnotatableImage = (contentType: string) => /^image\/(png|jpeg|webp)$/i.test(contentType);
 const EMPTY: Marks = { shapes: [] };
 
-type Viewing = { original: AnnotationOriginal; marks: Marks; startInEdit: boolean; saveLabel: string; onSave: (marks: Marks, original: AnnotationOriginal) => void };
+type Viewing = { original: AnnotationOriginal; marks: Marks; saveLabel: string; onSave: (marks: Marks, original: AnnotationOriginal) => void };
 
-function Annotator({ viewing, onClose }: { viewing: Viewing | null; onClose: () => void }) {
+function Annotator({ viewing, onClose, nav }: { viewing: Viewing | null; onClose: () => void; nav?: Partial<ComponentProps<typeof ImageAnnotator>> }) {
   if (!viewing) return null;
   const { original } = viewing;
   return (
@@ -28,13 +29,14 @@ function Annotator({ viewing, onClose }: { viewing: Viewing | null; onClose: () 
       src={original.url}
       fileName={original.fileName}
       marks={viewing.marks}
-      startInEdit={viewing.startInEdit}
       saveLabel={viewing.saveLabel}
       onSave={(marks, size) => {
         viewing.onSave(marks, { ...original, ...size });
-        onClose();
+        // A thread image stays open, so the next one is an arrow away.
+        if (!nav) onClose();
       }}
       onClose={onClose}
+      {...nav}
     />
   );
 }
@@ -74,7 +76,7 @@ export function useComposerAnnotations(profile: { appVersion?: string } | undefi
     return {
       ...(pill ? pillLabel(pill) : { name: fileName, tooltip: fileName }),
       loading: Boolean(pill && api.rendering),
-      open: () => setViewing({ original, marks: pill?.marks ?? EMPTY, startInEdit: Boolean(pill), saveLabel: "Save", onSave: (marks, saved) => api.savePill(file.id, saved, marks, true) }),
+      open: () => setViewing({ original, marks: pill?.marks ?? EMPTY, saveLabel: "Save", onSave: (marks, saved) => api.savePill(file.id, saved, marks, true) }),
     };
   };
 
@@ -84,7 +86,7 @@ export function useComposerAnnotations(profile: { appVersion?: string } | undefi
         const { name, tooltip } = pillLabel(pill);
         // Edit last fills the original's URL in a moment later.
         const open = pill.original.url
-          ? () => setViewing({ original: pill.original, marks: pill.marks, startInEdit: true, saveLabel: "Save", onSave: (marks, original) => api.savePill(pill.key, original, marks, false) })
+          ? () => setViewing({ original: pill.original, marks: pill.marks, saveLabel: "Save", onSave: (marks, original) => api.savePill(pill.key, original, marks, false) })
           : undefined;
         return (
           <ThreadAttachmentPill
@@ -119,39 +121,59 @@ export interface AnnotatableThreadImage {
   fileName: string;
   contentType: string;
   url: string | null;
+  caption?: string;
   annotation?: ImageAnnotation;
   originalUrl?: string | null;
 }
 
-/** For a thread's images: `annotate` opens the annotator (undefined when the image can't be), `annotator` renders it. */
+/** The image to draw on and the marks to start from, or null when the image can't be annotated. */
+function threadOriginal(image: AnnotatableThreadImage): { original: AnnotationOriginal; sent: Marks } | null {
+  const { annotation } = image;
+  // A sent crop reopens its original with the stored marks; any other image opens as itself.
+  if (annotation) return image.originalUrl ? { original: { ...annotation.original, url: image.originalUrl }, sent: fromStoredMarks(annotation) } : null;
+  if (!image.url || !isAnnotatableImage(image.contentType)) return null;
+  return { original: { storageId: image.storageId as Id<"_storage">, fileName: image.fileName, url: image.url, width: 0, height: 0 }, sent: EMPTY };
+}
+
+/**
+ * For a thread's images: `open` starts the annotator on one of them, with arrows to the others; `annotator` renders it.
+ * Without a composer to add to, `canAnnotate` is false and the image goes to the lightbox.
+ */
 export function useThreadImageAnnotation() {
   const api = useContext(ImageAnnotationsContext);
-  const [viewing, setViewing] = useState<Viewing | null>(null);
-  const annotate = useCallback((image: AnnotatableThreadImage): (() => void) | undefined => {
-    if (!api) return undefined;
-    const { annotation } = image;
-    // A sent crop reopens its original with the stored marks; any other image opens as itself.
-    let original: AnnotationOriginal;
-    let sent: Marks = EMPTY;
-    if (annotation) {
-      if (!image.originalUrl) return undefined;
-      original = { ...annotation.original, url: image.originalUrl };
-      sent = fromStoredMarks(annotation);
-    } else {
-      if (!image.url || !isAnnotatableImage(image.contentType)) return undefined;
-      original = { storageId: image.storageId as Id<"_storage">, fileName: image.fileName, url: image.url, width: 0, height: 0 };
-    }
-    return () => {
-      // An image that already has a composer pill edits that pill, newer marks included.
-      const pill = api.pills.find((p) => !p.uploadBacked && p.original.storageId === original.storageId);
-      setViewing({
-        original: pill?.original ?? original,
-        marks: pill?.marks ?? sent,
-        startInEdit: true,
-        saveLabel: pill ? "Save" : "Add to message",
-        onSave: (marks, saved) => api.saveThreadImage(saved, marks),
-      });
+  const [open, setOpen] = useState<{ images: AnnotatableThreadImage[]; index: number } | null>(null);
+  const canAnnotate = useCallback((image: AnnotatableThreadImage) => Boolean(api && threadOriginal(image)), [api]);
+  const openAt = useCallback((images: AnnotatableThreadImage[], index: number) => setOpen({ images, index }), []);
+
+  const image = open?.images[open.index];
+  const found = image && threadOriginal(image);
+  let viewing: Viewing | null = null;
+  if (api && found) {
+    // An image that already has a composer pill edits that pill, newer marks included.
+    const pill = api.pills.find((p) => !p.uploadBacked && p.original.storageId === found.original.storageId);
+    viewing = {
+      original: pill?.original ?? found.original,
+      marks: pill?.marks ?? found.sent,
+      saveLabel: pill ? "Save" : "Add to message",
+      onSave: (marks, saved) => {
+        api.saveThreadImage(saved, marks);
+        toast.success(pill ? "Updated in message" : "Added to message");
+      },
     };
-  }, [api]);
-  return { annotate, annotator: <Annotator viewing={viewing} onClose={() => setViewing(null)} /> };
+  }
+  const step = (by: number) => () => setOpen((o) => o && { ...o, index: o.index + by });
+  const annotator = open && viewing ? (
+    <Annotator
+      key={open.index}
+      viewing={viewing}
+      onClose={() => setOpen(null)}
+      nav={{
+        position: open.images.length > 1 ? `${open.index + 1}/${open.images.length}` : undefined,
+        caption: image?.caption,
+        onPrev: open.index > 0 ? step(-1) : undefined,
+        onNext: open.index < open.images.length - 1 ? step(1) : undefined,
+      }}
+    />
+  ) : null;
+  return { canAnnotate, open: openAt, annotator };
 }

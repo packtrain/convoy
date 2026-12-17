@@ -1,13 +1,15 @@
 import type { ImageAnnotation } from "@/convex/lib/contracts/validators";
 import {
-  ARROW_HEAD,
   ARROW_STROKE,
+  DOT_BASELINE,
   DOT_FONT,
   DOT_RADIUS,
   DOT_RING,
   INK,
   PEN_STROKE,
   annotatedName,
+  arrowHead,
+  arrowHeadPoints,
   cropsFor,
   markScale,
   shaftEnd,
@@ -41,25 +43,17 @@ function drawMarks(c: CanvasRenderingContext2D, marks: ImageAnnotation["marks"],
       m.points.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
       c.stroke();
     } else if (m.kind === "arrow") {
-      const head = ARROW_HEAD * k;
+      const head = arrowHead(m.from, m.to, k);
       const end = shaftEnd(m.from, m.to, head);
       c.lineWidth = ARROW_STROKE * k;
       c.beginPath();
       c.moveTo(m.from.x, m.from.y);
       c.lineTo(end.x, end.y);
       c.stroke();
-      // The SVG marker: a triangle `head` long and wide, tip on `to`.
-      const angle = Math.atan2(m.to.y - m.from.y, m.to.x - m.from.x);
-      c.save();
-      c.translate(end.x, end.y);
-      c.rotate(angle);
       c.beginPath();
-      c.moveTo(0, -head / 2);
-      c.lineTo(head, 0);
-      c.lineTo(0, head / 2);
+      arrowHeadPoints(m.from, m.to, head).forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
       c.closePath();
       c.fill();
-      c.restore();
     }
   }
   // Notes last, so a line never covers a number.
@@ -76,7 +70,7 @@ function drawMarks(c: CanvasRenderingContext2D, marks: ImageAnnotation["marks"],
     c.font = `700 ${DOT_FONT * k}px system-ui, sans-serif`;
     c.textAlign = "center";
     c.textBaseline = "alphabetic";
-    c.fillText(String(m.n), m.x, m.y + 5 * k);
+    c.fillText(String(m.n), m.x, m.y + DOT_BASELINE * k);
   }
 }
 

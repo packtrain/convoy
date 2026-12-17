@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download as DownloadIcon, Pencil, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Download as DownloadIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import Lightbox, {
-  IconButton,
   isImageSlide,
   type Slide,
   type SlideImage,
@@ -17,12 +16,6 @@ import {
   type TextAttachmentPreview,
 } from "@/components/blocks/tasks/text-attachment-dialog";
 
-declare module "yet-another-react-lightbox" {
-  interface Labels {
-    Annotate?: string;
-  }
-}
-
 const GALLERY_SWIPE_ANIMATION_MS = 220;
 const GALLERY_NAVIGATION_ANIMATION_MS = 180;
 /** Top band reserved for the header pill (pill height plus its padding), so it never covers the picture. */
@@ -35,8 +28,6 @@ const BACKDROP_CLASSES = ["yarl__slide", "yarl__slide_wrapper"];
 interface AttachmentSlideMeta {
   fileName: string;
   caption?: string;
-  /** Opens the annotator on this image (docs/specs/cli-thread-image-annotations.md#viewer-and-edit-mode). */
-  annotate?: () => void;
   download: {
     url: string;
     filename: string;
@@ -144,23 +135,6 @@ export function AttachmentLightbox({
       controller={{ closeOnBackdropClick: false }}
       toolbar={{
         buttons: [
-          // Hands the image to the annotator, whose edit mode has no swipe or zoom to fight drawing.
-          ...(slides[index]?.annotate
-            ? [
-                <IconButton
-                  key="annotate"
-                  label="Annotate"
-                  icon={Pencil}
-                  renderIcon={() => <Pencil className="size-5" strokeWidth={1.75} />}
-                  onClick={() => {
-                    const annotate = slides[index]?.annotate;
-                    setViewed(null);
-                    onClose();
-                    annotate?.();
-                  }}
-                />,
-              ]
-            : []),
           "download",
           "close",
         ],
@@ -196,7 +170,7 @@ export function AttachmentLightbox({
 
           return (
             <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center p-4">
-              <div className="flex max-w-[min(80vw,40rem)] items-baseline gap-2 rounded-full border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
+              <div className="flex max-w-[min(80vw,40rem)] items-baseline gap-2 rounded-lg border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
                 <span className="shrink-0 tabular-nums text-muted-foreground">{index + 1}/{slides.length}</span>
                 <span className="truncate">{matched.fileName}</span>
               </div>

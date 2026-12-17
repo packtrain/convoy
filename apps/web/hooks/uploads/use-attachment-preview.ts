@@ -15,7 +15,6 @@ interface PreviewableAttachment {
   /** Unknown size never previews as text. */
   fileSize?: number;
   caption?: string;
-  annotate?: () => void;
 }
 
 interface UseAttachmentPreviewOptions<T extends PreviewableAttachment> {
@@ -79,7 +78,6 @@ function toLightboxSlide<T extends PreviewableAttachment & { url: string }>(
     alt: attachment.fileName,
     fileName: attachment.fileName,
     caption: attachment.caption,
-    annotate: attachment.annotate,
     download,
   };
 }

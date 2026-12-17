@@ -1,10 +1,10 @@
 "use client";
 
-import { useId, type PointerEvent as ReactPointerEvent, type Ref } from "react";
+import { type PointerEvent as ReactPointerEvent, type Ref } from "react";
 import { ArrowUp } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { ARROW_HEAD, ARROW_STROKE, DOT_FONT, DOT_RADIUS, DOT_RING, INK, PEN_STROKE, markScale, shaftEnd, type ArrowEnd, type Band, type ImageSize, type Shape } from "./model";
+import { ARROW_STROKE, DOT_BASELINE, DOT_FONT, DOT_RADIUS, DOT_RING, INK, PEN_STROKE, arrowHead, arrowHeadPoints, markScale, shaftEnd, type ArrowEnd, type Band, type ImageSize, type Shape } from "./model";
 
 /** One SVG for image and ink, so the editor shows the picture the agent receives. */
 export function AnnotatedImage({
@@ -33,7 +33,6 @@ export function AnnotatedImage({
   onPointerUp?: (e: ReactPointerEvent<SVGSVGElement>) => void;
   onShapePointerDown?: (id: string, e: ReactPointerEvent<SVGElement>, end?: ArrowEnd) => void;
 }) {
-  const head = useId();
   const { width, height } = size;
   const k = markScale(size);
   let n = 0;
@@ -46,11 +45,6 @@ export function AnnotatedImage({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
-      <defs>
-        <marker id={head} viewBox="0 0 10 10" refX="0" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
-          <path d="M0 0 L10 5 L0 10 z" fill={INK} />
-        </marker>
-      </defs>
       <image href={src} width={width} height={height} />
       {[...shapes, ...(draft ? [draft] : [])].map((s) => {
         const selected = s.id === selectedId;
@@ -61,13 +55,14 @@ export function AnnotatedImage({
             <g key={s.id} onPointerDown={grab} className={grab ? "cursor-move touch-none" : undefined}>
               {selected ? <circle cx={s.at.x} cy={s.at.y} r={(DOT_RADIUS + 7) * k} fill={INK} opacity={0.25} /> : null}
               <circle cx={s.at.x} cy={s.at.y} r={DOT_RADIUS * k} fill={INK} stroke="#fff" strokeWidth={DOT_RING * k} />
-              <text x={s.at.x} y={s.at.y + 5 * k} textAnchor="middle" fontSize={DOT_FONT * k} fontWeight={700} fill="#fff" fontFamily="system-ui, sans-serif">
+              <text x={s.at.x} y={s.at.y + DOT_BASELINE * k} textAnchor="middle" fontSize={DOT_FONT * k} fontWeight={700} fill="#fff" fontFamily="system-ui, sans-serif">
                 {n}
               </text>
             </g>
           );
         }
-        const shaft = s.kind === "arrow" ? shaftEnd(s.from, s.to, ARROW_HEAD * k) : null;
+        const head = s.kind === "arrow" ? arrowHead(s.from, s.to, k) : 0;
+        const shaft = s.kind === "arrow" ? shaftEnd(s.from, s.to, head) : null;
         const line = s.kind === "arrow" ? { x1: s.from.x, y1: s.from.y, x2: s.to.x, y2: s.to.y } : { points: s.points.map((p) => `${p.x},${p.y}`).join(" ") };
         const Stroke = s.kind === "arrow" ? "line" : "polyline";
         return (
@@ -83,8 +78,8 @@ export function AnnotatedImage({
               strokeWidth={(s.kind === "arrow" ? ARROW_STROKE : PEN_STROKE) * k}
               strokeLinecap="round"
               strokeLinejoin="round"
-              markerEnd={s.kind === "arrow" ? `url(#${head})` : undefined}
             />
+            {s.kind === "arrow" ? <polygon points={arrowHeadPoints(s.from, s.to, head).map((p) => `${p.x},${p.y}`).join(" ")} fill={INK} /> : null}
             {selected && s.kind === "arrow" && onShapePointerDown
               ? (["from", "to"] as const).map((end) => (
                   <circle

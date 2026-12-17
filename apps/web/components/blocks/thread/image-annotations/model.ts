@@ -4,13 +4,16 @@ import type { ImageAnnotation, ImageAnnotationBand, ImageAnnotationMark } from "
 /** Spec: docs/specs/cli-thread-image-annotations.md. Sizes below are image pixels at a 1200px-wide image. */
 export const INK = "#e11d48";
 const BASE_WIDTH = 1200;
-export const DOT_RADIUS = 15;
-export const DOT_RING = 3;
-export const DOT_FONT = 15;
-export const ARROW_STROKE = 7;
-export const PEN_STROKE = 6;
-/** Arrowhead length: marker width 4 × stroke 7. */
-export const ARROW_HEAD = 28;
+export const DOT_RADIUS = 11;
+export const DOT_RING = 2;
+export const DOT_FONT = 12;
+/** How far below the dot's center the number's baseline sits. */
+export const DOT_BASELINE = 4;
+export const ARROW_STROKE = 4;
+export const PEN_STROKE = 4;
+/** Arrowhead length: a quarter of the arrow, kept between these two. */
+const ARROW_HEAD_MIN = 10;
+const ARROW_HEAD = 20;
 const MERGE_GAP = 120;
 export const MIN_FRAME = 120;
 /** The client drops freehand points closer than this, to stay under the server's point cap. */
@@ -32,8 +35,8 @@ export type AnnotationOriginal = ImageSize & { storageId: Id<"_storage">; fileNa
 /** Not crypto.randomUUID: plain-http origins (previews, LAN installs) lack it. */
 export const newMarkId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 export const notes = (shapes: Shape[]) => shapes.filter((s): s is Extract<Shape, { kind: "note" }> => s.kind === "note");
-/** Mark sizes grow with the image, so a retina screenshot gets proportionally bigger dots. */
-export const markScale = ({ width }: ImageSize) => width / BASE_WIDTH;
+/** Mark sizes grow with the image, so a retina screenshot gets proportionally bigger dots; a small image keeps the 1200px sizes. */
+export const markScale = ({ width }: ImageSize) => Math.max(1, width / BASE_WIDTH);
 export const annotatedName = (fileName: string, part?: number) => fileName.replace(/(\.\w+)?$/, `-annotated${part ? `-${part}` : ""}.png`);
 
 /** Taller than twice its width: only these are cut into crops. */
@@ -130,4 +133,17 @@ export function shaftEnd(from: Point, to: Point, head: number): Point {
   const len = Math.hypot(to.x - from.x, to.y - from.y);
   if (len <= head) return from;
   return { x: to.x - ((to.x - from.x) / len) * head, y: to.y - ((to.y - from.y) / len) * head };
+}
+
+/** The head grows with a short arrow and stops at `ARROW_HEAD`. */
+export const arrowHead = (from: Point, to: Point, k: number) =>
+  Math.min(ARROW_HEAD, Math.max(ARROW_HEAD_MIN, Math.hypot(to.x - from.x, to.y - from.y) / 4)) * k;
+
+/** The arrowhead triangle, `head` long and wide, tip on `to`. */
+export function arrowHeadPoints(from: Point, to: Point, head: number): Point[] {
+  const base = shaftEnd(from, to, head);
+  const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  const nx = (-(to.y - from.y) / len) * (head / 2);
+  const ny = ((to.x - from.x) / len) * (head / 2);
+  return [{ x: base.x + nx, y: base.y + ny }, to, { x: base.x - nx, y: base.y - ny }];
 }

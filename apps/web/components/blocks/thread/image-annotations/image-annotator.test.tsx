@@ -35,7 +35,7 @@ test("a note's Done closes its comment box and never submits the composer the vi
 
   render(
     <form onSubmit={submit}>
-      <ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} startInEdit saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />
+      <ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />
     </form>
   );
   await screen.findByRole("button", { name: /Arrow/ });
@@ -48,12 +48,13 @@ test("a note's Done closes its comment box and never submits the composer the vi
   expect(submit).not.toHaveBeenCalled();
 });
 
-test("tool keys switch tools and never reach the page's own shortcuts (N opens a new thread there)", async () => {
+test("the viewer opens with its tools ready; tool keys never reach the page's own shortcuts (N opens a new thread there); Cancel closes it", async () => {
   stubImage();
   const pageShortcut = vi.fn();
+  const onClose = vi.fn();
   document.addEventListener("keydown", pageShortcut);
 
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} startInEdit saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={onClose} />);
   const arrow = await screen.findByRole("button", { name: /Arrow/ });
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "a" });
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "n" });
@@ -62,6 +63,9 @@ test("tool keys switch tools and never reach the page's own shortcuts (N opens a
   expect(arrow.getAttribute("aria-pressed")).toBe("false");
   expect(pageShortcut).not.toHaveBeenCalled();
   document.removeEventListener("keydown", pageShortcut);
+  expect(screen.queryByRole("button", { name: "Annotate" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 test("an image that fails to load says so instead of spinning", async () => {
@@ -100,7 +104,7 @@ test("a new arrow far from the other marks scrolls its own new crop into view", 
   Object.assign(Element.prototype, { scrollIntoView(this: Element) { scrolled.push(this.getAttribute("data-crop")); } });
   const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "top" }] };
 
-  render(<ImageAnnotator src="blob:tall" fileName="page.png" marks={marks} startInEdit saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  render(<ImageAnnotator src="blob:tall" fileName="page.png" marks={marks} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: /Arrow/ }));
   const svg = document.querySelector('svg[viewBox="0 0 1200 6000"]')!;
   fireEvent.pointerDown(svg, { clientX: 100, clientY: 5000 });
