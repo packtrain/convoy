@@ -1594,9 +1594,9 @@ describe("TaskArtifactPanel", () => {
       />
     );
 
-    expect(screen.getByRole("link", { name: "Back to artifacts" }).getAttribute("href")).toBe("/o/acme/ABC/artifacts");
-    // A breadcrumb beside the name, as a task artifact's page shows its task ref.
+    // The breadcrumb beside the name is the way back, as a task artifact's page shows its task ref; no back arrow.
     expect(screen.getByRole("link", { name: "Artifacts" }).getAttribute("href")).toBe("/o/acme/OS/artifacts");
+    expect(screen.queryByRole("link", { name: "Back to artifacts" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Back to task" })).toBeNull();
   });
 

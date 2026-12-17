@@ -333,7 +333,9 @@ Rules:
   rename alone writes no version.
 - The version rail lists author (agent avatar for agent writes), time, and
   reason, newest first, a page at a time; the newest carries a **Current**
-  badge. Selecting another version shows it read-only, with **Restore this
+  badge. Its rows are the thread list's compact rows: a 16px avatar, author
+  and reason on one line, and the time. Beside a viewed version, the rail's
+  header takes the banner's background, so the two read as one strip. Selecting another version shows it read-only, with **Restore this
   version** (people who can edit) and **Back to current**. It shares the
   comments rail's slot: opening one closes the other, and a highlight or the
   Comment action closes history and goes back to current. Comments never show
@@ -421,19 +423,21 @@ sidebar's **Artifacts** sub-item sits under Threads.
   - the `preview` in muted text, fading out over its last lines.
 
   Pin and `...` appear on hover; a pinned artifact keeps its pin in view.
-- **List rows** show icon, name, type badge, lock, and the relative time, with
-  the same pin and `...` at the end.
+- **List rows** show icon, name, type badge, and lock, and end in the
+  relative time. On hover, keyboard focus within the row, or an open menu, the
+  time gives way to the row's `...`; the pin sits just before it, as on cards
+  (in view when pinned, on hover otherwise). Touch screens show `...` in the
+  time's place.
 - **Empty states:** a project with no artifacts offers "Write the first
   document" (members); a filter or search with no match offers "Clear
   filters", which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
 - **The `...` menu:** Send to thread, Pin/Unpin, Copy ID,
   Delete….
-- **Opening an artifact** uses the existing full-page route. Its "Back to task"
-  button reads "Back to artifacts" for project artifacts, with a back arrow
-  instead of the task's minimize icon, and the name is followed by an
-  "Artifacts" breadcrumb where a task artifact shows its task ref (hidden on
-  phones, where the name needs the room). A new, empty Untitled document opens
+- **Opening an artifact** uses the existing full-page route. A project
+  artifact has no "Back to task" button: the name is followed by an
+  "Artifacts" breadcrumb, where a task artifact shows its task ref, and that is
+  the way back (hidden on phones, where the name needs the room). A new, empty Untitled document opens
   with focus in its name. An artifact that isn't found, or isn't yours to see,
   shows "Artifact not found" with a "Back to artifacts" link.
 - **Upload** names the artifact after the file, cut to the 120-character name
@@ -450,8 +454,9 @@ sidebar's **Artifacts** sub-item sits under Threads.
   header's Private/Team menu. Viewers see no create actions. OS-2863 added
   pins and the `...` menu with Pin/Unpin and Copy ID; Send to thread and
   Delete… join it with their slices.
-- **The header** shows the Private/Team menu (owner only), pin,
-  version history, comments, Download, and Send to thread.
+- **The header** shows the Private/Team menu (owner only) as the first
+  control of its right-hand group, then pin, version history, comments,
+  Download, and Send to thread.
 
 ## Threads
 

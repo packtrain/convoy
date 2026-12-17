@@ -519,6 +519,7 @@ function TaskArtifactPanelContent({
       onSelect={selectVersion}
       // Its border meets the toolbar's, or a viewed version's banner (h-10).
       headerHeight={isMobile ? undefined : viewedVersion ? 40 : isHtml ? undefined : toolbarHeight}
+      headerClassName={!isMobile && viewedVersion ? "bg-muted" : undefined}
       style={isMobile ? undefined : { width: VERSIONS_RAIL_WIDTH }}
       className={railClassName}
     />

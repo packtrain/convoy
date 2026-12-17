@@ -196,10 +196,18 @@ describe("ProjectArtifactsPage", () => {
   });
 
   test("the layout toggle switches to rows and is remembered", () => {
-    results = [artifact("a1", "Runbook")];
+    results = [artifact("a1", "Runbook", { projectId: "project_1" })];
     const { unmount } = render(<ProjectArtifactsPage />);
     fireEvent.click(screen.getByRole("button", { name: "List" }));
     expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+    // Rows end in the time, which gives way to pin and ... on hover, keyboard focus, or an open menu.
+    const time = screen.getByText("now");
+    expect(screen.getByRole("link", { name: /Runbook/ }).contains(time)).toBe(false);
+    expect(time.className).toContain("group-hover:opacity-0");
+    expect(time.className).toContain("group-focus-within:opacity-0");
+    expect(time.className).toContain("group-has-[[aria-expanded=true]]:opacity-0");
+    expect(time.parentElement?.contains(screen.getByRole("button", { name: "Actions for Runbook" }))).toBe(true);
+    expect(screen.getByRole("button", { name: "Pin Runbook to sidebar" })).toBeTruthy();
     unmount();
 
     render(<ProjectArtifactsPage />);

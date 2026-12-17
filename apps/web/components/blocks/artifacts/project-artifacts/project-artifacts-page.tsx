@@ -395,6 +395,9 @@ type ItemProps = {
 
 // Only where the input can hover: a touch tablet at `md` width would tap invisible buttons.
 const HOVER_ONLY = "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
+// A row's time sits in the ... slot and gives way to it; touch screens show the ... instead.
+const TIME_IN_SLOT =
+  "[@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-0 group-has-[[aria-expanded=true]]:opacity-0 [@media(hover:none)]:hidden";
 
 async function copyArtifactId(artifactId: string) {
   try {
@@ -405,8 +408,11 @@ async function copyArtifactId(artifactId: string) {
   }
 }
 
-/** Pin and `...`, shown on hover; a pinned artifact keeps its pin in view (docs/specs/project-artifacts.md#artifacts-page). */
-function ArtifactActions({ artifact, pin, className }: { artifact: ArtifactSummary; pin: ArtifactPin | null; className?: string }) {
+/**
+ * Pin and `...`, shown on hover; a pinned artifact keeps its pin in view (docs/specs/project-artifacts.md#artifacts-page).
+ * A row passes `time`, which holds the `...` slot until then.
+ */
+function ArtifactActions({ artifact, pin, time, className }: { artifact: ArtifactSummary; pin: ArtifactPin | null; time?: number; className?: string }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const PinIcon = pin?.isPinned ? PinOff : Pin;
   return (
@@ -425,11 +431,23 @@ function ArtifactActions({ artifact, pin, className }: { artifact: ArtifactSumma
         </TooltipExt>
       ) : null}
       <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${artifact.name}`} className={cn("size-7 text-muted-foreground", !isMenuOpen && HOVER_ONLY)}>
-            <MoreHorizontal />
-          </Button>
-        </DropdownMenuTrigger>
+        <span className="grid items-center justify-items-end">
+          {time !== undefined ? (
+            <span className={cn("pointer-events-none text-xs text-muted-foreground [grid-area:1/1]", TIME_IN_SLOT)}>
+              {formatCompactRelativeTime(time)}
+            </span>
+          ) : null}
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Actions for ${artifact.name}`}
+              className={cn("size-7 text-muted-foreground [grid-area:1/1]", !isMenuOpen && HOVER_ONLY)}
+            >
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+        </span>
         <DropdownMenuContent align="end" className="w-48">
           {pin ? (
             <DropdownMenuItem onSelect={pin.toggle}>
@@ -477,7 +495,7 @@ function ArtifactCard({ artifact, pin, href, dragProps }: ItemProps) {
 function ArtifactRow({ artifact, pin, href, dragProps }: ItemProps) {
   return (
     <div className="group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
-      {/* The right padding keeps the name and time clear of the actions. */}
+      {/* The right padding keeps the name clear of the actions and time. */}
       <AppLink href={href} {...dragProps} className="flex items-center gap-3 py-3 pr-20 pl-4">
         <ArtifactIcon contentType={artifact.contentType} />
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -485,9 +503,8 @@ function ArtifactRow({ artifact, pin, href, dragProps }: ItemProps) {
           <TypeBadge contentType={artifact.contentType} />
           <PrivateLock artifact={artifact} />
         </span>
-        <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{formatCompactRelativeTime(artifact.updatedAt)}</span>
       </AppLink>
-      <ArtifactActions artifact={artifact} pin={pin} className="absolute top-1/2 right-2 -translate-y-1/2" />
+      <ArtifactActions artifact={artifact} pin={pin} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
     </div>
   );
 }

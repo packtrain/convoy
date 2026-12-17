@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowLeft,
   ChevronLeft,
   ChevronDown,
   Download,
@@ -98,8 +97,6 @@ export function TaskArtifactPanelHeader({
   taskRefId?: string;
 }) {
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
-  // A project artifact's page came from the Artifacts page (docs/specs/project-artifacts.md#artifacts-page).
-  const backLabel = artifact.taskId ? "Back to task" : "Back to artifacts";
   const pinFor = useProjectArtifactPins(artifact.projectId, { canEdit: !disabled });
   const pin = pinFor?.(artifact) ?? null;
   // A private project artifact keeps the pin's slot, disabled, so the header doesn't shift on a switch.
@@ -163,6 +160,14 @@ export function TaskArtifactPanelHeader({
             </div>
           )}
         </div>
+        {!disabled && !artifact.taskId && artifact.visibility ? (
+          <ArtifactVisibilityMenu
+            artifactId={artifact._id}
+            visibility={artifact.visibility}
+            ownerId={artifact.createdBy}
+            isPinned={pin?.isPinned ?? false}
+          />
+        ) : null}
         {!isHtml && !isViewingVersion ? (
           <>
             <TooltipExt content={isSourceMode ? "Rich text" : "Markdown source"}>
@@ -204,27 +209,21 @@ export function TaskArtifactPanelHeader({
             </Button>
           </TooltipExt>
         ) : null}
-        {fullPage && backTarget ? (
-          <TooltipExt content={backLabel}>
+        {/* A task artifact's page shrinks back into its panel; a project artifact's way back is its breadcrumb. */}
+        {fullPage && backTarget && artifact.taskId ? (
+          <TooltipExt content="Back to task">
             <Button
               variant="ghost"
               size="icon-sm"
               className="cursor-pointer"
               asChild
-              aria-label={backLabel}
+              aria-label="Back to task"
             >
-              {/* A task artifact's page shrinks back into its panel; a project artifact goes back to the list. */}
-              <AppLink href={backTarget}>{artifact.taskId ? <Minimize2 /> : <ArrowLeft />}</AppLink>
+              <AppLink href={backTarget}>
+                <Minimize2 />
+              </AppLink>
             </Button>
           </TooltipExt>
-        ) : null}
-        {!disabled && !artifact.taskId && artifact.visibility ? (
-          <ArtifactVisibilityMenu
-            artifactId={artifact._id}
-            visibility={artifact.visibility}
-            ownerId={artifact.createdBy}
-            isPinned={pin?.isPinned ?? false}
-          />
         ) : null}
         {pin ? (
           <ArtifactPinButton pin={pin} />

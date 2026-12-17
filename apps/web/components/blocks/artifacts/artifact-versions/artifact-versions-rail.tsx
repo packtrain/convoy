@@ -10,7 +10,7 @@ import { AuthorAvatar } from "@/components/blocks/attribution";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatAbsoluteTime, formatRelativeTime } from "@/lib/format-relative-time";
+import { formatAbsoluteTime, formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 30;
@@ -37,6 +37,7 @@ export function ArtifactVersionsRail({
   selectedId,
   onSelect,
   headerHeight,
+  headerClassName,
   style,
   className,
 }: {
@@ -44,6 +45,8 @@ export function ArtifactVersionsRail({
   selectedId: Id<"artifactVersions"> | null;
   onSelect: (version: ArtifactVersion | null) => void;
   headerHeight?: number;
+  /** Beside a viewed version's banner, the header takes its background so the two read as one strip. */
+  headerClassName?: string;
   style?: CSSProperties;
   className?: string;
 }) {
@@ -51,10 +54,10 @@ export function ArtifactVersionsRail({
 
   return (
     <aside aria-label="Version history" style={style} className={cn("flex min-h-0 flex-col bg-background", className)}>
-      <div className="flex shrink-0 items-center border-b border-border px-3 text-sm font-medium" style={{ height: headerHeight ?? 44 }}>
+      <div className={cn("flex shrink-0 items-center border-b border-border px-3 text-sm font-medium", headerClassName)} style={{ height: headerHeight ?? 44 }}>
         Version history
       </div>
-      <ol className="min-h-0 flex-1 overflow-y-auto p-2">
+      <ol className="min-h-0 flex-1 overflow-y-auto py-1">
         {status === "LoadingFirstPage" ? (
           <VersionRowsSkeleton />
         ) : results.length === 0 ? (
@@ -66,33 +69,29 @@ export function ArtifactVersionsRail({
             const isSelected = isCurrent ? selectedId === null : selectedId === version._id;
             return (
               <li key={version._id}>
+                {/* The thread list's compact row: 16px lead, one text-sm line, text-xs meta. */}
                 <button
                   type="button"
                   aria-current={isSelected ? "true" : undefined}
                   onClick={() => onSelect(isCurrent ? null : version)}
                   className={cn(
-                    "flex w-full cursor-pointer items-start gap-2 rounded-md p-2 text-left hover:bg-muted/50",
-                    isSelected && "bg-accent hover:bg-accent"
+                    "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted",
+                    isSelected && "bg-primary/10 hover:bg-primary/10"
                   )}
                 >
-                  <AuthorAvatar author={versionAvatarAuthor(version)} compact />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="min-w-0 truncate text-xs font-medium text-foreground">
-                        {getAuthorLabel(version.authorName, version.attribution)}
-                      </span>
-                      {isCurrent ? (
-                        <Badge variant="secondary" className="ml-auto h-4 shrink-0 px-1 text-[10px]">
-                          Current
-                        </Badge>
-                      ) : null}
-                    </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      <time title={formatAbsoluteTime(version.createdAt)}>{formatRelativeTime(version.createdAt)}</time>
-                      {" · "}
-                      {VERSION_REASON_LABELS[version.reason]}
-                    </span>
+                  <AuthorAvatar author={versionAvatarAuthor(version)} compact className="size-4" />
+                  <span className="min-w-0 flex-1 truncate text-sm leading-5">
+                    <span className="font-medium text-foreground">{getAuthorLabel(version.authorName, version.attribution)}</span>
+                    <span className="text-muted-foreground"> · {VERSION_REASON_LABELS[version.reason]}</span>
                   </span>
+                  {isCurrent ? (
+                    <Badge variant="secondary" className="h-4 shrink-0 px-1 text-[10px]">
+                      Current
+                    </Badge>
+                  ) : null}
+                  <time title={formatAbsoluteTime(version.createdAt)} className="shrink-0 text-xs text-muted-foreground/70">
+                    {formatCompactRelativeTime(version.createdAt)}
+                  </time>
                 </button>
               </li>
             );
@@ -110,17 +109,15 @@ export function ArtifactVersionsRail({
   );
 }
 
-/** The rows' shape: a 24px avatar beside a name line and a time line. */
+/** The rows' shape: a 16px avatar, one text line, and the time. */
 function VersionRowsSkeleton() {
   return (
     <li aria-label="Loading versions">
       {[0, 1, 2].map((row) => (
-        <div key={row} className="flex items-start gap-2 p-2">
-          <Skeleton className="size-6 shrink-0 rounded-full" />
-          <div className="flex-1 space-y-1.5 py-0.5">
-            <Skeleton className="h-3 w-24 rounded-sm" />
-            <Skeleton className="h-3 w-32 rounded-sm" />
-          </div>
+        <div key={row} className="flex items-center gap-2 px-3 py-2">
+          <Skeleton className="size-4 shrink-0 rounded-full" />
+          <Skeleton className="h-3.5 w-40 rounded-sm" />
+          <Skeleton className="ml-auto h-3 w-6 rounded-sm" />
         </div>
       ))}
     </li>
