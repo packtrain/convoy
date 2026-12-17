@@ -4866,6 +4866,75 @@ describe("handleMcpRequest artifact tools", () => {
     });
   });
 
+  test("list_task_artifacts without taskId lists the project's artifacts, first page only", async () => {
+    const runQuery = vi.fn().mockResolvedValue({ page: [{ _id: "artifact_1", preview: "Steps" }], isDone: true, continueCursor: "" });
+    const ctx = { runQuery, runMutation: vi.fn() } as unknown as ActionCtx;
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      { jsonrpc: "2.0", id: 20.7, method: "tools/call", params: { name: "list_task_artifacts", arguments: {} } },
+      `${BASE_URL}?project=url_project_456`
+    );
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifacts.listProjectArtifacts, {
+      projectId: "url_project_456",
+      paginationOpts: { numItems: 100, cursor: null },
+      apiKey: "sk_user_test",
+    });
+    expect(JSON.parse((response?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "artifact_1", preview: "Steps" }]);
+  });
+
+  test("create_task_artifact with project: true or a visibility creates a project artifact; with neither the backend picks the target", async () => {
+    const runMutation = vi.fn().mockResolvedValue("artifact_new");
+    const ctx = { runQuery: vi.fn(), runMutation } as unknown as ActionCtx;
+    const call = (args: Record<string, unknown>) =>
+      handleMcpRequest(
+        ctx,
+        "sk_user_test",
+        { jsonrpc: "2.0", id: 22.7, method: "tools/call", params: { name: "create_task_artifact", arguments: { name: "Report", ...args } } },
+        `${BASE_URL}?project=url_project_456`
+      );
+
+    const response = await call({ project: true, contentType: "html", content: "<p>Hi</p>", preview: "Weekly numbers" });
+    expect(response?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
+      projectId: "url_project_456",
+      name: "Report",
+      preview: "Weekly numbers",
+      content: "<p>Hi</p>",
+      contentType: "html",
+      apiKey: "sk_user_test",
+    });
+
+    // A visibility implies project; neither target leaves the agent default to the backend.
+    runMutation.mockClear();
+    await call({ visibility: "private" });
+    await call({});
+    expect(runMutation.mock.calls.map(([, args]) => args)).toEqual([
+      { projectId: "url_project_456", visibility: "private", name: "Report", apiKey: "sk_user_test" },
+      { name: "Report", apiKey: "sk_user_test" },
+    ]);
+
+    // With a task, visibility passes through for the backend to judge.
+    runMutation.mockClear();
+    await call({ visibility: "team", taskId: "task_1" });
+    expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ taskId: "task_1", visibility: "team" });
+
+    // A projectId alone names a project without picking a target, so the default can't quietly go elsewhere.
+    runMutation.mockClear();
+    expect((await call({ projectId: "project_b" }))?.error?.message).toContain("pass project: true or visibility");
+    expect(runMutation).not.toHaveBeenCalled();
+    await call({ projectId: "project_b", project: true });
+    expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ projectId: "project_b" });
+
+    runMutation.mockClear();
+    expect((await call({ project: true, taskId: "task_1" }))?.error?.code).toBe(-32602);
+    expect((await call({ visibility: "secret" }))?.error?.code).toBe(-32602);
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+
   test("get_task_artifact calls getTaskArtifact with apiKey", async () => {
     const mockResult = { _id: "artifact_1", name: "Plan", content: "# Plan" };
     const { ctx, runQuery } = createActionCtx(mockResult);
@@ -5021,6 +5090,8 @@ describe("handleMcpRequest artifact tools", () => {
           artifactId: "artifact_1",
           name: "Updated Name",
           content: "Updated",
+          preview: "Short",
+          visibility: "private",
         },
       },
     });
@@ -5030,6 +5101,8 @@ describe("handleMcpRequest artifact tools", () => {
       artifactId: "artifact_1",
       name: "Updated Name",
       content: "Updated",
+      preview: "Short",
+      visibility: "private",
       apiKey: "sk_user_test",
     });
   });
@@ -5292,6 +5365,26 @@ describe("handleMcpRequest artifact tools", () => {
     expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
       artifactId: "artifact_1",
       taskId: "task_target",
+      apiKey: "sk_user_test",
+    });
+  });
+
+  // docs/specs/project-artifacts.md#mcp. The ref tests above assert a task lookup this case must skip.
+  test("move_task_artifact with taskId null moves to the project without resolving a task", async () => {
+    const { ctx, runQuery, runMutation } = createActionCtx(null);
+
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 23.87,
+      method: "tools/call",
+      params: { name: "move_task_artifact", arguments: { artifactId: "artifact_1", taskId: null } },
+    });
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery).not.toHaveBeenCalled();
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
+      artifactId: "artifact_1",
+      taskId: null,
       apiKey: "sk_user_test",
     });
   });

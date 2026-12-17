@@ -30,6 +30,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { AttachmentLightbox } from "@/components/blocks/tasks/attachment-lightbox";
+import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
 import {
   AppLink,
   appRoute,
@@ -59,6 +60,8 @@ interface TaskArtifactsSectionProps {
   // (OS-1711). Absent on hosts without task/project context.
   projectId?: Id<"projects">;
   taskId?: Id<"tasks">;
+  // With both above, the section takes project artifacts dropped on it (docs/specs/project-artifacts.md#moving).
+  taskRefId?: string;
   attachments: TaskAttachment[] | undefined;
   uploading: UploadProgress[];
   onDeleteAttachment: (id: Id<"taskAttachments">) => void;
@@ -74,6 +77,7 @@ interface TaskArtifactsSectionProps {
 export function TaskArtifactsSection({
   projectId,
   taskId,
+  taskRefId,
   artifacts,
   attachments,
   uploading,
@@ -91,7 +95,15 @@ export function TaskArtifactsSection({
 
   // Dragging moves the resource, which edits both tasks — archived tasks can't.
   const dragSource =
-    !disabled && projectId && taskId ? { projectId, taskId } : null;
+    !disabled && projectId && taskId
+      ? { projectId, taskId, ...(taskRefId && { taskRef: taskRefId }) }
+      : null;
+  const moveDrop = useArtifactMoveDrop({
+    projectId,
+    to: dragSource?.taskRef
+      ? { taskId: dragSource.taskId, taskRef: dragSource.taskRef }
+      : null,
+  });
 
   const getResourceDragProps = (
     kind: ResourceDragKind,
@@ -167,7 +179,14 @@ export function TaskArtifactsSection({
   };
 
   return (
-    <div className="mb-6">
+    <div
+      {...moveDrop.dropProps}
+      className={cn(
+        "-mx-2 mb-4 rounded-lg px-2 pb-2",
+        moveDrop.isOver && "bg-muted/50 ring-1 ring-ring"
+      )}
+    >
+      {moveDrop.dialog}
       <div className="mb-2 flex items-center gap-1">
         <h3 className="text-sm font-medium text-foreground">Resources</h3>
         {!disabled && (

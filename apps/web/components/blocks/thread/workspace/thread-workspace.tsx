@@ -666,7 +666,7 @@ function ThreadWorkspaceBody({
   const {
     task: threadArtifactTask,
     isReadOnly: threadArtifactIsReadOnly,
-  } = useArtifactOwningTask(threadArtifact?.taskId);
+  } = useArtifactOwningTask(threadArtifact);
   // Self-correction, so it replaces rather than pushes: a push would put a
   // cleaned URL on top of the invalid entry, and Back would return to the
   // invalid one, re-correct, and push again — trapping Back (OS-1569).

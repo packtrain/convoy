@@ -80,6 +80,7 @@ const CONVOY_TOOL_NAMES = {
   run_recurring_task: true,
   list_task_artifacts: true,
   get_task_artifact: true,
+  list_task_artifact_versions: true,
   create_task_artifact: true,
   update_task_artifact: true,
   replace_in_task_artifact: true,

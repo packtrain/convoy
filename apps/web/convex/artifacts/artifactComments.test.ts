@@ -3,6 +3,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { createTestContext } from "../../convex-testing";
 import type { Id } from "../_generated/dataModel";
+import { getAuthenticatedAccess } from "../lib/access/auth";
+
+// Counts sign-in resolutions, to show a status batch runs one.
+vi.mock("../lib/access/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/access/auth")>();
+  return { ...actual, getAuthenticatedAccess: vi.fn(actual.getAuthenticatedAccess) };
+});
 
 const anchor = {
   text: "selected snippet",
@@ -172,6 +179,39 @@ describe("artifactComments", () => {
       });
       expect(comments).toHaveLength(1);
       expect(comments[0].content).toBe("Via API key");
+    });
+
+    // No existing case covers an artifact without a task: setupArtifact always makes a task artifact.
+    test("a project artifact takes comments, replies, edits and resolves, scoped by its project", async () => {
+      const ctx = createTestContext();
+      const { project, org, asUser, t } = await ctx.setupProject();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
+        projectId: project._id,
+        name: "Runbook",
+        content: ARTIFACT_CONTENT,
+      });
+
+      const rootId = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Why?", anchorText: "selected snippet" });
+      const replyId = await asUser.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "Because" });
+      await asUser.mutation(api.artifacts.artifactComments.update, { commentId: replyId, content: "Because, edited" });
+      await asUser.mutation(api.artifacts.artifactComments.setStatus, { commentIds: [rootId], status: "resolved" });
+
+      const stored = await t.run((run) => Promise.all([rootId, replyId].map((id) => run.db.get("artifactComments", id))));
+      expect(stored.map((comment) => [comment?.projectId, comment?.taskId])).toEqual([
+        [project._id, undefined],
+        [project._id, undefined],
+      ]);
+      const listed = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
+      expect(listed.map((comment) => comment.content)).toEqual(["Why?", "Because, edited"]);
+
+      const outsider = await ctx.user();
+      await ctx.orgMember(org._id, outsider._id, "member");
+      const asOutsider = ctx.asUser(outsider);
+      expect(await asOutsider.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toEqual([]);
+      await expect(asOutsider.mutation(api.artifacts.artifactComments.reply, { parentId: rootId, content: "Me too" })).rejects.toThrow();
+
+      await asUser.mutation(api.artifacts.artifactComments.remove, { commentId: rootId });
+      expect(await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toEqual([]);
     });
 
     test("listByArtifact returns [] when unauthenticated", async () => {
@@ -353,20 +393,24 @@ describe("artifactComments", () => {
   });
 
   describe("setStatus", () => {
-    test("any project member can resolve and un-resolve a batch of roots", async () => {
+    test("any project member can resolve and un-resolve a batch of roots, across artifacts with one sign-in", async () => {
       const { ctx, org, project, asUser, artifactId } = await setupArtifact();
       const first = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "a", anchor });
       const second = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "b", anchor });
+      const otherArtifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Runbook", content: "x" });
+      const third = await asUser.mutation(api.artifacts.artifactComments.create, { artifactId: otherArtifactId, content: "c" });
 
       const member = await ctx.user();
       await ctx.orgMember(org._id, member._id, "member");
       await ctx.projectMember(project._id, member._id, "member");
       const asMember = ctx.asUser(member);
 
+      vi.mocked(getAuthenticatedAccess).mockClear();
       await asMember.mutation(api.artifacts.artifactComments.setStatus, {
-        commentIds: [first, second],
+        commentIds: [first, second, third],
         status: "resolved",
       });
+      expect(getAuthenticatedAccess).toHaveBeenCalledTimes(1);
       let comments = await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId });
       expect(comments.map((c) => c.status)).toEqual(["resolved", "resolved"]);
 

@@ -442,12 +442,13 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
 | `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
-| `list_task_artifacts` | List document artifacts (markdown or html) for a task | Sometimes** |
-| `get_task_artifact` | Get one artifact by ID, optionally with comment threads | No |
-| `create_task_artifact` | Create a document artifact (markdown or html) on a task | Sometimes** |
-| `update_task_artifact` | Update artifact name/content metadata | No |
+| `list_task_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100); each with its `preview`, if any | Sometimes** |
+| `get_task_artifact` | Get one artifact by ID, optionally with comment threads, or one of its versions with `versionId` | No |
+| `list_task_artifact_versions` | List an artifact's versions, newest (current) first, first 100, without content | No |
+| `create_task_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true` or `visibility` on the project; with neither in a thread, the agent default; `preview` for html | Sometimes** |
+| `update_task_artifact` | Update artifact name, content, html `preview`, and a project artifact's `visibility` (owner only) | No |
 | `replace_in_task_artifact` | Replace an exact string in artifact content | No |
-| `move_task_artifact` | Move an artifact to another task in the same project | Sometimes** |
+| `move_task_artifact` | Move an artifact to another task in the same project, or to the project with `taskId: null` | Sometimes** |
 | `delete_task_artifact` | Delete an artifact | No |
 | `list_artifact_comments` | List an artifact's comment threads | No |
 | `create_artifact_comment` | Comment on a text snippet in a markdown artifact | No |
@@ -1278,21 +1279,33 @@ Returns artifact summaries sorted by `updatedAt` descending.
 | `artifactId` | string | Yes | Artifact document ID |
 | `includeComments` | boolean | No | Include the artifact's comment threads (default `false`) |
 | `commentsStatus` | string | No | With `includeComments`, only threads whose root is `open` or `resolved` (default: all) |
+| `versionId` | string | No | One of the artifact's versions: its `name` and `content` replace the current ones, and `version` describes it |
 
-Returns full artifact document including `content` and `contentType` (`markdown` | `html`; absent means `markdown` on legacy rows). With `includeComments`, a `comments` array is added using the same thread shape as `list_artifact_comments`.
+Returns full artifact document including `content` and `contentType` (`markdown` | `html`; absent means `markdown` on legacy rows). With `includeComments`, a `comments` array is added using the same thread shape as `list_artifact_comments`. A `versionId` of another artifact returns `null`.
+
+#### list_task_artifact_versions
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `artifactId` | string | Yes | Artifact document ID |
+
+Returns up to 100 versions, newest first, without content: `_id`, `name`, `reason` (`edit` | `agent` | `restore`), `createdBy`, `authorName`, `authorAvatarUrl`, `attribution` (agent writes), `createdAt`. The first is the current content. Empty when the caller can't read the artifact. There is no restore tool ([project-artifacts.md](project-artifacts.md#mcp)).
 
 #### create_task_artifact
 
 | Param | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `taskId` | string | Yes | — | Task ID or ref (e.g. `ABC-5`) |
+| `taskId` | string | No | — | Task ID or ref (e.g. `ABC-5`) |
+| `project` | boolean | No | `false` | Create a project artifact; not with `taskId` |
+| `visibility` | string | No | `team` | `private` or `team`; implies `project` |
+| `preview` | string | No | — | Card summary, html only |
 | `projectId` | string | No | — | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 | `name` | string | Yes | — | Artifact title |
 | `content` | string | No | `""` | Artifact content |
 | `contentType` | string | No | `markdown` | `markdown` or `html`. Immutable after creation |
 | `runId` | string | No | — | Optional agent run identifier |
 
-`source` is automatically set to `"agent"` for MCP calls.
+`source` is automatically set to `"agent"` for MCP calls. A `projectId` alone, without `taskId`, `project` or `visibility`, is rejected, so the default can't land in another project. With neither `taskId` nor `project`, the server reads the call's thread context: the thread's attached task, else a private artifact of the thread's project, else an error ([project-artifacts.md](project-artifacts.md#agent-defaults)).
 
 #### update_task_artifact
 
@@ -1301,6 +1314,8 @@ Returns full artifact document including `content` and `contentType` (`markdown`
 | `artifactId` | string | Yes | Artifact document ID |
 | `name` | string | No | New title |
 | `content` | string | No | New content (content type cannot be changed) |
+| `preview` | string | No | New card summary, html only |
+| `visibility` | string | No | `private` or `team`; the owner of a project artifact only |
 | `runId` | string \| null | No | Optional run identifier (pass `null` to clear) |
 
 Only provided fields are updated. An artifact on an archived task is read-only: the call fails with "Artifacts on an archived task are read-only" and writes nothing.
@@ -1329,12 +1344,16 @@ Semantics mirror targeted editor replacement:
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `artifactId` | string | Yes | Artifact document ID |
-| `taskId` | string | Yes | Target task ID or ref (e.g. `ABC-5`) |
+| `taskId` | string \| null | Yes | Target task ID or ref (e.g. `ABC-5`), or `null` for the project |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
 Moves the artifact — it leaves the source task, taking its comments. The target
-task must be in the same project. See "Moving Artifacts Between Tasks" in
-`docs/specs/task-artifacts.md`.
+task must be in the same project. `taskId: null` moves a task artifact to its
+project as a Team artifact, and a project artifact moved into a task becomes
+Team. Sending an artifact where it already is changes nothing, so a private
+project artifact sent to the project stays private. See
+"Moving Artifacts Between Tasks" in `docs/specs/task-artifacts.md` and
+[project-artifacts.md](project-artifacts.md#moving).
 
 #### delete_task_artifact
 

@@ -43,7 +43,9 @@ artifacts: {
 
 Indexes:
 - `by_task_and_updatedAt` on `taskId`, `updatedAt`
-- `by_task_and_fileName` on `taskId`, `fileName`
+- `by_project_and_task_and_fileName` on `projectId`, `taskId`, `fileName`
+  (project artifacts have no `taskId`; see
+  [Project artifacts](project-artifacts.md#artifacts))
 
 The markdown or HTML source lives in `artifactContents { artifactId, content }`
 (index `by_artifact`), one row per artifact, so list reads don't load bodies.
@@ -83,6 +85,8 @@ copy: the artifact leaves the source task.
 
 - `moveTaskArtifact({ artifactId, taskId })` requires `TASK_UPDATE`. That
   permission is project-scoped, so the source check also covers the target.
+  `taskId: null` moves it to the project
+  ([Project artifacts → Moving](project-artifacts.md#moving)).
 - A target task in another project is rejected (`Tasks must be in the same
   project`) — comments carry a task-scoped permission anchor.
 - The move is a no-op when the artifact already belongs to the target task.
@@ -90,7 +94,8 @@ copy: the artifact leaves the source task.
   filenames using the same collision suffixes as create (`plan.md` →
   `plan-2.md`). `name` never changes.
 - Every comment on the artifact has its denormalized `taskId` re-anchored to the
-  target task, so comment permissions resolve against the new owner.
+  target task. Comment permissions resolve through the artifact's `projectId`
+  ([Project artifacts → Permissions](project-artifacts.md#permissions)).
 - Both tasks' `artifactCount` are adjusted (source clamped at zero) without
   bumping `updatedAt`.
 - Activity: `artifact_removed` on the source task, `artifact_added` on the
@@ -670,7 +675,8 @@ The thread route has a second, **host-level** key for the same panel:
 
 Artifacts are exposed via MCP tools:
 - `list_task_artifacts`
-- `get_task_artifact`
+- `get_task_artifact` — with `versionId`, one of its versions
+- `list_task_artifact_versions` — the artifact's versions ([project-artifacts.md](project-artifacts.md#versions))
 - `create_task_artifact`
 - `update_task_artifact` — Artifact rewrite and metadata updates
 - `replace_in_task_artifact` — Exact string replacement in artifact content

@@ -3527,15 +3527,23 @@ describe("message artifacts (OS-3036, docs/specs/task-artifacts.md)", () => {
     expect(message?.runtimeCommand).toBeUndefined();
   });
 
-  test("rejects an artifact of another project, and more than 10", async () => {
-    const { ctx, user, org, asUser, t, profile, task } = await setup();
+  test("rejects an artifact of another project, another member's private one, and more than 10", async () => {
+    const { ctx, user, org, project, asUser, t, profile, task } = await setup();
     const otherProject = await ctx.project(org._id, user._id);
     const foreign = await insertArtifact(t, await ctx.task(otherProject._id, user._id), "Foreign");
     const many = await Promise.all(Array.from({ length: 11 }, (_, index) => insertArtifact(t, task, `A${index}`)));
+    const member = await ctx.user();
+    await ctx.orgMember(org._id, member._id, "member");
+    await ctx.projectMember(project._id, member._id, "member");
+    const theirs = await ctx.asUser(member).mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Theirs", visibility: "private" });
+    const mine = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Mine", visibility: "private" });
     const threadId = await asUser.mutation(api.cli.threads.core.create, { profileId: profile._id, pathId: "repo", cliType: "codex", content: "Hello" });
 
     await expect(asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: [foreign] }))
       .rejects.toThrow(errors.MESSAGE_ARTIFACT_NOT_FOUND);
+    await expect(asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: [theirs] }))
+      .rejects.toThrow(errors.MESSAGE_ARTIFACT_NOT_FOUND);
+    await asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: [mine] });
     await expect(asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: many }))
       .rejects.toThrow(errors.TOO_MANY_MESSAGE_ARTIFACTS);
   });

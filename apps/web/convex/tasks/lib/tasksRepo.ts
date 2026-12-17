@@ -360,14 +360,15 @@ function resolveClosedAtPatch(current: Doc<"tasks"> | null, status: Status | und
 export async function transferTaskResourceCount(
   ctx: MutationCtx,
   args: {
-    from: Doc<"tasks">;
-    to: Doc<"tasks">;
+    /** Null for a resource coming from, or going to, the project itself. */
+    from: Doc<"tasks"> | null;
+    to: Doc<"tasks"> | null;
     field: "artifactCount" | "attachmentCount";
   }
 ): Promise<void> {
   const { from, to, field } = args;
-  await patchTask(ctx, from._id, { [field]: Math.max(0, (from[field] ?? 0) - 1) }, { bumpUpdatedAt: false });
-  await patchTask(ctx, to._id, { [field]: (to[field] ?? 0) + 1 }, { bumpUpdatedAt: false });
+  if (from) await patchTask(ctx, from._id, { [field]: Math.max(0, (from[field] ?? 0) - 1) }, { bumpUpdatedAt: false });
+  if (to) await patchTask(ctx, to._id, { [field]: (to[field] ?? 0) + 1 }, { bumpUpdatedAt: false });
 }
 
 /**

@@ -41,13 +41,17 @@ Commands covered:
 - `convoy tasks attachments download <taskId> <attachmentId> [--output <path>] [--force]`
 - `convoy tasks attachments move <taskId> <attachmentId> --to-task <taskId>`
 - `convoy tasks attachments delete <taskId> <attachmentId> [--yes]`
-- `convoy tasks artifacts list <taskId|ref>`
-- `convoy tasks artifacts get <artifactId>`
-- `convoy tasks artifacts create <taskId|ref> ...`
-- `convoy tasks artifacts update <artifactId> ...`
-- `convoy tasks artifacts move <artifactId> --to-task <taskId|ref>`
-- `convoy tasks artifacts delete <artifactId>`
-- `convoy tasks artifacts upload-image <taskId|ref> <file>`
+- `convoy artifacts list [<taskId|ref> | --task <ref> | --private | --team]`
+- `convoy artifacts get <artifactId> [--version <versionId>]`
+- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] ...`
+- `convoy artifacts update <artifactId> [--private | --team] ...`
+- `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project)`
+- `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
+- `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
+- `convoy artifacts delete <artifactId>`
+- `convoy artifacts upload-image <taskId|ref> <file>`
+- `convoy tasks artifacts ...` is an alias that hands its arguments to
+  `convoy artifacts` ([project artifacts](project-artifacts.md#cli)).
 - `convoy tasks create ...`
 - `convoy tasks update <taskId> ...`
 - `convoy tasks move <taskId> ...`
@@ -597,42 +601,86 @@ does not repeat". `--limit` takes a whole number from 1.
 - Prompts for confirmation by default. `--yes` skips confirmation.
 - JSON output returns `{ taskId, attachmentId, deleted }`.
 
-### `tasks artifacts list`
+### `artifacts list`
 
-- Calls `artifacts.artifacts.listTaskArtifactsByTask`.
-- `<taskId>` accepts a task ID or ref, resolved like `tasks get` (`--project`, `--org`).
-- Returns artifact summaries only (no markdown content).
+- With a task (`<taskId>` or `--task`), calls `artifacts.artifacts.listTaskArtifactsByTask`.
+  The task accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
+- Without one, reads every page of `artifacts.artifacts.listProjectArtifacts` for the
+  project (`--project`, else the configured one): the team's artifacts and your private ones.
+  `--private` (`owner: "private"`) or `--team` (`owner: "team"`) narrows it; neither combines with a task.
+- Returns artifact summaries only (no content). `--json` includes each `preview` there is; the text output shows names and IDs, and `private` on private ones.
+- An empty task value fails instead of listing the project.
 
-### `tasks artifacts get`
+### `artifacts get`
 
 - Calls `artifacts.artifacts.getTaskArtifact`.
 - Returns the full artifact including markdown content.
+- `--version <versionId>` returns that version's name and content instead,
+  with a `version` object (JSON) or a `Version:` line (text). A version of
+  another artifact fails as not found.
 
-### `tasks artifacts create`
+### `artifacts create`
 
 - Calls `artifacts.artifacts.createTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
-- `<taskId>` accepts a task ID or ref, resolved like `tasks get` (`--project`, `--org`).
-- Supports `--name`, `--content`, `--content-file`, and `--run-id`.
+- The task (`<taskId>` or `--task`) accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
+- Without a task, `--project` (bare or with an ID or alias) creates a project artifact, Team unless
+  `--private`. `--private` or `--team` without a task means `--project`; they conflict with each other.
+- Neither a task nor `--project` sends no target, and the server applies the agent default
+  (docs/specs/project-artifacts.md#agent-defaults): it fails outside a Convoy thread. An empty task value fails.
+- Supports `--name`, `--content`, `--content-file`, `--content-type`, `--preview`, and `--run-id`.
+  The server rejects `--preview` for Markdown.
 - `--content` and `--content-file` are mutually exclusive.
 
-### `tasks artifacts update`
+### `artifacts update`
 
 - Calls `artifacts.artifacts.updateTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
-- Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--run-id`, and `--clear-run-id`.
+- Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--preview` (html only), `--private`/`--team` (a project artifact's owner only), `--run-id`, and `--clear-run-id`.
 - `--content`, `--content-file`, and `--clear-content` are mutually exclusive.
 - `--run-id` and `--clear-run-id` are mutually exclusive.
 - Empty updates fail fast.
 - `--content` replaces the whole content. A block someone edited since you read the artifact goes back to your copy, so the help points at `replace` for part of it.
 
-### `tasks artifacts move`
+### `artifacts move`
 
 - Calls `artifacts.artifacts.moveTaskArtifact`.
-- Usage: `convoy tasks artifacts move <artifactId> --to-task <taskId>`.
-- `--to-task` is required and accepts a task ID or ref, resolved like
-  `tasks get` (`--project`, `--org`).
-- JSON output returns `{ artifactId, taskId }`.
+- Usage: `convoy artifacts move <artifactId> (--to-task <taskId> | --to-project)`.
+- Exactly one of `--to-task` and `--to-project` is required.
+- `--to-task` accepts a task ID or ref, resolved like `tasks get` (`--project`,
+  `--org`). A private project artifact moved into a task becomes Team, and the
+  help says so: the CLI has no confirm dialog.
+- `--to-project` moves the artifact out of its task into its own project, as a
+  Team artifact ([project-artifacts.md](project-artifacts.md#moving)).
+- JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
+  move to the project. Text output says `Location: project` and claims no
+  visibility: a project artifact sent there stays as it is.
 
-### `tasks artifacts delete`
+### `artifacts pin` / `artifacts unpin`
+
+- Call `artifacts.artifacts.pinArtifact` / `unpinArtifact`.
+- Pin a project's Team artifact to the project sidebar, for everyone in the
+  project ([project-artifacts.md](project-artifacts.md#pins)). Both need
+  edit access and are idempotent. `pin` fails with the server's message on a
+  task artifact, a private one, or a 21st pin; `unpin` on an artifact that
+  isn't pinned changes nothing.
+- JSON output returns `{ artifactId, pinned }`.
+
+### `artifacts versions` / `artifacts restore`
+
+- `versions` reads every page of `artifacts.artifacts.listArtifactVersions`,
+  newest first; the first is the current content
+  ([project-artifacts.md](project-artifacts.md#versions)). Text output prints
+  each version's ID, time, reason and author, and marks the current one. JSON
+  output is the array. No versions fails as not found: the artifact is
+  missing, not readable, or hasn't been written since versions shipped.
+- `restore --version <versionId>` calls `artifacts.artifacts.restoreArtifactVersion`
+  with the thread context, retrying a write conflict like `update`. It needs
+  edit access. Restoring a version that holds the current content (the
+  current one, or an older match) changes nothing and says so ("Content
+  already matches; nothing changed"). JSON output returns
+  `{ artifactId, versionId, restored }`; `restored` is false for that no-op.
+- MCP has no restore tool ([project-artifacts.md](project-artifacts.md#mcp)).
+
+### `artifacts delete`
 
 - Calls `artifacts.artifacts.deleteTaskArtifact`.
 

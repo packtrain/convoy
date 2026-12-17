@@ -9,7 +9,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { showConvexErrorToast } from "@/lib/errors";
 import {
-  dragHasResourceForProject,
+  dragHasTaskResourceForProject,
   readResourceDragPayload,
 } from "@/lib/tasks/resource-drag";
 
@@ -74,7 +74,7 @@ export function useResourceTaskDrop(
 
   const hasResourceDrag = useCallback(
     (dataTransfer: DataTransfer) =>
-      projectId ? dragHasResourceForProject(dataTransfer, projectId) : false,
+      projectId ? dragHasTaskResourceForProject(dataTransfer, projectId) : false,
     [projectId]
   );
 
@@ -82,8 +82,9 @@ export function useResourceTaskDrop(
     (dataTransfer: DataTransfer, taskId: string) => {
       const payload = readResourceDragPayload(dataTransfer);
       // Same task is a no-op; another project is rejected server-side anyway.
+      // A project artifact moves through the Resources dialog instead (docs/specs/project-artifacts.md#moving).
       if (
-        !payload ||
+        !payload?.taskId ||
         payload.projectId !== projectId ||
         payload.taskId === taskId
       ) {
@@ -96,6 +97,8 @@ export function useResourceTaskDrop(
             await moveArtifact({
               artifactId: payload.resourceId as Id<"artifacts">,
               taskId: taskId as Id<"tasks">,
+              // If it moved to the project since the drag, the server rejects it.
+              expectedTaskId: payload.taskId as Id<"tasks">,
             });
           } else {
             await moveAttachment({

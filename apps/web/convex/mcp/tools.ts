@@ -68,6 +68,7 @@ export type ToolName =
   | "run_recurring_task"
   | "list_task_artifacts"
   | "get_task_artifact"
+  | "list_task_artifact_versions"
   | "create_task_artifact"
   | "update_task_artifact"
   | "replace_in_task_artifact"
@@ -1634,14 +1635,16 @@ export function getToolDefinitions(
     },
     {
       name: "list_task_artifacts",
-      description: "List document artifacts (markdown or html) associated with a task",
+      description:
+        "List document artifacts (markdown or html) of a task, or without taskId the project's own artifacts you can see: the team's and your private ones (most recently updated first, at most 100). " +
+        "Most summaries have a plain-text preview, so you can scan artifacts without fetching their content; html uploaded in the app has none.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
             description:
-              "Task ID or ref (e.g. 'ABC-5').",
+              "Task ID or ref (e.g. 'ABC-5'). Omit to list project artifacts.",
           },
           projectId: {
             type: "string",
@@ -1649,19 +1652,22 @@ export function getToolDefinitions(
               "Project ID. Optional if configured via ?project= URL parameter.",
           },
         },
-        required: ["taskId"],
       },
     },
     {
       name: "get_task_artifact",
       description:
-        "Get a specific task artifact by ID, optionally with its comment threads",
+        "Get a specific task artifact by ID, optionally with its comment threads, or one of its earlier versions",
       inputSchema: {
         type: "object",
         properties: {
           artifactId: {
             type: "string",
             description: "The artifact ID to retrieve",
+          },
+          versionId: {
+            type: "string",
+            description: "A version from list_task_artifact_versions: returns that version's name and content instead of the current ones.",
           },
           includeComments: {
             type: "boolean",
@@ -1679,20 +1685,50 @@ export function getToolDefinitions(
       },
     },
     {
+      name: "list_task_artifact_versions",
+      description:
+        "List an artifact's versions, newest first (at most 100): who wrote each, when, and why (edit, agent, restore). The first is the current content. " +
+        "Read one with get_task_artifact and versionId. Restoring is for people, in the app or the CLI.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          artifactId: { type: "string", description: "The artifact ID" },
+        },
+        required: ["artifactId"],
+      },
+    },
+    {
       name: "create_task_artifact",
-      description: "Create a document artifact (markdown or html) for a task",
+      description:
+        "Create a document artifact (markdown or html) on a task, or with project: true an artifact owned by the project. " +
+        "Pass the task when the user mentions one; pass project: true for a document that belongs to the whole project, even in a thread that has a task. " +
+        "With neither, in a Convoy thread it goes on the thread's attached task, or, when the thread has none, becomes a private project artifact only you see.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
             description:
-              "Task ID or ref (e.g. 'ABC-5').",
+              "Task ID or ref (e.g. 'ABC-5'). Don't pass project with it.",
+          },
+          project: {
+            type: "boolean",
+            description: "Create an artifact owned by the project instead of a task (Team unless visibility says private). Don't pass taskId with it.",
+          },
+          visibility: {
+            type: "string",
+            enum: ["private", "team"],
+            description: "Project artifacts only, and implies project: private (only you and your agents) or team (every project member).",
+          },
+          preview: {
+            type: "string",
+            description:
+              "Plain-text summary shown on the artifact's card (at most 500 characters). Always pass it for html; Markdown derives its own and rejects it.",
           },
           projectId: {
             type: "string",
             description:
-              "Project ID. Optional if configured via ?project= URL parameter.",
+              "Project ID. Optional if configured via ?project= URL parameter. Without taskId, pass it only with project or visibility.",
           },
           name: {
             type: "string",
@@ -1714,7 +1750,7 @@ export function getToolDefinitions(
             description: "Optional run identifier for provenance",
           },
         },
-        required: ["taskId", "name"],
+        required: ["name"],
       },
     },
     {
@@ -1738,6 +1774,16 @@ export function getToolDefinitions(
               "New artifact content (the artifact's content type cannot be changed). " +
               "This replaces the whole content: a block someone edited since you read it goes back to your copy. " +
               "To change part of it, use replace_in_task_artifact.",
+          },
+          preview: {
+            type: "string",
+            description:
+              "New plain-text card summary (at most 500 characters), html only. Pass it with new html content; without one the old preview stays.",
+          },
+          visibility: {
+            type: "string",
+            enum: ["private", "team"],
+            description: "Project artifacts you own only: private (only you and your agents) or team (every project member). Comments stay either way.",
           },
           runId: {
             type: ["string", "null"],
@@ -1780,7 +1826,7 @@ export function getToolDefinitions(
     {
       name: "move_task_artifact",
       description:
-        "Move a task artifact to another task in the same project (the artifact leaves the source task, with its comments)",
+        "Move an artifact to another task in the same project, or to the project with taskId null. It keeps its ID and comments. A task artifact moved to the project is Team, and one moved into a task becomes Team too. A project artifact sent to the project stays as it is, private included.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1789,8 +1835,8 @@ export function getToolDefinitions(
             description: "The artifact ID to move",
           },
           taskId: {
-            type: "string",
-            description: 'Target task ID or ref (e.g. "ABC-5"); must be in the same project',
+            type: ["string", "null"],
+            description: 'Target task ID or ref (e.g. "ABC-5") in the same project, or null to move it to the project',
           },
           projectId: projectIdProperty,
         },

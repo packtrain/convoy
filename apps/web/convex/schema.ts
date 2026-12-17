@@ -782,10 +782,16 @@ export default defineSchema({
   // Artifacts (docs/specs/project-artifacts.md#data-model). The body lives in artifactContents.
   artifacts: defineTable({
     projectId: v.id("projects"),
-    taskId: v.id("tasks"),
+    taskId: v.optional(v.id("tasks")), // absent = a project artifact
+    // Project artifacts always store it; task artifacts leave it absent, which means team.
+    visibility: v.optional(v.union(v.literal("private"), v.literal("team"))),
     name: v.string(),
     fileName: v.string(),
     contentType: v.union(v.literal("markdown"), v.literal("html")),
+    // Plain text, at most 500 characters; derived for Markdown, writer-supplied otherwise.
+    preview: v.optional(v.string()),
+    // The lowercased name, so the Name sort ignores case. Every project artifact has it.
+    nameSortKey: v.optional(v.string()),
     source: v.union(v.literal("user"), v.literal("agent")),
     runId: v.optional(v.string()),
     createdBy: v.id("users"),
@@ -797,13 +803,52 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_task_and_updatedAt", ["taskId", "updatedAt"])
-    .index("by_task_and_fileName", ["taskId", "fileName"]),
+    .index("by_project_and_task_and_fileName", ["projectId", "taskId", "fileName"])
+    // The project list, one per sort key (docs/specs/project-artifacts.md#artifacts).
+    .index("by_project_and_visibility_and_updatedAt", ["projectId", "visibility", "updatedAt"])
+    .index("by_project_and_visibility_and_createdAt", ["projectId", "visibility", "createdAt"])
+    .index("by_project_and_visibility_and_nameSortKey", ["projectId", "visibility", "nameSortKey"])
+    // An owner's artifacts of one visibility: Private, Shared by you, and the owner halves of the merged lists.
+    .index("by_project_and_createdBy_and_visibility_and_updatedAt", ["projectId", "createdBy", "visibility", "updatedAt"])
+    .index("by_project_and_createdBy_and_visibility_and_createdAt", ["projectId", "createdBy", "visibility", "createdAt"])
+    .index("by_project_and_createdBy_and_visibility_and_nameSortKey", ["projectId", "createdBy", "visibility", "nameSortKey"])
+    .searchIndex("search_name", { searchField: "name", filterFields: ["projectId", "visibility", "createdBy", "contentType"] }),
+
+  // A team-wide sidebar pin of a project Team artifact (docs/specs/project-artifacts.md#pins).
+  // Its own table, with the name copied, so edits to a pinned artifact don't rerun the sidebar.
+  artifactPins: defineTable({
+    projectId: v.id("projects"),
+    artifactId: v.id("artifacts"),
+    name: v.string(),
+    contentType: v.union(v.literal("markdown"), v.literal("html")),
+    pinnedAt: v.number(),
+    pinnedBy: v.id("users"),
+  })
+    .index("by_project_and_pinnedAt", ["projectId", "pinnedAt"])
+    .index("by_artifact", ["artifactId"]),
 
   // One row per artifact, so list reads don't load bodies.
   artifactContents: defineTable({
     artifactId: v.id("artifacts"),
     content: v.string(),
   }).index("by_artifact", ["artifactId"]),
+
+  // A saved state of an artifact's content (docs/specs/project-artifacts.md#versions). The newest is the current
+  // content and has no body; a later version closes it by storing one in artifactVersionContents.
+  artifactVersions: defineTable({
+    artifactId: v.id("artifacts"),
+    name: v.string(),
+    createdBy: v.id("users"),
+    attribution: v.optional(attributionValidator),
+    reason: v.union(v.literal("edit"), v.literal("agent"), v.literal("restore")),
+    createdAt: v.number(),
+  }).index("by_artifact_and_createdAt", ["artifactId", "createdAt"]),
+
+  // A closed version's body, apart so the version rail reads no content.
+  artifactVersionContents: defineTable({
+    versionId: v.id("artifactVersions"),
+    content: v.string(),
+  }).index("by_version", ["versionId"]),
 
   // Task Attachments
   // One row per task-linked thread (OS-1094, OS-2579); see lib/contracts/agentThreadWork.ts.
@@ -955,7 +1000,8 @@ export default defineSchema({
   // docs/specs/artifact-comments.md.
   artifactComments: defineTable({
     artifactId: v.id("artifacts"),
-    taskId: v.id("tasks"), // denormalized for permission resolution
+    projectId: v.optional(v.id("projects")), // backfilled by migrations:backfillArtifactCommentProjects
+    taskId: v.optional(v.id("tasks")), // the task artifact's task; absent on project artifacts
     parentId: v.optional(v.id("artifactComments")), // absent = root; present = reply to a root (flat)
     authorId: v.id("users"),
     // Set when an agent wrote it for `authorId` (docs/specs/agent-attribution.md).

@@ -9,7 +9,7 @@ import { checkReportInputValidator, checkResultStatusValidator, cliMessageAttach
 import { ensure } from "../lib/shared/ensure";
 import { getViewableThread } from "../cli/lib/permissions";
 import { getActiveTaskById } from "../tasks/lib/tasksRepo";
-import { getArtifactById, normalizeArtifactId } from "../artifacts/lib/artifactsRepo";
+import { getVisibleArtifactById, normalizeArtifactId } from "../artifacts/lib/artifactsRepo";
 import { errors } from "./errors";
 import { MAX_CHECK_NOTE_LENGTH, MAX_CHECK_VALUE_LENGTH, MAX_PULL_REQUEST_LIST_CHECKS, MAX_PULL_REQUEST_LIST_REFS } from "./lib/constants";
 import { findCheckDefinitionByKey, listCheckDefinitionsByProject } from "./lib/checkDefinitionsRepo";
@@ -85,20 +85,23 @@ export const recordGithubPublishError = internalMutation({
   },
 });
 
-/** Any task's artifact in the result's project that the thread owner can read (docs/specs/task-checks.md → Reporting). */
+/** Any artifact in the result's project that the thread owner can read (docs/specs/task-checks.md → Reporting). */
 async function requireReportableArtifact(
   ctx: MutationCtx,
   rawId: string,
   owner: { projectId: Id<"projects">; threadOwnerId: Id<"users"> }
 ): Promise<Doc<"artifacts">> {
   const id = normalizeArtifactId(ctx, rawId);
-  const artifact = id ? await getArtifactById(ctx, id) : null;
-  const task = artifact ? await getActiveTaskById(ctx, artifact.taskId) : null;
+  const artifact = id ? await getVisibleArtifactById(ctx, id, owner.threadOwnerId) : null;
+  // Mirrors artifacts/lib/permissions getReadableArtifact, which this domain can't import; keep the two in step.
+  const onLiveTask = artifact && (!artifact.taskId || (await getActiveTaskById(ctx, artifact.taskId)));
   // Readability first, so the project error never confirms an artifact the owner cannot see.
-  if (!artifact || !task || !(await hasProjectAccess(ctx, owner.threadOwnerId, task.projectId, ProjectPermission.TASK_VIEW))) {
+  if (!artifact || !onLiveTask || !(await hasProjectAccess(ctx, owner.threadOwnerId, artifact.projectId, ProjectPermission.TASK_VIEW))) {
     throw new ConvexError(errors.checkArtifactNotFound(rawId));
   }
-  ensure(task.projectId === owner.projectId).isTrue(errors.CHECK_ARTIFACT_DIFFERENT_PROJECT);
+  ensure(artifact.projectId === owner.projectId).isTrue(errors.CHECK_ARTIFACT_DIFFERENT_PROJECT);
+  // Only the owner gets this far with a private one; the result would show its name to every viewer.
+  ensure(artifact.visibility !== "private").isTrue(errors.checkArtifactPrivate(rawId));
   return artifact;
 }
 

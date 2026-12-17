@@ -3,7 +3,7 @@
  */
 import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { href } from "@/lib/navigation";
+import { appRoute, href } from "@/lib/navigation";
 import ArtifactFullPage from "./page";
 
 const useTaskArtifactMock = vi.fn();
@@ -35,6 +35,7 @@ vi.mock("@/lib/navigation", async (importOriginal) => ({
 
 const markdownArtifact = {
   _id: "artifact_1",
+  projectId: "project_1",
   taskId: "task_1",
   name: "Implementation Plan",
   fileName: "implementation-plan.md",
@@ -89,6 +90,20 @@ describe("ArtifactFullPage", () => {
     expect(href(backTarget)).toBe("/o/acme/ABC?task=ABC-42&artifact=artifact_1");
   });
 
+  test("a project artifact goes back to the project's Artifacts page and edits without a task", () => {
+    const { taskId: _taskId, ...projectArtifact } = markdownArtifact;
+    void _taskId;
+    useTaskArtifactMock.mockReturnValue(projectArtifact);
+    useArtifactOwningTaskMock.mockReturnValue({ task: null, isReadOnly: false });
+
+    render(<ArtifactFullPage />);
+
+    const { backTarget, disabled, projectId, taskId } = taskArtifactPanelMock.mock.calls[0][0];
+    expect(href(backTarget)).toBe("/o/acme/ABC/artifacts");
+    expect({ disabled, projectId, taskId }).toEqual({ disabled: false, projectId: "project_1", taskId: undefined });
+    expect(useArtifactOwningTaskMock).toHaveBeenCalledWith(projectArtifact);
+  });
+
   test("keeps the archived flag in the back link for archived tasks", () => {
     useTaskArtifactMock.mockReturnValue(markdownArtifact);
     useArtifactOwningTaskMock.mockReturnValue({
@@ -124,6 +139,10 @@ describe("ArtifactFullPage", () => {
     const heading = screen.getByRole("heading", { level: 1, name: "Artifact not found" });
     expect(heading.closest('[data-slot="empty"]')).not.toBeNull();
     expect(taskArtifactPanelMock).not.toHaveBeenCalled();
+    // A way back from the dead end.
+    expect(screen.getByRole("link", { name: "Back to artifacts" }).getAttribute("href")).toBe(
+      appRoute.projectArtifacts("acme", "ABC").pathname
+    );
   });
 
   test("shows a loading state while the artifact resolves", () => {

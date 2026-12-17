@@ -894,16 +894,20 @@ Create a markdown comment on a task.
 ## Artifacts
 
 Artifacts are durable document deliverables (markdown or html) attached to a task
-(plans, reviews, handoff docs). Distinct from comments and attachments
+(plans, reviews, handoff docs), or owned by the project itself (runbooks, reports). Distinct from comments and attachments
 — see [Using Convoy](/docs/using) for the product-level distinction.
 
 ### `list_task_artifacts`
 
-List artifacts for a task.
+List artifacts for a task, or without `taskId` the project's own artifacts
+you can see (the team's and your private ones), most recently updated first
+(at most 100). A summary carries `preview` when it
+has one, a plain-text summary of up to 500 characters, so you can scan
+artifacts without fetching their content. HTML uploaded in the app has none.
 
 | Argument | Type | Required |
 |---|---|---|
-| `taskId` | `string` | Yes |
+| `taskId` | `string` | No |
 
 ### `get_task_artifact`
 
@@ -916,14 +920,37 @@ includes their latest typing.
 | `artifactId` | `string` | Yes | |
 | `includeComments` | `boolean` | No | Adds a `comments` array of threads (same shape as `list_artifact_comments`). Default `false`. |
 | `commentsStatus` | `string` | No | With `includeComments`, only threads whose root is `open` or `resolved`. Default: all. |
+| `versionId` | `string` | No | A version from `list_task_artifact_versions`. Returns that version's `name` and `content`, plus a `version` object, instead of the current ones. |
+
+### `list_task_artifact_versions`
+
+List an artifact's versions, newest first (at most 100), without content. Each
+has `reason` (`edit`, `agent`, or `restore`), its author (`createdBy`,
+`authorName`, and `attribution` when the write came from a Convoy thread or an
+MCP client) and `createdAt`. The first is the current content. A person's
+edits within 10 minutes share one version; every agent write or restore that
+changes the content starts a new one, after keeping what it replaced. A write
+that changes nothing adds no version.
+Restoring a version is done by a person, in the app or with
+`convoy artifacts restore`.
+
+| Argument | Type | Required |
+|---|---|---|
+| `artifactId` | `string` | Yes |
 
 ### `create_task_artifact`
 
-Create a document artifact on a task.
+Create a document artifact on a task, or with `project: true` an artifact
+owned by the project. With neither, a call from a Convoy thread puts it on the
+thread's attached task, or, when the thread has none, makes it a private
+project artifact only you and your agents see. Outside a thread, pass one.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
-| `taskId` | `string` | Yes | |
+| `taskId` | `string` | No | Task ID or ref. |
+| `project` | `boolean` | No | `true` creates a project artifact, Team by default. Don't pass `taskId` with it. |
+| `visibility` | `string` | No | `private` (only you and your agents) or `team`. Implies `project`. |
+| `preview` | `string` | No | Plain-text card summary, up to 500 characters. Pass it for `html`; Markdown derives its own and rejects one. |
 | `name` | `string` | Yes | Artifact title. |
 | `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
 | `contentType` | `string` | No | `markdown` (default) or `html`. Immutable after creation. `html` artifacts render read-only in the UI. |
@@ -938,6 +965,8 @@ Patch an existing artifact. Only provided fields are changed.
 | `artifactId` | `string` | Yes | |
 | `name` | `string` | No | |
 | `content` | `string` | No | |
+| `preview` | `string` | No | New card summary, `html` only. Without one, new content keeps the old preview. |
+| `visibility` | `string` | No | `private` or `team`, on a project artifact you own. Comments stay either way. |
 | `runId` | `string` \| `null` | No | `null` clears an existing `runId`. |
 
 When people are editing a Markdown artifact in the web app at the same time,
@@ -966,13 +995,16 @@ inside a successful JSON-RPC response.
 
 ### `move_task_artifact`
 
-Move an artifact to another task in the same project. The artifact leaves the
-source task, taking its comments with it.
+Move an artifact to another task in the same project, or to the project. The
+artifact leaves the source task, taking its comments with it. A task artifact
+moved to the project is Team, and a private project artifact moved into a task
+becomes Team. Sending an artifact where it already is changes nothing: a private
+project artifact sent to the project stays private.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `artifactId` | `string` | Yes | |
-| `taskId` | `string` | Yes | Target task ID or ref (e.g. `ABC-5`). Must be in the same project. |
+| `taskId` | `string \| null` | Yes | Target task ID or ref (e.g. `ABC-5`) in the same project, or `null` to move it to the project. |
 | `projectId` | `string` | No | Required to resolve a ref on a connection with no `?project=` default. |
 
 ### `delete_task_artifact`

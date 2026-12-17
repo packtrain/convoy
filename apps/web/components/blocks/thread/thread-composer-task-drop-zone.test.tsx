@@ -36,6 +36,8 @@ function resourceDataTransfer(kind: ResourceDragKind, projectId = "project_1"): 
 function renderZone(props: Partial<Parameters<typeof ThreadComposerTaskDropZone>[0]> = {}) {
   const onDropTask = vi.fn();
   const onDropArtifact = vi.fn();
+  // Stands in for the Tiptap editor, which would insert a drag's text.
+  const editorDrop = vi.fn();
   render(
     <ThreadComposerTaskDropZone
       projectId="project_1"
@@ -43,11 +45,11 @@ function renderZone(props: Partial<Parameters<typeof ThreadComposerTaskDropZone>
       onDropArtifact={onDropArtifact}
       {...props}
     >
-      <div data-testid="composer">composer</div>
+      <div data-testid="composer" onDrop={editorDrop}>composer</div>
     </ThreadComposerTaskDropZone>
   );
   const zone = screen.getByTestId("composer").parentElement as HTMLElement;
-  return { onDropTask, onDropArtifact, zone };
+  return { onDropTask, onDropArtifact, editorDrop, zone };
 }
 
 describe("ThreadComposerTaskDropZone", () => {
@@ -117,7 +119,7 @@ describe("ThreadComposerTaskDropZone", () => {
   });
 
   test("attaches a dropped artifact and ignores attachment drags (OS-3036)", () => {
-    const { onDropArtifact, onDropTask, zone } = renderZone();
+    const { onDropArtifact, onDropTask, editorDrop, zone } = renderZone();
     const dataTransfer = resourceDataTransfer("artifact");
 
     fireEvent.dragOver(zone, { dataTransfer });
@@ -134,12 +136,19 @@ describe("ThreadComposerTaskDropZone", () => {
     expect(stopPropagation).toHaveBeenCalled();
     expect(screen.queryByTestId("thread-composer-task-drop-overlay")).toBeNull();
 
-    for (const ignored of [resourceDataTransfer("attachment"), resourceDataTransfer("artifact", "project_2")]) {
-      fireEvent.dragOver(zone, { dataTransfer: ignored });
+    // A project artifact waits for the Threads slice's mention rules (docs/specs/project-artifacts.md#threads).
+    const projectArtifact = createDataTransfer();
+    setResourceDragPayload(projectArtifact, { kind: "artifact", projectId: "project_1", resourceId: "artifact_2", name: "Notes", isPrivate: true });
+    // Refused Convoy drags are still swallowed: a card is a link, and the editor would insert its text.
+    projectArtifact.setData("text/plain", "Notes Updated just now");
+    const editor = screen.getByTestId("composer");
+    for (const ignored of [resourceDataTransfer("attachment"), resourceDataTransfer("artifact", "project_2"), projectArtifact]) {
+      fireEvent.dragOver(editor, { dataTransfer: ignored });
       expect(screen.queryByTestId("thread-composer-task-drop-overlay")).toBeNull();
-      fireEvent.drop(zone, { dataTransfer: ignored });
+      expect(fireEvent.drop(editor, { dataTransfer: ignored })).toBe(false);
     }
     expect(onDropArtifact).toHaveBeenCalledTimes(1);
+    expect(editorDrop).not.toHaveBeenCalled();
   });
 
   test("ignores artifact drags without an onDropArtifact handler", () => {

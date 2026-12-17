@@ -209,7 +209,7 @@ accordion once they are done (OS-1440).
 - Markdown `content` (input for create/update, output for get) renders as markdown behind the expand — never as an escaped JSON string. `html` content renders as plain preformatted text, not injected markup.
 - `replace_in_task_artifact` renders a before/after replacement diff (same synthesized-patch component as Edit fallbacks) built from `oldString`/`newString`; the diff stays visible while pending and on failure, and a soft failure (`ok: false`) shows its message above the diff.
 - `list_task_artifacts` renders compact name + content-type rows with an artifact count in the header.
-- `move_task_artifact` reads `Moved artifact on OS-1711` (the target task from the input). Unlike a delete it keeps the artifact link — the artifact still exists — and, like a delete, it renders no body.
+- `move_task_artifact` reads `Moved artifact on OS-1711` (the target task from the input), or `Moved artifact to the project` for `taskId: null`. Unlike a delete it keeps the artifact link — the artifact still exists — and, like a delete, it renders no body.
 - **A body renders only when it carries more than the header already says.** A `delete_task_artifact` (and any completed call with no content, diff or rows) is a plain non-clickable header row — no expander, no box saying "Artifact deleted". Pending and failed states keep a body only for the replacement diff. The debug action stays on the row either way.
 - Unrecognized input/output shapes fall back to generic MCP chrome; failed calls keep the attempted action in the title.
 

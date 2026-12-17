@@ -34,7 +34,9 @@ New Convex table `artifactComments` (`convex/schema.ts`), keyed to an Artifact,
 modeled on `taskComments` (`schema.ts:420`) but range-anchored and threaded.
 
 - `artifactId: Id<"artifacts">`
-- `taskId: Id<"tasks">` — denormalized for project/permission resolution and indexing
+- `projectId: Id<"projects">` — the permission anchor, copied from the artifact
+  (backfilled by `migrations:backfillArtifactCommentProjects`)
+- `taskId?: Id<"tasks">` — the artifact's task, absent on a project artifact
 - `parentId: Id<"artifactComments">` (optional) — absent = root; present = reply to a root
 - `authorId: Id<"users">`
 - `content: string`

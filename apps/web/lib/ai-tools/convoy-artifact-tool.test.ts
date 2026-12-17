@@ -33,6 +33,17 @@ describe("parseConvoyArtifactToolPart", () => {
     });
   });
 
+  test("project artifacts render without a task ref (create with project: true, list without taskId)", () => {
+    const part = (toolName: string, input: Record<string, unknown>, output: unknown) =>
+      parseConvoyArtifactToolPart({ type: "dynamic-tool", toolName, toolCallId: "call_p", state: "output-available", input, output: textBlocks(output) });
+
+    const created = part("mcp__convoy__create_task_artifact", { project: true, name: "Report", contentType: "html" }, "artifact_id_2");
+    expect(created).toMatchObject({ action: "Created artifact", artifactName: "Report", artifactId: "artifact_id_2" });
+    expect(created).not.toHaveProperty("taskRef");
+    const listed = part("mcp__convoy__list_task_artifacts", {}, [{ _id: "a1", name: "Runbook", contentType: "markdown" }]);
+    expect(listed?.artifacts).toEqual([{ id: "a1", name: "Runbook", contentType: "markdown" }]);
+  });
+
   test("get_task_artifact pulls name and content from the output", () => {
     const payload = parseConvoyArtifactToolPart({
       type: "dynamic-tool",
@@ -162,6 +173,18 @@ describe("parseConvoyArtifactToolPart", () => {
       input: { artifactId: "k123abc", taskId: "OS-1711" },
     } as const);
     expect(pending?.action).toBe("Move artifact");
+
+    // docs/specs/project-artifacts.md#mcp: null is the project.
+    const toProject = parseConvoyArtifactToolPart({
+      type: "dynamic-tool",
+      toolName: "mcp__convoy__move_task_artifact",
+      toolCallId: "call_7d",
+      state: "output-available",
+      input: { artifactId: "k123abc", taskId: null },
+      output: textBlocks(null),
+    } as const);
+    expect(toProject).toMatchObject({ action: "Moved artifact to the project", artifactId: "k123abc" });
+    expect(toProject).not.toHaveProperty("taskRef");
   });
 
   test("returns null for other servers and unrecognized output shapes", () => {
