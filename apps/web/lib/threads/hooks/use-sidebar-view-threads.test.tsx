@@ -3,7 +3,7 @@
  */
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SIDEBAR_VIEW_THREADS_PAGE_SIZE } from "@/lib/threads/constants";
 import { useSidebarViewFromUrl, useSidebarViewThreads } from "./use-sidebar-view-threads";
@@ -139,6 +139,12 @@ describe("useSidebarViewThreads (OS-1576, OS-2513)", () => {
 
 // New describe: the hooks above read threads; this one owns the view's `?sidebar=` link (OS-3010 follow-up).
 describe("useSidebarViewFromUrl", () => {
+  // Like the real router, replacing the URL changes what the next render reads.
+  beforeEach(() => {
+    mocks.replace.mockImplementation((target: { query: URLSearchParams }) => {
+      mocks.location.search = target.query.size ? `?${target.query}` : "";
+    });
+  });
   afterEach(() => {
     mocks.replace.mockReset();
     mocks.location.search = "";
@@ -155,6 +161,17 @@ describe("useSidebarViewFromUrl", () => {
 
     act(() => result.current[1](null));
     expect(result.current[0]).toBeNull();
+  });
+
+  test("opens a view whose ?sidebar= arrives after the first render, as a client navigation does", () => {
+    const { result, rerender } = renderHook(() => useSidebarViewFromUrl());
+    expect(result.current[0]).toBeNull();
+
+    mocks.location.search = "?sidebar=background";
+    rerender();
+
+    expect(result.current[0]).toBe("background");
+    expect(mocks.replace).toHaveBeenCalledTimes(1);
   });
 
   test("leaves the URL alone without the parameter", () => {

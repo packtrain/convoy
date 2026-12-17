@@ -3,7 +3,7 @@ import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-/** An (i) button whose popover holds detail the wizard keeps off the page. */
+/** An (i) button whose popover holds detail kept off the page. */
 export function InfoPopover({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Popover>

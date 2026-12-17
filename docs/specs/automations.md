@@ -859,7 +859,10 @@ the other conditions ("and 2 more conditions pass").
   are grouped by what they are about: Pull requests, GitHub Issues, Tasks,
   and Checks. Until their slice lands, the
   Triggers and Actions of later slices are listed after the built ones,
-  disabled, with a Soon tag. "Add condition" lists the fields of
+  disabled, with a Soon tag. With no conditions, the Conditions area shows
+  centered "No conditions" text with "Add condition" under it; the
+  rule that all set conditions must pass sits behind an info icon on the
+  Conditions label. "Add condition" lists the fields of
   the chosen Trigger that are not used yet, each with its icon. Each condition is one row: the field, its operator, and the value.
   A value is picked, not typed: a searchable dropdown that shows each option
   as the rest of the app does (a label with its color, a status with its

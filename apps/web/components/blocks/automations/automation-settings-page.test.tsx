@@ -212,7 +212,9 @@ describe("AutomationSettingsPage", () => {
       fireEvent.pointerDown(screen.getByRole("button", { name: "Add condition" }), { button: 0, ctrlKey: false });
       fireEvent.click(await screen.findByRole("menuitem", { name: field }));
     };
+    expect(screen.getByText("No conditions")).toBeTruthy();
     await addCondition("Target branch");
+    expect(screen.queryByText("No conditions")).toBeNull();
     const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     expect(screen.getByText(/Pick a value for each condition/)).toBeTruthy();

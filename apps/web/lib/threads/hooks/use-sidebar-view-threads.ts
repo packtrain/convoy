@@ -62,6 +62,13 @@ export function useSidebarViewFromUrl() {
   const navigation = useNavigation();
   const [view, setView] = useState(() => parseThreadSidebarView(navigation.location.search));
   const { pathname, search, hash } = navigation.location;
+  // A client navigation renders before the URL updates, so the param can arrive after mount.
+  const [seenSearch, setSeenSearch] = useState(search);
+  if (search !== seenSearch) {
+    setSeenSearch(search);
+    const linked = parseThreadSidebarView(search);
+    if (linked) setView(linked);
+  }
   useEffect(() => {
     const query = new URLSearchParams(search);
     if (!query.has("sidebar")) return;

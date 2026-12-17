@@ -52,6 +52,7 @@ export function AutomationConditions({
   disabled: boolean;
 }) {
   const [adding, setAdding] = useState(false);
+  const empty = conditions.length === 0;
   const unused = TRIGGER_CATALOG[triggerKind].fields.filter((field) => !conditions.some((condition) => condition.field === field));
   const replace = (index: number, next: AutomationCondition | null) =>
     onChange(next ? conditions.map((condition, at) => (at === index ? next : condition)) : conditions.filter((_, at) => at !== index));
@@ -116,38 +117,47 @@ export function AutomationConditions({
           </div>
         );
       })}
+      {empty ? (
+        <div className="pt-3 text-center text-sm">
+          <p className="font-medium">No conditions</p>
+          <p className="text-muted-foreground">Every pull request sets it off.</p>
+        </div>
+      ) : null}
+      {/* Outside the empty state so the button keeps its place, and its focus, when the first condition lands. */}
       {unused.length > 0 ? (
-        <SheetMenu
-          open={adding}
-          onOpenChange={setAdding}
-          title="Add condition"
-          description="The fields this Trigger can check"
-          // The menu fits its longest field rather than the button.
-          contentClassName="w-auto"
-          trigger={
-            <Button type="button" variant="outline" size="sm" disabled={disabled}>
-              <Plus className="size-4" />
-              Add condition
-            </Button>
-          }
-        >
-          {unused.map((field) => {
-            const Icon = CONDITION_UI[field].icon;
-            return (
-              <SheetMenuItem
-                key={field}
-                role="menuitem"
-                onClick={() => {
-                  onChange([...conditions, { field, operator: CONDITION_FIELDS[field].operators[0], values: [] }]);
-                  setAdding(false);
-                }}
-              >
-                <Icon className="size-4 text-muted-foreground" />
-                {CONDITION_FIELDS[field].label}
-              </SheetMenuItem>
-            );
-          })}
-        </SheetMenu>
+        <div className={empty ? "flex justify-center pb-3 pt-1" : undefined}>
+          <SheetMenu
+            open={adding}
+            onOpenChange={setAdding}
+            title="Add condition"
+            description="The fields this Trigger can check"
+            // The menu fits its longest field rather than the button.
+            contentClassName="w-auto"
+            trigger={
+              <Button type="button" variant="outline" size="sm" disabled={disabled}>
+                <Plus className="size-4" />
+                Add condition
+              </Button>
+            }
+          >
+            {unused.map((field) => {
+              const Icon = CONDITION_UI[field].icon;
+              return (
+                <SheetMenuItem
+                  key={field}
+                  role="menuitem"
+                  onClick={() => {
+                    onChange([...conditions, { field, operator: CONDITION_FIELDS[field].operators[0], values: [] }]);
+                    setAdding(false);
+                  }}
+                >
+                  <Icon className="size-4 text-muted-foreground" />
+                  {CONDITION_FIELDS[field].label}
+                </SheetMenuItem>
+              );
+            })}
+          </SheetMenu>
+        </div>
       ) : null}
     </div>
   );

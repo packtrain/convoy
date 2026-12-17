@@ -25,6 +25,7 @@ import {
 } from "@/components/custom/settings-layout";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { InfoPopover } from "@/components/custom/info-popover";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -314,8 +315,10 @@ function AutomationForm({
             ) : null}
           </div>
           <div className="col-span-full space-y-2">
-            <Label>Conditions</Label>
-            <p className="text-sm text-muted-foreground">All that are set must pass. None means every pull request.</p>
+            <div className="flex items-center gap-1">
+              <Label>Conditions</Label>
+              <InfoPopover label="About conditions">All that are set must pass. None means every pull request.</InfoPopover>
+            </div>
             <AutomationConditions
               triggerKind={triggerKind}
               conditions={conditions}
