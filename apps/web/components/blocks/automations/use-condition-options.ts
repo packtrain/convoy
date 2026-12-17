@@ -5,7 +5,7 @@ import { useConvex } from "convex/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { ConditionOptions, ConnectedRepository } from "@/convex/automations/lib/validators";
+import type { ConditionOptions, ConnectedRepository, TaskConditionOptions } from "@/convex/automations/lib/validators";
 import { showConvexErrorToast } from "@/lib/errors";
 
 // Read once, not subscribed: every sync rewrites the repository and pull request rows these come from.
@@ -55,6 +55,11 @@ export function useRepositoryNames(projectId: Id<"projects"> | null): ReadonlyMa
 }
 
 /** Branches, labels, and authors the pickers offer; typed values still work while loading or after a failure. */
-export function useConditionOptions(projectId: Id<"projects">): ConditionOptions {
+export function useConditionOptions(projectId: Id<"projects"> | null): ConditionOptions {
   return useReadOnce(api.automations.core.conditionOptions, projectId, "Could not load the condition values") ?? NO_OPTIONS;
+}
+
+/** Lists and labels the task pickers offer: `undefined` while loading, `null` after a failed read. `projectId` null skips it. */
+export function useTaskConditionOptions(projectId: Id<"projects"> | null): TaskConditionOptions | null | undefined {
+  return useReadOnce(api.automations.core.taskConditionOptions, projectId, "Could not load the Lists and labels");
 }

@@ -11,6 +11,24 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
+import { statusValidator } from "../../lib/contracts/validators";
+import { automationRoundsValidator } from "../../lib/contracts/automations";
+
+/**
+ * What an event hands its run: the pull request and the project's link to its repository, or the task with the
+ * statuses of a status change and the rounds of the thread whose write caused it, read once by the fan-out.
+ */
+export const automationEventSubjectValidator = v.union(
+  v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests"), linkId: v.id("integrationRepositoryLinks") }),
+  v.object({
+    kind: v.literal("task"),
+    id: v.id("tasks"),
+    oldStatus: v.optional(statusValidator),
+    newStatus: v.optional(statusValidator),
+    rounds: v.optional(automationRoundsValidator),
+  })
+);
+export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
 
 /** An Automation as the settings list, its page, and the CLI read it. */
 export const automationReturnValidator = v.object({
@@ -92,3 +110,10 @@ export const conditionOptionsValidator = v.object({
   authors: v.array(v.string()),
 });
 export type ConditionOptions = Infer<typeof conditionOptionsValidator>;
+
+/** What a task condition can be picked from: the project's Lists by list key, and its labels. */
+export const taskConditionOptionsValidator = v.object({
+  lists: v.array(v.object({ key: v.string(), ref: v.string(), name: v.string() })),
+  labels: v.array(v.object({ id: v.id("projectLabels"), name: v.string(), color: v.string() })),
+});
+export type TaskConditionOptions = Infer<typeof taskConditionOptionsValidator>;

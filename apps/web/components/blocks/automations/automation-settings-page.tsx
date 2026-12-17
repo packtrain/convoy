@@ -40,6 +40,7 @@ import {
   isDefaultPrompt,
   type AutomationActionKind,
   type AutomationCondition,
+  type AutomationAbout,
   type AutomationTriggerKind,
   type StartThreadAction,
 } from "@/convex/lib/contracts/automations";
@@ -52,7 +53,7 @@ import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { ACTION_UI, PLANNED_ACTIONS, PLANNED_TRIGGERS, TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
-import { useConditionOptions, useRepositoryNames } from "./use-condition-options";
+import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
 
 type Props = { mode: "create" } | { mode: "detail"; automationId: string };
 
@@ -105,6 +106,8 @@ export function AutomationSettingsPage(props: Props) {
 
 const DEFAULT_TRIGGER: AutomationTriggerKind = "pull_request.opened";
 
+const ABOUT_NOUN: Record<AutomationAbout, string> = { pull_request: "pull request", issue: "issue", task: "task", commit: "commit" };
+
 function newDraft(): ThreadDraft {
   return { ...toThreadDraft(null), text: TRIGGER_CATALOG[DEFAULT_TRIGGER].prompt, workspace: "worktree" };
 }
@@ -146,8 +149,12 @@ function AutomationForm({
   const [name, setName] = useState(initial.name);
   const [triggerKind, setTriggerKind] = useState<AutomationTriggerKind>(initial.triggerKind);
   const [conditions, setConditions] = useState<AutomationCondition[]>(initial.conditions);
-  const conditionOptions = useConditionOptions(projectId);
-  const repositoryNames = useRepositoryNames(projectId);
+  const about = TRIGGER_CATALOG[triggerKind].about;
+  // Each read serves one kind of Trigger: a task Trigger names no repository, and a pull request one no List.
+  const onRepository = about === "task" ? null : projectId;
+  const conditionOptions = useConditionOptions(onRepository);
+  const repositoryNames = useRepositoryNames(onRepository);
+  const taskOptions = useTaskConditionOptions(about === "task" ? projectId : null);
   const [actionKind, setActionKind] = useState<AutomationActionKind>(initial.actionKind);
   const [draft, setDraft] = useState<ThreadDraft>(initial.draft);
   const [agentId, setAgentId] = useState<string | undefined>(initial.agentId);
@@ -159,7 +166,7 @@ function AutomationForm({
 
   const { profiles, isLoading: profilesLoading } = useCliProfiles(projectId, { withModelCatalogs: true });
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, { projectId });
-  const hasRepository = useQuery(api.automations.core.hasConnectedRepository, { projectId });
+  const hasRepository = useQuery(api.automations.core.hasConnectedRepository, onRepository ? { projectId } : "skip");
   // A new Automation runs as its creator.
   const viewer = useQuery(api.users.core.current, automation ? "skip" : {});
   const runAsUser = automation?.actingUser ?? (viewer ? { name: viewer.name, avatarUrl: viewer.avatarUrl } : null);
@@ -171,7 +178,7 @@ function AutomationForm({
   const draftToStore = isOwnTarget(draft, profiles) && !canHoldWorktree(draft, profiles) ? { ...draft, workspace: undefined } : draft;
   const checkouts = useQuery(
     api.automations.core.checkouts,
-    draftToStore.profileId && draftToStore.pathId
+    onRepository && draftToStore.profileId && draftToStore.pathId
       ? { projectId, profileId: draftToStore.profileId as Id<"cliProfiles">, pathId: draftToStore.pathId, ...(draftToStore.workspace ? { workspace: draftToStore.workspace } : {}) }
       : "skip"
   );
@@ -317,13 +324,14 @@ function AutomationForm({
           <div className="col-span-full space-y-2">
             <div className="flex items-center gap-1">
               <Label>Conditions</Label>
-              <InfoPopover label="About conditions">All that are set must pass. None means every pull request.</InfoPopover>
+              <InfoPopover label="About conditions">All that are set must pass. None means every {ABOUT_NOUN[about]}.</InfoPopover>
             </div>
             <AutomationConditions
               triggerKind={triggerKind}
               conditions={conditions}
               onChange={setConditions}
               options={conditionOptions}
+              taskOptions={taskOptions}
               repositoryNames={repositoryNames}
               disabled={!canEditRule}
             />
@@ -332,7 +340,7 @@ function AutomationForm({
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
-      <SettingsTwoColumnSection title="Do" description="What Convoy does with the pull request.">
+      <SettingsTwoColumnSection title="Do" description={`What Convoy does with the ${ABOUT_NOUN[about]}.`}>
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-action">Action</Label>
@@ -357,6 +365,7 @@ function AutomationForm({
               <p className="text-xs text-destructive">{profileProblem ?? worktreeProblem ?? promptProblem}</p>
             ) : null}
           </div>
+          {/* A task names no repository: its thread runs in the composer's path. */}
           {checkouts && checkouts.length > 0 ? (
             <div className="col-span-full space-y-2">
               <Label>Runs in</Label>

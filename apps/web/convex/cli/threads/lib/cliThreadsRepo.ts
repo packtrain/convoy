@@ -5,6 +5,7 @@ import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { AgentThreadWorkSource } from "../../../lib/contracts/agentThreadWork";
 import type { AttachedIssue, AttachedPullRequest } from "../../../lib/contracts/github";
+import type { AutomationRounds } from "../../../lib/contracts/automations";
 import type { CodexUsageCursor } from "../../../lib/contracts/costUsage";
 import {
   toThreadStreamMetadata,
@@ -55,6 +56,15 @@ type Ctx = QueryCtx | MutationCtx;
 /** A single thread by id, or null when it no longer exists. */
 export async function getThreadById(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliThreads"> | null> {
   return ctx.db.get("cliThreads", threadId);
+}
+
+/** The project's newest live threads whose checkout ran on `branch`, newest first: a pull request's candidates (docs/specs/automations.md#the-round-limit). */
+export async function listNewestThreadsOnBranch(ctx: Ctx, projectId: Id<"projects">, branch: string, limit: number): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_project_executionBranch_deleted", (q) => q.eq("projectId", projectId).eq("git.executionBranch", branch).eq("isDeleted", false))
+    .order("desc")
+    .take(limit);
 }
 
 type ThreadAccessRow = WithoutSystemFields<Doc<"cliThreadAccess">>;
@@ -701,6 +711,8 @@ export type ThreadInsert = {
   pullRequestGuide?: { headSha: string };
   /** The Automation that started it, and its Background thread toggle (docs/specs/automations.md#the-thread). */
   automationId?: Id<"automations">;
+  /** The Automations behind it (docs/specs/automations.md#the-round-limit). Set only here at creation. */
+  automationRounds?: AutomationRounds;
   /** The Recurrence that started it; with `background`, a Recurring task background thread. */
   recurrenceId?: Id<"taskRecurrences">;
   background?: true;
@@ -781,6 +793,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
     isBackground: thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
     automationId: thread.automationId,
+    automationRounds: thread.automationRounds,
     recurrenceId: thread.recurrenceId,
     projectAgentId: thread.projectAgentId,
     agentPromptSnapshot: thread.agentPromptSnapshot,

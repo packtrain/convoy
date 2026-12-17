@@ -114,7 +114,7 @@ function parseWorktreeSpec(args: Record<string, unknown>, key: string) {
  * `get_thread`'s payload so `targetOnline` answers "will it run, or queue?".
  * Spec: `docs/specs/mcp-server.md`.
  */
-export const handleCreateThread: ToolHandler = async ({ ctx, apiKey, args, getProjectId }) => {
+export const handleCreateThread: ToolHandler = async ({ ctx, apiKey, args, getProjectId, attributionToken }) => {
   // Parsed before the first read, so a bad call costs no reads.
   const content = should.beTrimmedString(args, "content");
   const title = should.beOptionalString(args, "title")?.trim() || undefined;
@@ -151,6 +151,8 @@ export const handleCreateThread: ToolHandler = async ({ ctx, apiKey, args, getPr
     ...(projectAgentId === undefined ? {} : { projectAgentId }),
     ...(worktree === undefined ? {} : { worktree }),
     ...(runtimeCommand ? { runtimeCommand: true } : {}),
+    // An agent's spawn carries on its thread's Automation rounds (docs/specs/automations.md#the-round-limit).
+    ...(attributionToken ? { attributionToken } : {}),
     apiKey,
   };
 

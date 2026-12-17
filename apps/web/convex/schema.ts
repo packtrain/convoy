@@ -94,6 +94,7 @@ import {
   automationLastRunValidator,
   automationMissingValidator,
   automationRunAboutValidator,
+  automationRoundsValidator,
   automationRunAsValidator,
   automationRunOutcomeValidator,
   automationRunWindowValidator,
@@ -1328,6 +1329,8 @@ export default defineSchema({
     isBackground: v.optional(v.literal(true)),
     // The Automation that started the thread (docs/specs/automations.md#the-thread). Set at creation.
     automationId: v.optional(v.id("automations")),
+    // The Automations behind the thread and how often each ran on the way to it, at most 20; set at creation (docs/specs/automations.md#the-round-limit).
+    automationRounds: v.optional(automationRoundsValidator),
     // The Recurrence that started the thread (docs/specs/recurring-tasks.md#starting-the-thread). Set at creation.
     recurrenceId: v.optional(v.id("taskRecurrences")),
     // A task-less thread's own Checklist (OS-2293); unset means no Checks, since a thread has no type.
@@ -1435,6 +1438,8 @@ export default defineSchema({
     .index("by_user_project_task_deleted_lastActivity", ["userId", "projectId", "associatedTaskId", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedPullRequestRef_deleted_lastActivity", ["projectId", "attachedPullRequest.ref", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedIssueRef_deleted_lastActivity", ["projectId", "attachedIssue.ref", "isDeleted", "lastActivityAt"])
+    // A pull request event's thread: the newest working on its branch (docs/specs/automations.md#the-round-limit).
+    .index("by_project_executionBranch_deleted", ["projectId", "git.executionBranch", "isDeleted"])
     .index("by_profile_pending_deleted_lastActivityAt", ["profileId", "hasPendingUserMessages", "isDeleted", "lastActivityAt"])
     .index("by_user_project_deleted_parent_background_createdAt", ["userId", "projectId", "isDeleted", "parentThreadId", "isBackground", "createdAt"])
     // Thread-list sections (OS-1451): the two above × the isDone filter.

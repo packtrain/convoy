@@ -12,3 +12,6 @@ export const AUTOMATION_RUNTIME_RESERVE = 512;
 /** Picks per condition, and the length of each value. The row's bytes are bounded by MAX_AUTOMATION_BYTES. */
 export const MAX_CONDITION_VALUES = 20;
 export const MAX_CONDITION_VALUE_LENGTH = 100;
+/** The round limit: an Automation runs at most this many times in a row on its own work, and a thread names at most this many (docs/specs/automations.md#the-round-limit). */
+export const MAX_AUTOMATION_ROUNDS = 3;
+export const MAX_ROUND_AUTOMATIONS = 20;

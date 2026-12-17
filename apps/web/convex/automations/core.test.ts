@@ -118,6 +118,29 @@ describe("automations CRUD", () => {
         { field: "labels", operator: "all_of", values: ["ui"] },
       ])
     ).rejects.toThrow(errors.AUTOMATION_CONDITION_REPEATED);
+
+    // The task Triggers take their own fields; a status or task type is stored as Convoy spells it.
+    const saveTask = (kind: "task.created" | "task.status_changed", conditions: AutomationCondition[]) =>
+      asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Develop", trigger: { kind, conditions }, actions: [action] });
+    const taskId = await saveTask("task.status_changed", [
+      { field: "new_status", operator: "any_of", values: ["in review", "Done"] },
+      { field: "old_status", operator: "any_of", values: ["IN PROGRESS"] },
+      { field: "task_type", operator: "any_of", values: ["Bug"] },
+      { field: "list", operator: "any_of", values: ["list:abc"] },
+    ]);
+    expect((await asUser.query(api.automations.core.get, { automationId: taskId }))?.trigger.conditions).toEqual([
+      { field: "new_status", operator: "any_of", values: ["In Review", "Done"] },
+      { field: "old_status", operator: "any_of", values: ["In Progress"] },
+      { field: "task_type", operator: "any_of", values: ["bug"] },
+      { field: "list", operator: "any_of", values: ["list:abc"] },
+    ]);
+    await expect(saveTask("task.status_changed", [{ field: "new_status", operator: "any_of", values: ["Doing"] }])).rejects.toThrow(
+      errors.automationConditionValueUnknown("New status", "Doing")
+    );
+    await expect(saveTask("task.created", [{ field: "new_status", operator: "any_of", values: ["Done"] }])).rejects.toThrow(
+      errors.automationConditionUnknown("new_status", "Task created")
+    );
+    await expect(save([{ field: "list", operator: "any_of", values: ["list:abc"] }])).rejects.toThrow(errors.automationConditionUnknown("list", "Pull request opened"));
   });
 
   // Closest: "a blank prompt…" checks the prompt's character cap; this is the whole rule's stored size.
@@ -200,7 +223,7 @@ describe("automations CRUD", () => {
   test("an unavailable warning stays through edits that cannot fix it, and goes when the thread's target changes", async () => {
     const { t, asUser, create, ctx, user, project } = await setup();
     const automationId = await create();
-    const warn = (missing: "checkout") =>
+    const warn = (missing: "checkout" | "path") =>
       t.run((run) => run.db.patch("automations", automationId as Id<"automations">, { lastRun: { at: 1, outcome: "skipped", reason: "unavailable", missing } }));
     const lastRun = async () => (await asUser.query(api.automations.core.get, { automationId }))?.lastRun;
     await warn("checkout");
@@ -212,6 +235,19 @@ describe("automations CRUD", () => {
     const otherPath = buildPathEntry({ kind: "repo" });
     const otherProfile = await ctx.cliProfile(user._id, project._id, { paths: [otherPath] });
     await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...stored, composer: { ...stored.composer, profileId: otherProfile._id, pathId: otherPath.id } }] });
+    expect(await lastRun()).toBeUndefined();
+    // `local` and no workspace are one: a prompt edit from the form, which omits it, keeps the warning.
+    const [moved] = (await asUser.query(api.automations.core.get, { automationId }))!.actions;
+    await t.run((run) => run.db.patch("automations", automationId as Id<"automations">, { actions: [{ ...moved, composer: { ...moved.composer, workspace: "local" } }] }));
+    await warn("checkout");
+    await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...moved, composer: { ...moved.composer, workspace: undefined, prompt: { displayContent: "Again." } } }] });
+    expect(await lastRun()).toMatchObject({ missing: "checkout" });
+    // A new workspace can fix a path that cannot hold a worktree, and a task Trigger needs no repository checkout.
+    await warn("path");
+    await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...moved, composer: { ...moved.composer, workspace: "worktree" } }] });
+    expect(await lastRun()).toBeUndefined();
+    await warn("checkout");
+    await asUser.mutation(api.automations.core.update, { automationId, trigger: { kind: "task.created", conditions: [] } });
     expect(await lastRun()).toBeUndefined();
   });
 

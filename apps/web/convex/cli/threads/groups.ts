@@ -17,7 +17,8 @@ import {
 } from "./lib/cliThreadsRepo";
 import { hasUnreadThreadActivity, isThreadDone, requiresThreadAttention } from "../lib/watchStatus";
 import { createThreadArgs } from "./lib/validators";
-import { createThreadCore, resolveGroupContainer } from "./lib/lifecycle";
+import { createThreadCore, resolveGroupContainer, spawnedAutomationRounds } from "./lib/lifecycle";
+import { attributionTokenArgs } from "../../lib/access/threadContext";
 
 /**
 * Add a thread to a group, creating the container lazily when needed (OS-1474).
@@ -32,6 +33,7 @@ export const addThreadToGroup = mutation({
     ...createThreadArgs,
     sourceThreadId: v.id("cliThreads"),
     spawnedByThreadId: v.optional(v.id("cliThreads")),
+    ...attributionTokenArgs,
     // Re-checked below, since the caller resolved it a transaction ago (OS-1629).
     expectedContainerId: v.optional(v.id("cliThreads")),
     apiKey: v.optional(v.string()),
@@ -58,17 +60,18 @@ export const addThreadToGroup = mutation({
       ensure(source.kind === "group" ? source._id : source.parentThreadId).eq(args.expectedContainerId, errors.ADD_TO_GROUP_SOURCE_MOVED);
     }
 
-    if (args.spawnedByThreadId) {
-      const spawner = await ensure(getThreadById(ctx, args.spawnedByThreadId)).notDeleted(errors.THREAD_NOT_FOUND);
-      ensure(spawner.userId).eq(user._id, errors.NOT_AUTHORIZED);
-    }
+    const spawner = args.spawnedByThreadId ? await ensure(getThreadById(ctx, args.spawnedByThreadId)).notDeleted(errors.THREAD_NOT_FOUND) : null;
+    if (spawner) ensure(spawner.userId).eq(user._id, errors.NOT_AUTHORIZED);
 
     const containerId = await resolveGroupContainer(ctx, user._id, source);
 
     // Container membership does not enroll a manual thread in the workflow.
-    const { threadId } = await createThreadCore(ctx, access, args, {
+    const { attributionToken, ...threadArgs } = args;
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, {
       parentThreadId: containerId,
       spawnedByThreadId: args.spawnedByThreadId,
+      // A spawn that names its group came from the member it resolved to.
+      automationRounds: await spawnedAutomationRounds(ctx, user._id, attributionToken, spawner?.kind === "group" ? source : spawner),
     });
     return { containerId, threadId };
   },

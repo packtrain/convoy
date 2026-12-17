@@ -19,8 +19,9 @@ other.
   batched TTL janitor (`internal.events.core.cleanup`) → dispatch each event to
   registered handlers inline.
 - Emission is batch-first: loop/bulk producers collect their events and call
-  `emitEvents` once per mutation, so every mutation costs exactly one scheduled
-  ingest plus one scheduled janitor regardless of event count. Single-event
+  `emitEvents` once per mutation, so every mutation schedules one ingest.
+  An ingest dispatches at most 100 events and schedules the rest as the next
+  ingest, so each 100 events cost one ingest and one janitor. Single-event
   sites use the `emitEvent` convenience wrapper.
 - The handler registry (`convex/lib/eventRegistry.ts`) is code-level and typed
   per event type. The notifications fan-out (OS-1354,
@@ -109,6 +110,12 @@ with the `pull_request` subject kind, and Automations is registered as the
 second handler (`automations/fanout.ts`). `pull_request.opened`, `.merged`, and `.closed`
 are built; the other types are listed in
 [Automations → GitHub transitions](automations.md#github-transitions).
+Automations also handles `task.created` and `task.status_changed`, next to
+notifications. An ingest dispatches at most 100 events and schedules the rest,
+since every handler reads and schedules per event inside its transaction: a
+bulk change of many tasks would otherwise pass Convex's read and scheduling
+limits. The producer still schedules one ingest, whatever the count. It reads the thread behind a task event from its
+`attribution` ([the round limit](automations.md#the-round-limit)).
 
 Out of scope (add when a consumer needs them): restore/unarchive, priority,
 due date, label, list, parent, delegation, name/description edits, attachments,
@@ -131,7 +138,7 @@ producer.
   the single place to swap inline execution for durable enqueueing
   (`@convex-dev/workpool`) when push channels need retries. Callers don't
   change.
-- **TTL cleanup scaling**: per-batch janitors cost one extra function call per
+- **TTL cleanup scaling**: per-batch janitors cost one extra function call per 100 events of an
   emitting mutation. At high event volume, replace them with an hourly cron
   sweep over the built-in `_creationTime` index (tracked as a subtask of
   OS-1123).

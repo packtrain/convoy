@@ -41,6 +41,15 @@ export async function listActiveAutomationsForTrigger(ctx: Ctx, projectId: Id<"p
     .take(MAX_AUTOMATIONS_PER_PROJECT);
 }
 
+/** Whether an event of `kind` in the project sets any Automation off, for the bus handler to skip the fan-out. */
+export async function hasActiveAutomationForTrigger(ctx: Ctx, projectId: Id<"projects">, kind: AutomationTriggerKind): Promise<boolean> {
+  const first = await ctx.db
+    .query("automations")
+    .withIndex("by_projectId_and_triggerKind_and_paused", (q) => q.eq("projectId", projectId).eq("trigger.kind", kind).eq("paused", false))
+    .first();
+  return first !== null;
+}
+
 export async function insertAutomation(ctx: MutationCtx, automation: AutomationInsert): Promise<Id<"automations">> {
   return ctx.db.insert("automations", automation);
 }

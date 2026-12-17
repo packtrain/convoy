@@ -5,14 +5,19 @@ const WHEN = {
   "pull_request.opened": "a pull request opens",
   "pull_request.merged": "a pull request is merged",
   "pull_request.closed": "a pull request is closed without merging",
+  "task.created": "a task is created",
+  "task.status_changed": "a task's status changes",
 } satisfies Record<Automation["trigger"]["kind"], string>;
 const DO = { start_thread: "start a thread" } satisfies Record<Automation["actions"][number]["kind"], string>;
+
+const NO_NAMES: ConditionOptions = { repositories: [] };
 
 const MISSING = {
   acting_user: (name?: string) => `${name ?? "The member it ran as"} can no longer start threads in this project`,
   cli_profile: (name?: string) => (name ? `${name}'s CLI profile is gone` : "The CLI profile is gone"),
   agent: () => "The project agent is gone",
   checkout: () => "The CLI profile has no checkout of the repository",
+  path: () => "The path it runs in is gone from the CLI profile, or can no longer hold a worktree",
 } satisfies Record<NonNullable<AutomationRun["missing"]>, (name?: string) => string>;
 
 /** "When a pull request opens, start a thread" (docs/specs/automations.md#ui). */
@@ -21,11 +26,17 @@ export function formatRule(automation: Automation): string {
 }
 
 /** As `--where` takes it, so it can be pasted back: `target-branch=main,release`, `labels=bug+ui`, `title~login`. */
-export function formatCondition(condition: Condition, repositories: ConditionOptions["repositories"] = []): string {
+export function formatCondition(condition: Condition, known: ConditionOptions = NO_NAMES): string {
   const field = condition.field.replace(/_/g, "-");
   const sign = Object.entries(TEXT_SIGNS).find(([, operator]) => operator === condition.operator)?.[0];
   if (sign) return `${field}${sign}${condition.values[0] ?? ""}`;
-  const names = condition.values.map((value) => (field === "repository" ? (repositories.find((repository) => repository.id === value)?.name ?? value) : value));
+  const nameOf: Record<string, (value: string) => string | undefined> = {
+    repository: (value) => known.repositories.find((repository) => repository.id === value)?.name,
+    list: (value) => known.lists?.find((list) => list.key === value)?.ref,
+    task_label: (value) => known.labels?.find((label) => label.id === value)?.name,
+  };
+  const name = Object.hasOwn(nameOf, condition.field) ? nameOf[condition.field] : undefined;
+  const names = condition.values.map((value) => name?.(value) ?? value);
   return `${field}=${names.map((value) => value.replace(/[\\,+]/g, "\\$&")).join(condition.operator === "all_of" ? "+" : ",")}`;
 }
 
@@ -34,6 +45,7 @@ export function formatProblem(automation: Automation): string | null {
   if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
   const { lastRun } = automation;
   if (lastRun?.reason === "unavailable" && lastRun.missing) return MISSING[lastRun.missing](automation.actingUser.name);
+  if (lastRun?.reason === "round_limit") return "Round limit reached";
   return lastRun?.reason === "failed" ? "The last run could not start a thread. See `automations runs`" : null;
 }
 
@@ -46,21 +58,21 @@ export function formatRunOutcome(run: AutomationRun): string {
   return `failed: ${run.error ?? "the thread did not start"}`;
 }
 
-export function formatAutomationRow(automation: Automation, repositories: ConditionOptions["repositories"] = []): string {
+export function formatAutomationRow(automation: Automation, names: ConditionOptions = NO_NAMES): string {
   const state = automation.paused ? chalk.yellow(" paused") : "";
   const problem = formatProblem(automation);
-  const where = automation.trigger.conditions.map((condition) => formatCondition(condition, repositories)).join(" ");
+  const where = automation.trigger.conditions.map((condition) => formatCondition(condition, names)).join(" ");
   const last = automation.lastRun ? ` · last ${automation.lastRun.outcome === "ran" ? "ran" : "skipped"} ${new Date(automation.lastRun.at).toLocaleString()}` : "";
   const rule = `${formatRule(automation)}${where ? ` where ${where}` : ""}`;
   return `${automation._id}  ${automation.name}${state}\n    ${chalk.dim(rule)}${problem ? chalk.yellow(` · ${problem}`) : chalk.dim(last)}`;
 }
 
-export function printAutomation(automation: Automation, repositories: ConditionOptions["repositories"] = []): void {
+export function printAutomation(automation: Automation, names: ConditionOptions = NO_NAMES): void {
   console.log(`${automation.name}${automation.paused ? chalk.yellow(" (paused)") : ""}`);
   console.log(`  ID: ${automation._id}`);
   console.log(`  Rule: ${formatRule(automation)}`);
   console.log(`  Runs as: ${automation.actingUser.name}`);
-  for (const condition of automation.trigger.conditions) console.log(`  Where: ${formatCondition(condition, repositories)}`);
+  for (const condition of automation.trigger.conditions) console.log(`  Where: ${formatCondition(condition, names)}`);
   const problem = formatProblem(automation);
   if (problem) console.log(chalk.yellow(`  Warning: ${problem}`));
   for (const action of automation.actions) {

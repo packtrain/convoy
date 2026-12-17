@@ -48,6 +48,8 @@ import {
 } from "./cliThreadsRepo";
 import { getThreadAgentFiles } from "./cliThreadAgentFilesRepo";
 import type { ThreadAgentFiles } from "../../../lib/contracts/agentFiles";
+import { verifyThreadContext } from "../../../lib/access/threadContext";
+import type { AutomationRounds } from "../../../lib/contracts/automations";
 import { deriveForkTabTitle, deriveTitleFromSeed, normalizeChatTitle, normalizeExecutionBranch } from "./naming";
 import type { createThreadArgs, threadSelectionArgs } from "./validators";
 
@@ -225,6 +227,21 @@ export async function createEmptyThreadCore(
 }
 
 /**
+ * The rounds an agent's spawn carries on (docs/specs/automations.md#the-round-limit): its run's thread, known by the signed
+ * thread context, else the thread it named. A person's create has neither.
+ */
+export async function spawnedAutomationRounds(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  attributionToken: string | undefined,
+  spawner?: Doc<"cliThreads"> | null
+): Promise<AutomationRounds | undefined> {
+  const attribution = await verifyThreadContext(attributionToken, userId);
+  const thread = attribution?.kind === "thread" ? await getThreadById(ctx, attribution.threadId) : spawner;
+  return thread?.automationRounds;
+}
+
+/**
  * Shared create pipeline for `core.create` and `groups.addThreadToGroup` (OS-1474):
  * validates the selection, inserts the thread, writes its initial user message.
  * `lineage.parentThreadId` births it as a group child; `spawnedByThreadId` is
@@ -254,12 +271,15 @@ export async function createThreadCore(
     scriptRequest?: CliScriptRequest;
     /** An Automation's thread: its first message is sent by the Automation (docs/specs/automations.md#the-thread). */
     automation?: { automationId: Id<"automations">; background: boolean };
+    /** The Automations behind the thread: an Automation's own, or a spawning thread's copied (docs/specs/automations.md#the-round-limit). */
+    automationRounds?: AutomationRounds;
     /** A Recurrence's thread on a new Occurrence (docs/specs/recurring-tasks.md#starting-the-thread). */
     recurrence?: { recurrenceId: Id<"taskRecurrences">; background: boolean };
   }
 ): Promise<{ threadId: Id<"cliThreads">; userMessageId: Id<"cliMessages"> }> {
   const { user } = access;
-  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, recurrence } = lineage ?? {};
+  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, automationRounds, recurrence } =
+    lineage ?? {};
   const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args);
   const guidePullRequest = args.pullRequestGuide
     ? await requireStoredPullRequestAtHead(ctx, profile.projectId, pullRequest, args.pullRequestGuide.headSha, {
@@ -320,6 +340,7 @@ export async function createThreadCore(
       workflowLaneId,
       workflowRunStepId: workflowLaneType === "parallel" ? workflowRunStepId : undefined,
       automationId: automation?.automationId,
+      automationRounds,
       recurrenceId: recurrence?.recurrenceId,
       background: automation?.background || recurrence?.background ? true : undefined,
     },

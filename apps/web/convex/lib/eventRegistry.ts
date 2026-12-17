@@ -29,8 +29,8 @@ export type EventHandler<T extends AppEventType = AppEventType> = {
 // Arrow syntax checks each slot strictly: a handler fits a key only if it takes that key's event.
 type HandlerSlot<T extends AppEventType> = { name: string; handle: (ctx: MutationCtx, event: DispatchedEvent<T>) => Promise<void> };
 const registry: { readonly [T in AppEventType]?: readonly HandlerSlot<T>[] } = {
-  "task.created": [notificationsFanout],
-  "task.status_changed": [notificationsFanout],
+  "task.created": [notificationsFanout, automationsHandler],
+  "task.status_changed": [notificationsFanout, automationsHandler],
   "task.assignee_changed": [notificationsFanout],
   "task.deleted": [notificationsFanout],
   "task.archived": [notificationsFanout],
