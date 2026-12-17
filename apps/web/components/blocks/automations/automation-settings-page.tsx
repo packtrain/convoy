@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { AlertTriangle, ChevronDown, type LucideIcon } from "lucide-react";
+import { SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { NotFoundState } from "@/components/blocks/not-found-state";
 import {
@@ -28,9 +29,7 @@ import { SearchablePicker, SearchablePickerItem } from "@/components/custom/sear
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -396,13 +395,16 @@ function AutomationForm({
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-run-as">Run as</Label>
-            <Select value="member" disabled={!canEditRule}>
-              <SelectTrigger id="automation-run-as" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="member">
-                  {runAsUser ? (
+            <SheetSelect
+              value="member"
+              disabled={!canEditRule}
+              title="Run as"
+              triggerId="automation-run-as"
+              triggerClassName="w-full"
+              items={[
+                {
+                  value: "member",
+                  label: runAsUser ? (
                     <span className="flex items-center gap-2">
                       <Avatar className="size-5">
                         <AvatarImage src={runAsUser.avatarUrl} alt="" />
@@ -412,13 +414,11 @@ function AutomationForm({
                     </span>
                   ) : (
                     "Me"
-                  )}
-                </SelectItem>
-                <SelectItem value="project" disabled>
-                  Project, available with team environments
-                </SelectItem>
-              </SelectContent>
-            </Select>
+                  ),
+                },
+                { value: "project", label: "Project, available with team environments", disabled: true },
+              ]}
+            />
           </div>
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
@@ -490,20 +490,21 @@ function TriggerPicker({
   const matches = all.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));
   const current = items.find((item) => item.value === value);
   return (
-    <Popover
+    <SheetPopover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) setQuery("");
       }}
-    >
-      <PopoverTrigger asChild>
+      title="Trigger"
+      contentClassName="w-(--radix-popover-trigger-width) min-w-64 p-0"
+      trigger={
         <Button id={id} type="button" variant="outline" disabled={disabled} className="w-full justify-between gap-1.5 font-normal">
           {current ? <IconLabel icon={current.icon}>{current.label}</IconLabel> : null}
           <ChevronDown className="size-4 shrink-0 opacity-50" />
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-64 p-0">
+      }
+    >
         <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search triggers..." listClassName="max-h-80">
           {[...new Set(matches.map((item) => item.group))].map((group) => (
             <div key={group}>
@@ -534,8 +535,7 @@ function TriggerPicker({
           ))}
           {matches.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">No triggers found.</div>}
         </SearchablePicker>
-      </PopoverContent>
-    </Popover>
+    </SheetPopover>
   );
 }
 
@@ -565,21 +565,28 @@ function CatalogSelect<T extends string>({
   disabled: boolean;
 }) {
   return (
-    <Select value={value} onValueChange={(next) => onChange(next as T)} disabled={disabled}>
-      <SelectTrigger id={id} className="w-full">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
+    <SheetSelect
+      value={value}
+      onValueChange={(next) => onChange(next as T)}
+      disabled={disabled}
+      title="Action"
+      triggerId={id}
+      triggerClassName="w-full"
+      items={[
+        ...items.map((item) => ({
+          value: item.value,
+          label: (
             <span className="flex items-center gap-2">
               <item.icon className="size-4 text-muted-foreground" />
               {item.label}
             </span>
-          </SelectItem>
-        ))}
-        {planned.map((item) => (
-          <SelectItem key={item.label} value={`planned:${item.label}`} disabled className="*:[span]:last:flex-1">
+          ),
+        })),
+        ...planned.map((item) => ({
+          value: `planned:${item.label}`,
+          disabled: true,
+          className: "*:[span]:last:flex-1",
+          label: (
             <span className="flex w-full items-center gap-2">
               <item.icon className="size-4 text-muted-foreground" />
               {item.label}
@@ -587,10 +594,10 @@ function CatalogSelect<T extends string>({
                 Soon
               </Badge>
             </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+          ),
+        })),
+      ]}
+    />
   );
 }
 

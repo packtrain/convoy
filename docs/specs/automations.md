@@ -867,7 +867,10 @@ the other conditions ("and 2 more conditions pass").
   them. A field with more than one operator has a select for it: Any of or
   All of on Labels, Is, Starts with, or Contains on the target branch, and
   Contains, Starts with, or Ends with on the title. The text operators take
-  typed text, and switching to one keeps the first pick as the text. An issue Trigger has the outside authors
+  typed text, and switching to one keeps the first pick as the text. The
+  "Add condition" menu is as wide as its longest field, not its button. On
+  mobile, every dropdown and select on the page opens as a bottom drawer
+  instead. An issue Trigger has the outside authors
   switch under its conditions, with its warning
   ([Rules every event passes](#rules-every-event-passes)).
 - **Do:** the Action, from the ones that fit the Trigger, and its settings:

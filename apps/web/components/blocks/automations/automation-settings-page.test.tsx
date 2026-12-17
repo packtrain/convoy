@@ -23,6 +23,8 @@ const convexClient = vi.hoisted(() => ({
   },
 }));
 const toastMock = vi.hoisted(() => vi.fn());
+const mobile = vi.hoisted(() => ({ on: false }));
+vi.mock("@/hooks/browser/use-mobile", () => ({ useIsMobile: () => mobile.on, isDesktopViewport: () => !mobile.on }));
 vi.mock("@/lib/errors", () => ({ showConvexErrorToast: toastMock }));
 vi.mock("convex/react", () => ({
   useConvex: () => convexClient,
@@ -79,6 +81,13 @@ const stored = {
   createdAt: 0,
 };
 
+// jsdom closes a vaul drawer without its exit lifecycle, which restores aria-hidden.
+const restoreAriaHidden = () =>
+  document.querySelectorAll("[data-aria-hidden]").forEach((node) => {
+    node.removeAttribute("aria-hidden");
+    node.removeAttribute("data-aria-hidden");
+  });
+
 describe("AutomationSettingsPage", () => {
   beforeAll(() => {
     // Radix Select uses pointer capture and scrollIntoView, which jsdom lacks.
@@ -98,6 +107,8 @@ describe("AutomationSettingsPage", () => {
     updateMock.mockReset();
     setPausedMock.mockReset();
     toastMock.mockReset();
+    mobile.on = false;
+    restoreAriaHidden();
     runs.results = [];
     reads.failOptions = false;
     reads.failRepositories = false;
@@ -301,6 +312,56 @@ describe("AutomationSettingsPage", () => {
     expect(updateMock).toHaveBeenCalledWith({
       automationId: "auto_1",
       trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "starts_with", values: ["release/"] }] },
+    });
+  });
+
+  describe("on mobile", () => {
+    // Closest: the conditions and Starts with tests above, which drive the desktop menus.
+    const drawer = () => document.querySelector('[data-slot="drawer-content"]');
+    const withBranch = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "any_of", values: ["main"] }] } };
+
+    test.each([
+      ["Trigger", () => screen.getByLabelText("Trigger")],
+      ["Add condition", () => screen.getByRole("button", { name: "Add condition" })],
+      ["the operator", () => screen.getByRole("combobox", { name: "Target branch operator" })],
+      ["the values", () => screen.getByLabelText("Target branch values")],
+      ["Action", () => screen.getByLabelText("Action")],
+      ["Run as", () => screen.getByLabelText("Run as")],
+    ])("%s opens a bottom drawer, not a dropdown", (_, opener) => {
+      mobile.on = true;
+      live.automation = withBranch;
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      fireEvent.click(opener());
+      expect(drawer()?.getAttribute("data-vaul-drawer-direction")).toBe("bottom");
+      expect(document.querySelector('[role="listbox"], [role="menu"], [data-slot="popover-content"]')).toBeNull();
+    });
+
+    test("a condition added and an operator picked in the drawers save", async () => {
+      mobile.on = true;
+      live.automation = withBranch;
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      fireEvent.click(screen.getByRole("combobox", { name: "Target branch operator" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Starts with" }));
+      await waitFor(() => expect(drawer()?.getAttribute("data-state")).not.toBe("open"));
+      restoreAriaHidden();
+      expect((screen.getByLabelText("Target branch starts with") as HTMLInputElement).value).toBe("main");
+      fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Title" }));
+      await waitFor(() => expect(drawer()?.getAttribute("data-state")).not.toBe("open"));
+      restoreAriaHidden();
+      fireEvent.change(screen.getByLabelText("Title contains"), { target: { value: "login" } });
+      // The closing drawer still hides its siblings in jsdom.
+      fireEvent.click(screen.getByRole("button", { name: "Save", hidden: true }));
+      expect(updateMock).toHaveBeenCalledWith({
+        automationId: "auto_1",
+        trigger: {
+          kind: "pull_request.opened",
+          conditions: [
+            { field: "target_branch", operator: "starts_with", values: ["main"] },
+            { field: "title", operator: "contains", values: ["login"] },
+          ],
+        },
+      });
     });
   });
 });

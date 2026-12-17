@@ -18,12 +18,14 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { cn } from "@/lib/utils";
 
 /*
- * A composer menu that is a Radix dropdown on desktop and a bottom sheet on
- * mobile, where submenus open as pages with a Back row (OS-2952).
+ * Menus, popovers, and selects that are Radix overlays on desktop and bottom
+ * sheets on mobile, where submenus open as pages with a Back row (OS-2952).
  */
 
 interface SheetMenuPage {
@@ -287,5 +289,117 @@ export function SheetMenuSub({
       {trigger}
       <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     </button>
+  );
+}
+
+/** A popover on desktop; on mobile its content opens in a bottom sheet. */
+export function SheetPopover({
+  open,
+  onOpenChange,
+  trigger,
+  title,
+  contentClassName,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  trigger: ReactElement;
+  /** Accessible name and description of the sheet. */
+  title: string;
+  contentClassName?: string;
+  children: ReactNode;
+}) {
+  if (!useIsMobile()) {
+    return (
+      <Popover open={open} onOpenChange={onOpenChange}>
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+        <PopoverContent align="start" className={contentClassName}>
+          {children}
+        </PopoverContent>
+      </Popover>
+    );
+  }
+  return (
+    <>
+      <Slot.Root aria-haspopup="dialog" aria-expanded={open} onClick={() => onOpenChange(true)}>
+        {trigger}
+      </Slot.Root>
+      <MobileSheet open={open} onClose={() => onOpenChange(false)} title={title} description={title}>
+        {/* The sheet scrolls, so a picker list drops its own height cap. */}
+        <div className="p-2 [&_[data-slot=dropdown-search-input-wrapper]]:px-1.5 [&_[data-slot=searchable-picker-list]]:max-h-none">{children}</div>
+      </MobileSheet>
+    </>
+  );
+}
+
+interface SheetSelectItem {
+  value: string;
+  label: ReactNode;
+  disabled?: boolean;
+  className?: string;
+}
+
+/** A select on desktop; on mobile the same trigger opens its items as radio rows in a bottom sheet. */
+export function SheetSelect({
+  value,
+  onValueChange,
+  items,
+  title,
+  disabled,
+  triggerId,
+  triggerLabel,
+  triggerClassName,
+}: {
+  value: string;
+  onValueChange?: (value: string) => void;
+  items: SheetSelectItem[];
+  /** Accessible name and description of the sheet. */
+  title: string;
+  disabled?: boolean;
+  triggerId?: string;
+  triggerLabel?: string;
+  triggerClassName?: string;
+}) {
+  const isMobile = useIsMobile();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {/* On mobile the select never opens; its trigger opens the sheet instead. */}
+      <Select value={value} onValueChange={onValueChange} disabled={disabled} open={open && !isMobile} onOpenChange={setOpen}>
+        <SelectTrigger id={triggerId} aria-label={triggerLabel} className={triggerClassName}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value} disabled={item.disabled} className={item.className}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {isMobile ? (
+        <MobileSheet open={open} onClose={() => setOpen(false)} title={title} description={title}>
+          <div role="radiogroup" aria-label={title} className="flex flex-col p-2">
+            {items.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                role="radio"
+                aria-checked={item.value === value}
+                disabled={item.disabled}
+                className={SHEET_ROW_CLASS}
+                onClick={() => {
+                  onValueChange?.(item.value);
+                  setOpen(false);
+                }}
+              >
+                {item.label}
+                {item.value === value && <CheckIcon className="ml-auto size-4 shrink-0" />}
+              </button>
+            ))}
+          </div>
+        </MobileSheet>
+      ) : null}
+    </>
   );
 }

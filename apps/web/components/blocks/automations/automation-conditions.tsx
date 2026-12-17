@@ -2,12 +2,10 @@
 
 import { useState } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
+import { SheetMenu, SheetMenuItem, SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   CONDITION_FIELDS,
   TEXT_OPERATORS,
@@ -53,6 +51,7 @@ export function AutomationConditions({
   repositoryNames: ReadonlyMap<string, string> | null | undefined;
   disabled: boolean;
 }) {
+  const [adding, setAdding] = useState(false);
   const unused = TRIGGER_CATALOG[triggerKind].fields.filter((field) => !conditions.some((condition) => condition.field === field));
   const replace = (index: number, next: AutomationCondition | null) =>
     onChange(next ? conditions.map((condition, at) => (at === index ? next : condition)) : conditions.filter((_, at) => at !== index));
@@ -72,26 +71,19 @@ export function AutomationConditions({
               <span className="truncate">{label}</span>
             </span>
             {operators.length > 1 ? (
-              <Select
+              <SheetSelect
                 value={condition.operator}
                 disabled={disabled}
+                title={`${label} operator`}
+                triggerLabel={`${label} operator`}
+                triggerClassName="w-32 shrink-0"
+                items={operators.map((operator) => ({ value: operator, label: operatorLabel(field, operator) }))}
                 // A text operator takes one value, so switching to one keeps the first pick as the text.
                 onValueChange={(value) => {
                   const operator = value as AutomationConditionOperator;
                   replace(index, { ...condition, operator, values: TEXT_OPERATORS[operator] ? condition.values.slice(0, 1) : condition.values });
                 }}
-              >
-                <SelectTrigger aria-label={`${label} operator`} className="w-32 shrink-0">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {operators.map((operator) => (
-                    <SelectItem key={operator} value={operator}>
-                      {operatorLabel(field, operator)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
             ) : (
               <span className="w-32 shrink-0 text-sm text-muted-foreground">{operatorName.toLowerCase()}</span>
             )}
@@ -125,25 +117,37 @@ export function AutomationConditions({
         );
       })}
       {unused.length > 0 ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <SheetMenu
+          open={adding}
+          onOpenChange={setAdding}
+          title="Add condition"
+          description="The fields this Trigger can check"
+          // The menu fits its longest field rather than the button.
+          contentClassName="w-auto"
+          trigger={
             <Button type="button" variant="outline" size="sm" disabled={disabled}>
               <Plus className="size-4" />
               Add condition
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {unused.map((field) => {
-              const Icon = CONDITION_UI[field].icon;
-              return (
-                <DropdownMenuItem key={field} onSelect={() => onChange([...conditions, { field, operator: CONDITION_FIELDS[field].operators[0], values: [] }])}>
-                  <Icon className="size-4 text-muted-foreground" />
-                  {CONDITION_FIELDS[field].label}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
+          }
+        >
+          {unused.map((field) => {
+            const Icon = CONDITION_UI[field].icon;
+            return (
+              <SheetMenuItem
+                key={field}
+                role="menuitem"
+                onClick={() => {
+                  onChange([...conditions, { field, operator: CONDITION_FIELDS[field].operators[0], values: [] }]);
+                  setAdding(false);
+                }}
+              >
+                <Icon className="size-4 text-muted-foreground" />
+                {CONDITION_FIELDS[field].label}
+              </SheetMenuItem>
+            );
+          })}
+        </SheetMenu>
       ) : null}
     </div>
   );
@@ -191,20 +195,21 @@ function ValuePicker({
   };
 
   return (
-    <Popover
+    <SheetPopover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) setQuery("");
       }}
-    >
-      <PopoverTrigger asChild>
+      title={`${label} values`}
+      contentClassName="w-(--radix-popover-trigger-width) min-w-64 p-0"
+      trigger={
         <Button type="button" variant="outline" aria-label={`${label} values`} disabled={disabled} className="w-full justify-between gap-1.5 font-normal">
           <span className={labels.length ? "truncate" : "truncate text-muted-foreground"}>{labels.length ? labels.join(", ") : `Pick ${label.toLowerCase()}`}</span>
           <ChevronDown className="size-4 shrink-0 opacity-50" />
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-64 p-0">
+      }
+    >
         <SearchablePicker query={query} onQueryChange={setQuery} placeholder={`Search ${label.toLowerCase()}...`} onInputEnter={addTyped}>
           {matches.map((option) => (
             <SearchablePickerItem key={option.value} checked={picked(option.value)} onClick={() => toggle(option.value)}>
@@ -218,7 +223,6 @@ function ValuePicker({
           ) : null}
           {matches.length === 0 && !typed ? <div className="px-2 py-2.5 text-sm text-muted-foreground">Nothing found.</div> : null}
         </SearchablePicker>
-      </PopoverContent>
-    </Popover>
+    </SheetPopover>
   );
 }
