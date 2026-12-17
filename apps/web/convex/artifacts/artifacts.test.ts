@@ -257,10 +257,6 @@ describe("artifacts", () => {
         content: "Body",
         preview: "Body",
       });
-      await expect(asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: task._id })).rejects.toThrow(
-        errors.ARTIFACT_NOT_ON_TASK
-      );
-
       await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
       expect(await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId })).toBeNull();
     });
@@ -284,7 +280,8 @@ describe("artifacts", () => {
     }
 
     test("another member's agent and an admin get not found on every path; the owner's agent reads, lists and comments", async () => {
-      const { ctx, project, asUser, asMember, asAdmin } = await setupMembers();
+      const { ctx, project, user, asUser, asMember, asAdmin } = await setupMembers();
+      const task = await ctx.task(project._id, user._id);
       const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         projectId: project._id,
         name: "Plan",
@@ -324,6 +321,7 @@ describe("artifacts", () => {
           () => as.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, name: "Mine" }),
           () => as.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId, oldString: "Secret", newString: "Open" }),
           () => as.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId }),
+          () => as.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: task._id }),
           () => as.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Hi" }),
           () => as.mutation(api.artifacts.artifactComments.reply, { parentId: commentId, content: "Hi" }),
           () => as.mutation(api.artifacts.artifactComments.setStatus, { commentIds: [commentId], status: "resolved" }),
@@ -1170,6 +1168,71 @@ describe("artifacts", () => {
       ).toEqual([]);
     });
 
+    // docs/specs/project-artifacts.md#moving. The task-to-task test above can't take a project end.
+    test("moves a private project artifact into a task as Team, and back to the project as a Team artifact", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const task = await ctx.task(project._id, user._id);
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
+        projectId: project._id,
+        name: "Plan",
+        content: "# Plan\n\nfindings here",
+        visibility: "private",
+      });
+      await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Check this", anchorText: "findings" });
+      // Names collide at each end, so both moves reallocate.
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan" });
+      const stored = () => t.run((run) => run.db.get("artifacts", artifactId));
+      const state = () =>
+        t.run(async (run) => ({
+          artifactCount: (await run.db.get("tasks", task._id))?.artifactCount,
+          commentTaskIds: (
+            await run.db.query("artifactComments").withIndex("by_artifact_and_createdAt", (q) => q.eq("artifactId", artifactId)).collect()
+          ).map((comment) => comment.taskId ?? null),
+        }));
+
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: task._id });
+      expect(await stored()).toMatchObject({ taskId: task._id, fileName: "plan-2.md" });
+      expect(await stored()).not.toHaveProperty("visibility");
+      expect(await state()).toEqual({ artifactCount: 2, commentTaskIds: [task._id] });
+
+      await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Plan" });
+      // Task artifacts from before OS-2860 have no sort key; the Name sort needs one on the project.
+      await t.run((run) => run.db.patch("artifacts", artifactId, { nameSortKey: undefined }));
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: null });
+      expect(await stored()).toMatchObject({ visibility: "team", fileName: "plan-2.md", nameSortKey: "plan" });
+      expect(await stored()).not.toHaveProperty("taskId");
+      expect(await state()).toEqual({ artifactCount: 1, commentTaskIds: [null] });
+      const listed = await asUser.query(api.artifacts.artifacts.listProjectArtifacts, {
+        projectId: project._id,
+        owner: "team",
+        paginationOpts: { numItems: 10, cursor: null },
+      });
+      expect(listed.page.map((artifact) => artifact._id)).toContain(artifactId);
+      expect(await asUser.query(api.artifacts.artifacts.listTaskArtifactsByTask, { taskId: task._id })).toHaveLength(1);
+    });
+
+    // The drop dialog's window: the confirm must not move it from an owner the user never saw.
+    // The tests above send no expected source, which old callers keep doing.
+    test("rejects a move whose source changed since the caller saw it, and changes nothing", async () => {
+      const ctx = createTestContext();
+      const { project, user, asUser, t } = await ctx.setupProject();
+      const shown = await ctx.task(project._id, user._id);
+      const now = await ctx.task(project._id, user._id);
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: shown._id, name: "Plan" });
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: now._id });
+      const before = await t.run((run) => run.db.get("artifacts", artifactId));
+
+      for (const expectedTaskId of [shown._id, null]) {
+        await expect(asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: null, expectedTaskId })).rejects.toThrow(
+          errors.ARTIFACT_MOVED
+        );
+      }
+      expect(await t.run((run) => run.db.get("artifacts", artifactId))).toEqual(before);
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: null, expectedTaskId: now._id });
+      expect(await t.run((run) => run.db.get("artifacts", artifactId))).not.toHaveProperty("taskId");
+    });
+
     test("re-anchors the artifact's comments to the target task", async () => {
       const ctx = createTestContext();
       const { project, user, asUser, t } = await ctx.setupProject();
@@ -1268,6 +1331,12 @@ describe("artifacts", () => {
       await t.run(async (runCtx) => {
         expect((await runCtx.db.get("tasks", task._id))?.artifactCount).toBe(1);
       });
+
+      // Likewise a project artifact moved to the project.
+      const projectArtifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Notes" });
+      const before = await t.run((runCtx) => runCtx.db.get("artifacts", projectArtifactId));
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId: projectArtifactId, taskId: null });
+      expect(await t.run((runCtx) => runCtx.db.get("artifacts", projectArtifactId))).toEqual(before);
     });
 
     test("rejects a target task in another project", async () => {
@@ -1288,6 +1357,11 @@ describe("artifacts", () => {
           artifactId,
           taskId: target._id,
         })
+      ).rejects.toThrow("Tasks must be in the same project");
+
+      const projectArtifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Notes" });
+      await expect(
+        asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId: projectArtifactId, taskId: target._id })
       ).rejects.toThrow("Tasks must be in the same project");
     });
 
@@ -1377,19 +1451,27 @@ describe("artifacts", () => {
       expect((await stored())?.updatedAttribution).toEqual(attribution);
 
       await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: target._id, attributionToken });
+      // Out to the project and home again: one entry per task end.
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: null, attributionToken });
+      expect((await stored())?.updatedAttribution).toEqual(attribution);
+      await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: target._id, attributionToken });
       await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId, attributionToken });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
       const logs = await t.run((runCtx) => runCtx.db.query("taskActivityLogs").collect());
       // Scheduled log writes land in no fixed order.
-      expect(logs).toHaveLength(6);
-      expect(logs.map((log) => [log.taskId, log.eventType, log.attribution])).toEqual(expect.arrayContaining([
+      expect(logs).toHaveLength(8);
+      const sorted = (rows: [unknown, string, unknown][]) =>
+        rows.toSorted((a, b) => `${a[0]}${a[1]}${a[2] ? 1 : 0}`.localeCompare(`${b[0]}${b[1]}${b[2] ? 1 : 0}`));
+      expect(sorted(logs.map((log) => [log.taskId, log.eventType, log.attribution ?? null] as [unknown, string, unknown]))).toEqual(sorted([
         [task._id, "artifact_added", attribution],
-        [task._id, "artifact_updated", undefined],
+        [task._id, "artifact_updated", null],
         [task._id, "artifact_updated", attribution],
         [task._id, "artifact_removed", attribution],
         [target._id, "artifact_added", attribution],
         [target._id, "artifact_removed", attribution],
+        [target._id, "artifact_removed", attribution],
+        [target._id, "artifact_added", attribution],
       ]));
     });
 

@@ -322,25 +322,28 @@ export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts"
 }
 
 /**
- * Re-owns an artifact, keeping its comments' denormalized `taskId` in step. Access resolves through the
- * artifact now; the copy stays true until it is dropped (docs/specs/project-artifacts.md#artifactcomments-changed).
+ * Moves an artifact to a task, or to its project with no task: project artifacts store `visibility` and a name
+ * sort key. Comments' denormalized `taskId` follows (docs/specs/project-artifacts.md#artifactcomments-changed).
  */
-export async function moveArtifactToTask(
+export async function moveArtifact(
   ctx: MutationCtx,
-  artifactId: Id<"artifacts">,
-  taskId: Id<"tasks">,
+  artifact: Doc<"artifacts">,
+  taskId: Id<"tasks"> | undefined,
   fileName: string,
   userId: Id<"users">,
   attribution?: Attribution
 ): Promise<void> {
-  await ctx.db.patch("artifacts", artifactId, {
+  await ctx.db.patch("artifacts", artifact._id, {
     taskId,
+    visibility: taskId ? undefined : "team",
+    // Task artifacts from before OS-2860 have none, and the project's Name sort reads it.
+    nameSortKey: toArtifactNameSortKey(artifact.name),
     fileName,
     updatedBy: userId,
     updatedAttribution: attribution,
     updatedAt: Date.now(),
   });
-  for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifactId)) {
+  for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifact._id)) {
     await ctx.db.patch("artifactComments", comment._id, { taskId });
   }
 }

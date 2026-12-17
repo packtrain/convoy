@@ -8,6 +8,7 @@ import {
 } from "@/lib/tasks/task-drag";
 import {
   dragHasArtifactForProject,
+  dragHasResource,
   readResourceDragPayload,
 } from "@/lib/tasks/resource-drag";
 
@@ -42,13 +43,23 @@ export function ThreadComposerTaskDropZone({
   const acceptedKind = (dataTransfer: DataTransfer): DropKind | null => {
     if (!projectId) return null;
     if (!taskDropDisabled && dragHasTasksForProject(dataTransfer, projectId)) return "task";
-    if (onDropArtifact && dragHasArtifactForProject(dataTransfer, projectId)) return "artifact";
+    // Task artifacts only, until project artifact mentions land (docs/specs/project-artifacts.md#threads).
+    if (onDropArtifact && dragHasArtifactForProject(dataTransfer, projectId, "task")) return "artifact";
     return null;
+  };
+
+  /** A Convoy resource drag the composer refuses still must not reach the editor, which would insert its text. */
+  const swallowRefused = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!dragHasResource(event.dataTransfer)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "none";
   };
 
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
     const kind = acceptedKind(event.dataTransfer);
     if (!kind) {
+      swallowRefused(event);
       return;
     }
     event.preventDefault();
@@ -74,6 +85,7 @@ export function ThreadComposerTaskDropZone({
     setDragKind(null);
     const kind = acceptedKind(event.dataTransfer);
     if (!kind) {
+      swallowRefused(event);
       return;
     }
     // stopPropagation in the capture phase keeps the drop away from both the

@@ -173,6 +173,18 @@ describe("parseConvoyArtifactToolPart", () => {
       input: { artifactId: "k123abc", taskId: "OS-1711" },
     } as const);
     expect(pending?.action).toBe("Move artifact");
+
+    // docs/specs/project-artifacts.md#mcp: null is the project.
+    const toProject = parseConvoyArtifactToolPart({
+      type: "dynamic-tool",
+      toolName: "mcp__convoy__move_task_artifact",
+      toolCallId: "call_7d",
+      state: "output-available",
+      input: { artifactId: "k123abc", taskId: null },
+      output: textBlocks(null),
+    } as const);
+    expect(toProject).toMatchObject({ action: "Moved artifact to the project", artifactId: "k123abc" });
+    expect(toProject).not.toHaveProperty("taskRef");
   });
 
   test("returns null for other servers and unrecognized output shapes", () => {

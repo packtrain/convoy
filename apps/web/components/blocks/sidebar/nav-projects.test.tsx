@@ -14,6 +14,7 @@ import {
   cloneElement,
   isValidElement,
   type ComponentProps,
+  type HTMLAttributes,
   type ReactNode,
 } from "react";
 import { getFunctionName } from "convex/server";
@@ -21,6 +22,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NavProjects } from "./nav-projects";
 import { withProjectRole } from "@/test-utils/project-role";
+import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { projectListCollapseStorageKey } from "./project-list-collapse-storage";
 
 const pushMock = vi.fn();
@@ -115,13 +117,15 @@ vi.mock("@/components/ui/sidebar", () => ({
           className: [children.props.className, className].filter(Boolean).join(" "),
         })
       : <div className={className}>{children}</div>,
+  // Forwards the rest, so drop handlers on a sub-item reach the DOM like the real one.
   SidebarMenuSubItem: ({
     children,
     className,
+    ...rest
   }: {
     children: ReactNode;
     className?: string;
-  }) => <div className={className}>{children}</div>,
+  } & HTMLAttributes<HTMLDivElement>) => <div className={className} {...rest}>{children}</div>,
   useSidebar: () => ({ isMobile: false, state: sidebarState }),
 }));
 
@@ -752,6 +756,42 @@ describe("NavProjects", () => {
     expect(screen.getByRole("link", { name: "Sprint 1" }).className).not.toContain("pr-6");
     expect(screen.queryByLabelText("Actions for Sprint 1")).toBeNull();
     expect(screen.queryByRole("button", { name: "Unpin Sprint 1 from sidebar" })).toBeNull();
+  });
+
+  // docs/specs/project-artifacts.md#moving. The viewer test above renders no drop targets, so this one can't extend it.
+  test("a task artifact dropped on Artifacts asks to move it for a member, and a viewer's item takes none", () => {
+    const projectId = "project_abc" as Id<"projects">;
+    usePathnameMock.mockReturnValue("/o/org/ABC");
+    useMutationMock.mockReturnValue(createMutationMock());
+    for (const role of ["member", "viewer"] as const) {
+      useQueryMock.mockImplementation(withProjectRole(role, (fn) => {
+        switch (getFunctionName(fn as Parameters<typeof getFunctionName>[0])) {
+          case getFunctionName(api.projects.core.listByOrganization):
+            return [{ _id: projectId, name: "Alpha", alias: "ABC", myRole: role }];
+          case getFunctionName(api.tasks.lists.listPinnedForOrganization):
+            return [{ projectId, lists: [] }];
+          default: return undefined;
+        }
+      }));
+      render(<NavProjects organizationId={"org_1" as Id<"organizations">} organizationSlug="org" />);
+      const store = new Map<string, string>();
+      const dataTransfer = {
+        setData: (type: string, value: string) => store.set(type, value),
+        getData: (type: string) => store.get(type) ?? "",
+        get types() {
+          return [...store.keys()];
+        },
+      } as unknown as DataTransfer;
+      setResourceDragPayload(dataTransfer, { kind: "artifact", projectId, resourceId: "artifact_1", taskId: "task_1", taskRef: "ABC-1", name: "Plan" });
+      const item = screen.getByRole("link", { name: "Artifacts" }).parentElement as HTMLElement;
+      fireEvent.dragOver(item, { dataTransfer });
+      fireEvent.drop(item, { dataTransfer });
+
+      // This file's ConfirmDialog mock renders an alertdialog named by its title.
+      if (role === "member") expect(screen.getByRole("alertdialog", { name: 'Move "Plan" to the project?' })).toBeTruthy();
+      else expect(screen.queryByRole("alertdialog")).toBeNull();
+      cleanup();
+    }
   });
 
   test("an open delete confirmation closes when the org delete permission goes away", () => {

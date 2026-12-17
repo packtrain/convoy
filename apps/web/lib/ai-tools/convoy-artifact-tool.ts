@@ -148,6 +148,9 @@ function parseArtifactAction(
   }
 
   if (kind === "move_task_artifact") {
+    if (input.taskId === null) {
+      return { action: done ? "Moved artifact to the project" : "Move artifact to the project", artifactId };
+    }
     if (typeof input.taskId !== "string") return null;
     return {
       action: done ? "Moved artifact" : "Move artifact",

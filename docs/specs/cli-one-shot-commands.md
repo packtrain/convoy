@@ -45,7 +45,7 @@ Commands covered:
 - `convoy artifacts get <artifactId>`
 - `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] ...`
 - `convoy artifacts update <artifactId> [--private | --team] ...`
-- `convoy artifacts move <artifactId> --to-task <taskId|ref>`
+- `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project)`
 - `convoy artifacts delete <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks artifacts ...` is an alias that hands its arguments to
@@ -638,10 +638,16 @@ does not repeat". `--limit` takes a whole number from 1.
 ### `artifacts move`
 
 - Calls `artifacts.artifacts.moveTaskArtifact`.
-- Usage: `convoy artifacts move <artifactId> --to-task <taskId>`.
-- `--to-task` is required and accepts a task ID or ref, resolved like
-  `tasks get` (`--project`, `--org`).
-- JSON output returns `{ artifactId, taskId }`.
+- Usage: `convoy artifacts move <artifactId> (--to-task <taskId> | --to-project)`.
+- Exactly one of `--to-task` and `--to-project` is required.
+- `--to-task` accepts a task ID or ref, resolved like `tasks get` (`--project`,
+  `--org`). A private project artifact moved into a task becomes Team, and the
+  help says so: the CLI has no confirm dialog.
+- `--to-project` moves the artifact out of its task into its own project, as a
+  Team artifact ([project-artifacts.md](project-artifacts.md#moving)).
+- JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
+  move to the project. Text output says `Location: project` and claims no
+  visibility: a project artifact sent there stays as it is.
 
 ### `artifacts delete`
 

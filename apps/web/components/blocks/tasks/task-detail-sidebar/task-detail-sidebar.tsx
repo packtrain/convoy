@@ -559,6 +559,7 @@ export function TaskDetailSidebar({
       <TaskArtifactsSection
         projectId={projectId}
         taskId={task._id}
+        taskRefId={task.refId}
         attachments={attachments}
         uploading={uploading}
         onDeleteAttachment={deleteAttachment}

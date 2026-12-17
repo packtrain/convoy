@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
@@ -9,6 +9,7 @@ import { ArrowDownWideNarrow, ChevronDown, FileCode, FileLock, FileText, LayoutG
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
+import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
 import { EmptyState } from "@/components/custom/empty-state";
 import { SearchInput } from "@/components/custom/search-input";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
@@ -29,6 +30,7 @@ import { useAppConvexAuth } from "@/lib/auth/hooks";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { artifactNameFromFile, getArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
+import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, appRoute, useNavigation, useRouteParams } from "@/lib/navigation";
@@ -134,6 +136,25 @@ export function ProjectArtifactsPage() {
     if (!file || !contentType) return;
     await create(async () => ({ name: artifactNameFromFile(file), content: await file.text(), contentType }), `Could not upload "${file.name}"`);
   };
+  // Members move artifacts between the page and a task's Resources (docs/specs/project-artifacts.md#moving).
+  const canMove = projectId !== undefined && readOnlyReason === null;
+  const moveDrop = useArtifactMoveDrop({ projectId: canMove ? projectId : undefined, to: "project" });
+  const dragProps = (artifact: ArtifactSummary) =>
+    canMove
+      ? {
+          draggable: true,
+          onDragStart: (event: DragEvent<HTMLElement>) => {
+            setResourceDragPayload(event.dataTransfer, {
+              kind: "artifact",
+              projectId,
+              resourceId: artifact._id,
+              name: artifact.name,
+              isPrivate: artifact.visibility === "private",
+            });
+            event.dataTransfer.effectAllowed = "move";
+          },
+        }
+      : {};
   const chooseLayout = (next: Layout) => {
     setLayout(next);
     writeLocalString(LAYOUT_STORAGE_KEY, next);
@@ -145,7 +166,11 @@ export function ProjectArtifactsPage() {
 
   const isFiltered = search !== "" || type !== "all" || owner !== "anyone";
   return (
-    <main className="flex min-h-screen flex-col bg-background text-foreground">
+    <main
+      {...moveDrop.dropProps}
+      className={cn("flex min-h-screen flex-col bg-background text-foreground", moveDrop.isOver && "ring-2 ring-inset ring-ring")}
+    >
+      {moveDrop.dialog}
       <header className="flex h-14 shrink-0 items-center border-b px-4">
         <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
       </header>
@@ -222,13 +247,23 @@ export function ProjectArtifactsPage() {
           ) : layout === "grid" ? (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
               {shown.map((artifact) => (
-                <ArtifactCard key={artifact._id} artifact={artifact} href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)} />
+                <ArtifactCard
+                  key={artifact._id}
+                  artifact={artifact}
+                  href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
+                  dragProps={dragProps(artifact)}
+                />
               ))}
             </div>
           ) : (
             <div className="divide-y rounded-lg border edge-quiet">
               {shown.map((artifact) => (
-                <ArtifactRow key={artifact._id} artifact={artifact} href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)} />
+                <ArtifactRow
+                  key={artifact._id}
+                  artifact={artifact}
+                  href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
+                  dragProps={dragProps(artifact)}
+                />
               ))}
             </div>
           )}
@@ -296,13 +331,18 @@ function updatedLabel(updatedAt: number) {
   return ago === "now" ? "Updated just now" : `Updated ${ago} ago`;
 }
 
-type ItemProps = { artifact: ArtifactSummary; href: ReturnType<typeof appRoute.projectArtifact> };
+type ItemProps = {
+  artifact: ArtifactSummary;
+  href: ReturnType<typeof appRoute.projectArtifact>;
+  dragProps: { draggable?: boolean; onDragStart?: (event: DragEvent<HTMLElement>) => void };
+};
 
 /** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
-function ArtifactCard({ artifact, href }: ItemProps) {
+function ArtifactCard({ artifact, href, dragProps }: ItemProps) {
   return (
     <AppLink
       href={href}
+      {...dragProps}
       aria-label={artifact.visibility === "private" ? `${artifact.name}, private` : artifact.name}
       className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -321,9 +361,9 @@ function ArtifactCard({ artifact, href }: ItemProps) {
   );
 }
 
-function ArtifactRow({ artifact, href }: ItemProps) {
+function ArtifactRow({ artifact, href, dragProps }: ItemProps) {
   return (
-    <AppLink href={href} className="flex items-center gap-3 px-4 py-3 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
+    <AppLink href={href} {...dragProps} className="flex items-center gap-3 px-4 py-3 transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
       <ArtifactIcon contentType={artifact.contentType} />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>

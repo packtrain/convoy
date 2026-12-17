@@ -1808,7 +1808,7 @@ export function getToolDefinitions(
     {
       name: "move_task_artifact",
       description:
-        "Move a task artifact to another task in the same project (the artifact leaves the source task, with its comments)",
+        "Move an artifact to another task in the same project, or to the project with taskId null. It keeps its ID and comments. A task artifact moved to the project is Team, and one moved into a task becomes Team too. A project artifact sent to the project stays as it is, private included.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1817,8 +1817,8 @@ export function getToolDefinitions(
             description: "The artifact ID to move",
           },
           taskId: {
-            type: "string",
-            description: 'Target task ID or ref (e.g. "ABC-5"); must be in the same project',
+            type: ["string", "null"],
+            description: 'Target task ID or ref (e.g. "ABC-5") in the same project, or null to move it to the project',
           },
           projectId: projectIdProperty,
         },

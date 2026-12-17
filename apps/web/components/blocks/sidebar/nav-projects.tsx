@@ -97,6 +97,7 @@ import {
   saveCollapsedProjectIds,
 } from "./project-list-collapse-storage";
 import { useSidebarTaskDrop } from "./use-sidebar-task-drop";
+import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
 import { cn } from "@/lib/utils";
 
 interface NavProjectsProps {
@@ -153,6 +154,9 @@ const SUB_ITEM_ACTIVE_RULE_CLASS =
   "before:absolute before:-left-2.75 before:bottom-1 before:top-1 before:w-0.5 before:bg-sidebar-foreground/50 before:content-['']";
 const SUB_ITEM_HOVER_RULE_CLASS =
   "hover:before:absolute hover:before:-left-2.75 hover:before:bottom-1 hover:before:top-1 hover:before:w-0.5 hover:before:bg-sidebar-foreground/25 hover:before:content-['']";
+// A sub-item a drag can drop on: pinned Lists take tasks, Artifacts takes task artifacts.
+const SUB_ITEM_DROP_TARGET_CLASS =
+  "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-ring hover:bg-sidebar-accent data-active:bg-sidebar-accent";
 const SUB_ITEM_BUTTON_CLASS =
   "relative w-full bg-transparent hover:bg-transparent active:bg-transparent data-active:bg-transparent data-active:font-semibold data-active:text-sidebar-foreground data-active:hover:bg-transparent";
 
@@ -208,7 +212,7 @@ function ProjectPinnedLists({
                     ? "group-hover/menu-sub-item:pr-6 group-focus-within/menu-sub-item:pr-6"
                     : "",
                   isDropTarget &&
-                    "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-ring hover:bg-sidebar-accent data-active:bg-sidebar-accent"
+                    SUB_ITEM_DROP_TARGET_CLASS
                 )}
               >
                 <AppLink
@@ -266,7 +270,7 @@ function ProjectPinnedLists({
                   ? "group-hover/menu-sub-item:pr-6 group-focus-within/menu-sub-item:pr-6"
                   : "",
               isDropTarget &&
-                "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-ring hover:bg-sidebar-accent data-active:bg-sidebar-accent"
+                SUB_ITEM_DROP_TARGET_CLASS
             )}
           >
             <AppLink
@@ -508,6 +512,12 @@ const ProjectItem = memo(
       : null;
     // Every member reads the project's artifacts (docs/specs/project-artifacts.md#artifacts-page).
     const artifactsHref = href(appRoute.projectArtifacts(organizationSlug, project.alias));
+    // A task artifact dropped on Artifacts moves to the project (docs/specs/project-artifacts.md#moving).
+    // Read-only members get an inert item (docs/specs/read-only-viewer-ux.md).
+    const artifactsDrop = useArtifactMoveDrop({
+      projectId: hasProjectPermission(myRole, ProjectPermission.TASK_UPDATE) ? project._id : undefined,
+      to: "project",
+    });
     // Every member reads PRs, viewers included (docs/specs/github-integration.md).
     const pullRequestsHref = href(appRoute.projectPullRequests(organizationSlug, project.alias));
     // Off until an admin turns Issues on (docs/specs/github-issues.md#turning-issues-on).
@@ -629,8 +639,16 @@ const ProjectItem = memo(
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
               ) : null}
-              <SidebarMenuSubItem className={isArtifactsActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}>
-                <SidebarMenuSubButton asChild isActive={isArtifactsActive} className={SUB_ITEM_BUTTON_CLASS}>
+              <SidebarMenuSubItem
+                {...artifactsDrop.dropProps}
+                className={isArtifactsActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}
+              >
+                {artifactsDrop.dialog}
+                <SidebarMenuSubButton
+                  asChild
+                  isActive={isArtifactsActive}
+                  className={cn(SUB_ITEM_BUTTON_CLASS, artifactsDrop.isOver && SUB_ITEM_DROP_TARGET_CLASS)}
+                >
                   <AppLink href={artifactsHref} aria-current={isArtifactsActive ? "page" : undefined} className="cursor-pointer">
                     <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">Artifacts</span>

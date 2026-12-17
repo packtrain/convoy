@@ -978,13 +978,16 @@ inside a successful JSON-RPC response.
 
 ### `move_task_artifact`
 
-Move an artifact to another task in the same project. The artifact leaves the
-source task, taking its comments with it.
+Move an artifact to another task in the same project, or to the project. The
+artifact leaves the source task, taking its comments with it. A task artifact
+moved to the project is Team, and a private project artifact moved into a task
+becomes Team. Sending an artifact where it already is changes nothing: a private
+project artifact sent to the project stays private.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `artifactId` | `string` | Yes | |
-| `taskId` | `string` | Yes | Target task ID or ref (e.g. `ABC-5`). Must be in the same project. |
+| `taskId` | `string \| null` | Yes | Target task ID or ref (e.g. `ABC-5`) in the same project, or `null` to move it to the project. |
 | `projectId` | `string` | No | Required to resolve a ref on a connection with no `?project=` default. |
 
 ### `delete_task_artifact`

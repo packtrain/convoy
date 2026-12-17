@@ -5369,6 +5369,26 @@ describe("handleMcpRequest artifact tools", () => {
     });
   });
 
+  // docs/specs/project-artifacts.md#mcp. The ref tests above assert a task lookup this case must skip.
+  test("move_task_artifact with taskId null moves to the project without resolving a task", async () => {
+    const { ctx, runQuery, runMutation } = createActionCtx(null);
+
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 23.87,
+      method: "tools/call",
+      params: { name: "move_task_artifact", arguments: { artifactId: "artifact_1", taskId: null } },
+    });
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery).not.toHaveBeenCalled();
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
+      artifactId: "artifact_1",
+      taskId: null,
+      apiKey: "sk_user_test",
+    });
+  });
+
   test("move_task_artifact rejects invalid artifact ID shapes before mutation", async () => {
     const { ctx, runMutation } = createActionCtx(null);
 

@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import { appRoute } from "@/lib/navigation";
 import { withProjectRole } from "@/test-utils/project-role";
 import { clearLastResolvedValueCacheForTests } from "@/hooks/react/use-last-resolved-value";
+import { RESOURCE_DRAG_MIME } from "@/lib/tasks/resource-drag";
 import { ProjectArtifactsPage } from "./index";
 
 let results: unknown[] = [];
@@ -51,6 +52,14 @@ afterEach(() => {
   clearLastResolvedValueCacheForTests();
 });
 
+/** Starts a drag on `element` and returns what it wrote. */
+function dragStart(element: HTMLElement) {
+  const store = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => store.set(type, value), effectAllowed: "" };
+  fireEvent.dragStart(element, { dataTransfer });
+  return store;
+}
+
 const artifact = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
   _id: id,
   name,
@@ -72,6 +81,10 @@ describe("ProjectArtifactsPage", () => {
     expect(runbook.getAttribute("href")).toBe(appRoute.projectArtifact("org", "WEB", "a1").pathname);
     expect(screen.getByRole("link", { name: /Report/ })).toBeTruthy();
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt" });
+
+    // Cards drag onto a task's Resources; a private one says so, for the "becomes Team" warning.
+    const payload = JSON.parse(dragStart(screen.getByRole("link", { name: "Report, private" })).get(RESOURCE_DRAG_MIME) ?? "");
+    expect(payload).toEqual({ kind: "artifact", projectId: "project_1", resourceId: "a2", name: "Report", isPrivate: true });
   });
 
   test("type, sort, and search go to the server", async () => {
@@ -163,9 +176,11 @@ describe("ProjectArtifactsPage", () => {
     expect(createArtifact).not.toHaveBeenCalled();
   });
 
-  test("viewers see no create actions", () => {
+  test("viewers see no create actions, and can't drag cards to move them", () => {
     role = "viewer";
+    results = [artifact("a1", "Runbook")];
     render(<ProjectArtifactsPage />);
+    expect(dragStart(screen.getByRole("link", { name: /Runbook/ })).size).toBe(0);
     expect(screen.queryByRole("button", { name: /New document/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "More ways to create an artifact" })).toBeNull();
   });

@@ -202,6 +202,31 @@ Rules:
 - The existing task-to-task move ([task-artifacts.md](task-artifacts.md#moving-artifacts-between-tasks))
   is unchanged.
 - Activity log: `artifact_removed` / `artifact_added` on the task, as today.
+- The move is a no-op when the artifact is already there: on that task, or a
+  project artifact sent to the project, which keeps its visibility.
+- The file name is reallocated against the target's names: the task's, or the
+  project's own. A move to the project writes `nameSortKey`, which task
+  artifacts from before OS-2860 lack.
+- A move counts as an edit: `updatedAt` and `updatedBy` are stamped, so the
+  artifact rises in "Last updated" (unlike a visibility switch).
+- The dialog's confirm sends the task it was dragged from
+  (`expectedTaskId`, null for the project). If the artifact moved since, the
+  server rejects the move and asks for a new drag.
+- `artifactCount` drops on the task it leaves and rises on the task it joins.
+- A drop target accepts only the other direction: the Artifacts page and the
+  sidebar item take a task artifact, a task's Resources a project artifact.
+  Task rows in a table keep taking task artifacts only, with no dialog
+  (task-to-task).
+- The dialog names the artifact and the task it leaves or joins. Moving a
+  private artifact into a task says it becomes Team.
+- The thread composer takes task artifacts only, until the Threads slice
+  defines project artifact mentions ([Threads](#threads)).
+- OS-2862 shipped moving, the CLI `move --to-project`, and MCP `taskId: null`.
+- **Known gap:** the Artifacts page never shows a task's Resources. Dragging a
+  project artifact into a task, or a task artifact onto the page, takes a
+  second window or tab; in one window the sidebar's Artifacts item is the only
+  target. Pinned sidebar rows ([OS-2863](#pins)) add an in-window source; the
+  wider UX is OS-3059.
 
 ## Lifecycle
 

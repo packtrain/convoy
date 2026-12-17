@@ -1,6 +1,7 @@
 /** User-facing error messages thrown by the artifacts domain. Specs and tests assert on these strings. */
 export const errors = {
   ARTIFACT_NOT_FOUND: "Artifact not found",
+  ARTIFACT_MOVED: "This artifact moved since you dragged it. Drag it again.",
   ARTIFACT_DATA_IMAGE:
     "Markdown artifacts can't hold data: image URLs. Upload the image with `convoy tasks artifacts upload-image <taskId> <file>` and link the /files/ URL it prints.",
   ARTIFACT_LIVE_MARKDOWN_ONLY: "Only Markdown artifacts can be edited live",
@@ -19,7 +20,6 @@ export const errors = {
   ARTIFACT_TARGET_AMBIGUOUS: "Pass a task or a project, not both",
   ARTIFACT_PRIVATE_PROJECT_ONLY: "Only project artifacts can be private; task artifacts are always Team",
   ARTIFACT_VISIBILITY_OWNER_ONLY: "Only the artifact's owner can change its visibility",
-  ARTIFACT_NOT_ON_TASK: "Only task artifacts can be moved for now",
   ARTIFACT_NAME_REQUIRED: "Artifact name is required",
   ARTIFACT_FILENAME_ALLOCATION_FAILED: "Could not allocate a unique artifact filename",
   artifactNameTooLong: (max: number) => `Artifact name must be at most ${max} characters`,

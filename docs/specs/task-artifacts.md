@@ -85,6 +85,8 @@ copy: the artifact leaves the source task.
 
 - `moveTaskArtifact({ artifactId, taskId })` requires `TASK_UPDATE`. That
   permission is project-scoped, so the source check also covers the target.
+  `taskId: null` moves it to the project
+  ([Project artifacts → Moving](project-artifacts.md#moving)).
 - A target task in another project is rejected (`Tasks must be in the same
   project`) — comments carry a task-scoped permission anchor.
 - The move is a no-op when the artifact already belongs to the target task.

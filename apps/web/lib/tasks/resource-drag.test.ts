@@ -3,6 +3,7 @@ import {
   RESOURCE_DRAG_MIME,
   dragHasArtifactForProject,
   dragHasResourceForProject,
+  dragHasTaskResourceForProject,
   readResourceDragPayload,
   setResourceDragPayload,
 } from "./resource-drag";
@@ -45,6 +46,31 @@ describe("resource drag payload", () => {
         name: "Plan",
       });
     }
+  });
+
+  // docs/specs/project-artifacts.md#moving: each move target takes one direction, told apart on dragover.
+  // Not folded into the round-trip above: that one loops over both kinds, and only artifacts can lack a task.
+  test("a project artifact carries no task, and the gates tell it from a task's", () => {
+    const fromProject = createDataTransfer();
+    setResourceDragPayload(fromProject, { kind: "artifact", projectId: "project_1", resourceId: "resource_1", name: "Plan", isPrivate: true });
+    const fromTask = createDataTransfer();
+    setResourceDragPayload(fromTask, { kind: "artifact", projectId: "project_1", resourceId: "resource_2", taskId: "task_1", taskRef: "OS-1", name: "Spec" });
+
+    expect(readResourceDragPayload(fromProject)).toEqual({ kind: "artifact", projectId: "project_1", resourceId: "resource_1", name: "Plan", isPrivate: true });
+    // The ref names the source task in the move dialog.
+    expect(readResourceDragPayload(fromTask)?.taskRef).toBe("OS-1");
+    expect(dragHasArtifactForProject(fromProject, "project_1", "project")).toBe(true);
+    expect(dragHasArtifactForProject(fromProject, "project_1", "task")).toBe(false);
+    expect(dragHasArtifactForProject(fromTask, "project_1", "task")).toBe(true);
+    expect(dragHasArtifactForProject(fromTask, "project_1", "project")).toBe(false);
+    // Task rows move task resources only.
+    expect(dragHasTaskResourceForProject(fromTask, "project_1")).toBe(true);
+    expect(dragHasTaskResourceForProject(fromProject, "project_1")).toBe(false);
+
+    // An attachment always has a task.
+    const taskless = createDataTransfer();
+    taskless.setData(RESOURCE_DRAG_MIME, JSON.stringify({ kind: "attachment", projectId: "project_1", resourceId: "resource_1", name: "a.png" }));
+    expect(readResourceDragPayload(taskless)).toBeNull();
   });
 
   test("rejects missing, malformed, and incomplete payloads", () => {

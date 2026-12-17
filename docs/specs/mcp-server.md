@@ -447,7 +447,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `create_task_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true` or `visibility` on the project; with neither in a thread, the agent default; `preview` for html | Sometimes** |
 | `update_task_artifact` | Update artifact name, content, html `preview`, and a project artifact's `visibility` (owner only) | No |
 | `replace_in_task_artifact` | Replace an exact string in artifact content | No |
-| `move_task_artifact` | Move an artifact to another task in the same project | Sometimes** |
+| `move_task_artifact` | Move an artifact to another task in the same project, or to the project with `taskId: null` | Sometimes** |
 | `delete_task_artifact` | Delete an artifact | No |
 | `list_artifact_comments` | List an artifact's comment threads | No |
 | `create_artifact_comment` | Comment on a text snippet in a markdown artifact | No |
@@ -1334,12 +1334,16 @@ Semantics mirror targeted editor replacement:
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `artifactId` | string | Yes | Artifact document ID |
-| `taskId` | string | Yes | Target task ID or ref (e.g. `ABC-5`) |
+| `taskId` | string \| null | Yes | Target task ID or ref (e.g. `ABC-5`), or `null` for the project |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
 Moves the artifact — it leaves the source task, taking its comments. The target
-task must be in the same project. See "Moving Artifacts Between Tasks" in
-`docs/specs/task-artifacts.md`.
+task must be in the same project. `taskId: null` moves a task artifact to its
+project as a Team artifact, and a project artifact moved into a task becomes
+Team. Sending an artifact where it already is changes nothing, so a private
+project artifact sent to the project stays private. See
+"Moving Artifacts Between Tasks" in `docs/specs/task-artifacts.md` and
+[project-artifacts.md](project-artifacts.md#moving).
 
 #### delete_task_artifact
 

@@ -21,7 +21,7 @@ import {
   getArtifactById,
   insertArtifact,
   listArtifactsByTaskNewestFirst,
-  moveArtifactToTask,
+  moveArtifact,
   normalizeArtifactId,
   paginateProjectArtifacts,
   readArtifactContent,
@@ -399,56 +399,59 @@ export const replaceInTaskArtifact = mutation({
   },
 });
 
+/** Moves an artifact to another task, or to its project with `taskId: null` (docs/specs/project-artifacts.md#moving). */
 export const moveTaskArtifact = mutation({
   args: {
     artifactId: v.id("artifacts"),
-    taskId: v.id("tasks"),
+    taskId: v.union(v.id("tasks"), v.null()),
+    /** The task (null: the project) the caller saw it on; a move since then is rejected. */
+    expectedTaskId: v.optional(v.union(v.id("tasks"), v.null())),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
-    // Moves to and from the project come with docs/specs/project-artifacts.md#moving.
-    if (!task) throw new ConvexError(errors.ARTIFACT_NOT_ON_TASK);
-
-    if (artifact.taskId === args.taskId) {
+    if (args.expectedTaskId !== undefined && (artifact.taskId ?? null) !== args.expectedTaskId) {
+      throw new ConvexError(errors.ARTIFACT_MOVED);
+    }
+    if ((artifact.taskId ?? null) === args.taskId) {
       return null;
     }
 
-    const target = await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
+    const target = args.taskId ? await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
     // Same project only: TASK_UPDATE is project-scoped, so the source check
     // above covers the target, and comments keep their project scope.
-    ensure(target.projectId).eq(task.projectId, taskErrors.TASKS_SAME_PROJECT);
+    if (target) ensure(target.projectId).eq(artifact.projectId, taskErrors.TASKS_SAME_PROJECT);
 
-    // `fileName` is unique per task, so the move reallocates it.
+    // `fileName` is unique per task, or among the project's own artifacts, so the move reallocates it.
     const fileName = await generateUniqueArtifactFileName(
       ctx,
-      { projectId: target.projectId, taskId: args.taskId },
+      { projectId: artifact.projectId, taskId: target?._id },
       artifact.name,
       artifact.contentType
     );
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    await moveArtifactToTask(ctx, args.artifactId, args.taskId, fileName, user._id, attribution);
+    await moveArtifact(ctx, artifact, target?._id, fileName, user._id, attribution);
 
-    await transferTaskResourceCount(ctx, {
-      from: task,
-      to: target,
-      field: "artifactCount",
-    });
+    await transferTaskResourceCount(ctx, { from: task, to: target, field: "artifactCount" });
 
-    await logArtifactActivity(ctx, "artifact_removed", {
-      taskId: task._id,
-      userId: user._id,
-      attribution,
-      fileName: artifact.fileName,
-    });
-    await logArtifactActivity(ctx, "artifact_added", {
-      taskId: args.taskId,
-      userId: user._id,
-      attribution,
-      fileName,
-    });
+    if (task) {
+      await logArtifactActivity(ctx, "artifact_removed", {
+        taskId: task._id,
+        userId: user._id,
+        attribution,
+        fileName: artifact.fileName,
+      });
+    }
+    if (target) {
+      await logArtifactActivity(ctx, "artifact_added", {
+        taskId: target._id,
+        userId: user._id,
+        attribution,
+        fileName,
+      });
+    }
 
     return null;
   },
