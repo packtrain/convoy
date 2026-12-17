@@ -605,6 +605,7 @@ work on the occurrences. `recurrence` has the fields of
 | `paused` | `boolean` | `true` pauses, `false` resumes. |
 | `list` | `string` \| `null` | Create occurrences at the top of this List. `null` creates them as subtasks, the default. |
 | `startThread` | `boolean` | Start a thread on every occurrence. |
+| `backgroundThread` | `boolean` | Start each thread as a background thread, listed under Background threads. Default `false`. Doesn't turn on `startThread`; a Workflow run ignores it. |
 | `prompt` | `string` | The thread's first message. |
 | `profileId`, `pathId` | `string` | One of your own CLI profiles and a path on it, from `list_cli_profiles`. |
 | `workspace` | `"local"` \| `"worktree"` | `worktree` makes a new worktree per occurrence. |

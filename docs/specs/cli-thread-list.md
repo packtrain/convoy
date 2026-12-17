@@ -179,10 +179,16 @@ tab, the Checks card), so in the thread list they are noise. They are
   last activity, and an index range over an enum would order by purpose first.
 - Each background row shows an icon-only badge naming its purpose, **Guide run**
   (book) or **Checks run** (checklist), in the same slot as the Shared badge.
-  `toThreadItem` derives the item's `background` (`"guide"` / `"checks"`) rather
-  than storing it: `pullRequestChecks` is never cleared, so a background thread
-  without it is a Guide run, including an old one whose `pullRequestGuide` a
-  Retry cleared. A third kind of background thread would store its purpose.
+  `toThreadItem` derives the item's `background` rather than storing it, and
+  checks in this order: `automationId` gives **Automation**, `recurrenceId`
+  gives **Recurring task** (OS-3060), `pullRequestChecks` gives **Checks run**,
+  and anything else is a **Guide run**. Guide is the fallback because a Retry
+  clears `pullRequestGuide`, while the other markers are never cleared.
+- When a background thread becomes the first member of a group (an agent
+  starts a sibling with `sourceThreadId`), the new container copies
+  `isBackground`, `automationId` and `recurrenceId` from it. The container
+  takes the thread's list row, so the group stays in Background threads with
+  the same badge. The member keeps its own markers.
 - The flat-list index family carries `isBackground` after `parentThreadId`, so
   `paginateProjectThreads` reads the normal list with `eq("isBackground",
   undefined)` and the view with `eq("isBackground", true)` on the same indexes.

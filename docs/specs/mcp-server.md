@@ -1056,6 +1056,7 @@ The task detail shape matches `get_task`, except `isArchived` is retained so cal
 | `list` | string \| null | `--list` / `--under-task` | Create in List; `null` creates subtasks, the default |
 | `datePrefix` | boolean | `--date-prefix` / `--no-date-prefix` | Start each Occurrence's name with its slot time in brackets, `[2026-12-31 23:59] Weekly review`; default `true` |
 | `startThread` | boolean | `--start-thread` / `--no-start-thread` | |
+| `backgroundThread` | boolean | `--background` / `--no-background` | Keep each Occurrence's thread out of the thread list, in Background threads; default `false`. A Workflow run ignores it |
 | `prompt` | string | `--prompt` | |
 | `profileId`, `pathId` | string | `--profile-id`, `--path-id` | The caller's own CLI profile; the caller becomes the Acting user |
 | `workspace` | string | `--workspace` | `local` or `worktree` |
@@ -1671,7 +1672,7 @@ argument could only ever be redundant with it — and requiring one would reject
 answerable call on a server with no default project configured.
 
 `includeDone` defaults to `false`: "what threads do I have" almost never means the
-finished ones. Background threads (Guide and checks runs, OS-2513) never appear;
+finished ones. Background threads (Guide, checks, Automation and Recurring task runs, OS-2513) never appear;
 `convoy threads list --background` lists them. There is no `includeArchived` — threads have had no archived state
 since OS-1561 (see [thread-groups.md](thread-groups.md)). Soft-deleted threads and
 soft-deleted members never appear.

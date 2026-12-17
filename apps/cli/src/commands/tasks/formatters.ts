@@ -67,12 +67,14 @@ export function formatLastRun(recurrence: Pick<Recurrence, "lastRun" | "actingUs
 }
 
 /** "laptop · /code/convoy, as Alice", with a note once the profile is gone; null when no thread starts. Older servers return no field. */
-export function formatRunsOn(recurrence: Pick<Recurrence, "startThread" | "thread" | "actingUser"> & { agentGone?: boolean }): string | null {
+export function formatRunsOn(
+  recurrence: Pick<Recurrence, "startThread" | "thread" | "actingUser"> & { agentGone?: boolean; backgroundThread?: boolean }
+): string | null {
   const { thread } = recurrence;
   if (!recurrence.startThread || !thread) return null;
   const worktree = thread.workspace === "worktree" ? " · new worktree" : "";
-  // Older servers return no `workflow`.
-  const workflow = thread.workflow ? ` · workflow ${thread.workflow.name ?? "that was deleted"}` : "";
+  // Older servers return no `workflow` or `backgroundThread`; a Workflow run ignores the latter.
+  const workflow = thread.workflow ? ` · workflow ${thread.workflow.name ?? "that was deleted"}` : recurrence.backgroundThread ? " · background thread" : "";
   const runsOn = `${thread.profileName ?? "a deleted CLI profile"} · ${thread.path ?? "a removed path"}${worktree}${workflow}, as ${recurrence.actingUser.name}`;
   if (!thread.available) return `${runsOn}: the CLI profile is gone, pass --profile-id and --path-id`;
   if (thread.workflow?.gone) return `${runsOn}: the workflow is gone, pass --workflow or --no-workflow`;

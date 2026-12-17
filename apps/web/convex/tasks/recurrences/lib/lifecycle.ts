@@ -36,7 +36,7 @@ import { isTaskOpenForSlots, patchRecurrence } from "./recurrencesRepo";
 
 type Recurrence = Pick<
   Doc<"taskRecurrences">,
-  "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey" | "startThread" | "thread" | "timezone" | "datePrefix"
+  "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey" | "startThread" | "thread" | "timezone" | "datePrefix" | "backgroundThread"
 >;
 
 /** The "Create in" List, null for under the task. `gone` (archived or deleted) sends Occurrences to the default List. */
@@ -231,6 +231,8 @@ export async function spawnOccurrence(
   await logTaskActivity.created(ctx, { taskId: occurrenceId, userId: recurrence.actingUserId, attribution });
   if (recurrence.startThread && recurrence.thread) {
     const start = {
+      recurrenceId: recurrence._id,
+      background: recurrence.backgroundThread === true,
       userId: recurrence.actingUserId,
       thread: recurrence.thread,
       occurrence: { _id: occurrenceId, refId: `${args.project.alias}-${refNumber}`, name: task.name, taskTypeKey: task.taskTypeKey },
@@ -258,6 +260,8 @@ export async function spawnOccurrence(
 }
 
 type StartArgs = {
+  recurrenceId: Id<"taskRecurrences">;
+  background: boolean;
   userId: Id<"users">;
   thread: RecurrenceThread;
   occurrence: { _id: Id<"tasks">; refId: string; name: string; taskTypeKey?: string };
@@ -288,8 +292,10 @@ async function startRun(ctx: MutationCtx, args: StartArgs, workflowId: Id<"workf
  * New worktree branches off the path, named after the Occurrence's ref (docs/specs/recurring-tasks.md#starting-the-thread).
  */
 async function startThread(ctx: MutationCtx, args: StartArgs): Promise<void> {
-  const { userId, thread, occurrence, projectAgentId } = args;
+  const { recurrenceId, background, userId, thread, occurrence, projectAgentId } = args;
   await ctx.runMutation(internal.cli.threads.core.createForRecurrence, {
+    recurrenceId,
+    background,
     userId,
     profileId: thread.profileId,
     pathId: thread.pathId,

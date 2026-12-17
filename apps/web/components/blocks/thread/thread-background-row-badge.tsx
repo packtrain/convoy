@@ -1,12 +1,13 @@
 "use client";
 
-import { BookOpen, ListChecks, Zap } from "lucide-react";
+import { BookOpen, ListChecks, Repeat, Zap } from "lucide-react";
 import type { CliThreadBackground } from "@/convex/cli/threads/lib/validators";
 
 const BACKGROUND_BADGES: Record<CliThreadBackground, { icon: typeof BookOpen; label: string }> = {
   guide: { icon: BookOpen, label: "Guide run" },
   checks: { icon: ListChecks, label: "Checks run" },
   automation: { icon: Zap, label: "Automation" },
+  recurrence: { icon: Repeat, label: "Recurring task" },
 };
 
 /** Icon-only marker naming why a background thread exists (OS-2513). Hit-testable and labelled like `ThreadSharedRowBadge`. */

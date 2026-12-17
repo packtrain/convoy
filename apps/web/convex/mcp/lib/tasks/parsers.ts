@@ -194,6 +194,7 @@ export type RecurrenceInput = {
   // "Create in": a List, or null for subtasks under the task.
   list?: string | null;
   datePrefix?: boolean;
+  backgroundThread?: boolean;
   startThread?: boolean;
   prompt?: string;
   profileId?: string;
@@ -225,6 +226,7 @@ export function parseRecurrenceInput(args: Record<string, unknown>, key: string)
     paused: should.beOptionalBoolean(input, at("paused")),
     list: should.beNullableString(input, at("list")),
     datePrefix: should.beOptionalBoolean(input, at("datePrefix")),
+    backgroundThread: should.beOptionalBoolean(input, at("backgroundThread")),
     startThread: should.beOptionalBoolean(input, at("startThread")),
     prompt: should.beOptionalString(input, at("prompt")),
     profileId: should.beOptionalId(input, at("profileId")),

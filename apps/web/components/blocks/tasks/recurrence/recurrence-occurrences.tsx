@@ -2,17 +2,16 @@
 
 import { useMemo } from "react";
 import { useQuery } from "convex/react";
-import { Info } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { KEEP_CLOSED_OCCURRENCES } from "@/convex/tasks/recurrences/lib/constants";
 import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
 import { Badge } from "@/components/ui/badge";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { OccurrenceSummary } from "@/convex/tasks/recurrences/lib/validators";
 import { AppLink, appRoute } from "@/lib/navigation";
 import type { Task } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import { formatSlot } from "./recurrence-next";
+import { RecurrenceInfo } from "./recurrence-info";
 import { AgentThreadWorkStatusDot } from "@/components/blocks/tasks/agent-thread-work/agent-thread-work-status";
 import { THREAD_STATUS_META } from "@/lib/threads/status-meta";
 
@@ -85,21 +84,10 @@ export function RecurrenceOccurrences({
             {occurrences.length}
           </Badge>
         ) : null}
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label="About older occurrences"
-              className="flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <Info className="size-3.5" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-72 p-3 text-xs text-muted-foreground">
-            The {KEEP_CLOSED_OCCURRENCES} most recent closed occurrences are kept. When a new one is created, older ones move to
-            Archived.
-          </PopoverContent>
-        </Popover>
+        <RecurrenceInfo label="About older occurrences">
+          The {KEEP_CLOSED_OCCURRENCES} most recent closed occurrences are kept. When a new one is created, older ones move to
+          Archived.
+        </RecurrenceInfo>
       </h3>
       {occurrences.length === 0 ? (
         <p className="text-sm text-muted-foreground">No occurrences yet</p>

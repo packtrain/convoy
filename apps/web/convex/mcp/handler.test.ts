@@ -8975,9 +8975,9 @@ describe("recurring tasks against the real mutations", () => {
       await call("create_task", { name: "Standup", recurrence: { every: "1w", on: ["mon", "thu"], at: "10:30", timezone: "UTC" } })
     ) as { refId: string; taskId: string };
 
-    await call("update_task", { taskId: refId, recurrence: { at: "11:00", datePrefix: false } });
+    await call("update_task", { taskId: refId, recurrence: { at: "11:00", datePrefix: false, backgroundThread: true } });
     const patched = parseToolContentJson(await call("get_task", { taskId: refId })) as { recurrence: Record<string, unknown> };
-    expect(patched.recurrence).toMatchObject({ at: "11:00", datePrefix: false });
+    expect(patched.recurrence).toMatchObject({ at: "11:00", datePrefix: false, backgroundThread: true });
     const other = await testCtx.user();
     const notMine = await testCtx.cliProfile(other._id, project._id);
     const rejected = await call("update_task", {
@@ -8993,6 +8993,7 @@ describe("recurring tasks against the real mutations", () => {
       rule: { unit: "week", weekdays: [1, 4], time: "11:00" },
       startThread: true,
       datePrefix: false,
+      backgroundThread: true,
       thread: { profileId: mine._id, prompt: { displayContent: "Run standup" } },
     });
   });

@@ -129,14 +129,15 @@ export const createForWorkflowLane = internalMutation({
 
 /** A Recurrence's thread on a new Occurrence, as its stored Acting user (docs/specs/recurring-tasks.md#starting-the-thread). Same checks as `create`. */
 export const createForRecurrence = internalMutation({
-  args: { ...createThreadArgs, userId: v.id("users") },
+  args: { ...createThreadArgs, userId: v.id("users"), recurrenceId: v.id("taskRecurrences"), background: v.boolean() },
   returns: v.id("cliThreads"),
   handler: async (ctx, args) => {
-    const { userId, ...threadArgs } = args;
+    const { userId, recurrenceId, background, ...threadArgs } = args;
     // The spawn checked the Acting user before it got here.
     const user = await getUserById(ctx, userId);
     if (!user) throw new Error(`Acting user ${userId} not found`);
-    const { threadId } = await createThreadCore(ctx, { user, principal: { userId: user._id, apiKeyScope: null } }, threadArgs);
+    const access = { user, principal: { userId: user._id, apiKeyScope: null } };
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, { recurrence: { recurrenceId, background } });
     return threadId;
   },
 });
