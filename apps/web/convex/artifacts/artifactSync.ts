@@ -6,7 +6,7 @@ import { logArtifactActivity } from "./lib/logger";
 import { artifactContentCodec } from "../lib/contracts/taskDescription";
 import { dataImageSources } from "../lib/contracts/artifactImages";
 import { requireArtifactAccess, requireLiveEditableArtifact } from "./lib/permissions";
-import { normalizeArtifactId, patchArtifactContentCopy, readArtifactContent, updateArtifact } from "./lib/artifactsRepo";
+import { catchUpArtifactContent, normalizeArtifactId, readArtifactContent, sameArtifactMarkdown, updateArtifact } from "./lib/artifactsRepo";
 
 // A Markdown artifact's content (docs/specs/task-artifacts.md#live-editing).
 export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps, open, heartbeat, disconnect, listPresence } = defineSyncApi({
@@ -21,10 +21,11 @@ export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps
   initialContent: async (ctx, _id, { artifact }) => artifactContentCodec().parse(await readArtifactContent(ctx, artifact)),
   onSnapshot: async (ctx, id, doc, { edited, access: { user, artifact } }) => {
     const content = artifactContentCodec().serialize(doc);
-    if (!edited) return await patchArtifactContentCopy(ctx, artifact, content);
-    if (content === (await readArtifactContent(ctx, artifact))) return;
+    if (!edited) return await catchUpArtifactContent(ctx, artifact, content, user._id);
+    const previousContent = await readArtifactContent(ctx, artifact);
+    if (sameArtifactMarkdown(artifact, previousContent, content)) return;
     // A snapshot can cover several people's steps, and agents' too; its sender is logged as the editor.
-    await updateArtifact(ctx, artifact, { content }, user._id);
+    await updateArtifact(ctx, artifact, {}, user._id, undefined, { content, reason: "edit", previousContent });
     if (artifact.taskId) await logArtifactActivity(ctx, "artifact_updated", { taskId: artifact.taskId, userId: user._id, attribution: undefined, fileName: artifact.fileName });
   },
 });

@@ -602,6 +602,8 @@ describe("MCP tools", () => {
 
     expect(tool).toBeDefined();
     expect(tool?.inputSchema.required).toContain("artifactId");
+    expect(tool?.inputSchema.properties).toHaveProperty("versionId");
+    expect(tools.find((t) => t.name === "list_task_artifact_versions")?.inputSchema.required).toEqual(["artifactId"]);
   });
 
   it("should have correct required fields for create_task_artifact", () => {

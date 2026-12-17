@@ -833,6 +833,23 @@ export default defineSchema({
     content: v.string(),
   }).index("by_artifact", ["artifactId"]),
 
+  // A saved state of an artifact's content (docs/specs/project-artifacts.md#versions). The newest is the current
+  // content and has no body; a later version closes it by storing one in artifactVersionContents.
+  artifactVersions: defineTable({
+    artifactId: v.id("artifacts"),
+    name: v.string(),
+    createdBy: v.id("users"),
+    attribution: v.optional(attributionValidator),
+    reason: v.union(v.literal("edit"), v.literal("agent"), v.literal("restore")),
+    createdAt: v.number(),
+  }).index("by_artifact_and_createdAt", ["artifactId", "createdAt"]),
+
+  // A closed version's body, apart so the version rail reads no content.
+  artifactVersionContents: defineTable({
+    versionId: v.id("artifactVersions"),
+    content: v.string(),
+  }).index("by_version", ["versionId"]),
+
   // Task Attachments
   // One row per task-linked thread (OS-1094, OS-2579); see lib/contracts/agentThreadWork.ts.
   agentThreadWork: defineTable({

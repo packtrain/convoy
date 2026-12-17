@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, test, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, test, expect, vi, beforeEach, onTestFinished } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { TaskArtifactPanel } from "./task-artifact-panel";
@@ -93,6 +93,20 @@ vi.mock("@/components/blocks/artifacts/artifact-comments/send-comments-to-thread
     commentMocks.composeMessage = props.composeMessage;
     return null;
   },
+}));
+
+// The rail and the version view have their own test; here only how the panel mounts them.
+vi.mock("@/components/blocks/artifacts/artifact-versions", () => ({
+  ArtifactVersionsRail: ({ onSelect }: { onSelect: (version: { _id: string } | null) => void }) => (
+    <aside aria-label="Version history">
+      <button type="button" onClick={() => onSelect({ _id: "version_1" })}>Older version</button>
+    </aside>
+  ),
+  ArtifactVersionView: ({ canRestore, onBack }: { canRestore: boolean; onBack: () => void }) => (
+    <div data-testid="version-view" data-can-restore={String(canRestore)}>
+      <button type="button" onClick={onBack}>Back to current</button>
+    </div>
+  ),
 }));
 
 vi.mock("@/hooks/browser/use-mobile", () => ({
@@ -484,6 +498,26 @@ describe("TaskArtifactPanel", () => {
 
     download("Markdown");
     expect(downloadMarkdownArtifactMock).toHaveBeenCalledWith("# Live doc", "plan.md");
+
+    // Version history takes the comments rail's slot; a viewed version hides the editor without unmounting it.
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    expect(screen.getByText("Why?").closest(".hidden")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Show comments" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    expect(screen.getByTestId("version-view").dataset.canRestore).toBe("false");
+    expect(screen.getByTestId("live-artifact-editor").closest(".hidden")).not.toBeNull();
+    // Download and source mode would act on the hidden current doc, not the version on screen.
+    expect(screen.getByRole("button", { name: "Download artifact" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Markdown source" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to current" }));
+    expect(screen.queryByTestId("version-view")).toBeNull();
+    expect(screen.getByTestId("live-artifact-editor").closest(".hidden")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+    expect(screen.queryByTestId("version-view")).toBeNull();
+    expect(screen.getByText("Why?").closest(".hidden")).toBeNull();
   });
 
   // Not the read-only live test: the Comment button needs edit rights.
@@ -508,14 +542,36 @@ describe("TaskArtifactPanel", () => {
       expect(element?.textContent).toBe("Live doc");
       return element!;
     });
+    // Version history holds the rail's slot; a highlight and the Comment button take it back.
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
     fireEvent.mouseUp(highlight);
     expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
 
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
     const text = document.querySelector("[data-comment-id]")!.nextSibling!;
     window.getSelection()!.setBaseAndExtent(text, 1, text, 5);
     fireEvent.mouseUp(text.parentElement!);
     fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
     fireEvent.change(screen.getByPlaceholderText("Add a comment…"), { target: { value: "Why here?" } });
+    // Looking at history and coming back keeps the draft's text.
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+    expect((screen.getByPlaceholderText("Add a comment…") as HTMLTextAreaElement).value).toBe("Why here?");
+    // Comment again from history: the kept draft takes focus once its rail is visible (browsers can't focus a
+    // `display: none` element; jsdom can, so the spy records where each focus landed).
+    const focusedWhileHidden: boolean[] = [];
+    const focus = vi.spyOn(HTMLTextAreaElement.prototype, "focus").mockImplementation(function (this: HTMLTextAreaElement) {
+      focusedWhileHidden.push(this.closest(".hidden") !== null);
+    });
+    onTestFinished(() => focus.mockRestore());
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    window.getSelection()!.setBaseAndExtent(text, 1, text, 5);
+    fireEvent.mouseUp(text.parentElement!);
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await waitFor(() => expect(focusedWhileHidden).toContain(false));
+    expect(focusedWhileHidden).not.toContain(true);
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await waitFor(() =>
@@ -756,6 +812,17 @@ describe("TaskArtifactPanel", () => {
     );
 
     expect(screen.queryByTestId("live-artifact-editor")).toBeNull();
+
+    // HTML has history too: a viewed version takes the frame's place.
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    expect(screen.getByTestId("version-view").dataset.canRestore).toBe("true");
+    expect(screen.queryByTitle("Status Report")).toBeNull();
+    // Closing the rail keeps the version on screen; Back to current leaves it.
+    fireEvent.click(screen.getByRole("button", { name: "Hide version history" }));
+    expect(screen.getByTestId("version-view")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Back to current" }));
+    expect(screen.getByTitle("Status Report")).toBeDefined();
   });
 
   // docs/specs/project-artifacts.md#visibility
@@ -873,6 +940,21 @@ describe("TaskArtifactPanel", () => {
       .parentElement as HTMLDivElement;
     expect(railRoot.className).toContain("absolute");
     expect(screen.queryByLabelText("Resize comments panel")).toBeNull();
+
+    // A floating history rail would cover the version's Restore, so picking one closes it and keeps the version;
+    // the comments rail doesn't take its place over an old version.
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+    expect(screen.getByText("Comments").closest(".hidden")).not.toBeNull();
+    expect(screen.getByTestId("version-view")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    expect(screen.getByRole("complementary", { name: "Version history" })).toBeDefined();
+    expect(screen.getByTestId("version-view")).toBeDefined();
+    // Show comments goes back to current.
+    fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+    expect(screen.queryByTestId("version-view")).toBeNull();
+    expect(screen.getByText("Comments").closest(".hidden")).toBeNull();
   });
 
   test("creates a general comment without an anchor via the rail's + button", async () => {

@@ -920,6 +920,23 @@ includes their latest typing.
 | `artifactId` | `string` | Yes | |
 | `includeComments` | `boolean` | No | Adds a `comments` array of threads (same shape as `list_artifact_comments`). Default `false`. |
 | `commentsStatus` | `string` | No | With `includeComments`, only threads whose root is `open` or `resolved`. Default: all. |
+| `versionId` | `string` | No | A version from `list_task_artifact_versions`. Returns that version's `name` and `content`, plus a `version` object, instead of the current ones. |
+
+### `list_task_artifact_versions`
+
+List an artifact's versions, newest first (at most 100), without content. Each
+has `reason` (`edit`, `agent`, or `restore`), its author (`createdBy`,
+`authorName`, and `attribution` when the write came from a Convoy thread or an
+MCP client) and `createdAt`. The first is the current content. A person's
+edits within 10 minutes share one version; every agent write or restore that
+changes the content starts a new one, after keeping what it replaced. A write
+that changes nothing adds no version.
+Restoring a version is done by a person, in the app or with
+`convoy artifacts restore`.
+
+| Argument | Type | Required |
+|---|---|---|
+| `artifactId` | `string` | Yes |
 
 ### `create_task_artifact`
 

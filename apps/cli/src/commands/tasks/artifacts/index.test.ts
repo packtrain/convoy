@@ -16,4 +16,13 @@ describe("tasks artifacts alias", () => {
     expect(cmd.name()).toBe("create");
     expect(cmd.opts()).toMatchObject({ task: "OS-1", name: "Plan", contentType: "html" });
   });
+
+  it("gives `--version` to restore, not to commander's own version flag", async () => {
+    runOneShotCommandMock.mockClear();
+    await taskArtifactsAliasCommand.parseAsync(["restore", "artifact_1", "--version", "v1"], { from: "user" });
+
+    const [cmd] = runOneShotCommandMock.mock.calls[0] as [Command];
+    expect(cmd.name()).toBe("restore");
+    expect(cmd.opts()).toMatchObject({ version: "v1" });
+  });
 });

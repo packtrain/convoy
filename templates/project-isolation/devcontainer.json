@@ -1,6 +1,6 @@
 {
   "name": "Convoy projects",
-  "build": { "dockerfile": "Dockerfile", "args": { "CONVOY_VERSION": "0.248.0" } },
+  "build": { "dockerfile": "Dockerfile", "args": { "CONVOY_VERSION": "0.249.0" } },
   "remoteUser": "node",
   "updateRemoteUserUID": false,
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",

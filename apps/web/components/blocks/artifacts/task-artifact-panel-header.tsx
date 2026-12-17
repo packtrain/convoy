@@ -8,6 +8,7 @@ import {
   FilePenLine,
   FileText,
   FoldHorizontal,
+  History,
   Lock,
   Maximize2,
   MessageSquareText,
@@ -60,6 +61,9 @@ export function TaskArtifactPanelHeader({
   showCommentsToggle,
   isCommentsOpen,
   onToggleComments,
+  isHistoryOpen,
+  onToggleHistory,
+  isViewingVersion,
   rootCommentCount,
   onClose,
   taskBreadcrumb,
@@ -80,6 +84,10 @@ export function TaskArtifactPanelHeader({
   showCommentsToggle: boolean;
   isCommentsOpen: boolean;
   onToggleComments: () => void;
+  isHistoryOpen: boolean;
+  onToggleHistory: () => void;
+  /** An earlier version is on screen: source mode and Download would act on the hidden current doc. */
+  isViewingVersion: boolean;
   rootCommentCount: number;
   onClose: () => void;
   taskBreadcrumb: RouteTarget | null;
@@ -139,7 +147,7 @@ export function TaskArtifactPanelHeader({
             </div>
           )}
         </div>
-        {!isHtml ? (
+        {!isHtml && !isViewingVersion ? (
           <>
             <TooltipExt content={isSourceMode ? "Rich text" : "Markdown source"}>
               <Button
@@ -203,7 +211,7 @@ export function TaskArtifactPanelHeader({
         <DropdownMenu>
           <TooltipExt content="Download artifact">
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Download artifact">
+              <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Download artifact" disabled={isViewingVersion}>
                 <Download />
               </Button>
             </DropdownMenuTrigger>
@@ -213,6 +221,18 @@ export function TaskArtifactPanelHeader({
             <DropdownMenuItem onSelect={onDownloadPdf}>PDF</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <TooltipExt content={isHistoryOpen ? "Hide version history" : "Version history"}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={cn("cursor-pointer", isHistoryOpen && "bg-accent text-foreground")}
+            onClick={onToggleHistory}
+            aria-label={isHistoryOpen ? "Hide version history" : "Version history"}
+            aria-pressed={isHistoryOpen}
+          >
+            <History />
+          </Button>
+        </TooltipExt>
         {showCommentsToggle ? (
           <TooltipExt content={isCommentsOpen ? "Hide comments" : "Show comments"}>
             <Button

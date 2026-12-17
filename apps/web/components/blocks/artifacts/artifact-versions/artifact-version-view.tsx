@@ -1,0 +1,117 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useConvex, useMutation } from "convex/react";
+import { RotateCcw } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import type { ArtifactVersion } from "@/convex/artifacts/lib/validators";
+import { getAuthorLabel } from "@/convex/cli/lib/runtimes/registry";
+import { ArtifactReadOnlyDoc } from "@/components/blocks/artifacts/artifact-editor";
+import { HtmlArtifactFrame } from "@/components/blocks/artifacts/html-artifact-frame";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { showConvexErrorToast } from "@/lib/errors";
+import { formatAbsoluteTime, formatRelativeTime } from "@/lib/format-relative-time";
+import { toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
+
+/**
+ * An earlier version, read-only, with Back to current and (for editors) Restore this version.
+ * Its content is read once: a closed version never changes (docs/specs/project-artifacts.md#versions).
+ */
+export function ArtifactVersionView({
+  artifactId,
+  contentType,
+  version,
+  canRestore,
+  fullWidth,
+  onBack,
+}: {
+  artifactId: Id<"artifacts">;
+  contentType: "markdown" | "html";
+  version: ArtifactVersion;
+  canRestore: boolean;
+  fullWidth: boolean;
+  onBack: () => void;
+}) {
+  const convex = useConvex();
+  const restore = useMutation(api.artifacts.artifacts.restoreArtifactVersion);
+  const [loaded, setLoaded] = useState<{ versionId: Id<"artifactVersions">; content: string | null } | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
+  // Picking another version remounts this view; a restore finishing after that must not leave the new pick.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    convex
+      .query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: version._id })
+      .then((artifact) => !cancelled && setLoaded({ versionId: version._id, content: artifact?.content ?? null }))
+      .catch(() => !cancelled && setLoaded({ versionId: version._id, content: null }));
+    return () => {
+      cancelled = true;
+    };
+  }, [convex, artifactId, version._id]);
+
+  const content = loaded?.versionId === version._id ? loaded.content : undefined;
+
+  const handleRestore = async () => {
+    setIsRestoring(true);
+    try {
+      if (!(await restore({ artifactId, versionId: version._id }))) {
+        toast.info("Content already matches; nothing changed");
+        return;
+      }
+      toast.success("Version restored");
+      if (mounted.current) onBack();
+    } catch (error) {
+      showConvexErrorToast(error, "Could not restore this version");
+    } finally {
+      if (mounted.current) setIsRestoring(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted px-4 py-2 text-xs">
+        <span className="min-w-0 flex-1">
+          Viewing the version from{" "}
+          <time title={formatAbsoluteTime(version.createdAt)}>{formatRelativeTime(version.createdAt)}</time> by{" "}
+          {getAuthorLabel(version.authorName, version.attribution)}. Read-only.
+        </span>
+        <Button size="xs" variant="ghost" className="cursor-pointer" onClick={onBack}>
+          Back to current
+        </Button>
+        {canRestore ? (
+          <Button size="xs" className="cursor-pointer" onClick={handleRestore} disabled={isRestoring || content == null}>
+            <RotateCcw /> Restore this version
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {content === undefined && contentType === "html" ? (
+          // The frame fills the pane.
+          <Skeleton aria-label="Loading version" className="m-4 flex-1 rounded-md" />
+        ) : content === undefined ? (
+          // The read-only doc has no toolbar: text lines at its padding.
+          <div aria-label="Loading version" className={cn("space-y-3 px-4 py-6 md:py-10 md:pl-19 md:pr-10", !fullWidth && "mx-auto w-full max-w-240")}>
+            <Skeleton className="h-8 w-64 max-w-full rounded-sm" />
+            <Skeleton className="h-4 w-full rounded-sm" />
+            <Skeleton className="h-4 w-5/6 rounded-sm" />
+            <Skeleton className="h-4 w-2/3 rounded-sm" />
+          </div>
+        ) : content === null ? (
+          <p className="px-4 py-6 text-sm text-muted-foreground">This version can&apos;t be loaded.</p>
+        ) : contentType === "html" ? (
+          <HtmlArtifactFrame html={content} title={version.name} />
+        ) : (
+          <ArtifactReadOnlyDoc content={content} fullWidth={fullWidth} ariaLabel="Artifact version" />
+        )}
+      </div>
+    </div>
+  );
+}

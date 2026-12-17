@@ -22,6 +22,7 @@ export const errors = {
   ARTIFACT_VISIBILITY_OWNER_ONLY: "Only the artifact's owner can change its visibility",
   ARTIFACT_PIN_PROJECT_ONLY: "Only project artifacts can be pinned to the sidebar",
   ARTIFACT_PIN_PRIVATE: "Private artifacts can't be pinned. Share it with the team first",
+  ARTIFACT_VERSION_NOT_FOUND: "Version not found on this artifact",
   ARTIFACT_NAME_REQUIRED: "Artifact name is required",
   ARTIFACT_FILENAME_ALLOCATION_FAILED: "Could not allocate a unique artifact filename",
   artifactPinLimit: (max: number) => `A project can pin at most ${max} artifacts. Unpin one first`,

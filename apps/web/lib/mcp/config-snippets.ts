@@ -52,6 +52,7 @@ export const CODEX_APPROVAL_TOOLS = [
   "run_recurring_task",
   "list_task_artifacts",
   "get_task_artifact",
+  "list_task_artifact_versions",
   "create_task_artifact",
   "update_task_artifact",
   "replace_in_task_artifact",

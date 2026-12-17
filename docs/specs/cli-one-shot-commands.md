@@ -42,11 +42,12 @@ Commands covered:
 - `convoy tasks attachments move <taskId> <attachmentId> --to-task <taskId>`
 - `convoy tasks attachments delete <taskId> <attachmentId> [--yes]`
 - `convoy artifacts list [<taskId|ref> | --task <ref> | --private | --team]`
-- `convoy artifacts get <artifactId>`
+- `convoy artifacts get <artifactId> [--version <versionId>]`
 - `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] ...`
 - `convoy artifacts update <artifactId> [--private | --team] ...`
 - `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project)`
 - `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
+- `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
 - `convoy artifacts delete <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks artifacts ...` is an alias that hands its arguments to
@@ -614,6 +615,9 @@ does not repeat". `--limit` takes a whole number from 1.
 
 - Calls `artifacts.artifacts.getTaskArtifact`.
 - Returns the full artifact including markdown content.
+- `--version <versionId>` returns that version's name and content instead,
+  with a `version` object (JSON) or a `Version:` line (text). A version of
+  another artifact fails as not found.
 
 ### `artifacts create`
 
@@ -659,6 +663,22 @@ does not repeat". `--limit` takes a whole number from 1.
   task artifact, a private one, or a 21st pin; `unpin` on an artifact that
   isn't pinned changes nothing.
 - JSON output returns `{ artifactId, pinned }`.
+
+### `artifacts versions` / `artifacts restore`
+
+- `versions` reads every page of `artifacts.artifacts.listArtifactVersions`,
+  newest first; the first is the current content
+  ([project-artifacts.md](project-artifacts.md#versions)). Text output prints
+  each version's ID, time, reason and author, and marks the current one. JSON
+  output is the array. No versions fails as not found: the artifact is
+  missing, not readable, or hasn't been written since versions shipped.
+- `restore --version <versionId>` calls `artifacts.artifacts.restoreArtifactVersion`
+  with the thread context, retrying a write conflict like `update`. It needs
+  edit access. Restoring a version that holds the current content (the
+  current one, or an older match) changes nothing and says so ("Content
+  already matches; nothing changed"). JSON output returns
+  `{ artifactId, versionId, restored }`; `restored` is false for that no-op.
+- MCP has no restore tool ([project-artifacts.md](project-artifacts.md#mcp)).
 
 ### `artifacts delete`
 

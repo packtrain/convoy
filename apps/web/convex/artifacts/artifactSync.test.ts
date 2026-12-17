@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { AttrStep, Mapping, ReplaceStep, Step } from "@tiptap/pm/transform";
 import { api, components, internal } from "../_generated/api";
@@ -328,5 +328,197 @@ describe("artifacts.artifactSync", () => {
 
     const room = await t.run((runCtx) => runCtx.runQuery(components.presence.public.listRoom, { roomId: html }));
     expect(room).toEqual([]);
+  });
+
+  // docs/specs/project-artifacts.md#versions: the live paths. Version basics are in artifacts.test.ts.
+  describe("versions", () => {
+    const page = { numItems: 50, cursor: null };
+    const page50 = page;
+    const reasons = async (client: Client, artifactId: Id<"artifacts">) =>
+      (await client.query(api.artifacts.artifacts.listArtifactVersions, { artifactId, paginationOpts: page })).page.map((version) => [version.reason, version.createdBy]);
+    async function snapshot(t: Awaited<ReturnType<typeof setup>>["t"], client: Client, id: Id<"artifacts">) {
+      const { doc, version } = await loadDoc(client, id);
+      await client.mutation(api.artifacts.artifactSync.submitSnapshot, { id, version, content: JSON.stringify(doc.toJSON()) });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    }
+
+    test("a person's saves within 10 minutes stay one version; a later save, or another person's, opens a new one", async () => {
+      vi.useFakeTimers({ now: new Date("2026-12-17T10:00:00Z") });
+      try {
+        const { ctx, org, project, asUser, artifactId, t, user } = await setup("hello");
+        const other = await ctx.user();
+        await ctx.orgMember(org._id, other._id, "member");
+        await ctx.projectMember(project._id, other._id, "member");
+        const asOther = ctx.asUser(other);
+        await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+
+        await submitTyping(asUser, artifactId, 1, insertText(6, " a"));
+        await snapshot(t, asUser, artifactId);
+        vi.advanceTimersByTime(9 * 60_000);
+        await submitTyping(asUser, artifactId, 2, insertText(8, "b"));
+        await snapshot(t, asUser, artifactId);
+        expect(await reasons(asUser, artifactId)).toEqual([["edit", user._id]]);
+
+        vi.advanceTimersByTime(2 * 60_000);
+        await submitTyping(asUser, artifactId, 3, insertText(9, "c"));
+        await snapshot(t, asUser, artifactId);
+        await submitTyping(asOther, artifactId, 4, insertText(10, "d"));
+        await snapshot(t, asOther, artifactId);
+        expect(await reasons(asUser, artifactId)).toEqual([["edit", other._id], ["edit", user._id], ["edit", user._id]]);
+
+        const [, second, first] = (await asUser.query(api.artifacts.artifacts.listArtifactVersions, { artifactId, paginationOpts: page })).page;
+        const read = (versionId: Id<"artifactVersions">) => asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId });
+        expect((await read(first._id))?.content).toBe("hello ab");
+        expect((await read(second._id))?.content).toBe("hello abc");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    const bodies = async (client: Client, artifactId: Id<"artifacts">) => {
+      const { page } = await client.query(api.artifacts.artifacts.listArtifactVersions, { artifactId, paginationOpts: page50 });
+      return Promise.all(
+        page.map(async (version) => [version.reason, (await client.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: version._id }))?.content])
+      );
+    };
+
+    test.each([
+      ["no reopen", false, false],
+      ["a reopen", true, false],
+      ["an agent writing back what it read", false, true],
+    ])("typing no snapshot covered gets a version of its own, so the agent's version keeps the agent's text (%s)", async (_case, reopen, echo) => {
+      const { asUser, artifactId, t } = await setup("hello");
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "agent", apiKey: key });
+      const { version } = await loadDoc(asUser, artifactId);
+      await submitTyping(asUser, artifactId, version, insertText(1 + "agent".length, " typed"));
+      // The tab closed before its snapshot; the next open catches the read copy up.
+      if (reopen) await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+      // A write that changes nothing must not take the typing into the read copy unrecorded.
+      if (echo) await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "agent typed", apiKey: key });
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "second", apiKey: key });
+
+      expect(await bodies(asUser, artifactId)).toEqual([
+        ["agent", "second"],
+        ["edit", "agent typed"],
+        ["agent", "agent"],
+        ["edit", "hello"],
+      ]);
+    });
+
+    test.each(["no typing", "type and undo, then a snapshot", "type and undo, then a reopen"])(
+      "a doc whose Markdown the editor spells differently records no edit (%s)",
+      async (variant) => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const { asUser, artifactId, t } = await setup("hello");
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      // Written before any live doc, as the agent spelled it: the doc serializes it as `- foo` and `**b**`.
+      const agentSpelling = "* foo\n\n__b__\n";
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: agentSpelling, apiKey: key });
+      await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+      if (variant !== "no typing") {
+        // Inside "foo": the list's paragraph text starts at 3.
+        const { version } = await loadDoc(asUser, artifactId);
+        await submitTyping(asUser, artifactId, version, insertText(6, "!"));
+        await submitTyping(asUser, artifactId, version + 1, new ReplaceStep(6, 7, Slice.empty));
+        if (variant.endsWith("snapshot")) await snapshot(t, asUser, artifactId);
+        else await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+        expect((await t.run((runCtx) => storedArtifact(runCtx.db, artifactId)))!.content).toBe(agentSpelling);
+      }
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "second", apiKey: key });
+
+      expect(await bodies(asUser, artifactId)).toEqual([
+        ["agent", "second"],
+        ["agent", agentSpelling],
+        ["edit", "hello"],
+      ]);
+    });
+
+    test.each([
+      [5, false, [["agent", "x"], ["edit", "started!"]]],
+      [11, false, [["agent", "x"], ["edit", "started!"], ["edit", "started"]]],
+      [11, true, [["agent", "x"], ["edit", "started!"], ["edit", "started"]]],
+    ])("typing after %i minutes, then an agent rewrite, keeps the session's last save once the session is over (reopened: %s)", async (minutes, reopen, expected) => {
+      vi.useFakeTimers({ now: new Date("2026-12-17T10:00:00Z") });
+      onTestFinished(() => void vi.useRealTimers());
+      const { asUser, artifactId, t } = await setup("start");
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+      await submitTyping(asUser, artifactId, 1, insertText(6, "ed"));
+      await snapshot(t, asUser, artifactId);
+      vi.advanceTimersByTime(minutes * 60_000);
+      await submitTyping(asUser, artifactId, 2, insertText(8, "!"));
+      if (reopen) await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "x", apiKey: key });
+
+      expect(await bodies(asUser, artifactId)).toEqual(expected);
+    });
+
+    test.each([false, true])("an artifact from before versions keeps its last save and the typing after it as two versions (reopened: %s)", async (reopen) => {
+      const { asUser, artifactId, t } = await setup("legacy");
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      await t.run(async (run) => {
+        for (const version of await run.db.query("artifactVersions").collect()) await run.db.delete("artifactVersions", version._id);
+      });
+      await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+      await submitTyping(asUser, artifactId, 1, insertText(1 + "legacy".length, " typed"));
+      if (reopen) await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "agent", apiKey: key });
+
+      expect(await bodies(asUser, artifactId)).toEqual([
+        ["agent", "agent"],
+        ["edit", "legacy typed"],
+        ["edit", "legacy"],
+      ]);
+    });
+
+    test("your save after your own agent's write, or after a restore, opens a version of its own", async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const { asUser, artifactId, t } = await setup("hello");
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "agent", apiKey: key });
+      const typeAndSave = async (text: string) => {
+        const { doc, version } = await loadDoc(asUser, artifactId);
+        await submitTyping(asUser, artifactId, version, insertText(doc.content.size - 1, text));
+        await snapshot(t, asUser, artifactId);
+      };
+
+      await typeAndSave("!");
+      expect((await reasons(asUser, artifactId)).map(([reason]) => reason)).toEqual(["edit", "agent", "edit"]);
+
+      const [, , first] = (await asUser.query(api.artifacts.artifacts.listArtifactVersions, { artifactId, paginationOpts: page50 })).page;
+      await asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId, versionId: first._id });
+      await typeAndSave("?");
+      expect((await reasons(asUser, artifactId)).map(([reason]) => reason)).toEqual(["edit", "restore", "edit", "agent", "edit"]);
+    });
+
+    test("an agent rewrite keeps typing no snapshot covered as a version; a restore reaches open editors as steps", async () => {
+      const { asUser, artifactId, t } = await setup("hello");
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      await asUser.mutation(api.artifacts.artifactSync.open, { id: artifactId });
+      await submitTyping(asUser, artifactId, 1, insertText(6, " typed"));
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "agent", apiKey: key });
+
+      const [agent, mine] = (await asUser.query(api.artifacts.artifacts.listArtifactVersions, { artifactId, paginationOpts: page })).page;
+      expect(agent.reason).toBe("agent");
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: mine._id }))?.content).toBe("hello typed");
+
+      const before = (await loadDoc(asUser, artifactId)).version;
+      await asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId, versionId: mine._id });
+      const after = await loadDoc(asUser, artifactId);
+      expect(after.version).toBeGreaterThan(before);
+      expect(texts(after.doc)).toEqual(["hello typed"]);
+      expect((await t.run((runCtx) => storedArtifact(runCtx.db, artifactId)))!.content).toBe("hello typed");
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: agent._id }))?.content).toBe("agent");
+    });
   });
 });

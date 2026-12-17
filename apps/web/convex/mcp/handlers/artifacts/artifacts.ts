@@ -46,8 +46,11 @@ export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) 
     "resolved",
   ] as const);
 
+  const versionId = should.beOptionalId<"artifactVersions">(args, "versionId");
+
   const artifact = await ctx.runQuery(api.artifacts.artifacts.getTaskArtifact, {
     artifactId,
+    ...(versionId !== undefined && { versionId }),
     apiKey,
   });
   if (!includeComments || artifact === null) {
@@ -58,6 +61,19 @@ export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) 
     ...artifact,
     comments: await fetchArtifactCommentThreads(ctx, apiKey, artifactId, commentsStatus),
   };
+};
+
+const MAX_LISTED_VERSIONS = 100;
+
+export const handleListTaskArtifactVersions: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
+  const { page } = await ctx.runQuery(api.artifacts.artifacts.listArtifactVersions, {
+    artifactId,
+    // ponytail: first page only, like the project list; add a cursor arg when histories outgrow it.
+    paginationOpts: { numItems: MAX_LISTED_VERSIONS, cursor: null },
+    apiKey,
+  });
+  return page;
 };
 
 export const handleCreateTaskArtifact: ToolHandler = async ({

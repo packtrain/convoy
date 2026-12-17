@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
@@ -28,6 +28,7 @@ import {
   paginateProjectArtifacts,
   readArtifactContent,
   readArtifactMarkdown,
+  readArtifactVersion,
   setArtifactVisibility,
   updateArtifact,
   type TaskArtifactPatch,
@@ -44,12 +45,14 @@ import {
   artifactContentTypeValidator,
   artifactListSortValidator,
   artifactOwnerFilterValidator,
+  artifactVersionValidator,
   artifactVisibilityValidator,
   canHaveLiveDoc,
   pinnedArtifactsEntryValidator,
   taskArtifactSummaryValidator,
   taskArtifactValidator,
   toTaskArtifact,
+  toArtifactVersion,
   toPinnedArtifact,
   toTaskArtifactSummary,
 } from "./lib/validators";
@@ -58,6 +61,16 @@ import { errors as taskErrors } from "../tasks/errors";
 import { getReadableArtifact, requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
 import { deleteArtifactPin, getArtifactPin, insertArtifactPin, listArtifactPinsByProject } from "./lib/artifactPinsRepo";
 import { errors } from "./errors";
+import { join } from "../lib/shared/join";
+import { getUsersByIds } from "../users/lib/usersRepo";
+import {
+  deleteArtifactVersionsBatch,
+  getArtifactVersionById,
+  getLatestArtifactVersion,
+  paginateArtifactVersions,
+  readClosedVersionContent,
+  scheduleArtifactVersionsDelete,
+} from "./lib/artifactVersionsRepo";
 
 /**
  * View access: empty/null when unauthenticated, the task is missing or
@@ -114,6 +127,23 @@ async function getViewableArtifact(
   return toTaskArtifact(artifact, content);
 }
 
+/** The artifact at one of its versions: that version's name and content. Null when the version is another artifact's. */
+async function getViewableArtifactVersion(
+  ctx: QueryCtx,
+  artifactId: Id<"artifacts">,
+  versionId: Id<"artifactVersions">,
+  apiKey: string | undefined
+) {
+  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+  const artifact = auth && (await getReadableArtifact(ctx, auth.principal, await getArtifactById(ctx, artifactId)))?.artifact;
+  const version = artifact ? await getArtifactVersionById(ctx, versionId) : null;
+  if (!artifact || version?.artifactId !== artifactId) return null;
+  const read = await readArtifactVersion(ctx, artifact, version);
+  if (!read) return null;
+  const [author] = await getUsersByIds(ctx, [version.createdBy]);
+  return { ...toTaskArtifact(artifact, read.content), name: read.name, version: { ...toArtifactVersion(version, author), name: read.name } };
+}
+
 export const listTaskArtifactsByTask = query({
   args: {
     taskId: v.id("tasks"),
@@ -163,11 +193,70 @@ export const listProjectArtifacts = query({
 export const getTaskArtifact = query({
   args: {
     artifactId: v.id("artifacts"),
+    /** One of its versions instead of the current content (docs/specs/project-artifacts.md#versions). */
+    versionId: v.optional(v.id("artifactVersions")),
     apiKey: v.optional(v.string()),
   },
   returns: v.union(taskArtifactValidator, v.null()),
   handler: async (ctx, args) => {
+    if (args.versionId) return await getViewableArtifactVersion(ctx, args.artifactId, args.versionId, args.apiKey);
     return await getViewableArtifact(ctx, args.artifactId, args.apiKey, { live: true });
+  },
+});
+
+/** An artifact's versions, newest (the current content) first, without content. Empty without read access. */
+export const listArtifactVersions = query({
+  args: {
+    artifactId: v.id("artifacts"),
+    paginationOpts: paginationOptsValidator,
+    apiKey: v.optional(v.string()),
+  },
+  returns: paginationResultValidator(artifactVersionValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const readable = auth && (await getReadableArtifact(ctx, auth.principal, await getArtifactById(ctx, args.artifactId)));
+    if (!readable) return { page: [], isDone: true, continueCursor: "" };
+    const result = await paginateArtifactVersions(ctx, args.artifactId, args.paginationOpts);
+    const page = await join(result.page)
+      .on((version) => version.createdBy)
+      .with((ids) => getUsersByIds(ctx, ids))
+      .selectAll(toArtifactVersion);
+    // The first page starts with the current version, which a rename alone doesn't touch.
+    if (args.paginationOpts.cursor === null && page[0]) page[0] = { ...page[0], name: readable.artifact.name };
+    return { ...result, page };
+  },
+});
+
+/**
+ * Makes an earlier version's content the current content, as a new `restore` version; history isn't rewritten.
+ * It goes through the live doc, so open editors take it as an edit. Restoring the current version changes nothing.
+ */
+export const restoreArtifactVersion = mutation({
+  args: {
+    artifactId: v.id("artifacts"),
+    versionId: v.id("artifactVersions"),
+    apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
+  },
+  /** False when nothing changed: the version is the current one, or holds the current content. */
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
+    const version = await getArtifactVersionById(ctx, args.versionId);
+    ensure(version?.artifactId === artifact._id).isTrue(errors.ARTIFACT_VERSION_NOT_FOUND);
+    if ((await getLatestArtifactVersion(ctx, artifact._id))?._id === args.versionId) return false;
+    const restored = await ensure(readClosedVersionContent(ctx, args.versionId)).notNull(errors.ARTIFACT_VERSION_NOT_FOUND);
+
+    const { content, previousContent } = await replaceContent(ctx, artifact, restored);
+    // An older version can hold today's content (A, B, A): nothing to write, stamp, or log.
+    if (content === previousContent) return false;
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    await updateArtifact(ctx, artifact, {}, user._id, attribution, { content, reason: "restore", previousContent });
+
+    if (artifact.taskId) {
+      await logArtifactActivity(ctx, "artifact_updated", { taskId: artifact.taskId, userId: user._id, attribution, fileName: artifact.fileName });
+    }
+    return true;
   },
 });
 
@@ -258,7 +347,8 @@ export const createTaskArtifact = mutation({
         ...(runId !== undefined && { runId }),
       },
       user._id,
-      attribution
+      attribution,
+      contentWriteReason(args.apiKey, attribution)
     );
 
     if (!task) return artifactId;
@@ -283,15 +373,34 @@ export const createTaskArtifact = mutation({
   },
 });
 
-/** A whole-content write. A live doc takes it as steps on the changed blocks, so open editors keep their typing. */
-async function resolveContentWrite(ctx: MutationCtx, artifact: Doc<"artifacts">, content: string | undefined) {
-  if (content === undefined) return undefined;
-  const edit = (current: string) => {
+/**
+ * Applies `edit` to the current content: a live doc takes it as steps on the changed blocks, so open editors keep
+ * their typing. Returns the content to store and the content it replaced, for the version it closes.
+ */
+async function writeContent(ctx: MutationCtx, artifact: Doc<"artifacts">, edit: (current: string) => string) {
+  let previousContent = "";
+  const capture = (current: string) => {
+    previousContent = current;
+    return edit(current);
+  };
+  const content = (await editLiveContent(ctx, artifact, capture)) ?? capture(await readArtifactContent(ctx, artifact));
+  return { content, previousContent };
+}
+
+/** A whole-content write. */
+function replaceContent(ctx: MutationCtx, artifact: Doc<"artifacts">, content: string) {
+  return writeContent(ctx, artifact, (current) => {
     ensureNoNewDataImage(content, current, artifact.contentType);
     return content;
-  };
-  return (await editLiveContent(ctx, artifact, edit)) ?? edit(await readArtifactContent(ctx, artifact));
+  });
 }
+
+/**
+ * An API key or a thread context makes a write an agent's, which always opens a version
+ * (docs/specs/project-artifacts.md#versions). The web edits through the live doc.
+ */
+const contentWriteReason = (apiKey: string | undefined, attribution: Attribution | undefined) =>
+  apiKey !== undefined || attribution !== undefined ? ("agent" as const) : ("edit" as const);
 
 export const updateTaskArtifact = mutation({
   args: {
@@ -331,17 +440,17 @@ export const updateTaskArtifact = mutation({
             artifact._id
           );
 
+    const written = args.content === undefined ? undefined : await replaceContent(ctx, artifact, args.content);
     const patch = buildPatch<TaskArtifactPatch>({
       name,
       // contentType is immutable; renames keep the artifact's extension.
       fileName,
-      content: await resolveContentWrite(ctx, artifact, args.content),
       preview: mapDefined(args.preview, (raw) => normalizeArtifactPreview(raw, artifact.contentType)),
       runId: mapClearable(args.runId, normalizeArtifactRunId),
     });
 
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    await updateArtifact(ctx, artifact, patch, user._id, attribution);
+    await updateArtifact(ctx, artifact, patch, user._id, attribution, written && { ...written, reason: contentWriteReason(args.apiKey, attribution) });
 
     if (artifact.taskId) {
       await logArtifactActivity(ctx, "artifact_updated", {
@@ -381,11 +490,11 @@ export const replaceInTaskArtifact = mutation({
       return replaced.content;
     };
     // With a live doc the match runs against its Markdown, not the trailing read copy.
-    const content = (await editLiveContent(ctx, artifact, edit)) ?? edit(await readArtifactContent(ctx, artifact));
+    const { content, previousContent } = await writeContent(ctx, artifact, edit);
     if (failure) return failure;
 
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    await updateArtifact(ctx, artifact, { content }, user._id, attribution);
+    await updateArtifact(ctx, artifact, {}, user._id, attribution, { content, previousContent, reason: contentWriteReason(args.apiKey, attribution) });
 
     if (artifact.taskId) {
       await logArtifactActivity(ctx, "artifact_updated", {
@@ -454,6 +563,16 @@ export const moveTaskArtifact = mutation({
       });
     }
 
+    return null;
+  },
+});
+
+/** A deleted artifact's versions, a batch per run until none are left. */
+export const deleteArtifactVersions = internalMutation({
+  args: { artifactId: v.id("artifacts") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (!(await deleteArtifactVersionsBatch(ctx, args.artifactId))) await scheduleArtifactVersionsDelete(ctx, args.artifactId);
     return null;
   },
 });

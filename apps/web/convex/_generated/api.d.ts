@@ -33,6 +33,7 @@ import type * as artifacts_lib_artifactComments_anchor from "../artifacts/lib/ar
 import type * as artifacts_lib_artifactComments_artifactCommentsRepo from "../artifacts/lib/artifactComments/artifactCommentsRepo.js";
 import type * as artifacts_lib_artifactComments_validators from "../artifacts/lib/artifactComments/validators.js";
 import type * as artifacts_lib_artifactPinsRepo from "../artifacts/lib/artifactPinsRepo.js";
+import type * as artifacts_lib_artifactVersionsRepo from "../artifacts/lib/artifactVersionsRepo.js";
 import type * as artifacts_lib_artifactsRepo from "../artifacts/lib/artifactsRepo.js";
 import type * as artifacts_lib_logger from "../artifacts/lib/logger.js";
 import type * as artifacts_lib_normalize from "../artifacts/lib/normalize.js";
@@ -480,6 +481,7 @@ declare const fullApi: ApiFromModules<{
   "artifacts/lib/artifactComments/artifactCommentsRepo": typeof artifacts_lib_artifactComments_artifactCommentsRepo;
   "artifacts/lib/artifactComments/validators": typeof artifacts_lib_artifactComments_validators;
   "artifacts/lib/artifactPinsRepo": typeof artifacts_lib_artifactPinsRepo;
+  "artifacts/lib/artifactVersionsRepo": typeof artifacts_lib_artifactVersionsRepo;
   "artifacts/lib/artifactsRepo": typeof artifacts_lib_artifactsRepo;
   "artifacts/lib/logger": typeof artifacts_lib_logger;
   "artifacts/lib/normalize": typeof artifacts_lib_normalize;

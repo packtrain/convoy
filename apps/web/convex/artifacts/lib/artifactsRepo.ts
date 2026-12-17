@@ -8,9 +8,17 @@ import type { Attribution } from "../../lib/contracts/attribution";
 import { listAllArtifactCommentsByArtifact } from "./artifactComments/artifactCommentsRepo";
 import { deleteArtifactPin, renameArtifactPin } from "./artifactPinsRepo";
 import {
+  getLatestArtifactVersion,
+  insertArtifactVersion,
+  readClosedVersionContent,
+  recordArtifactVersion,
+  scheduleArtifactVersionsDelete,
+} from "./artifactVersionsRepo";
+import {
   canHaveLiveDoc,
   type ArtifactListSort,
   type ArtifactOwnerFilter,
+  type ArtifactVersionReason,
   type ArtifactVisibility,
   type TaskArtifactContentType,
 } from "./validators";
@@ -178,10 +186,21 @@ export async function readDerivedArtifactPreview(ctx: Ctx, artifact: Doc<"artifa
 }
 
 /**
- * Writes the read copy of the content, and a Markdown artifact's derived preview, without stamping an editor:
- * a snapshot the server caught up uses it directly.
+ * Whether a stored body and the live doc's Markdown are the same doc. The live doc spells Markdown its own way
+ * (`* a` reads back as `- a`), so on a match the stored spelling stays.
  */
-export async function patchArtifactContentCopy(ctx: MutationCtx, artifact: Doc<"artifacts">, content: string): Promise<void> {
+export function sameArtifactMarkdown(artifact: Doc<"artifacts">, stored: string, live: string): boolean {
+  if (stored === live) return true;
+  if (!canHaveLiveDoc(artifact)) return false;
+  const codec = artifactContentCodec();
+  return codec.serialize(codec.parse(stored)) === live;
+}
+
+/**
+ * Writes the read copy of the content, and a Markdown artifact's derived preview, without stamping an editor.
+ * Returns the read copy it replaced.
+ */
+async function patchArtifactContentCopy(ctx: MutationCtx, artifact: Doc<"artifacts">, content: string): Promise<string> {
   const row = await getContentRow(ctx, artifact._id);
   if (row) await ctx.db.patch("artifactContents", row._id, { content });
   else await ctx.db.insert("artifactContents", { artifactId: artifact._id, content });
@@ -189,6 +208,18 @@ export async function patchArtifactContentCopy(ctx: MutationCtx, artifact: Doc<"
     const preview = deriveMarkdownPreview(content);
     if (preview !== artifact.preview) await ctx.db.patch("artifacts", artifact._id, { preview });
   }
+  return row?.content ?? "";
+}
+
+/**
+ * A snapshot the server caught up on `open`: typing whose own snapshot never came. Stamps no editor, but versions
+ * like a person's save, so a later write can't fold it into the version before it.
+ */
+export async function catchUpArtifactContent(ctx: MutationCtx, artifact: Doc<"artifacts">, content: string, userId: Id<"users">): Promise<void> {
+  if (sameArtifactMarkdown(artifact, await readArtifactContent(ctx, artifact), content)) return;
+  const readCopy = await patchArtifactContentCopy(ctx, artifact, content);
+  const names = { previousName: artifact.name, name: artifact.name };
+  await recordArtifactVersion(ctx, artifact, { userId, reason: "edit", previousContent: readCopy, readCopy, ...names });
 }
 
 const toArtifactNameSortKey = (name: string) => name.toLowerCase();
@@ -244,7 +275,8 @@ export async function insertArtifact(
     runId?: string;
   },
   userId: Id<"users">,
-  attribution?: Attribution
+  attribution: Attribution | undefined,
+  reason: ArtifactVersionReason
 ): Promise<Id<"artifacts">> {
   const now = Date.now();
   const artifactId = await ctx.db.insert("artifacts", {
@@ -260,14 +292,14 @@ export async function insertArtifact(
     updatedAt: now,
   });
   await ctx.db.insert("artifactContents", { artifactId, content });
+  await insertArtifactVersion(ctx, { artifactId, name: props.name, createdBy: userId, attribution, reason, createdAt: now });
   return artifactId;
 }
 
 export type TaskArtifactPatch = {
   name?: string;
   fileName?: string;
-  content?: string;
-  /** Non-Markdown only; Markdown derives it from `content` in `patchArtifactContentCopy`. */
+  /** Non-Markdown only; Markdown derives it from the content in `patchArtifactContentCopy`. */
   preview?: string;
   // An explicitly `undefined` runId clears the field (Convex removes fields
   // patched to `undefined`).
@@ -280,16 +312,28 @@ export async function setArtifactVisibility(ctx: MutationCtx, artifactId: Id<"ar
   if (visibility === "private") await deleteArtifactPin(ctx, artifactId);
 }
 
-/** Patch an artifact, stamping `updatedBy`/`updatedAt`. */
+
+/** A content write: the new content, the content it replaces (the live doc's, when there is one), and why. */
+export type ArtifactContentChange = { content: string; previousContent: string; reason: ArtifactVersionReason };
+
+/** Patch an artifact, stamping `updatedBy`/`updatedAt`. A content change records a version; one that changes nothing doesn't. */
 export async function updateArtifact(
   ctx: MutationCtx,
   artifact: Doc<"artifacts">,
-  { content, preview, ...patch }: TaskArtifactPatch,
+  { preview, ...patch }: TaskArtifactPatch,
   userId: Id<"users">,
-  attribution?: Attribution
+  attribution: Attribution | undefined,
+  change?: ArtifactContentChange
 ): Promise<void> {
   // The copy write derives a Markdown preview; a non-Markdown one comes from the writer or stays.
-  if (content !== undefined) await patchArtifactContentCopy(ctx, artifact, content);
+  // An unchanged write leaves the read copy alone too: pending typing reaches it with its own save.
+  if (change && change.content !== change.previousContent) {
+    const readCopy = await patchArtifactContentCopy(ctx, artifact, change.content);
+    const typed = !sameArtifactMarkdown(artifact, readCopy, change.previousContent);
+    const previousContent = typed ? change.previousContent : readCopy;
+    const names = { previousName: artifact.name, name: patch.name ?? artifact.name };
+    await recordArtifactVersion(ctx, artifact, { userId, attribution, reason: change.reason, previousContent, readCopy, ...names });
+  }
   if (patch.name !== undefined) await renameArtifactPin(ctx, artifact._id, patch.name);
   await ctx.db.patch("artifacts", artifact._id, {
     ...patch,
@@ -310,9 +354,18 @@ export async function readArtifactMarkdown(ctx: Ctx, artifact: Doc<"artifacts">)
   return doc ? codec.serialize(doc) : readArtifactContent(ctx, artifact);
 }
 
-/** Delete an artifact, cascading its content, comments (roots and replies), pin and live doc. */
+/** A version's name and content: the artifact's own for the newest, the stored ones for any other. Null without a body. */
+export async function readArtifactVersion(ctx: Ctx, artifact: Doc<"artifacts">, version: Doc<"artifactVersions">) {
+  const latest = await getLatestArtifactVersion(ctx, artifact._id);
+  if (latest?._id === version._id) return { name: artifact.name, content: await readArtifactMarkdown(ctx, artifact) };
+  const content = await readClosedVersionContent(ctx, version._id);
+  return content === null ? null : { name: version.name, content };
+}
+
+/** Delete an artifact, cascading its content, versions, comments (roots and replies), pin and live doc. */
 export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts">): Promise<void> {
   await deleteArtifactPin(ctx, artifact._id);
+  await scheduleArtifactVersionsDelete(ctx, artifact._id);
   for (const comment of await listAllArtifactCommentsByArtifact(ctx, artifact._id)) {
     await ctx.db.delete("artifactComments", comment._id);
   }

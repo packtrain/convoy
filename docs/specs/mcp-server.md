@@ -443,7 +443,8 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `delete_task` | Soft-delete a task | Sometimes** |
 | `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
 | `list_task_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100); each with its `preview`, if any | Sometimes** |
-| `get_task_artifact` | Get one artifact by ID, optionally with comment threads | No |
+| `get_task_artifact` | Get one artifact by ID, optionally with comment threads, or one of its versions with `versionId` | No |
+| `list_task_artifact_versions` | List an artifact's versions, newest (current) first, first 100, without content | No |
 | `create_task_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true` or `visibility` on the project; with neither in a thread, the agent default; `preview` for html | Sometimes** |
 | `update_task_artifact` | Update artifact name, content, html `preview`, and a project artifact's `visibility` (owner only) | No |
 | `replace_in_task_artifact` | Replace an exact string in artifact content | No |
@@ -1278,8 +1279,17 @@ Returns artifact summaries sorted by `updatedAt` descending.
 | `artifactId` | string | Yes | Artifact document ID |
 | `includeComments` | boolean | No | Include the artifact's comment threads (default `false`) |
 | `commentsStatus` | string | No | With `includeComments`, only threads whose root is `open` or `resolved` (default: all) |
+| `versionId` | string | No | One of the artifact's versions: its `name` and `content` replace the current ones, and `version` describes it |
 
-Returns full artifact document including `content` and `contentType` (`markdown` | `html`; absent means `markdown` on legacy rows). With `includeComments`, a `comments` array is added using the same thread shape as `list_artifact_comments`.
+Returns full artifact document including `content` and `contentType` (`markdown` | `html`; absent means `markdown` on legacy rows). With `includeComments`, a `comments` array is added using the same thread shape as `list_artifact_comments`. A `versionId` of another artifact returns `null`.
+
+#### list_task_artifact_versions
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `artifactId` | string | Yes | Artifact document ID |
+
+Returns up to 100 versions, newest first, without content: `_id`, `name`, `reason` (`edit` | `agent` | `restore`), `createdBy`, `authorName`, `authorAvatarUrl`, `attribution` (agent writes), `createdAt`. The first is the current content. Empty when the caller can't read the artifact. There is no restore tool ([project-artifacts.md](project-artifacts.md#mcp)).
 
 #### create_task_artifact
 

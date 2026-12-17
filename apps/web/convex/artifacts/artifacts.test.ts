@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 import { errors } from "./errors";
@@ -1643,4 +1643,213 @@ describe("artifacts", () => {
     });
   });
 
+  // docs/specs/project-artifacts.md#versions. Live-doc writes and snapshot sessions are in artifactSync.test.ts.
+  describe("versions", () => {
+    const page = { numItems: 50, cursor: null };
+    const versionsOf = async (client: ReturnType<ReturnType<typeof createTestContext>["asUser"]>, artifactId: Id<"artifacts">) =>
+      (await client.query(api.artifacts.artifacts.listArtifactVersions, { artifactId, paginationOpts: page })).page;
+
+    async function setupAgent() {
+      const ctx = createTestContext();
+      const setup = await ctx.setupProject();
+      const { key } = await setup.asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+      return { ctx, ...setup, key };
+    }
+
+    test("an agent rewrite keeps what it replaced; restoring that brings it back as a new version, and the current version restores nothing", async () => {
+      const { ctx, project, user, asUser, t, key } = await setupAgent();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Plan", content: "mine" });
+      expect(await versionsOf(asUser, artifactId)).toMatchObject([{ reason: "edit", createdBy: user._id, name: "Plan", authorName: user.name }]);
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "agent's", apiKey: key });
+      await t.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId, oldString: "agent's", newString: "agent's again", apiKey: key });
+      const [second, first, mine] = await versionsOf(asUser, artifactId);
+      expect([second.reason, first.reason, mine.reason]).toEqual(["agent", "agent", "edit"]);
+      const read = (versionId: Id<"artifactVersions">) => asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId });
+      expect(await read(mine._id)).toMatchObject({ content: "mine", version: { _id: mine._id, reason: "edit" } });
+      expect((await read(first._id))?.content).toBe("agent's");
+      // The newest has no body: it is the current content.
+      expect((await read(second._id))?.content).toBe("agent's again");
+      // MCP lists the same versions and reads one by versionId.
+      expect(await ctx.mcpCall(key, "list_task_artifact_versions", { artifactId })).toMatchObject([{ _id: second._id }, { _id: first._id }, { _id: mine._id }]);
+      expect(await ctx.mcpCall(key, "get_task_artifact", { artifactId, versionId: mine._id })).toMatchObject({ content: "mine", version: { reason: "edit" } });
+
+      expect(await asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId, versionId: mine._id })).toBe(true);
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId }))?.content).toBe("mine");
+      const afterRestore = await versionsOf(asUser, artifactId);
+      expect(afterRestore.map((version) => version.reason)).toEqual(["restore", "agent", "agent", "edit"]);
+      expect((await read(second._id))?.content).toBe("agent's again");
+
+      expect(await asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId, versionId: afterRestore[0]._id })).toBe(false);
+      expect(await versionsOf(asUser, artifactId)).toHaveLength(4);
+    });
+
+    test("a rename alone writes no version; a closed version keeps the name it had", async () => {
+      const { project, asUser, t, key } = await setupAgent();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Plan", content: "one" });
+      await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, name: "Plan v2" });
+      const [current] = await versionsOf(asUser, artifactId);
+      expect(await versionsOf(asUser, artifactId)).toHaveLength(1);
+      // The current version is named as the artifact is now.
+      expect(current.name).toBe("Plan v2");
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: current._id }))?.name).toBe("Plan v2");
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, name: "Plan v3", content: "two", apiKey: key });
+      expect((await versionsOf(asUser, artifactId)).map((version) => version.name)).toEqual(["Plan v3", "Plan v2"]);
+    });
+
+    test("an empty artifact saved before versions existed keeps its empty state as the first version", async () => {
+      const { project, asUser, t, key } = await setupAgent();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Old" });
+      await t.run(async (run) => {
+        for (const version of await run.db.query("artifactVersions").collect()) await run.db.delete("artifactVersions", version._id);
+      });
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "new", apiKey: key });
+
+      const [, legacy] = await versionsOf(asUser, artifactId);
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: legacy._id }))?.content).toBe("");
+    });
+
+    test("an artifact saved before versions existed keeps its content as the first version, by its last writer", async () => {
+      const { project, user, asUser, t, key } = await setupAgent();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Old", content: "legacy" });
+      await t.run(async (run) => {
+        for (const version of await run.db.query("artifactVersions").collect()) await run.db.delete("artifactVersions", version._id);
+      });
+      const updatedAt = (await t.run((run) => run.db.get("artifacts", artifactId)))!.updatedAt;
+
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "new", apiKey: key });
+
+      const [agent, legacy] = await versionsOf(asUser, artifactId);
+      expect(agent.reason).toBe("agent");
+      expect(legacy).toMatchObject({ reason: "edit", createdBy: user._id, createdAt: updatedAt });
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: legacy._id }))?.content).toBe("legacy");
+    });
+
+    test("versions follow read access; restore needs edit access, a live task, and a version of this artifact", async () => {
+      const { ctx, org, project, user, asUser } = await setupAgent();
+      const member = await ctx.user();
+      await ctx.orgMember(org._id, member._id, "member");
+      await ctx.projectMember(project._id, member._id, "member");
+      const viewer = await ctx.user();
+      await ctx.orgMember(org._id, viewer._id, "member");
+      await ctx.projectMember(project._id, viewer._id, "viewer");
+      const asMember = ctx.asUser(member);
+      const asViewer = ctx.asUser(viewer);
+      const secret = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Secret", content: "x", visibility: "private" });
+      const team = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Team", content: "y" });
+      const [secretVersion] = await versionsOf(asUser, secret);
+      const [teamVersion] = await versionsOf(asUser, team);
+
+      expect(await versionsOf(asMember, secret)).toEqual([]);
+      expect(await asMember.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: secret, versionId: secretVersion._id })).toBeNull();
+      await expect(asMember.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId: secret, versionId: secretVersion._id })).rejects.toThrow(errors.ARTIFACT_NOT_FOUND);
+      expect(await versionsOf(asViewer, team)).toHaveLength(1);
+      await expect(asViewer.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId: team, versionId: teamVersion._id })).rejects.toThrow("Permission denied");
+      // Another artifact's version reads as missing and doesn't restore.
+      expect(await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: team, versionId: secretVersion._id })).toBeNull();
+      await expect(asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId: team, versionId: secretVersion._id })).rejects.toThrow(
+        errors.ARTIFACT_VERSION_NOT_FOUND
+      );
+
+      const task = await ctx.task(project._id, user._id, { isArchived: true });
+      const archived = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Archived", content: "z" });
+      const [archivedVersion] = await versionsOf(asUser, archived);
+      await expect(asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId: archived, versionId: archivedVersion._id })).rejects.toThrow(
+        errors.ARTIFACT_ARCHIVED_READ_ONLY
+      );
+    });
+
+    test("restoring a version whose content matches the current content changes nothing and says so", async () => {
+      const { ctx, project, user, asUser, t, key } = await setupAgent();
+      const task = await ctx.task(project._id, user._id);
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content: "A" });
+      const updates = async () => {
+        vi.useFakeTimers();
+        try {
+          await t.finishAllScheduledFunctions(vi.runAllTimers);
+        } finally {
+          vi.useRealTimers();
+        }
+        return (await t.run((run) => run.db.query("taskActivityLogs").collect())).filter((log) => log.eventType === "artifact_updated").length;
+      };
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "B", apiKey: key });
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "A", apiKey: key });
+      const before = await t.run((run) => run.db.get("artifacts", artifactId));
+      const [, , first] = await versionsOf(asUser, artifactId);
+      const logged = await updates();
+
+      expect(await asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId, versionId: first._id })).toBe(false);
+
+      expect(await versionsOf(asUser, artifactId)).toHaveLength(3);
+      expect(await t.run((run) => run.db.get("artifacts", artifactId))).toEqual(before);
+      expect(await updates()).toBe(logged);
+    });
+
+    test("a closed version whose body is missing reads as missing and doesn't restore", async () => {
+      const { project, asUser, t, key } = await setupAgent();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Plan", content: "one" });
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "two", apiKey: key });
+      const [, first] = await versionsOf(asUser, artifactId);
+      await t.run(async (run) => {
+        for (const body of await run.db.query("artifactVersionContents").collect()) await run.db.delete("artifactVersionContents", body._id);
+      });
+
+      expect(await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: first._id })).toBeNull();
+      await expect(asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId, versionId: first._id })).rejects.toThrow(
+        errors.ARTIFACT_VERSION_NOT_FOUND
+      );
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId }))?.content).toBe("two");
+    });
+
+    test("restore refuses a version that would bring back a data: image, and restores HTML", async () => {
+      const { project, asUser, t, key } = await setupAgent();
+      const markdown = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Old", content: "x" });
+      // Stored before the data: rule existed.
+      await t.run(async (run) => {
+        const row = await run.db.query("artifactContents").withIndex("by_artifact", (q) => q.eq("artifactId", markdown)).unique();
+        await run.db.patch("artifactContents", row!._id, { content: "![a](data:image/png;base64,AAAA)" });
+      });
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: markdown, content: "clean", apiKey: key });
+      const [, withImage] = await versionsOf(asUser, markdown);
+      await expect(asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId: markdown, versionId: withImage._id })).rejects.toThrow(
+        errors.ARTIFACT_DATA_IMAGE
+      );
+
+      const html = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Report", content: "<p>one</p>", contentType: "html" });
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: html, content: "<p>two</p>", apiKey: key });
+      const [, one] = await versionsOf(asUser, html);
+      await asUser.mutation(api.artifacts.artifacts.restoreArtifactVersion, { artifactId: html, versionId: one._id });
+      expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: html }))?.content).toBe("<p>one</p>");
+    });
+
+    test("deleting an artifact, or its task for good, deletes its versions and their bodies", async () => {
+      const { ctx, project, user, asUser, t, key } = await setupAgent();
+      const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Plan", content: "one" });
+      // More versions than one delete batch holds, so the cleanup has to reschedule itself.
+      for (let write = 0; write < 9; write++) {
+        await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: `v${write}`, apiKey: key });
+      }
+      expect(await t.run((run) => run.db.query("artifactVersionContents").collect())).toHaveLength(9);
+
+      await asUser.mutation(api.artifacts.artifacts.deleteTaskArtifact, { artifactId });
+      const task = await ctx.task(project._id, user._id);
+      const onTask = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "On task", content: "a" });
+      await t.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: onTask, content: "b", apiKey: key });
+      await t.mutation(internal.tasks.core.permanentlyDelete, { taskId: task._id });
+
+      // The artifact goes at once; its history in later batches, so a long one can't exceed a transaction's reads.
+      expect(await t.run((run) => run.db.get("artifacts", artifactId))).toBeNull();
+      expect((await t.run((run) => run.db.query("artifactVersions").collect())).length).toBeGreaterThan(0);
+      vi.useFakeTimers();
+      try {
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(await t.run((run) => run.db.query("artifactVersions").collect())).toEqual([]);
+      expect(await t.run((run) => run.db.query("artifactVersionContents").collect())).toEqual([]);
+    });
+  });
 });

@@ -68,6 +68,7 @@ export type ToolName =
   | "run_recurring_task"
   | "list_task_artifacts"
   | "get_task_artifact"
+  | "list_task_artifact_versions"
   | "create_task_artifact"
   | "update_task_artifact"
   | "replace_in_task_artifact"
@@ -1656,13 +1657,17 @@ export function getToolDefinitions(
     {
       name: "get_task_artifact",
       description:
-        "Get a specific task artifact by ID, optionally with its comment threads",
+        "Get a specific task artifact by ID, optionally with its comment threads, or one of its earlier versions",
       inputSchema: {
         type: "object",
         properties: {
           artifactId: {
             type: "string",
             description: "The artifact ID to retrieve",
+          },
+          versionId: {
+            type: "string",
+            description: "A version from list_task_artifact_versions: returns that version's name and content instead of the current ones.",
           },
           includeComments: {
             type: "boolean",
@@ -1675,6 +1680,19 @@ export function getToolDefinitions(
             description:
               "With includeComments, only return threads whose root has this status. Default: all.",
           },
+        },
+        required: ["artifactId"],
+      },
+    },
+    {
+      name: "list_task_artifact_versions",
+      description:
+        "List an artifact's versions, newest first (at most 100): who wrote each, when, and why (edit, agent, restore). The first is the current content. " +
+        "Read one with get_task_artifact and versionId. Restoring is for people, in the app or the CLI.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          artifactId: { type: "string", description: "The artifact ID" },
         },
         required: ["artifactId"],
       },

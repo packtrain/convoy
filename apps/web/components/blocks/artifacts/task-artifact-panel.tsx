@@ -7,6 +7,8 @@ import { TaskArtifactPanelSkeleton } from "@/components/blocks/artifacts/task-ar
 import { TaskArtifactPanelHeader } from "@/components/blocks/artifacts/task-artifact-panel-header";
 import { HtmlArtifactFrame, PRINT_MESSAGE } from "@/components/blocks/artifacts/html-artifact-frame";
 import { ArtifactDocEditor } from "@/components/blocks/artifacts/artifact-editor";
+import { ArtifactVersionView, ArtifactVersionsRail } from "@/components/blocks/artifacts/artifact-versions";
+import type { ArtifactVersion } from "@/convex/artifacts/lib/validators";
 import {
   ArtifactCommentsRail,
   type CommentSort,
@@ -51,6 +53,7 @@ import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
 // Editor content defaults to a narrow readable measure; the header toggle
 // switches to full width and the choice persists across artifacts/sessions.
 const FULL_WIDTH_STORAGE_KEY = "task-artifact-full-width";
+const VERSIONS_RAIL_WIDTH = 288;
 
 function readStoredFullWidth() {
   return readLocalString(FULL_WIDTH_STORAGE_KEY) === "true";
@@ -219,6 +222,10 @@ function TaskArtifactPanelContent({
     writeLocalString(FULL_WIDTH_STORAGE_KEY, String(next));
   };
 
+  // Version history (docs/specs/project-artifacts.md#versions) takes the comments rail's slot.
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [viewedVersion, setViewedVersion] = useState<ArtifactVersion | null>(null);
+
   // The live doc as Markdown, else the stored copy (HTML, or a read-only copy with no live doc).
   const currentMarkdown = () => liveMarkdownRef.current?.() ?? artifact.content;
 
@@ -243,9 +250,12 @@ function TaskArtifactPanelContent({
   // The browser's print dialog saves the PDF; Cmd/Ctrl+P on an open markdown artifact prints its doc too
   // (docs/specs/task-artifacts.md#download-as-pdf).
   const htmlFrameRef = useRef<HTMLIFrameElement>(null);
+  // Not while an earlier version is on screen: the hidden current doc would print instead.
+  const isViewingVersion = viewedVersion !== null;
   useEffect(
-    () => (isHtml ? undefined : copyArtifactDocOnPrint(() => findRenderedDoc(editorScrollContainerRef.current), artifact.name)),
-    [isHtml, artifact.name]
+    () =>
+      isHtml || isViewingVersion ? undefined : copyArtifactDocOnPrint(() => findRenderedDoc(editorScrollContainerRef.current), artifact.name),
+    [isHtml, isViewingVersion, artifact.name]
   );
   const handleDownloadPdf = () => {
     if (isHtml) return htmlFrameRef.current?.contentWindow?.postMessage(PRINT_MESSAGE, "*");
@@ -282,6 +292,12 @@ function TaskArtifactPanelContent({
     setIsCommentsOpen(open);
     writeCommentPrefs({ isOpen: open });
   }, []);
+  // Comments need the current doc, so opening them closes history and its viewed version.
+  const openComments = useCallback(() => {
+    setViewedVersion(null);
+    setIsHistoryOpen(false);
+    setCommentsOpen(true);
+  }, [setCommentsOpen]);
   const [showResolved, setShowResolvedState] = useState(
     () => readCommentPrefs().showResolved
   );
@@ -405,19 +421,20 @@ function TaskArtifactPanelContent({
   const activateComment = useCallback(
     (commentId: Id<"artifactComments">) => {
       setActiveCommentId(commentId);
-      setCommentsOpen(true);
+      openComments();
     },
-    [setCommentsOpen]
+    [openComments]
   );
 
   /** The Comment button's and Mod+Alt+M's action. An open draft keeps its quote; asking again refocuses it. */
   const openPendingComment = useCallback(
     (anchor: CommentAnchor) => {
-      setCommentsOpen(true);
+      openComments();
       if (!pendingComment) return setPendingComment({ anchor });
-      commentsContainerRef.current?.querySelector<HTMLTextAreaElement>("[data-pending-comment] textarea")?.focus();
+      // After the commit: a rail history hid can't take focus until it shows again.
+      requestAnimationFrame(() => commentsContainerRef.current?.querySelector<HTMLTextAreaElement>("[data-pending-comment] textarea")?.focus());
     },
-    [pendingComment, setCommentsOpen]
+    [pendingComment, openComments]
   );
 
   const startGeneralComment = useCallback(() => {
@@ -445,7 +462,50 @@ function TaskArtifactPanelContent({
 
   // Keep the comments-rail header exactly as tall as the editor toolbar so
   // their bottom borders form one continuous line.
-  const toolbarHeight = useToolbarHeight(editorScrollContainerRef, !isHtml && isCommentsOpen, liveEditor);
+  const toolbarHeight = useToolbarHeight(editorScrollContainerRef, !isHtml && (isCommentsOpen || isHistoryOpen), liveEditor);
+
+  // Closing the rail keeps a viewed version; its banner's Back to current leaves it.
+  const toggleHistory = () => setIsHistoryOpen(!isHistoryOpen);
+  // Live comments never sit beside an old version.
+  const showComments = isCommentsOpen && !isHistoryOpen && !viewedVersion;
+  const toggleComments = () => (showComments ? setCommentsOpen(false) : openComments());
+  // A floating rail would cover the version's banner, Restore included.
+  const selectVersion = (version: ArtifactVersion | null) => {
+    setViewedVersion(version);
+    if (version && floatComments) setIsHistoryOpen(false);
+  };
+  const railClassName = cn(
+    "shrink-0",
+    // Mobile stacks the rail as a section under the editor; narrow hosts float it over the editor's right edge —
+    // a docked column would squeeze the editor to nothing.
+    isMobile
+      ? "h-2/5 w-full border-t border-border"
+      : floatComments
+        ? "absolute inset-y-0 right-0 z-20 max-w-[85%] border-l border-border bg-background shadow-lg"
+        : "border-l border-border"
+  );
+  const versionView = viewedVersion ? (
+    <ArtifactVersionView
+      key={viewedVersion._id}
+      artifactId={artifact._id}
+      contentType={artifact.contentType}
+      version={viewedVersion}
+      canRestore={!disabled}
+      fullWidth={isFullWidth}
+      onBack={() => setViewedVersion(null)}
+    />
+  ) : null;
+  const historyRail = isHistoryOpen ? (
+    <ArtifactVersionsRail
+      artifactId={artifact._id}
+      selectedId={viewedVersion?._id ?? null}
+      onSelect={selectVersion}
+      // A viewed version shows a banner, not the toolbar, so there is no line to meet.
+      headerHeight={isMobile || isHtml || viewedVersion ? undefined : toolbarHeight}
+      style={isMobile ? undefined : { width: VERSIONS_RAIL_WIDTH }}
+      className={railClassName}
+    />
+  ) : null;
 
   return (
     <ArtifactPanelFrame
@@ -470,8 +530,11 @@ function TaskArtifactPanelContent({
         onDownload={handleDownload}
         onDownloadPdf={handleDownloadPdf}
         showCommentsToggle={showCommentsToggle}
-        isCommentsOpen={isCommentsOpen}
-        onToggleComments={() => setCommentsOpen(!isCommentsOpen)}
+        isCommentsOpen={showComments}
+        onToggleComments={toggleComments}
+        isHistoryOpen={isHistoryOpen}
+        onToggleHistory={toggleHistory}
+        isViewingVersion={isViewingVersion}
         rootCommentCount={rootCommentCount}
         onClose={onClose}
         taskBreadcrumb={taskBreadcrumb}
@@ -480,17 +543,20 @@ function TaskArtifactPanelContent({
 
       {isHtml ? (
         // html artifacts are render-only in-app; content edits happen via MCP/CLI.
-        <div className="flex min-h-0 flex-1">
-          <HtmlArtifactFrame ref={htmlFrameRef} html={artifact.content} title={artifact.name} printable />
+        <div ref={commentsContainerRef} className={cn("relative flex min-h-0 flex-1", isMobile && "flex-col")}>
+          {versionView ?? <HtmlArtifactFrame ref={htmlFrameRef} html={artifact.content} title={artifact.name} printable />}
+          {historyRail}
         </div>
       ) : (
         <div
           ref={commentsContainerRef}
           className={cn("relative flex min-h-0 flex-1", isMobile && "flex-col")}
         >
+          {versionView}
+          {/* Hidden, not unmounted, behind a viewed version, so the live doc stays joined. */}
           <div
             ref={editorScrollContainerRef}
-            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
+            className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden", versionView && "hidden")}
           >
             <CommentSelectionArea
               editor={liveEditor}
@@ -515,9 +581,11 @@ function TaskArtifactPanelContent({
               />
             </CommentSelectionArea>
           </div>
+          {historyRail}
+          {/* Kept mounted, hidden, while history holds the slot, so a draft keeps its text. */}
           {isCommentsOpen && (
             <>
-              {!isMobile && !floatComments && (
+              {showComments && !isMobile && !floatComments && (
                 <SidebarResizeHandle
                   ariaLabel="Resize comments panel"
                   currentWidth={dockedCommentsWidth}
@@ -558,17 +626,7 @@ function TaskArtifactPanelContent({
                 headerAction={sendToThreadAction}
                 headerHeight={isMobile ? undefined : toolbarHeight}
                 style={isMobile ? undefined : { width: floatComments ? commentsResize.width : dockedCommentsWidth }}
-                className={cn(
-                  "shrink-0",
-                  // Mobile stacks the comments as a section under the editor;
-                  // narrow hosts float them over the editor's right edge —
-                  // a docked column would squeeze the editor to nothing.
-                  isMobile
-                    ? "h-2/5 w-full border-t border-border"
-                    : floatComments
-                      ? "absolute inset-y-0 right-0 z-20 max-w-[85%] border-l border-border bg-background shadow-lg"
-                      : "border-l border-border"
-                )}
+                className={cn(railClassName, !showComments && "hidden")}
               />
             </>
           )}

@@ -79,6 +79,7 @@ import { handleReadPullRequestGuide, handleRerunFailedChecks, handleSubmitPullRe
 import {
   handleListTaskArtifacts,
   handleGetTaskArtifact,
+  handleListTaskArtifactVersions,
   handleCreateTaskArtifact,
   handleUpdateTaskArtifact,
   handleReplaceInTaskArtifact,
@@ -144,6 +145,7 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   run_recurring_task: handleRunRecurringTask,
   list_task_artifacts: handleListTaskArtifacts,
   get_task_artifact: handleGetTaskArtifact,
+  list_task_artifact_versions: handleListTaskArtifactVersions,
   create_task_artifact: handleCreateTaskArtifact,
   update_task_artifact: handleUpdateTaskArtifact,
   replace_in_task_artifact: handleReplaceInTaskArtifact,

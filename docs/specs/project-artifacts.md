@@ -20,8 +20,8 @@ Terms to add to `CONTEXT.md`:
 - **Artifact preview**: an artifact's plain-text card summary (see `preview`
   below).
 
-OS-2860 added Project artifact, Private artifact, and Artifact preview, and
-OS-2863 Artifact pin. The version term lands with its slice.
+OS-2860 added Project artifact, Private artifact, and Artifact preview,
+OS-2863 Artifact pin, and OS-2864 Artifact version.
 
 ## Data model
 
@@ -151,11 +151,43 @@ v1; per-user pins would add a `userId`.
   artifacts show no pin controls: a pin there would show nowhere. Its pins
   stay stored and return when it's unarchived.
 
-### `artifactVersions` (new)
+### `artifactVersions` and `artifactVersionContents` (new)
 
-`{ artifactId, name, content, createdBy, attribution?, reason, createdAt }`,
-where `reason` is `"edit" | "agent" | "restore" | "move"`. Indexed by artifact
-and `createdAt`.
+`artifactVersions` is `{ artifactId, name, createdBy, attribution?, reason,
+createdAt }`, where `reason` is `"edit" | "agent" | "restore"`, indexed
+`[artifactId, createdAt]`. The body sits apart in `artifactVersionContents`,
+`{ versionId, content }` indexed by version, for the reason `artifactContents`
+does: the version rail lists hundreds of rows, and Convex reads whole
+documents.
+
+- **The newest version is the current content** and has no body row. Reading
+  it reads the artifact (its live doc, when there is one).
+- **A later version closes it:** the write that opens the next version first
+  stores the content it replaces as the newest one's body, and its name then.
+  So typing inside a session writes nothing to these tables; only the first
+  save of a new session, an agent write, or a restore does.
+- **Typing no save covered.** The read copy is the newest version's content as
+  of the last save. When an agent write or a restore finds the live doc past it
+  (typing whose snapshot never came), and the newest version isn't a person's
+  session still inside its 10 minutes, it closes the newest with the read copy and records the typing as
+  an `edit` version of its own, credited to the writer's member. The live doc
+  spells Markdown its own way (`* a` reads back as `- a`), so the two count as
+  different only when the read copy, run through the editor's codec, still
+  differs; otherwise the newest closes with the read copy as stored. Snapshots
+  and `open`'s catch-up use the same comparison, so typing and undoing it
+  records nothing. A write
+  that changes nothing leaves the read copy alone, so pending typing still
+  reaches it with its own save. An artifact from before versions gets its read
+  copy as the first version, and pending typing a version after it. `open`
+  catching up a missed snapshot records it as that member's save. Either way
+  an agent's version keeps exactly what the agent wrote. The typists' own
+  names would need the sync component's client IDs.
+- **Deleting** an artifact removes the row at once; its versions and bodies go
+  in scheduled batches of 8, so a long history never exceeds one transaction's
+  reads (a task's permanent delete included).
+- `name` is the artifact's name while that version was current. A rename
+  alone writes no version.
+- A move writes none either: it changes neither name nor content.
 
 ### `artifactComments` (changed)
 
@@ -208,7 +240,9 @@ artifact's visibility check. Comment rows keep everything else.
   updated". Sending the current visibility changes nothing.
 - **Team → Private** keeps comments. Other members lose access, and their
   comments stay stored. It clears the pin ([Pins](#pins)).
-- **Private → Team** makes the artifact and its comments visible to members.
+- **Private → Team** makes the artifact, its comments, and its whole version
+  history visible to members, drafts from before the switch included. Moving a
+  private artifact into a task does the same.
 - **Other members' private artifacts never appear** in lists, search, the
   sidebar, `@` mentions, MCP, or the CLI.
 
@@ -258,22 +292,60 @@ Rules:
 - Projects are only soft-deleted today, which hides their artifacts with them;
   a permanent project delete has to cascade them when it arrives.
 - Permanently deleting a task deletes the artifacts it owns.
-- Deleting an artifact deletes its content, versions, and comments.
+- Deleting an artifact deletes its content, versions (and their bodies), and comments.
 - The archived-task read-only rule applies only to task artifacts.
 - Deleting a project deletes all of its artifacts.
 
 ## Versions
 
-- A save writes a version when the last version is older than 10 minutes or
-  had another author. Debounced autosaves inside one editing session collapse
-  into one version.
-- Every agent write (rewrite or replace edit) first saves the current content
-  as a version, then writes, even inside the 10-minute window.
+- A person's save opens a new version when the newest version started 10 or
+  more minutes ago, had another author, or isn't an `edit` (an agent write or
+  a restore). Otherwise it joins the newest: debounced autosaves inside one
+  editing session collapse into one version, timed from its start.
+- Every agent write (`create`, `update` with content, or `replace`) opens a new
+  version, even inside the window. Opening it first stores the content it
+  replaces, so what the agent overwrote stays restorable. With a live doc that
+  is the doc's Markdown, including typing no snapshot has covered. An agent
+  write is one that carries an API key or a thread context. (`source: "agent"`
+  looks at the API key only.) An artifact saved before versions existed has
+  only its `updatedAttribution` to go by, so its first version guesses.
+- A write that changes no content records no version, an agent's or a restore
+  included: there is nothing new to restore.
 - **Restore** writes the chosen version's content as the new current content
-  and records a `restore` version. History is never rewritten.
+  and records a `restore` version. History is never rewritten. It goes
+  through the live doc's edit path, so open editors take it as steps and their
+  next snapshot can't undo it. It needs edit access and a live task (an
+  archived task's artifacts are read-only). The `data:` image rule applies as
+  on any write. Restoring the newest version, or an older one holding the
+  current content, changes nothing: no version, no editor stamp, no activity,
+  and the app says "Content already matches; nothing changed". A version whose
+  body is missing reads as not found and doesn't restore, rather than
+  restoring empty content. Versions keep no preview, so restoring an HTML
+  version leaves the card's preview as the last writer set it.
+- An artifact saved before versions existed has none. Its next content write
+  first records its content, empty or not, as a version by its last writer, at
+  its `updatedAt`. Until then the rail says there is no history yet.
+- The newest version's name is the artifact's current name in every read: a
+  rename alone writes no version.
 - The version rail lists author (agent avatar for agent writes), time, and
-  reason. Selecting a version shows it read-only, with **Restore this version**
-  and **Back to current**.
+  reason, newest first, a page at a time; the newest carries a **Current**
+  badge. Selecting another version shows it read-only, with **Restore this
+  version** (people who can edit) and **Back to current**. It shares the
+  comments rail's slot: opening one closes the other, and a highlight or the
+  Comment action closes history and goes back to current. Comments never show
+  beside an old version. While history holds the slot, the comments rail stays
+  mounted but hidden, so a draft keeps its text. Closing the rail keeps a
+  viewed version; where the rail floats (compact and narrow panels), picking a
+  version closes it so it doesn't cover the banner. While a version
+  is viewed, Download, print, and the source and width toggles are off: they
+  would act on the hidden current doc. HTML artifacts have history too.
+- An agent write without a thread context (an API key alone) records no
+  attribution; its row still shows an agent avatar.
+- A viewed version's content is read once, not subscribed: a closed version
+  never changes.
+- **Known limit:** two people typing at once alternate as authors, so each
+  snapshot from the other one opens a new version. Grouping co-editors into
+  one version would need the version to list several authors.
 - v1 keeps every version. Trimming is a follow-up if storage grows.
 
 ## Pins
@@ -420,7 +492,8 @@ alias for existing scripts.
 - `replace <id> …` (unchanged rules)
 - `move <id> (--to-task <ref> | --to-project)`
 - `pin <id>`, `unpin <id>`
-- `versions <id>`, `restore <id> --version <versionId>`
+- `versions <id>`, `restore <id> --version <versionId>` (OS-2864). `get
+  --version` prints that version's name and content.
 - `delete <id>`
 
 ## MCP
@@ -444,7 +517,8 @@ agent context, and agents already know these names.
   artifacts. OS-2861 added `visibility` to both, which on create implies
   `project`, and the agent default when neither `taskId` nor `project` is
   passed.
-- New tool: `list_task_artifact_versions { artifactId }`.
+- New tool: `list_task_artifact_versions { artifactId }`, the first 100
+  versions without content (OS-2864, with `versionId` on `get_task_artifact`).
 - **No MCP tools for pins or restore.** Pinning arranges the sidebar for
   people, and restore is a human decision after reading history. Both stay
   CLI and UI only (hard rule 19 reason).

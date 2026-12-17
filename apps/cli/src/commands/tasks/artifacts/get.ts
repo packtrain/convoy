@@ -20,6 +20,7 @@ import {
 } from "./comments/formatters.js";
 
 interface GetTaskArtifactOptions extends OutputOptions {
+  version?: string;
   comments?: boolean;
   commentsStatus?: string;
 }
@@ -29,6 +30,7 @@ export const getTaskArtifactCommand = addGlobalOptions(
     new Command("get")
       .description("Get a document artifact by ID")
       .argument("<artifactId>", "Artifact ID")
+      .option("--version <versionId>", "Show this version's name and content, from `convoy artifacts versions`")
       .option("--comments", "Include the artifact's comment threads")
       .option(
         "--comments-status <status>",
@@ -39,12 +41,14 @@ export const getTaskArtifactCommand = addGlobalOptions(
   await runOneShotCommand(cmd, async ({ client }) => {
     const outputMode = resolveOutputMode(options);
     const id = parseId<"artifacts">(artifactId, "artifactId");
+    const versionId = options.version === undefined ? undefined : parseId<"artifactVersions">(options.version, "versionId");
     const artifact = await client.query(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: id,
+      ...(versionId !== undefined && { versionId }),
     });
 
     if (!artifact) {
-      throw new Error("Artifact not found or not accessible.");
+      throw new Error(versionId ? "Artifact or version not found or not accessible." : "Artifact not found or not accessible.");
     }
 
     let threads: ArtifactCommentThread[] | undefined;
@@ -72,6 +76,9 @@ export const getTaskArtifactCommand = addGlobalOptions(
         console.log(`  Source: ${value.source}`);
         console.log(`  Run ID: ${value.runId ?? "None"}`);
         console.log(`  Updated: ${new Date(value.updatedAt).toISOString()}`);
+        if (value.version) {
+          console.log(`  Version: ${value.version._id} (${value.version.reason}, ${value.version.authorName}, ${new Date(value.version.createdAt).toISOString()})`);
+        }
         console.log();
         console.log(value.content.length > 0 ? value.content : "(empty)");
         console.log();

@@ -1028,11 +1028,13 @@ works and runs the same commands.
 | Subcommand | Purpose |
 |---|---|
 | `artifacts list [<taskId>]` | List a task's artifacts (ID or ref, or `--task <ref>`), or without one the project's own artifacts you can see: the team's and your private ones. `--private` or `--team` lists only those. `--json` includes each preview there is |
-| `artifacts get <artifactId>` | Get an artifact by ID |
+| `artifacts get <artifactId>` | Get an artifact by ID. `--version <versionId>` shows that version's name and content instead |
 | `artifacts create [<taskId>] --name <name>` | Create an artifact on a task ID or ref (or `--task <ref>`), or with `--project` and no task an artifact of the project: Team, or with `--private` only you and your agents see it (`--private` or `--team` alone also means the project). With neither a task nor `--project`, an agent in a Convoy thread puts it on the thread's attached task, or makes it a private project artifact when the thread has none. Content from `--content <text>` or `--content-file <path>`; `--content-type markdown\|html`; `--preview <text>` for html card text; optional `--run-id <id>` |
 | `artifacts update <artifactId>` | Update fields (`--name`, `--content`, `--content-file`, `--clear-content`, `--preview`, `--run-id`, `--clear-run-id`). `--private` or `--team` changes who sees a project artifact you own. `--content` replaces the whole content; for part of it, use `artifacts replace` |
 | `artifacts replace <artifactId>` | Replace an exact string (`--old-string` / `--old-string-file`, `--new-string` / `--new-string-file`, `--replace-all`) |
 | `artifacts pin <artifactId>` / `artifacts unpin <artifactId>` | Pin a project's Team artifact to the project sidebar for everyone in the project, or unpin it. Needs edit access. Task artifacts and private artifacts can't be pinned; a project holds 20 pins |
+| `artifacts versions <artifactId>` | List an artifact's versions, newest first, with who wrote each, when, and why (`edit`, `agent`, `restore`). The first is the current content |
+| `artifacts restore <artifactId> --version <versionId>` | Make an earlier version's content the current content. The restore is a new version, so history is kept. A version that already matches the current content changes nothing. Needs edit access |
 | `artifacts move <artifactId> (--to-task <taskId> \| --to-project)` | Move an artifact to another task (ID or ref) in the same project, or out of its task to the project as a Team artifact. A private project artifact moved into a task becomes Team. An artifact already there is left as it is |
 | `artifacts delete <artifactId>` | Delete an artifact |
 | `artifacts upload-image <taskId> <file>` | Upload an image to the task's project and print the Markdown that shows it, `![name](/files/<id>)`. Any task of the project works for a project artifact. Images up to 50 MB. Anyone with the link can view the image, and deleting the artifact doesn't revoke it |

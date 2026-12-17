@@ -675,7 +675,8 @@ The thread route has a second, **host-level** key for the same panel:
 
 Artifacts are exposed via MCP tools:
 - `list_task_artifacts`
-- `get_task_artifact`
+- `get_task_artifact` — with `versionId`, one of its versions
+- `list_task_artifact_versions` — the artifact's versions ([project-artifacts.md](project-artifacts.md#versions))
 - `create_task_artifact`
 - `update_task_artifact` — Artifact rewrite and metadata updates
 - `replace_in_task_artifact` — Exact string replacement in artifact content

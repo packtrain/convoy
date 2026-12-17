@@ -1,5 +1,6 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
+import { attributionValidator } from "../../lib/contracts/attribution";
 
 const artifactSourceValidator = v.union(v.literal("user"), v.literal("agent"));
 
@@ -30,6 +31,32 @@ export function canHaveLiveDoc(artifact: Pick<Doc<"artifacts">, "contentType">):
   return artifact.contentType === "markdown";
 }
 
+/** Why a version exists: a person's editing session, an agent write, or a restore (docs/specs/project-artifacts.md#versions). */
+export const artifactVersionReasonValidator = v.union(v.literal("edit"), v.literal("agent"), v.literal("restore"));
+export type ArtifactVersionReason = Infer<typeof artifactVersionReasonValidator>;
+
+/** A version as the rail, the CLI and MCP list it: no content, with its author's name and avatar. */
+export const artifactVersionValidator = v.object({
+  _id: v.id("artifactVersions"),
+  artifactId: v.id("artifacts"),
+  name: v.string(),
+  createdBy: v.id("users"),
+  attribution: v.optional(attributionValidator),
+  reason: artifactVersionReasonValidator,
+  createdAt: v.number(),
+  authorName: v.string(),
+  authorAvatarUrl: v.union(v.string(), v.null()),
+});
+export type ArtifactVersion = Infer<typeof artifactVersionValidator>;
+
+export function toArtifactVersion(
+  { _creationTime: _created, ...version }: Doc<"artifactVersions">,
+  author: Pick<Doc<"users">, "name" | "avatarUrl"> | null
+): ArtifactVersion {
+  void _created;
+  return { ...version, authorName: author?.name ?? "Unknown", authorAvatarUrl: author?.avatarUrl ?? null };
+}
+
 export const taskArtifactSummaryValidator = v.object({
   _id: v.id("artifacts"),
   _creationTime: v.number(),
@@ -58,6 +85,8 @@ export const taskArtifactValidator = v.object({
   fileName: v.string(),
   preview: v.optional(v.string()),
   content: v.string(),
+  /** With a `versionId` read: the version whose content and name this is. */
+  version: v.optional(artifactVersionValidator),
   contentType: artifactContentTypeValidator,
   source: artifactSourceValidator,
   runId: v.optional(v.string()),
