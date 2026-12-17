@@ -60,6 +60,7 @@ convoy tasks list --status "In Progress"
 convoy tasks search "search dropdown"
 convoy tasks create --name "Fix login bug" --project WEB --org acme
 convoy tasks move WEB-12 --parent WEB-42 --project WEB --org acme
+convoy tasks move WEB-14 WEB-15 --after WEB-12 --project WEB
 convoy task-types list --project WEB
 convoy project-agents list --project WEB
 convoy prompts list --scope organization --org acme

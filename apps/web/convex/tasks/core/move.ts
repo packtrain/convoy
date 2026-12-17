@@ -16,9 +16,10 @@ import {
   toMcpTaskListSummary,
 } from "../lib/lists/validators";
 import { logTaskActivity } from "../lib/activity/logger";
-import { moveToListResultValidator, type TaskUpdateFields } from "../lib/validators";
-import { getAppendRankForParent, getTopRootRankForList } from "../lib/ranking";
-import { getDescendants, getRootTask, isDescendantOf } from "../lib/tree";
+import { moveToListResultValidator, moveToPositionResultValidator, type TaskUpdateFields } from "../lib/validators";
+import { getAppendRankForParent, getTopRootRankForList, planGroupInsert } from "../lib/ranking";
+import { getAncestorIds, getDescendants, getRootTask, isDescendantOf } from "../lib/tree";
+import { MAX_TASKS_PER_MOVE } from "../lib/constants";
 import { getActiveTaskById, getTaskById, patchTask } from "../lib/tasksRepo";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
@@ -101,6 +102,99 @@ export const toParent = mutation({
     }
 
     return null;
+  },
+});
+
+/** Places 1-25 tasks after or before a task, first in a group, or at a group's end (docs/specs/task-lists.md#placing-tasks-os-3050). */
+export const toPosition = mutation({
+  args: {
+    taskIds: v.array(v.id("tasks")),
+    parentId: v.optional(v.union(v.id("tasks"), v.null())), // null = top-level
+    afterTaskId: v.optional(v.union(v.id("tasks"), v.null())), // null = first in the group
+    beforeTaskId: v.optional(v.id("tasks")),
+    apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
+  },
+  returns: moveToPositionResultValidator,
+  handler: async (ctx, args) => {
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const anchorId = args.afterTaskId ?? args.beforeTaskId;
+    ensure(args.parentId !== undefined || args.afterTaskId !== undefined || args.beforeTaskId !== undefined).isTrue(
+      errors.MOVE_POSITION_REQUIRED
+    );
+    ensure(args.afterTaskId === undefined || args.beforeTaskId === undefined).isTrue(errors.MOVE_ONE_POSITION);
+    ensure(!anchorId || args.parentId === undefined).isTrue(errors.MOVE_ANCHOR_SETS_PARENT);
+    ensure(args.taskIds.length > 0).isTrue(errors.AT_LEAST_ONE_TASK_REQUIRED);
+    ensure(args.taskIds.length <= MAX_TASKS_PER_MOVE).isTrue(errors.tooManyTasksToMove(MAX_TASKS_PER_MOVE));
+
+    const taskIds = [...new Set(args.taskIds)];
+    const tasks = await Promise.all(
+      taskIds.map((id) => ensure(getActiveTaskById(ctx, id)).notNull(errors.TASK_NOT_FOUND))
+    );
+    const { projectId, listKey } = tasks[0];
+    ensure(tasks.every((task) => task.projectId === projectId)).isTrue(errors.TASKS_SAME_PROJECT);
+    await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_UPDATE);
+    // Archived reads order by archivedAt, so a rank there would show nowhere.
+    ensure(tasks.every((task) => !task.isArchived)).isTrue(errors.MOVE_ARCHIVED);
+    ensure(tasks.every((task) => task.listKey === listKey)).isTrue(errors.MOVE_TASKS_SAME_LIST);
+
+    const movedIds = new Set(taskIds);
+    for (const task of tasks) {
+      const ancestors = await getAncestorIds(ctx, task);
+      ensure(ancestors.every((id) => !movedIds.has(id))).isTrue(errors.MOVE_ROOTS_NO_OVERLAP);
+    }
+
+    const anchor = anchorId ? await ensure(getActiveTaskById(ctx, anchorId)).notNull(errors.TASK_NOT_FOUND) : null;
+    let parentId: Id<"tasks"> | null;
+    if (anchor) {
+      parentId = anchor.parentId ?? null;
+    } else if (args.parentId !== undefined) {
+      parentId = args.parentId;
+    } else {
+      // First, with no group named: the tasks' current group.
+      parentId = tasks[0].parentId ?? null;
+      ensure(tasks.every((task) => (task.parentId ?? null) === parentId)).isTrue(errors.MOVE_FIRST_MIXED_GROUPS);
+    }
+    const parent = parentId ? await ensure(getActiveTaskById(ctx, parentId)).notNull(errors.PARENT_TASK_NOT_FOUND) : null;
+
+    const target = anchor ?? parent;
+    if (target) {
+      ensure(!target.isArchived).isTrue(errors.MOVE_ARCHIVED);
+      ensure(target.projectId === projectId && target.listKey === listKey).isTrue(errors.MOVE_TARGET_OTHER_LIST);
+      const targetPath = [target._id, ...(await getAncestorIds(ctx, target))];
+      ensure(targetPath.every((id) => !movedIds.has(id))).isTrue(errors.MOVE_TARGET_INSIDE_MOVED);
+    }
+
+    const plan = await planGroupInsert(
+      ctx,
+      { projectId, parentId, listKey },
+      { side: args.beforeTaskId || args.afterTaskId === null ? "before" : "after", anchor },
+      taskIds
+    );
+
+    const movedById = new Map(tasks.map((task) => [task._id, task]));
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    for (const { id, rank } of plan) {
+      const task = movedById.get(id);
+      if (!task) {
+        await patchTask(ctx, id, { rank });
+        continue;
+      }
+      // Only roots carry a section: X's when placed next to it, else the old root's.
+      const sectionId = parent ? undefined : anchor ? anchor.sectionId : (await getRootTask(ctx, task)).sectionId;
+      await patchTask(ctx, id, { parentId: parentId ?? undefined, rank, sectionId });
+      if ((task.parentId ?? null) !== parentId) {
+        await logTaskActivity.parentChanged(ctx, {
+          taskId: id,
+          userId: user._id,
+          attribution,
+          oldParent: task.parentId ? await getTaskById(ctx, task.parentId) : null,
+          newParent: parent,
+        });
+      }
+    }
+
+    return { taskIds, parentId };
   },
 });
 

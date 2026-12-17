@@ -662,18 +662,28 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `tasks move`
 
-- Calls `tasks.updateParent`.
-- Supports:
+- Usage: `convoy tasks move <taskId|ref...>` with 1-25 tasks.
+- Group options (at most one):
   - `--parent <taskId|REF>`
   - `--top-level`
-- Exactly one of `--parent` or `--top-level` is required.
+- Position options (at most one):
+  - `--after <taskId|REF>`
+  - `--before <taskId|REF>`
+  - `--first`
+- At least one option is required. `--after` and `--before` reject `--parent`
+  and `--top-level`, because the anchor task sets the group.
+- Resolves every identifier, then calls `tasks.core.move.toPosition` once.
+  Placement rules: [Placing tasks](task-lists.md#placing-tasks-os-3050).
+- JSON output is `{ taskIds, parentId }`.
+- Bare refs resolve in one `getByRefs` call per 25 refs, in the order given.
 - Accepts:
   - raw task document IDs
   - bare task refs like `ABC-5`
   - scoped refs like `acme/ABC-5`
 - Bare refs resolve through the same project/profile resolution flow as `tasks refs`.
 - Scoped refs resolve directly from the accessible project catalog and do not require `--project`.
-- External callers do not provide rank; the backend appends to the end of the destination sibling list.
+- External callers do not provide rank. With only `--parent` or `--top-level`,
+  the backend appends the tasks to the end of that sibling group.
 
 ### `tasks move-to-list`
 

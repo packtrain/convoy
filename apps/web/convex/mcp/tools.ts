@@ -1527,19 +1527,32 @@ export function getToolDefinitions(
     {
       name: "move_task",
       description:
-        "Move a task to a new parent or to top-level. Accepts task IDs or refs (e.g. 'ABC-5').",
+        "Move tasks to a new parent or to top-level, or place them after or before a task, or first in their group. Accepts task IDs or refs (e.g. 'ABC-5'). Stays in the tasks' List; use move_tasks_to_list to change List.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
-            description:
-              "Task ID or ref (e.g. 'ABC-5').",
+            description: "Task ID or ref (e.g. 'ABC-5'). Pass this or taskIds.",
+          },
+          taskIds: {
+            type: "array",
+            items: { type: "string" },
+            description: "Task IDs or refs, placed in this order. Maximum 25. Pass this or taskId.",
           },
           parentId: {
             type: ["string", "null"],
             description:
-              "Target parent task ID/ref, or null to move the task to top-level.",
+              "Target parent task ID/ref, or null for top-level. Alone, appends to the end of that group. Not allowed with a task in afterTaskId or beforeTaskId.",
+          },
+          afterTaskId: {
+            type: ["string", "null"],
+            description:
+              "Place right after this task, as its siblings. null places first in the group (parentId, or the tasks' current group).",
+          },
+          beforeTaskId: {
+            type: "string",
+            description: "Place right before this task, as its siblings.",
           },
           projectId: {
             type: "string",
@@ -1547,7 +1560,7 @@ export function getToolDefinitions(
               "Project ID. Optional if configured via ?project= URL parameter.",
           },
         },
-        required: ["taskId", "parentId"],
+        required: [],
       },
     },
     {

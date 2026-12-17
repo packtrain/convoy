@@ -125,6 +125,49 @@ export async function resolveTaskIdOrRef(
   return should.beId<"tasks">({ [label]: value }, label);
 }
 
+/**
+ * Resolves many IDs or refs to task IDs, keeping their order. Raw IDs pass through
+ * unread; refs go through one `getByRefs` call per 25.
+ */
+export async function resolveTaskIdsOrRefs(
+  ctx: ActionCtx,
+  apiKey: string,
+  values: { value: string; label: string }[],
+  projectIdGetter?: () => Promise<Id<"projects">>
+): Promise<Id<"tasks">[]> {
+  const refs = [...new Map(
+    values.flatMap(({ value, label }) => {
+      const classified = classifyTaskIdentifier(value);
+      return classified.kind === "bareRef" ? [[classified.ref, label] as const] : [];
+    })
+  )];
+  const idByRef = new Map<string, Id<"tasks">>();
+  if (refs.length > 0) {
+    if (!projectIdGetter) {
+      throwInvalidParams(`${refs[0][1]} ref "${refs[0][0]}" requires projectId or a scoped MCP connection`);
+    }
+    const projectId = await projectIdGetter();
+    for (let start = 0; start < refs.length; start += MAX_REFS_PER_LOOKUP) {
+      const chunk = refs.slice(start, start + MAX_REFS_PER_LOOKUP);
+      const byRef = await lookupTaskRefsByProject(ctx, apiKey, chunk.map(([ref]) => ref), projectId);
+      for (const [ref, label] of chunk) {
+        const task = byRef.get(ref)?.task;
+        if (!isTaskRecordWithId(task)) throwInvalidParams(`${label} ref "${ref}" not found`);
+        idByRef.set(ref, task._id);
+      }
+    }
+  }
+
+  return values.map(({ value, label }) => {
+    const classified = classifyTaskIdentifier(value);
+    if (classified.kind === "bareRef") return idByRef.get(classified.ref)!;
+    if (classified.kind === "invalid") throwInvalidParams(`${label} must be a task ID or ref (e.g. "ABC-5")`);
+    return should.beId<"tasks">({ [label]: value }, label);
+  });
+}
+
+const MAX_REFS_PER_LOOKUP = 25;
+
 export async function resolveTaskById(
   ctx: ActionCtx,
   apiKey: string,

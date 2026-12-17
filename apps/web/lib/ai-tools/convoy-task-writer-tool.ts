@@ -39,7 +39,7 @@ export type ConvoyTaskWriterPayload = {
   label?: string | null;
   /** Remaining changed fields (update_task) as plain text. */
   changes?: string[];
-  /** All moved identifiers (move_tasks_to_list body rows). */
+  /** All moved identifiers of a multi-task move (body rows). */
   taskRefs?: string[];
   /** The written external link (update_task_link), rendered like the sidebar. */
   link?: TaskExternalLinkInput;
@@ -158,22 +158,14 @@ function parseWriterAction(
   }
 
   if (kind === "move_tasks_to_list") {
-    if (!Array.isArray(input.taskIds) || typeof input.listId !== "string") {
-      return null;
-    }
-    const refs = input.taskIds.filter(
-      (item): item is string => typeof item === "string"
-    );
-    if (refs.length === 0) return null;
-    const action = done ? "Moved" : "Move";
-    if (refs.length === 1) {
-      return { action, refId: refs[0], detail: `to ${input.listId}` };
-    }
-    return {
-      action,
-      detail: `${refs.length} tasks to ${input.listId}`,
-      taskRefs: refs,
-    };
+    if (typeof input.listId !== "string") return null;
+    return summarizeMove(done, input.taskIds, `to ${input.listId}`);
+  }
+
+  if (kind === "move_task") {
+    const detail = describeMovePlacement(input);
+    if (!detail) return null;
+    return summarizeMove(done, input.taskIds ?? [input.taskId], detail);
   }
 
   // Remaining kinds all target a single taskId.
@@ -204,20 +196,6 @@ function parseWriterAction(
       ...(input.cascadeMode === "keep_children"
         ? { detail: "(keeping subtasks)" }
         : {}),
-    };
-  }
-
-  if (kind === "move_task") {
-    if (!("parentId" in input)) return null;
-    return {
-      action: done ? "Moved" : "Move",
-      refId,
-      detail:
-        input.parentId === null
-          ? "to top level"
-          : typeof input.parentId === "string"
-            ? `under ${input.parentId}`
-            : undefined,
     };
   }
 
@@ -274,4 +252,24 @@ export function parseConvoyTaskWriterToolPart(
     ...parsed,
     ...(errorText ? { errorText } : {}),
   };
+}
+
+/** move_task's placement as row text (docs/specs/cli-thread-tool-parts.md). */
+function describeMovePlacement(input: Record<string, unknown>): string | undefined {
+  if (typeof input.afterTaskId === "string") return `after ${input.afterTaskId}`;
+  if (input.afterTaskId === null) return "to the top";
+  if (typeof input.beforeTaskId === "string") return `before ${input.beforeTaskId}`;
+  if (input.parentId === null) return "to top level";
+  if (typeof input.parentId === "string") return `under ${input.parentId}`;
+  return undefined;
+}
+
+/** One-line move summary; several distinct refs read "N tasks …" and become body rows. */
+function summarizeMove(done: boolean, taskIds: unknown, detail: string): ParsedAction | null {
+  if (!Array.isArray(taskIds)) return null;
+  const refs = [...new Set(taskIds.filter((item): item is string => typeof item === "string"))];
+  if (refs.length === 0) return null;
+  const action = done ? "Moved" : "Move";
+  if (refs.length === 1) return { action, refId: refs[0], detail };
+  return { action, detail: `${refs.length} tasks ${detail}`, taskRefs: refs };
 }
