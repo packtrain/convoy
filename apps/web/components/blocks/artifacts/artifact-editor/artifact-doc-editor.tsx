@@ -1,7 +1,7 @@
 "use client";
 
 import { ConvexError } from "convex/values";
-import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import { Extension, type Editor } from "@tiptap/react";
 import { Plugin } from "@tiptap/pm/state";
 import { useMutation } from "convex/react";
@@ -99,6 +99,8 @@ export function ArtifactDocEditor(props: {
   flushSourceRef?: MutableRefObject<(() => boolean) | null>;
   /** Whether the narrow measure can bind, i.e. the text column is wider than it; the width toggle hides when not. */
   onCanNarrowChange?: (canNarrow: boolean) => void;
+  /** Rendered between the toolbar and the doc, on the doc's measure. */
+  titleInput?: ReactNode;
 }) {
   const { artifactId, projectId, content, title, readOnly, fullWidth, scrollContainerRef, markdownRef, onEditor, sourceMode = false } = props;
   const isMobile = useIsMobile();
@@ -163,6 +165,12 @@ export function ArtifactDocEditor(props: {
   const cramped = textColumnWidth !== null && textColumnWidth < CRAMPED_EDITOR_WIDTH;
   const { onCanNarrowChange } = props;
   useEffect(() => onCanNarrowChange?.(canNarrow), [canNarrow, onCanNarrowChange]);
+  const measureClassName = cn(
+    "px-4",
+    cramped ? "md:pr-4" : "md:pr-10",
+    pinned || cramped ? "md:pl-10" : "md:pl-19",
+    !fullWidth && "mx-auto w-full max-w-240"
+  );
 
   return (
     <div ref={rootRef} className={cn("relative flex flex-1 flex-col", pinned && "md:flex-row")}>
@@ -191,12 +199,10 @@ export function ArtifactDocEditor(props: {
             placeholder="Start writing…"
             borderless
             className={cn("flex min-w-0 flex-1 flex-col", sourceMode && "hidden")}
-            editorContentClassName={cn(
-              "px-4 py-6 text-base md:py-10",
-              cramped ? "md:pr-4" : "md:pr-10",
-              pinned || cramped ? "md:pl-10" : "md:pl-19",
-              !fullWidth && "mx-auto w-full max-w-240"
-            )}
+            beforeContent={
+              props.titleInput ? <div className={cn(measureClassName, "pt-6 md:pt-10")}>{props.titleInput}</div> : undefined
+            }
+            editorContentClassName={cn(measureClassName, "py-6 text-base md:py-10", props.titleInput && "pt-6 md:pt-6")}
             toolbarEnd={
               <>
                 {presence}

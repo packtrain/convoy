@@ -7,6 +7,8 @@ import { TaskArtifactPanelSkeleton } from "@/components/blocks/artifacts/task-ar
 import { TaskArtifactPanelHeader } from "@/components/blocks/artifacts/task-artifact-panel-header";
 import { HtmlArtifactFrame, PRINT_MESSAGE } from "@/components/blocks/artifacts/html-artifact-frame";
 import { ArtifactDocEditor } from "@/components/blocks/artifacts/artifact-editor";
+import { ArtifactTitleInput } from "@/components/blocks/artifacts/artifact-title-input";
+import { UNTITLED_ARTIFACT_NAME, useArtifactNameAutosave } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
 import { ArtifactVersionView, ArtifactVersionsRail } from "@/components/blocks/artifacts/artifact-versions";
 import type { ArtifactVersion } from "@/convex/artifacts/lib/validators";
 import {
@@ -191,6 +193,11 @@ function TaskArtifactPanelContent({
 }) {
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const isHtml = artifact.contentType === "html";
+  // One autosave feeds the header's name and, on a Markdown project artifact, the title above the doc.
+  const name = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
+  const showTitle = !isHtml && !artifact.taskId;
+  // A new, empty document starts in its name, as in Notion and Linear.
+  const startInName = !disabled && artifact.name === UNTITLED_ARTIFACT_NAME && !artifact.content;
   const liveMarkdownRef = useRef<(() => string) | null>(null);
   const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
   const [isSourceMode, setIsSourceMode] = useState(false);
@@ -545,7 +552,8 @@ function TaskArtifactPanelContent({
     >
       <TaskArtifactPanelHeader
         artifact={artifact}
-        onUpdateArtifact={onUpdateArtifact}
+        name={name}
+        autoFocusName={startInName && !showTitle}
         disabled={disabled}
         isHtml={isHtml}
         isSourceMode={isSourceMode}
@@ -607,6 +615,17 @@ function TaskArtifactPanelContent({
                 sourceMode={isSourceMode}
                 flushSourceRef={flushSourceRef}
                 onCanNarrowChange={setCanNarrow}
+                titleInput={
+                  showTitle ? (
+                    <ArtifactTitleInput
+                      value={name.nameInputValue}
+                      onChange={name.setNameInputValue}
+                      disabled={disabled}
+                      autoFocus={startInName}
+                      onEnter={() => liveEditor?.commands.focus("start")}
+                    />
+                  ) : undefined
+                }
               />
             </CommentSelectionArea>
           </div>

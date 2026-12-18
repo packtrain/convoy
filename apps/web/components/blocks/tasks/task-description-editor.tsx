@@ -203,6 +203,8 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   ariaLabel?: string;
   /** Rendered at the toolbar's end. */
   toolbarEnd?: ReactNode;
+  /** Rendered between the toolbar and the content, outside its click-to-focus area. */
+  beforeContent?: ReactNode;
   onEditor?: (editor: Editor | null) => void;
   /** Uploads a pasted, picked or dropped image and returns its URL; given, the editor also takes image drops. Default: a task attachment, no drops. */
   uploadImage?: (file: File) => Promise<string>;
@@ -224,6 +226,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     schemaExtensions = TASK_DESCRIPTION_SCHEMA_EXTENSIONS,
     ariaLabel = "Task description editor",
     toolbarEnd,
+    beforeContent,
     onEditor,
     uploadImage,
   } = props;
@@ -700,6 +703,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
           </Toolbar>
         ) : null}
 
+        {beforeContent}
         <div
           ref={contentRef}
           data-testid="description-content"

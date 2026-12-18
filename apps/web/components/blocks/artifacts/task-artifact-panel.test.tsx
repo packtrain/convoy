@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, test, expect, vi, beforeEach, onTestFinished } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { TaskArtifactPanel } from "./task-artifact-panel";
 import { toast } from "@/lib/toast";
 
@@ -157,6 +157,7 @@ vi.mock("@/components/blocks/artifacts/artifact-editor", async () => {
       readOnly: boolean;
       markdownRef: { current: (() => string) | null };
       onEditor?: (editor: InstanceType<typeof Editor> | null) => void;
+      titleInput?: ReactNode;
     }) => {
       liveEditorMocks.editor(props);
       props.markdownRef.current = () => "# Live doc";
@@ -188,6 +189,7 @@ vi.mock("@/components/blocks/artifacts/artifact-editor", async () => {
       return (
         <>
           {toolbarHeight !== undefined && <div key={stage} role="toolbar" data-height={toolbarHeight} />}
+          {props.titleInput}
           <div ref={ref} data-testid="live-artifact-editor" data-task-description-editor="true" />
         </>
       );
@@ -356,6 +358,7 @@ describe("TaskArtifactPanel", () => {
   test("uses Untitled as placeholder in header input", () => {
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_untitled",
+      taskId: "task_1",
       name: "Untitled",
       content: "",
     });
@@ -378,6 +381,33 @@ describe("TaskArtifactPanel", () => {
     useTaskArtifactMock.mockReturnValue({ _id: "artifact_untitled", name: "Untitled", content: "# Notes" });
     render(<TaskArtifactPanel selectedArtifactId="artifact_untitled" onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
     expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Artifact name" }));
+  });
+
+  // The Untitled test above is a task artifact, which has no title above its doc.
+  test("a project artifact's title above the doc is bound to the header name, saves once, and takes a new doc's focus", async () => {
+    vi.useFakeTimers();
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_doc", projectId: "project_1", name: "Untitled", content: "", contentType: "markdown" });
+    const onUpdateArtifact = vi.fn().mockResolvedValue(undefined);
+    render(<TaskArtifactPanel selectedArtifactId="artifact_doc" fullPage onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={onUpdateArtifact} />);
+
+    const title = screen.getByRole("textbox", { name: "Title" }) as HTMLTextAreaElement;
+    const header = screen.getByRole("textbox", { name: "Artifact name" }) as HTMLInputElement;
+    expect(title.placeholder).toBe("Untitled");
+    expect(document.activeElement).toBe(title);
+
+    fireEvent.change(title, { target: { value: "Launch plan" } });
+    expect(header.value).toBe("Launch plan");
+    fireEvent.change(header, { target: { value: "Launch plan v2" } });
+    expect(title.value).toBe("Launch plan v2");
+    await vi.advanceTimersByTimeAsync(800);
+    expect(onUpdateArtifact).toHaveBeenCalledTimes(1);
+    expect(onUpdateArtifact).toHaveBeenCalledWith({ artifactId: "artifact_doc", name: "Launch plan v2" });
+  });
+
+  test("task and html artifacts get no title above the doc", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_task", taskId: "task_1", projectId: "project_1", name: "Plan", content: "x", contentType: "markdown" });
+    render(<TaskArtifactPanel selectedArtifactId="artifact_task" onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn()} />);
+    expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
   });
 
   test("without a live doc, downloads the stored markdown with the artifact filename", () => {
@@ -1164,6 +1194,7 @@ describe("TaskArtifactPanel", () => {
     useIsMobileMock.mockReturnValue(true);
     useTaskArtifactMock.mockReturnValue({
       _id: "artifact_1",
+      taskId: "task_1",
       name: "Implementation Plan",
       content: "# Plan",
     });

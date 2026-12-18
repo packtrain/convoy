@@ -45,11 +45,7 @@ import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { AppLink, useNavigation, type RouteTarget } from "@/lib/navigation";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
-import {
-  UNTITLED_ARTIFACT_NAME,
-  useArtifactNameAutosave,
-  type UseArtifactNameAutosaveArgs,
-} from "@/lib/artifacts/hooks/use-artifact-name-autosave";
+import { UNTITLED_ARTIFACT_NAME, type useArtifactNameAutosave } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
 import { useProjectArtifactPins, type ArtifactPin, type PinnableArtifact } from "@/lib/artifacts/hooks/use-artifact-pin";
 import { cn } from "@/lib/utils";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -57,7 +53,8 @@ import type { Doc, Id } from "@/convex/_generated/dataModel";
 /** The artifact panel's header: the name, which autosaves, its save status, and the panel's actions. */
 export function TaskArtifactPanelHeader({
   artifact,
-  onUpdateArtifact,
+  name,
+  autoFocusName,
   disabled,
   isHtml,
   isSourceMode,
@@ -80,9 +77,12 @@ export function TaskArtifactPanelHeader({
   onClose,
   taskBreadcrumb,
   taskRefId,
-}: Omit<UseArtifactNameAutosaveArgs, "artifact"> & {
-  artifact: UseArtifactNameAutosaveArgs["artifact"] &
-    PinnableArtifact & { projectId: Id<"projects">; createdBy: Id<"users">; content?: string };
+}: {
+  artifact: PinnableArtifact & { name: string; projectId: Id<"projects">; createdBy: Id<"users"> };
+  /** The panel's name autosave, shared with the title above a project artifact's doc. */
+  name: ReturnType<typeof useArtifactNameAutosave>;
+  autoFocusName: boolean;
+  disabled: boolean;
   isHtml: boolean;
   isSourceMode: boolean;
   onToggleSourceMode: () => void;
@@ -106,7 +106,7 @@ export function TaskArtifactPanelHeader({
   taskBreadcrumb: RouteTarget | null;
   taskRefId?: string;
 }) {
-  const { nameInputValue, setNameInputValue, saveState, saveStatusText } = useArtifactNameAutosave({ artifact, onUpdateArtifact, disabled });
+  const { nameInputValue, setNameInputValue, saveState, saveStatusText } = name;
   const navigation = useNavigation();
   const [isDeleting, setIsDeleting] = useState(false);
   // Members delete project artifacts here; a task artifact's delete is on its task (docs/specs/project-artifacts.md#artifacts-page).
@@ -115,8 +115,6 @@ export function TaskArtifactPanelHeader({
   const pin = pinFor?.(artifact) ?? null;
   // A private project artifact keeps the pin's slot, disabled, so the header doesn't shift on a switch.
   const showDisabledPin = pinFor !== null && !artifact.taskId && artifact.visibility === "private";
-  // A new, empty document starts in its name, as in Notion and Linear.
-  const startInName = !disabled && artifact.name === UNTITLED_ARTIFACT_NAME && !artifact.content;
 
   return (
     <div className="flex items-center justify-between border-b border-border px-4 py-1">
@@ -129,7 +127,7 @@ export function TaskArtifactPanelHeader({
         )}
         <input
           type="text"
-          autoFocus={startInName}
+          autoFocus={autoFocusName}
           value={nameInputValue}
           onChange={(event) => setNameInputValue(event.target.value)}
           disabled={disabled}

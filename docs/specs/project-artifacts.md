@@ -439,8 +439,12 @@ sidebar's **Artifacts** sub-item sits under Threads.
 - **Opening an artifact** uses the existing full-page route. A project
   artifact has no "Back to task" button: the name is followed by an
   "Artifacts" breadcrumb, where a task artifact shows its task ref, and that is
-  the way back (hidden on phones, where the name needs the room). A new, empty Untitled document opens
-  with focus in its name. An artifact that isn't found, or isn't yours to see,
+  the way back (hidden on phones, where the name needs the room). A Markdown
+  project artifact also shows its name as a large title above the document,
+  below the toolbar: a plain text field (placeholder "Untitled", no
+  formatting) bound to the header's name, so typing in either updates both
+  and saves once. Enter moves to the document. A new, empty Untitled document
+  opens with focus in that title. An artifact that isn't found, or isn't yours to see,
   shows "Artifact not found" with a "Back to artifacts" link.
 - **Upload** names the artifact after the file, cut to the 120-character name
   limit without splitting an emoji.
