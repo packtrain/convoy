@@ -11,6 +11,8 @@ export const DOT_FONT = 12;
 export const DOT_BASELINE = 4;
 export const ARROW_STROKE = 4;
 export const PEN_STROKE = 4;
+export const RECT_STROKE = 4;
+export const FILLED_RADIUS = 6;
 /** Arrowhead length: a quarter of the arrow, kept between these two. */
 const ARROW_HEAD_MIN = 10;
 const ARROW_HEAD = 20;
@@ -23,8 +25,13 @@ export type Point = { x: number; y: number };
 export type Shape =
   | { kind: "note"; id: string; at: Point; comment: string }
   | { kind: "arrow"; id: string; from: Point; to: Point }
+  | { kind: "rect"; id: string; from: Point; to: Point; filled: boolean }
   | { kind: "pen"; id: string; points: Point[] };
-export type ArrowEnd = "from" | "to";
+type End = "from" | "to";
+/** A drag handle: which drawn point gives its x and which its y. An arrow end is `{ x: end, y: end }`; a rectangle mixes them for its other two corners. */
+export type Handle = { x: End; y: End };
+export const HANDLE_RADIUS = 7.7;
+export const HANDLE_STROKE = 2.8;
 export type Band = ImageAnnotationBand;
 /** `frames`: crop frames the user resized. `whole`: the Send whole image switch. */
 export type Marks = { shapes: Shape[]; frames?: Band[]; whole?: boolean };
@@ -44,11 +51,17 @@ export const isTall = ({ width, height }: ImageSize) => height > width * 2;
 /** Context kept above and below a mark. ponytail: both thresholds are guesses, tune them on real agent screenshots. */
 const context = ({ width }: ImageSize) => Math.max(300, width / 4);
 
+/** A shape's defining points: a rectangle's two drawn corners, like an arrow's ends. */
+const pointsOf = (s: Shape) => (s.kind === "note" ? [s.at] : s.kind === "pen" ? s.points : [s.from, s.to]);
+
+/** A rectangle's box from its two corners, whichever way it was drawn. */
+export const rectBox = (from: Point, to: Point) => ({ x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) });
+
 /** A mark's painted vertical bounds: the dot with its ring, an arrow's head (half its length each side), a stroke's half width. */
 export function extent(s: Shape, size: ImageSize): Band {
   const k = markScale(size);
-  const ys = s.kind === "note" ? [s.at.y] : s.kind === "arrow" ? [s.from.y, s.to.y] : s.points.map((p) => p.y);
-  const pad = (s.kind === "note" ? DOT_RADIUS + DOT_RING : s.kind === "arrow" ? ARROW_HEAD / 2 : PEN_STROKE / 2) * k;
+  const ys = pointsOf(s).map((p) => p.y);
+  const pad = { note: DOT_RADIUS + DOT_RING, arrow: ARROW_HEAD / 2, rect: RECT_STROKE / 2, pen: PEN_STROKE / 2 }[s.kind] * k;
   return { y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad };
 }
 export const overlaps = (a: Band, b: Band) => a.y0 < b.y1 && b.y0 < a.y1;
@@ -89,6 +102,7 @@ export function toStoredMarks(shapes: Shape[]): ImageAnnotationMark[] {
   return shapes.map((s) => {
     if (s.kind === "note") return { kind: "note", n: ++n, ...round(s.at), comment: s.comment.trim() };
     if (s.kind === "arrow") return { kind: "arrow", from: round(s.from), to: round(s.to) };
+    if (s.kind === "rect") return { kind: "rect", from: round(s.from), to: round(s.to), filled: s.filled };
     const points: Point[] = [];
     s.points.forEach((p, i) => {
       const last = points.at(-1);
@@ -101,7 +115,7 @@ export function toStoredMarks(shapes: Shape[]): ImageAnnotationMark[] {
 export function fromStoredMarks(annotation: Pick<ImageAnnotation, "marks" | "frames" | "whole">): Marks {
   const shapes = annotation.marks.map((m): Shape => {
     if (m.kind === "note") return { kind: "note", id: newMarkId(), at: { x: m.x, y: m.y }, comment: m.comment };
-    if (m.kind === "arrow") return { kind: "arrow", id: newMarkId(), from: m.from, to: m.to };
+    if (m.kind === "arrow" || m.kind === "rect") return { ...m, id: newMarkId() };
     return { kind: "pen", id: newMarkId(), points: m.points };
   });
   return { shapes, frames: annotation.frames, whole: annotation.whole };
@@ -110,17 +124,21 @@ export function fromStoredMarks(annotation: Pick<ImageAnnotation, "marks" | "fra
 /** Equal for marks that render the same crops: a restored pill sent unchanged reuses its crops. */
 export const marksSignature = ({ shapes, frames, whole }: Marks) => JSON.stringify([toStoredMarks(shapes), frames ?? [], whole ?? false]);
 
-/** Moves the whole shape, or with `end` only that end of an arrow. */
-export function moveShape(s: Shape, dx: number, dy: number, end?: ArrowEnd): Shape {
+/** Moves the whole shape, or with `handle` only that arrow end or rectangle corner. */
+export function moveShape(s: Shape, dx: number, dy: number, handle?: Handle): Shape {
   const m = (p: Point) => ({ x: p.x + dx, y: p.y + dy });
   if (s.kind === "note") return { ...s, at: m(s.at) };
-  if (s.kind === "arrow") return end ? { ...s, [end]: m(s[end]) } : { ...s, from: m(s.from), to: m(s.to) };
-  return { ...s, points: s.points.map(m) };
+  if (s.kind === "pen") return { ...s, points: s.points.map(m) };
+  if (!handle) return { ...s, from: m(s.from), to: m(s.to) };
+  const next = { ...s, from: { ...s.from }, to: { ...s.to } };
+  next[handle.x].x += dx;
+  next[handle.y].y += dy;
+  return next;
 }
 
 /** Limits a move so the shape stays inside the image; a mark dragged off the edge would be lost. */
-export function clampMove(s: Shape, dx: number, dy: number, size: ImageSize, end?: ArrowEnd) {
-  const pts = s.kind === "note" ? [s.at] : s.kind === "arrow" ? (end ? [s[end]] : [s.from, s.to]) : s.points;
+export function clampMove(s: Shape, dx: number, dy: number, size: ImageSize, handle?: Handle) {
+  const pts = handle && s.kind !== "note" && s.kind !== "pen" ? [{ x: s[handle.x].x, y: s[handle.y].y }] : pointsOf(s);
   const r = (s.kind === "note" ? DOT_RADIUS + DOT_RING : 4) * markScale(size);
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);

@@ -4,7 +4,31 @@ import { type PointerEvent as ReactPointerEvent, type Ref } from "react";
 import { ArrowUp } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { ARROW_STROKE, DOT_BASELINE, DOT_FONT, DOT_RADIUS, DOT_RING, INK, PEN_STROKE, arrowHead, arrowHeadPoints, markScale, shaftEnd, type ArrowEnd, type Band, type ImageSize, type Shape } from "./model";
+import {
+  ARROW_STROKE,
+  DOT_BASELINE,
+  DOT_FONT,
+  DOT_RADIUS,
+  DOT_RING,
+  FILLED_RADIUS,
+  HANDLE_RADIUS,
+  HANDLE_STROKE,
+  INK,
+  PEN_STROKE,
+  RECT_STROKE,
+  arrowHead,
+  arrowHeadPoints,
+  markScale,
+  rectBox,
+  shaftEnd,
+  type Handle,
+  type Band,
+  type ImageSize,
+  type Shape,
+} from "./model";
+
+const ARROW_HANDLES: Handle[] = [{ x: "from", y: "from" }, { x: "to", y: "to" }];
+const RECT_HANDLES: Handle[] = [...ARROW_HANDLES, { x: "from", y: "to" }, { x: "to", y: "from" }];
 
 /** One SVG for image and ink, so the editor shows the picture the agent receives. */
 export function AnnotatedImage({
@@ -31,11 +55,12 @@ export function AnnotatedImage({
   onPointerDown?: (e: ReactPointerEvent<SVGSVGElement>) => void;
   onPointerMove?: (e: ReactPointerEvent<SVGSVGElement>) => void;
   onPointerUp?: (e: ReactPointerEvent<SVGSVGElement>) => void;
-  onShapePointerDown?: (id: string, e: ReactPointerEvent<SVGElement>, end?: ArrowEnd) => void;
+  onShapePointerDown?: (id: string, e: ReactPointerEvent<SVGElement>, handle?: Handle) => void;
 }) {
   const { width, height } = size;
   const k = markScale(size);
   let n = 0;
+  const all = [...shapes, ...(draft ? [draft] : [])];
   return (
     <svg
       ref={svgRef}
@@ -46,7 +71,8 @@ export function AnnotatedImage({
       onPointerUp={onPointerUp}
     >
       <image href={src} width={width} height={height} />
-      {[...shapes, ...(draft ? [draft] : [])].map((s) => {
+      {/* Notes last, like the burned-in copy, so no mark covers a number. */}
+      {[...all.filter((s) => s.kind !== "note"), ...all.filter((s) => s.kind === "note")].map((s) => {
         const selected = s.id === selectedId;
         const grab = onShapePointerDown && s !== draft ? (e: ReactPointerEvent<SVGGElement>) => (e.stopPropagation(), onShapePointerDown(s.id, e)) : undefined;
         if (s.kind === "note") {
@@ -58,6 +84,36 @@ export function AnnotatedImage({
               <text x={s.at.x} y={s.at.y + DOT_BASELINE * k} textAnchor="middle" fontSize={DOT_FONT * k} fontWeight={700} fill="#fff" fontFamily="system-ui, sans-serif">
                 {n}
               </text>
+            </g>
+          );
+        }
+        const handles =
+          selected && (s.kind === "arrow" || s.kind === "rect") && onShapePointerDown
+            ? (s.kind === "arrow" ? ARROW_HANDLES : RECT_HANDLES).map((h) => (
+                <circle
+                  key={`${h.x}-${h.y}`}
+                  data-handle={`${h.x}-${h.y}`}
+                  cx={s[h.x].x}
+                  cy={s[h.y].y}
+                  r={HANDLE_RADIUS * k}
+                  fill="#fff"
+                  stroke={INK}
+                  strokeWidth={HANDLE_STROKE * k}
+                  className="cursor-grab"
+                  onPointerDown={(e) => (e.stopPropagation(), onShapePointerDown(s.id, e, h))}
+                />
+              ))
+            : null;
+        if (s.kind === "rect") {
+          const box = rectBox(s.from, s.to);
+          // An outline grabs by its edge only, so a note can still go inside it.
+          const edge = { ...box, fill: s.filled ? INK : "none", pointerEvents: s.filled ? "all" : "stroke" } as const;
+          return (
+            <g key={s.id} onPointerDown={grab} className={grab ? "cursor-move touch-none" : undefined}>
+              {grab && !s.filled ? <rect {...edge} fill="none" stroke="transparent" strokeWidth={30 * k} /> : null}
+              {selected ? <rect {...box} fill="none" stroke={INK} strokeOpacity={0.25} strokeWidth={22 * k} strokeLinejoin="round" /> : null}
+              {s.filled ? <rect {...edge} rx={FILLED_RADIUS * k} /> : <rect {...edge} stroke={INK} strokeWidth={RECT_STROKE * k} strokeLinejoin="round" />}
+              {handles}
             </g>
           );
         }
@@ -80,22 +136,7 @@ export function AnnotatedImage({
               strokeLinejoin="round"
             />
             {s.kind === "arrow" ? <polygon points={arrowHeadPoints(s.from, s.to, head).map((p) => `${p.x},${p.y}`).join(" ")} fill={INK} /> : null}
-            {selected && s.kind === "arrow" && onShapePointerDown
-              ? (["from", "to"] as const).map((end) => (
-                  <circle
-                    key={end}
-                    data-arrow-end={end}
-                    cx={s[end].x}
-                    cy={s[end].y}
-                    r={11 * k}
-                    fill="#fff"
-                    stroke={INK}
-                    strokeWidth={4 * k}
-                    className="cursor-grab"
-                    onPointerDown={(e) => (e.stopPropagation(), onShapePointerDown(s.id, e, end))}
-                  />
-                ))
-              : null}
+            {handles}
           </g>
         );
       })}

@@ -2,7 +2,7 @@
 
 You can draw on a thread image, an agent's screenshot or one of your own, and
 send it back to the agent with the next message. Marks are numbered notes with
-comments, arrows, and freehand lines. The agent gets PNGs with the marks burned
+comments, arrows, rectangles, filled rectangles, and freehand lines. The agent gets PNGs with the marks burned
 in, and the comments as text next to each image.
 
 Mockup: `apps/web/app/playground/image-annotations/page.tsx`. Attachment
@@ -43,8 +43,8 @@ to them.
 - A composer image pill opens the annotator directly.
 - An image more than twice as tall as it is wide is shown at a readable width
   (up to 48rem) and scrolls. Other images fit the overlay.
-- Tools, each with a key: Select (V), Note (N), Arrow (A), Draw (D). Undo (⌘Z),
-  Delete (⌫).
+- Tools, each with a key: Select (V), Note (N), Arrow (A), Rectangle (R),
+  Filled rectangle (F), Draw (D). Undo (⌘Z), Delete (⌫).
   - Each tool is an icon button with its key in small type in the bottom-right
     corner; the name shows on hover. The toolbar, its buttons and the file-name
     box have rounded corners, not pill ends. Save is as tall as the
@@ -53,11 +53,16 @@ to them.
     (below it near the top edge) on mouse up, and only if the press didn't drag.
     The box looks like the thread comment input, without attachments or
     mentions. Enter closes it, Shift+Enter adds a line.
-  - Arrow: press, drag, release. Draw: freehand. A click without a drag adds
-    nothing.
+  - Arrow: press, drag, release. Rectangle and Filled rectangle: press at one
+    corner, drag to the opposite one. Draw: freehand. A click without a drag
+    adds nothing.
+  - A filled rectangle is opaque, so it also hides what's under it (a token,
+    an email address) in the copy the agent gets. A rectangle's outline grabs
+    it, so a note can go inside it; a filled one grabs anywhere.
   - Any tool drags an existing mark. A click without movement selects it. A
     selected arrow shows a handle at each end, and dragging a handle moves that
-    end. The arrowhead's tip sits exactly on its end point.
+    end. A selected rectangle shows a handle on each corner. Handles are a
+    white dot with an ink ring, radius 7.7 and ring 2.8 at 1200px wide. The arrowhead's tip sits exactly on its end point.
   - Marks can't leave the image: a drag stops at the edge, and a new note is
     pulled in so its whole dot shows.
   - While you drag near the top or bottom of a scrolling image, it scrolls.
@@ -77,7 +82,10 @@ to them.
   the agent as text.
 - Marks use one fixed ink (`#e11d48`) so the result looks the same in light and
   dark threads. At 1200px wide: dot radius 11 with a 2px white ring and a 12px
-  number, arrow stroke 4, freehand stroke 4. A wider image scales them up with
+  number, arrow stroke 4, freehand stroke 4, rectangle stroke 4, filled
+  rectangle corner radius 6.
+  Notes paint above every other mark, in the editor too, so a filled rectangle
+  never hides a number. A wider image scales them up with
   its width. A narrower one keeps the 1200px sizes, because scaling down made
   marks on small screenshots too thin to see.
 - An arrowhead is a quarter of the arrow's length, at least 10 and at most 20
@@ -187,6 +195,7 @@ editing the message edits marks rather than drawing on flattened crops.
     marks: Array<
       | { kind: "note"; n: number; x: number; y: number; comment: string }
       | { kind: "arrow"; from: { x: number; y: number }; to: { x: number; y: number } }
+      | { kind: "rect"; from: { x: number; y: number }; to: { x: number; y: number }; filled: boolean }
       | { kind: "pen"; points: Array<{ x: number; y: number }> }
     >;
     frames?: Array<{ y0: number; y1: number }>;  // frames the user resized
@@ -323,6 +332,6 @@ Thin wiring points outside it:
 
 ## Keyboard
 
-The viewer's keys (V, N, A, D, ⌘Z, ⌫, ← →, Esc) only work while no comment box has
+The viewer's keys (V, N, A, R, F, D, ⌘Z, ⌫, ← →, Esc) only work while no comment box has
 focus. They're listed in
 [keyboard-navigation.md](keyboard-navigation.md) and the shortcuts sheet.
