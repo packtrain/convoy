@@ -130,7 +130,9 @@ export function AutomationTaskFields({
       <p className="col-span-full -mt-4 text-xs text-muted-foreground">
         {about === "issue"
           ? "The issue becomes the task, as when it is imported from the Issues page. An issue the project already tracks gets no second task."
-          : `The task is named after the ${about === "pull_request" ? "pull request" : about} and links to it.`}
+          : about === "commit"
+            ? "The task is named after the branch and the commit, \"Checks failed on main @ a5fc3ef\", and links to the commit."
+            : `The task is named after the ${about === "pull_request" ? "pull request" : about} and links to it.`}
       </p>
       {problem ? <p className="col-span-full -mt-4 text-xs text-destructive">{problem}</p> : null}
       <label className="col-span-full flex cursor-pointer items-start gap-3">

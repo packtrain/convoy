@@ -46,6 +46,8 @@ function optionsFor(field: AutomationConditionField, options: ConditionOptions, 
     old_status: STATUS_OPTIONS,
     // Convoy's own back-link label is never an added label.
     added_label: names(options.labels.filter((label) => label.toLowerCase() !== BACK_LINK_LABEL_NAME)),
+    // The pull requests' target branches, the branches checks most often run on.
+    branch: names(options.targetBranches),
   };
   return byField[field];
 }
@@ -64,6 +66,7 @@ const TYPED: Record<AutomationConditionField, boolean> = {
   new_status: false,
   old_status: false,
   added_label: true,
+  branch: true,
 };
 
 /**
@@ -85,7 +88,7 @@ const EMPTY_TEXT: Record<AutomationAbout, string> = {
   pull_request: "Every pull request sets it off.",
   issue: "Every issue sets it off.",
   task: "Every task sets it off.",
-  commit: "Every commit sets it off.",
+  commit: "A failed check on any branch sets it off, pull request branches included.",
 };
 
 /** The Trigger's conditions: all that are set must pass (docs/specs/automations.md#conditions). */

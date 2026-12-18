@@ -198,6 +198,7 @@ import type * as events_lib_eventsRepo from "../events/lib/eventsRepo.js";
 import type * as http from "../http.js";
 import type * as integrations_github_accounts from "../integrations/github/accounts.js";
 import type * as integrations_github_assignees from "../integrations/github/assignees.js";
+import type * as integrations_github_branchChecks from "../integrations/github/branchChecks.js";
 import type * as integrations_github_checkRuns from "../integrations/github/checkRuns.js";
 import type * as integrations_github_cloneTokens from "../integrations/github/cloneTokens.js";
 import type * as integrations_github_comments from "../integrations/github/comments.js";
@@ -647,6 +648,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   "integrations/github/accounts": typeof integrations_github_accounts;
   "integrations/github/assignees": typeof integrations_github_assignees;
+  "integrations/github/branchChecks": typeof integrations_github_branchChecks;
   "integrations/github/checkRuns": typeof integrations_github_checkRuns;
   "integrations/github/cloneTokens": typeof integrations_github_cloneTokens;
   "integrations/github/comments": typeof integrations_github_comments;

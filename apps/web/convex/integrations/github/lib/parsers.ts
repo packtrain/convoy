@@ -209,12 +209,12 @@ const avatarUrl = (user: unknown) => text(record(user ?? {}).avatar_url) || null
 type CheckState = PullRequestOverview["checks"][number]["state"];
 const PASSING_CONCLUSIONS = new Set(["success", "neutral", "skipped"]);
 
-function checkRunState(run: Record<string, unknown>): CheckState {
+export function checkRunState(run: Record<string, unknown>): CheckState {
   if (run.status !== "completed") return "pending";
   return PASSING_CONCLUSIONS.has(text(run.conclusion)) ? "success" : "failure";
 }
 
-function statusState(state: string): CheckState {
+export function statusState(state: string): CheckState {
   return state === "success" ? "success" : state === "pending" ? "pending" : "failure";
 }
 
@@ -375,6 +375,33 @@ export function normalizeRequiredChecks(branch: unknown, rules: unknown): string
     .filter((rule) => rule.type === "required_status_checks")
     .flatMap((rule) => list(record(rule.parameters).required_status_checks ?? []).map((check) => str(record(check).context)));
   return [...new Set([...fromProtection, ...fromRulesets])];
+}
+
+/** A check's or author's name as Convoy passes it on: the PR's author may write it (a fork's workflow). */
+export const NAME_MAX = 100;
+const URL_MAX = 500;
+
+/** One line of plain text from GitHub, at most `max` characters. */
+export function oneLine(text: string, max: number): string {
+  const flat = text.replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** A check's identity: its name, or for a long one a prefix and the name's hash, so the row stays small. */
+async function checkKey(name: string): Promise<string> {
+  if (name.length <= NAME_MAX) return name;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name)));
+  return `${name.slice(0, 40)}#${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** A link only when it is one: a status's `target_url` is free text. */
+export function httpUrl(url: string | null): string | null {
+  return url && url.length <= URL_MAX && /^https?:\/\/\S+$/.test(url) ? url : null;
+}
+
+/** A head's checks as Convoy passes them to an agent: Convoy's own left out, `key` stable across reads, `name` one line, `url` only a link. */
+export async function toCheckLines(checks: PullRequestOverview["checks"]): Promise<{ key: string; name: string; state: CheckState; url: string | null }[]> {
+  return Promise.all(checks.filter((check) => !check.fromConvoy).map(async ({ name, state, url }) => ({ key: await checkKey(name), name: oneLine(name, NAME_MAX), state, url: httpUrl(url) })));
 }
 
 /** A head's check runs and commit statuses as one list. `appId` marks Convoy's own runs. */

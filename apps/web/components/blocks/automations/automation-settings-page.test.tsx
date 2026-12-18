@@ -184,15 +184,14 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByLabelText("Run as").textContent).toContain("Alice");
   });
 
-  test("the Trigger picker groups and searches Triggers, and a planned one is listed but cannot be picked", () => {
+  test("the Trigger picker groups and searches Triggers", () => {
     live.automation = stored;
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.click(screen.getByLabelText("Trigger"));
     expect(screen.getByText("Pull requests")).toBeTruthy();
     expect(screen.getByText("GitHub Issues")).toBeTruthy();
-    const planned = screen.getByRole("button", { name: /Checks failed on a branch/ }) as HTMLButtonElement;
-    expect(planned.disabled).toBe(true);
-    expect(planned.textContent).toContain("Soon");
+    expect(screen.getByText("Checks")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Checks failed on a branch/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: /Issue opened/ }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: "merged" } });
@@ -544,6 +543,29 @@ describe("AutomationSettingsPage", () => {
     fireEvent.click(screen.getByLabelText("Target branch values"));
     fireEvent.change(await screen.findByPlaceholderText("Search target branch..."), { target: { value: "release" } });
     expect(screen.getByRole("button", { name: /Use .release./ })).toBeTruthy();
+  });
+
+  test("a checks failed rule reads its branch, and the branch picker suggests the pull requests' target branches", async () => {
+    // Closest: the repository test above, on a pull request Trigger, whose branch reads "into".
+    live.automation = {
+      ...stored,
+      trigger: {
+        kind: "commit.checks_failed",
+        conditions: [
+          { field: "repository", operator: "any_of", values: ["repo_1"] },
+          { field: "branch", operator: "any_of", values: ["main"] },
+        ],
+      },
+    };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    await waitFor(() => expect(screen.getByText("When checks fail in acme/web on main, start a thread.")).toBeTruthy());
+    fireEvent.click(screen.getByLabelText("Branch values"));
+    expect(await screen.findByRole("button", { name: "release" })).toBeTruthy();
+    // With no branch, every branch runs it.
+    cleanup();
+    live.automation = { ...stored, trigger: { kind: "commit.checks_failed", conditions: [] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByText("A failed check on any branch sets it off, pull request branches included.")).toBeTruthy();
   });
 
   test("a failed repository read calls no stored repository disconnected", async () => {

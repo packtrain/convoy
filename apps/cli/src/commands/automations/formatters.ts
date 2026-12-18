@@ -10,6 +10,7 @@ const WHEN = {
   "issue.opened": "an issue opens",
   "issue.closed": "an issue is closed",
   "issue.labeled": "a label is added to an issue",
+  "commit.checks_failed": "checks fail on a branch",
 } satisfies Record<Automation["trigger"]["kind"], string>;
 const DO = { start_thread: "start a thread", create_task: "create a task", generate_pr_guide: "generate a PR Guide" } satisfies Record<Automation["actions"][number]["kind"], string>;
 

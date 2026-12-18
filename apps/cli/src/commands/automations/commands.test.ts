@@ -65,7 +65,7 @@ describe("automations commands", () => {
 
   it("create needs --name, --on, --do, and a profile; it sends the Trigger and one Start a thread Action", async () => {
     await expect(invoke(createAutomationCommand, { on: "pr-opened", do: "thread" })).rejects.toThrow("--name is required");
-    await expect(invoke(createAutomationCommand, { name: "Review", on: "checks-failed", do: "thread" })).rejects.toThrow('Invalid --on "checks-failed"');
+    await expect(invoke(createAutomationCommand, { name: "Review", on: "push", do: "thread" })).rejects.toThrow('Invalid --on "push"');
     query.mockResolvedValueOnce(projects);
     await expect(invoke(createAutomationCommand, { name: "Review", on: "pr-opened", do: "thread" })).rejects.toThrow("--profile-id and --path-id are required");
 
@@ -86,10 +86,11 @@ describe("automations commands", () => {
       { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "local" }, background: true },
     ]);
 
-    // Slice 3's Triggers (docs/specs/automations.md#cli).
+    // Slice 3's and slice 7's Triggers (docs/specs/automations.md#cli).
     for (const [on, kind, words] of [
       ["pr-merged", "pull_request.merged", "When a pull request is merged, start a thread"],
       ["pr-closed", "pull_request.closed", "When a pull request is closed without merging, start a thread"],
+      ["checks-failed", "commit.checks_failed", "When checks fail on a branch, start a thread"],
     ] as const) {
       query.mockImplementation(async (fn: FunctionReference<"query">) =>
         getFunctionName(fn) === getFunctionName(api.automations.core.get) ? { ...stored, trigger: { kind, conditions: [] } } : projects

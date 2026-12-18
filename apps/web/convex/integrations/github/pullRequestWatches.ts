@@ -41,7 +41,7 @@ import {
   toUserError,
 } from "./lib/github";
 import { endWatch, scheduleWatchEvaluation } from "./lib/lifecycle";
-import { normalizeChecks, normalizeComment, normalizeMergeability, normalizePullRequest, normalizeReview, normalizeReviewComment, num, record, userId } from "./lib/parsers";
+import { NAME_MAX, httpUrl, normalizeChecks, normalizeComment, oneLine, toCheckLines, normalizeMergeability, normalizePullRequest, normalizeReview, normalizeReviewComment, num, record, userId } from "./lib/parsers";
 import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
 import { findLinkedRepository, getRepositoryById } from "./lib/integrationRepositoriesRepo";
 import { findLinkedAccount } from "./lib/integrationLinkedAccountsRepo";
@@ -61,30 +61,8 @@ import { githubCheckStateValidator, pullRequestOverviewValidator, syncContextVal
 
 /** Lines a message lists per section before "and N more". */
 const MESSAGE_LINES_MAX = 10;
-/** A check's or author's name as Convoy passes it on: the PR's author may write it (a fork's workflow). */
-const NAME_MAX = 100;
-const URL_MAX = 500;
 /** A comment line quotes this much of the body, and of a path; its link has the rest. */
 const QUOTE_MAX = 200;
-
-/** One line of plain text from GitHub, at most `max` characters. */
-function oneLine(text: string, max: number): string {
-  // eslint-disable-next-line no-control-regex
-  const flat = text.replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
-
-/** A check's identity: its name, or for a long one a prefix and the name's hash, so the row stays small. */
-async function checkKey(name: string): Promise<string> {
-  if (name.length <= NAME_MAX) return name;
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name)));
-  return `${name.slice(0, 40)}#${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/** A link only when it is one: a status's `target_url` is free text. */
-function httpUrl(url: string | null): string | null {
-  return url && url.length <= URL_MAX && /^https?:\/\/\S+$/.test(url) ? url : null;
-}
 
 /** The PR as an evaluation sees it: state, head, mergeability, and the head's checks. */
 const watchedPullRequestValidator = v.object({
@@ -208,11 +186,7 @@ async function readWatchedPullRequest(
     baseRef,
     mergeable: normalizeMergeability(pr).mergeable,
     // Convoy's own Pull request checks come from the agent's reports, so they are no news to it.
-    checks: await Promise.all(
-      all
-        .filter((check) => !check.fromConvoy)
-        .map(async ({ name, state, url }) => ({ key: await checkKey(name), name: oneLine(name, NAME_MAX), state, url: httpUrl(url) }))
-    ),
+    checks: await toCheckLines(all),
     passed,
     authorId: authorId ?? null,
     comments,

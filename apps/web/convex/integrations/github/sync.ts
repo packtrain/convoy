@@ -567,6 +567,10 @@ export const fanOutWebhook = internalMutation({
           // A fork's PR is found by its head alone; GitHub lists no PRs for it.
           const byNumber = await Promise.all(event.numbers.map((number) => listWatchesForPullRequest(ctx, repository._id, number)));
           await scheduleWatchEvaluations(ctx, [...byNumber.flat(), ...(await listWatchesForHead(ctx, repository._id, event.headSha))]);
+          // Its own job, so its reads cannot hold back the watches' (docs/specs/automations.md#checks-failed-on-a-branch).
+          if (event.failedBranches) {
+            await ctx.scheduler.runAfter(0, internal.integrations.github.branchChecks.scheduleEvaluations, { repositoryId: repository._id, branches: event.failedBranches, headSha: event.headSha });
+          }
           continue;
         }
         if (event.kind === "pullRequest") {

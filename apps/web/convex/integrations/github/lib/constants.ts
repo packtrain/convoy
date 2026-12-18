@@ -19,6 +19,15 @@ export function syncRetryDelayMs(attempt: number): number {
 /** A GitHub transition older than this when the sync stores it sets off no Automation (docs/specs/automations.md#rules-every-event-passes). */
 export const TRIGGER_EVENT_FRESH_MS = 60 * 60_000;
 
+// Checks failed on a branch (docs/specs/automations.md#checks-failed-on-a-branch).
+/** A failed check's webhook is read this much later, so checks failing in one CI run are listed together. */
+export const BRANCH_CHECKS_DELAY_MS = 45_000;
+/** Failed checks `commit.checks_failed` lists before "and N more". */
+export const BRANCH_CHECKS_LISTED_MAX = 10;
+/** Projects a failed check's webhook looks at per repository for a matching Automation. */
+// ponytail: an Automation in a repository's 101st linked project reads nothing; page the links if a repository is linked that widely.
+export const BRANCH_CHECKS_LINKS_READ = 100;
+
 // Pull request watch (docs/specs/pull-request-watch.md).
 /** Check events in this window become one evaluation: one read and at most one message. */
 export const WATCH_EVALUATION_DELAY_MS = 45_000;

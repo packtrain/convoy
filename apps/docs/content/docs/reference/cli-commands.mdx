@@ -699,8 +699,9 @@ An Automation starts a thread or creates a task when something happens in
 the project. The Triggers are a pull request in a connected repository
 opening (`pr-opened`), being merged (`pr-merged`), or being closed without
 merging (`pr-closed`), an issue opening (`issue-opened`), being closed
-(`issue-closed`), or getting a label (`issue-labeled`), and a task being
-created (`task-created`) or changing status (`task-status-changed`). The
+(`issue-closed`), or getting a label (`issue-labeled`), a task being
+created (`task-created`) or changing status (`task-status-changed`), and
+checks failing on a branch's newest commit (`checks-failed`). The
 Actions are Start a thread (`--do thread`), Create a task (`--do task`), and
 Generate a PR Guide (`--do guide`).
 The commands use the standard `--project` / `--org` resolution and support
@@ -764,7 +765,9 @@ convoy automations create --name "Guide PRs" --on pr-opened --do guide \
 - An Automation runs at most 3 times in a row on its own work. When its own
   thread, or a thread that came from it through other Automations, sets it
   off a fourth time, the run is skipped as `round limit reached`. A change you
-  make yourself starts the count again.
+  make yourself starts the count again. Convoy can trace that only through
+  tasks and pull requests: each failing commit starts `checks-failed` at one,
+  and the hourly run limit bounds a loop through it.
 - Threads stay out of the thread list and show under Background threads.
   `--foreground` keeps them in the list.
 - `update` keeps every flag you leave out. `--no-agent` drops the Project
@@ -786,6 +789,9 @@ convoy automations create --name "Guide PRs" --on pr-opened --do guide \
   `task-status-changed` `new-status` and `old-status`. The issue fields are
   `repository`, `labels`, `author`, `title`, and `description`, and
   `issue-labeled` takes `added-label` in place of `labels` and `author`.
+  The `checks-failed` fields are `repository` and `branch`, which takes `~`
+  and `^=` too; with no `branch`, a failure on any branch runs it, pull
+  request branches included.
   Convoy reads an issue's description from GitHub only when a condition
   tests it or the Action creates a task. Matching ignores case. On `update`, `--where`
   replaces the stored conditions and `--no-where` drops them.
