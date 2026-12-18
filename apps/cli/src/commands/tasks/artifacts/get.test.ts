@@ -67,8 +67,18 @@ describe("tasks artifacts get command", () => {
       ["artifact_1"]
     );
 
-    expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",
     });
+  });
+
+  it("passes --version through", async () => {
+    getTaskArtifactCommand.setOptionValue("json", true);
+    getTaskArtifactCommand.setOptionValue("version", "version_1");
+
+    await Reflect.get(getTaskArtifactCommand, "_actionHandler").call(getTaskArtifactCommand, ["artifact_1"]);
+
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifacts.getTaskArtifact, { artifactId: "artifact_1", versionId: "version_1" });
+    getTaskArtifactCommand.setOptionValue("version", undefined);
   });
 });

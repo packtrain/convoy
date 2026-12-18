@@ -8,7 +8,9 @@ import { Image } from "@tiptap/extension-image";
 import { Link, isAllowedUri } from "@tiptap/extension-link";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Paragraph } from "@tiptap/extension-paragraph";
-import { TableKit } from "@tiptap/extension-table";
+import { Table, TableKit, TableView } from "@tiptap/extension-table";
+import { Plugin } from "@tiptap/pm/state";
+import { columnResizing, columnResizingPluginKey, updateColumnsOnResize } from "@tiptap/pm/tables";
 import { MarkdownManager } from "@tiptap/markdown";
 import { StarterKit } from "@tiptap/starter-kit";
 import { Marked, type marked } from "marked";
@@ -79,6 +81,97 @@ const DestinationEscapedImage = Image.extend({
   },
 });
 
+const TABLE_WIDTHS_LINE = /^<!--[ \t]*table-widths:([^>\n]*)-->[ \t]*(?:\n|$)/;
+const tableTokenizer = Table.config.markdownTokenizer!;
+type TableCellJSON = { attrs?: Record<string, unknown> };
+
+/** Tiptap's view keeps a column's old width when it turns `auto` (undo, a column added before it); prosemirror-tables' update clears it. */
+class ColumnWidthTableView extends TableView {
+  update(node: ProseMirrorNode) {
+    if (!node.sameMarkup(this.node)) return false;
+    this.node = node;
+    updateColumnsOnResize(node, this.colgroup, this.table, this.cellMinWidth);
+    return true;
+  }
+}
+
+/** prosemirror-tables keeps a resize going when its table is deleted or the editor turns read-only; this ends it. */
+const endStaleColumnResize = (cellMinWidth: number) =>
+  new Plugin({
+    view: () => ({
+      update(view) {
+        const { activeHandle, dragging } = columnResizingPluginKey.getState(view.state) ?? { activeHandle: -1, dragging: false };
+        const stale = dragging ? !view.editable || activeHandle < 0 : !view.editable && activeHandle > -1;
+        if (!stale) return;
+        if (dragging && activeHandle > -1) {
+          // Put back the widths the drag previewed.
+          const $cell = view.state.doc.resolve(activeHandle);
+          const dom = view.domAtPos($cell.start(-1)).node;
+          const table = (dom instanceof Element ? dom : dom.parentElement)?.closest("table");
+          const colgroup = table?.querySelector("colgroup");
+          if (table && colgroup) updateColumnsOnResize($cell.node(-1), colgroup, table, cellMinWidth);
+        }
+        view.dispatch(view.state.tr.setMeta(columnResizingPluginKey, { setHandle: -1 }));
+      },
+    }),
+  });
+
+/** Column widths ride in a `<!-- table-widths: 240 auto -->` line above the table. See docs/specs/task-description-editor.md#column-widths. */
+const ColumnWidthTable = Table.extend({
+  markdownTokenizer: {
+    ...tableTokenizer,
+    start: (src) => {
+      const comment = src.search(/^<!--[ \t]*table-widths:/m);
+      const table = typeof tableTokenizer.start === "function" ? tableTokenizer.start(src) : -1;
+      return comment < 0 || (table >= 0 && table < comment) ? table : comment;
+    },
+    tokenize(src, tokens, helper) {
+      const line = TABLE_WIDTHS_LINE.exec(src);
+      if (!line) return tableTokenizer.tokenize(src, tokens, helper);
+      const rest = src.slice(line[0].length);
+      // Tiptap's tokenizer takes only tables it rewrites; marked's own reads the rest.
+      const token = TABLE_WIDTHS_LINE.test(rest)
+        ? undefined
+        : (tableTokenizer.tokenize(rest, tokens, helper) ?? helper.blockTokens(rest.split(/\n[ \t]*\n/)[0])[0]);
+      if (token?.type !== "table") {
+        // A text paragraph: as HTML, the browser's parser would drop the comment.
+        const text = line[0].trim();
+        return { type: "paragraph", raw: line[0], text, tokens: [{ type: "text", raw: text, text }] };
+      }
+      const widths = line[1].trim().split(/\s+/).map((width) => (/^[1-9]\d*$/.test(width) ? Number(width) : null));
+      return { ...token, raw: line[0] + token.raw, widths };
+    },
+  },
+  parseMarkdown(token, helpers) {
+    const table = this.parent?.(token, helpers) as JSONContent;
+    const widths: (number | null)[] = token.widths ?? [];
+    for (const row of table.content ?? []) {
+      (row.content ?? []).forEach((cell: TableCellJSON, column) => {
+        const width = widths[column];
+        if (width) cell.attrs = { ...cell.attrs, colwidth: [width] };
+      });
+    }
+    return table;
+  },
+  renderMarkdown(node, helpers, context) {
+    const markdown = this.parent?.(node, helpers, context) ?? "";
+    const widths = (node.content?.[0]?.content ?? []).flatMap((cell) => {
+      const { colspan, colwidth } = (cell.attrs ?? {}) as { colspan?: number; colwidth?: number[] | null };
+      return Array.from({ length: colspan ?? 1 }, (_, index) => (colwidth?.[index] ? String(Math.round(colwidth[index])) : "auto"));
+    });
+    if (widths.every((width) => width === "auto")) return markdown;
+    return markdown.replace(/^\n?/, (start) => `${start}<!-- table-widths: ${widths.join(" ")} -->\n`);
+  },
+  addProseMirrorPlugins() {
+    const { handleWidth, cellMinWidth, lastColumnResizable } = this.options;
+    // Tiptap adds resizing only to an editor that is editable when created; the plugin itself skips a read-only view.
+    const resizing = this.editor.isEditable
+      ? []
+      : [columnResizing({ handleWidth, cellMinWidth, defaultCellMinWidth: cellMinWidth, View: null, lastColumnResizable })];
+    return [...resizing, ...(this.parent?.() ?? []), endStaleColumnResize(cellMinWidth)];
+  },
+});
+
 /**
  * Every extension that shapes the task description schema. The editor and the
  * server share this list, and each node and mark in it round-trips through
@@ -96,8 +189,8 @@ export const TASK_DESCRIPTION_SCHEMA_EXTENSIONS = [
   TaskItem.configure({ nested: true }),
   Highlight,
   DestinationEscapedImage,
-  // Column widths have no Markdown form, so resizing would not round-trip.
-  TableKit.configure({ table: { resizable: false } }),
+  ColumnWidthTable.configure({ resizable: true, View: ColumnWidthTableView }),
+  TableKit.configure({ table: false }),
 ];
 
 /** Markdown artifacts' schema: the description list, until artifacts need a node of their own. */

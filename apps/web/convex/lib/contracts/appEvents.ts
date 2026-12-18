@@ -1,12 +1,24 @@
 import { v, type Infer } from "convex/values";
 import { attributionValidator } from "./attribution";
 import { statusValidator } from "./validators";
+import { automationRoundsValidator } from "./automations";
 
 const taskSubjectValidator = v.object({ kind: v.literal("task"), id: v.id("tasks") });
 const threadSubjectValidator = v.object({ kind: v.literal("thread"), id: v.id("cliThreads") });
+const pullRequestSubjectValidator = v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") });
+const issueSubjectValidator = v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") });
+const automationSubjectValidator = v.object({ kind: v.literal("automation"), id: v.id("automations") });
+const artifactSubjectValidator = v.object({ kind: v.literal("artifact"), id: v.id("artifacts") });
 
 /** Subject the event is about. One member per subject kind. */
-export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubjectValidator);
+export const eventSubjectValidator = v.union(
+  taskSubjectValidator,
+  threadSubjectValidator,
+  pullRequestSubjectValidator,
+  issueSubjectValidator,
+  automationSubjectValidator,
+  artifactSubjectValidator
+);
 
 const common = {
   // Optional so future system-originated events (automations, schedulers) fit.
@@ -14,11 +26,17 @@ const common = {
   // Set when the actor's agent did it (docs/specs/agent-attribution.md).
   attribution: v.optional(attributionValidator),
   projectId: v.optional(v.id("projects")),
+  // What must be handled once: ingest drops an event whose key a stored event holds (docs/specs/internal-event-bus.md#event-keys).
+  key: v.optional(v.string()),
 };
 // Per-kind bases so an impossible pairing (a thread event with a task
 // subject) is rejected at compile and validation time.
 const taskBase = { ...common, subject: taskSubjectValidator };
 const threadBase = { ...common, subject: threadSubjectValidator };
+const pullRequestBase = { ...common, subject: pullRequestSubjectValidator };
+const issueBase = { ...common, subject: issueSubjectValidator };
+const automationBase = { ...common, subject: automationSubjectValidator };
+const artifactBase = { ...common, subject: artifactSubjectValidator };
 
 // The run's assistant message: the fan-out reads its tail for the
 // notification's reply excerpt. Optional — some wind-down paths (browser
@@ -37,7 +55,8 @@ const threadLifecyclePayload = v.object({
  * Adding a type = one union member here + one emit call at the producer.
  */
 export const appEventValidator = v.union(
-  v.object({ ...taskBase, type: v.literal("task.created"), payload: v.object({}) }),
+  // A task Create a task made carries the run's rounds, since no thread made it (docs/specs/automations.md#the-round-limit).
+  v.object({ ...taskBase, type: v.literal("task.created"), payload: v.object({ automationRounds: v.optional(automationRoundsValidator) }) }),
   v.object({
     ...taskBase,
     type: v.literal("task.status_changed"),
@@ -67,7 +86,21 @@ export const appEventValidator = v.union(
   // ones (cancel, delete) set the actor so fan-out mutes them.
   v.object({ ...threadBase, type: v.literal("thread.completed"), payload: threadLifecyclePayload }),
   v.object({ ...threadBase, type: v.literal("thread.failed"), payload: threadLifecyclePayload }),
-  v.object({ ...threadBase, type: v.literal("thread.waiting_input"), payload: threadLifecyclePayload })
+  v.object({ ...threadBase, type: v.literal("thread.waiting_input"), payload: threadLifecyclePayload }),
+  // GitHub transitions the sync sees as it writes the stored row (docs/specs/automations.md#github-transitions).
+  v.object({ ...pullRequestBase, type: v.literal("pull_request.opened"), payload: v.object({}) }),
+  v.object({ ...pullRequestBase, type: v.literal("pull_request.merged"), payload: v.object({}) }),
+  // Closed without merging.
+  v.object({ ...pullRequestBase, type: v.literal("pull_request.closed"), payload: v.object({}) }),
+  v.object({ ...issueBase, type: v.literal("issue.opened"), payload: v.object({}) }),
+  // Completed or not planned.
+  v.object({ ...issueBase, type: v.literal("issue.closed"), payload: v.object({}) }),
+  // One event per label the stored row gained, by name.
+  v.object({ ...issueBase, type: v.literal("issue.labeled"), payload: v.object({ label: v.string() }) }),
+  // The run limit paused it after `runs` runs; the Acting user is who it ran as then (docs/specs/automations.md#the-run-limit).
+  v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) }),
+  // A comment or reply on a project artifact (docs/specs/notifications.md#artifact-comments).
+  v.object({ ...artifactBase, type: v.literal("artifact.commented"), payload: v.object({ commentId: v.id("artifactComments") }) })
 );
 
 export type AppEvent = Infer<typeof appEventValidator>;

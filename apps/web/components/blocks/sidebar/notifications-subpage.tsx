@@ -1,11 +1,14 @@
 "use client";
 
+import { NOTIFICATION_TYPES } from "@/convex/lib/contracts/notifications";
+import { FileText, Zap } from "lucide-react";
+import { notificationTarget } from "@/components/blocks/notifications/notification-target";
 import * as React from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { ArrowLeft, Bell, Check, CheckCheck, CircleDot, ListFilter } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
-import { AppLink, appRoute } from "@/lib/navigation";
+import { AppLink } from "@/lib/navigation";
 import { AuthorAvatar } from "@/components/blocks/attribution";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -36,6 +39,9 @@ import { cn } from "@/lib/utils";
 const PAGE_SIZE = 20;
 
 type NotificationFeedItem = FunctionReturnType<typeof api.notifications.core.list>["page"][number];
+
+/** Every type this build draws, so the server sends no row it cannot render. */
+const RENDERED_TYPES = [...NOTIFICATION_TYPES];
 
 /** An agent's stop arrives as `thread.failed` but is deliberate, not a crash (OS-2875). */
 function isRunFailure(item: NotificationFeedItem): boolean {
@@ -70,8 +76,56 @@ function notificationVerb(item: NotificationFeedItem): React.ReactNode {
       return item.snapshot.threadStoppedByAgent ? "was stopped by another agent" : "failed";
     case "thread.waiting_input":
       return "is waiting for your input";
+    case "automation.paused":
+      return `was paused after ${item.snapshot.automationRuns ?? "too many"} runs in an hour`;
+    case "artifact.commented":
+      return "commented on";
     default:
       return assertNever(item.type);
+  }
+}
+
+/** The row's third line: what the notification is about. */
+function notificationSubject(item: NotificationFeedItem): React.ReactNode {
+  switch (item.subject.kind) {
+    case "task":
+      return (
+        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm font-medium text-sidebar-foreground">
+          <TaskRefWithType
+            refId={item.snapshot.taskRef ?? ""}
+            taskType={resolveTaskTypeSummary(item.snapshot.taskTypeKey)}
+            typeVariant="icon"
+            className="shrink-0"
+            refClassName="text-xs text-muted-foreground"
+            refInteractive={false}
+          />
+          <span className="truncate">{item.snapshot.taskTitle}</span>
+        </div>
+      );
+    case "thread":
+      return (
+        <div className="mt-1 min-w-0 text-sm">
+          <div className="truncate font-medium text-sidebar-foreground">{item.snapshot.threadTitle}</div>
+          {item.snapshot.threadMessage !== undefined && (
+            <p className="mt-0.5 line-clamp-2 text-muted-foreground">{item.snapshot.threadMessage}</p>
+          )}
+        </div>
+      );
+    case "automation":
+      return <p className="mt-0.5 text-sm text-muted-foreground">Open it to resume.</p>;
+    case "artifact":
+      return (
+        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm font-medium text-sidebar-foreground">
+          <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">{item.snapshot.artifactName}</span>
+        </div>
+      );
+    // GitHub events never notify.
+    case "pull_request":
+    case "issue":
+      return null;
+    default:
+      return assertNever(item.subject);
   }
 }
 
@@ -100,7 +154,7 @@ export function NotificationsSubpage({
   const markAllAsRead = useMutation(api.notifications.core.markAllAsRead);
   const { results, status, loadMore } = usePaginatedQuery(
     api.notifications.core.list,
-    { organizationId, unreadOnly },
+    { organizationId, unreadOnly, renders: RENDERED_TYPES },
     { initialNumItems: PAGE_SIZE }
   );
   // One subscription for the whole list; rows receive it as a prop instead of
@@ -216,21 +270,17 @@ function NotificationRow({
   const actorName = item.snapshot.actorName;
   // Absent when the recipient lost access to the project: no link, and the
   // snapshot content is replaced by a "No access" placeholder.
-  const href =
-    item.orgSlug === undefined || item.projectAlias === undefined
-      ? null
-      : item.subject.kind === "thread"
-        ? appRoute.projectThreadDetail(item.orgSlug, item.projectAlias, item.subject.id)
-        : item.snapshot.taskRef !== undefined
-          ? appRoute.projectTaskPage(item.orgSlug, item.projectAlias, item.snapshot.taskRef)
-          : null;
+  const href = notificationTarget(item);
 
   // Thread rows show the CLI runtime icon as the avatar — that alone marks
   // the actor as an agent.
+  // An Automation's row shows the Automations icon, not a person's initial.
   const cliIcon =
-    item.subject.kind === "thread" && isCliType(item.snapshot.threadCliType)
-      ? renderCliIcon(item.snapshot.threadCliType, "size-4")
-      : null;
+    item.subject.kind === "thread" && isCliType(item.snapshot.threadCliType) ? (
+      renderCliIcon(item.snapshot.threadCliType, "size-4")
+    ) : item.subject.kind === "automation" ? (
+      <Zap className="size-4" aria-hidden="true" />
+    ) : null;
 
   const content = (
     <>
@@ -259,28 +309,7 @@ function NotificationRow({
         <div className={cn("mt-0.5 text-sm", isRunFailure(item) ? "text-destructive" : "text-muted-foreground")}>
           {notificationVerb(item)}
         </div>
-        {href === null ? (
-          <p className="mt-0.5 text-sm italic text-muted-foreground">No access</p>
-        ) : item.subject.kind === "thread" ? (
-          <div className="mt-1 min-w-0 text-sm">
-            <div className="truncate font-medium text-sidebar-foreground">{item.snapshot.threadTitle}</div>
-            {item.snapshot.threadMessage !== undefined && (
-              <p className="mt-0.5 line-clamp-2 text-muted-foreground">{item.snapshot.threadMessage}</p>
-            )}
-          </div>
-        ) : (
-          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm font-medium text-sidebar-foreground">
-            <TaskRefWithType
-              refId={item.snapshot.taskRef ?? ""}
-              taskType={resolveTaskTypeSummary(item.snapshot.taskTypeKey)}
-              typeVariant="icon"
-              className="shrink-0"
-              refClassName="text-xs text-muted-foreground"
-              refInteractive={false}
-            />
-            <span className="truncate">{item.snapshot.taskTitle}</span>
-          </div>
-        )}
+        {href === null ? <p className="mt-0.5 text-sm italic text-muted-foreground">No access</p> : notificationSubject(item)}
       </div>
     </>
   );

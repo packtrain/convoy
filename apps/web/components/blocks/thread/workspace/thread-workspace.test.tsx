@@ -141,6 +141,8 @@ let taskSummariesQueryResult: Array<Record<string, unknown>> | undefined;
  * group already warm — the window OS-907 is about.
  */
 let createdThreadEnvelopesResult: Array<Record<string, unknown>> | undefined;
+/** The created thread's stream metadata, which the hold also waits on (OS-2624). */
+let createdThreadStreamMetadataResult: Record<string, unknown> | null | undefined;
 let threadArtifactQueryResult: Record<string, unknown> | null | undefined;
 let threadArtifactOwningTaskResult: {
   task: Record<string, unknown> | null | undefined;
@@ -264,7 +266,7 @@ vi.mock("@/components/blocks/tasks/task-detail-sidebar", () => ({
   ),
 }));
 
-vi.mock("@/components/blocks/tasks/task-artifact-panel", () => ({
+vi.mock("@/components/blocks/artifacts/task-artifact-panel", () => ({
   TaskArtifactPanel: (props: Record<string, unknown>) => {
     taskArtifactPanelRenderMock(props);
     return (
@@ -275,7 +277,7 @@ vi.mock("@/components/blocks/tasks/task-artifact-panel", () => ({
   },
 }));
 
-vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
+vi.mock("@/lib/artifacts/hooks/use-task-artifacts", () => ({
   useTaskArtifact: (artifactId: string | null) =>
     artifactId ? threadArtifactQueryResult : undefined,
   useUpdateTaskArtifact: () => vi.fn(),
@@ -749,6 +751,7 @@ describe("ThreadWorkspace", () => {
     taskSummariesQueryResult = [];
     // Warm by default, so a send that isn't about the hold sails through it.
     createdThreadEnvelopesResult = [];
+    createdThreadStreamMetadataResult = {};
     threadArtifactQueryResult = {
       _id: "artifact_1",
       name: "Implementation Plan",
@@ -780,6 +783,9 @@ describe("ThreadWorkspace", () => {
         }
         if (functionName === "cli/messages:listEnvelopesByThread") {
           return createdThreadEnvelopesResult;
+        }
+        if (functionName === "cli/threads/core:getStreamMetadata") {
+          return createdThreadStreamMetadataResult;
         }
         if (functionName === "tasks/core:getSummariesByIds") {
           return taskSummariesQueryResult;
@@ -856,6 +862,8 @@ describe("ThreadWorkspace", () => {
       syncFileParts: syncFilePartsMock,
       prepareAttachmentsForSubmit: prepareAttachmentsForSubmitMock,
       clearAfterSubmit: clearAfterSubmitMock,
+      imageAnnotations: { pills: [], rendering: null, sendBlock: () => null },
+      restoreAnnotatedAttachments: (attachments: unknown[]) => attachments,
     });
     useThreadReadStateMock.mockReturnValue(undefined);
     useThreadWorkspaceTaskSidebarMock.mockReturnValue(
@@ -2289,7 +2297,18 @@ describe("ThreadWorkspace", () => {
     expect(assistantCliMessageRenderMock).toHaveBeenCalledTimes(2);
   });
 
-  test("thread message rows opt into layout containment", () => {
+  test("keeps contained message rows in the conversation before the pending question", () => {
+    const priorQueryImpl = useQueryMock.getMockImplementation()!;
+    useQueryMock.mockImplementation((query: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args !== "skip" && getFunctionName(query) === "cli/interactionRequests:listPendingByThread") {
+        return [{
+          requestId: "question-1",
+          kind: "question",
+          payloadJson: JSON.stringify({ questions: [{ question: "How should we proceed?" }] }),
+        }];
+      }
+      return priorQueryImpl(query, args);
+    });
     useCliMessagesMock.mockReturnValue(buildCliMessagesResult({
       messages: [
         {
@@ -2319,6 +2338,9 @@ describe("ThreadWorkspace", () => {
     expect(messageRow).not.toBeNull();
     expect(messageRow?.getAttribute("style")).toContain("content-visibility: auto");
     expect(messageRow?.getAttribute("style")).toContain("contain-intrinsic-size: 240px");
+    const question = screen.getByRole("region", { name: "Pending requests" });
+    expect(messageRow?.parentElement?.lastElementChild?.contains(question)).toBe(true);
+    expect(messageRow?.contains(question)).toBe(false);
   });
 
   test("restores the remembered thread detail sidebar width from local storage", () => {
@@ -4279,6 +4301,37 @@ describe("ThreadWorkspace", () => {
           expect.anything()
         );
         expect(document.querySelector('[data-slot="add-to-group-draft"]')).toBeNull();
+      });
+
+      test("waits for the new child's stream metadata too, then swaps (OS-2624)", async () => {
+        // `useCliThread` shows nothing until `getStreamMetadata` answers, so the
+        // hold must warm it, or the swap would land on a skeleton.
+        const source = useCliThreadMock();
+        useCliThreadMock.mockImplementation((id: string) =>
+          id === "thread_new" ? { isLoading: true, thread: null } : source
+        );
+        groupQueryResult = {
+          children: [
+            { _id: "thread_1", title: "Existing thread", lastActivityAt: 2 },
+            { _id: "thread_new", title: "New Group child", lastActivityAt: 3 },
+          ],
+          totalRowCount: 2,
+        };
+        createdThreadStreamMetadataResult = undefined;
+
+        const view = renderWorkspace();
+        fireEvent.click(screen.getByRole("button", { name: "New thread in group" }));
+        await submitAddToGroupDraftWithoutNavigating("container_1");
+        createdThreadEnvelopesResult = [];
+        view.rerender(workspaceElement());
+        await act(async () => {});
+        expect(routerPushMock).not.toHaveBeenCalled();
+
+        createdThreadStreamMetadataResult = {};
+        view.rerender(workspaceElement());
+        await vi.waitFor(() =>
+          expect(routerPushMock).toHaveBeenCalledWith(expect.stringContaining("/threads/thread_new"), expect.anything())
+        );
       });
 
       test("leaves the draft open and sendable when addThreadToGroup fails (OS-1665)", async () => {

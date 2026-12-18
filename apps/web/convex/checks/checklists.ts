@@ -54,7 +54,7 @@ const checkResultItemValidator = v.object({
   note: v.optional(v.string()),
   value: v.optional(v.string()),
   files: v.array(cliMessageAttachmentValidator),
-  artifactId: v.optional(v.id("taskArtifacts")),
+  artifactId: v.optional(v.id("artifacts")),
   artifactName: v.optional(v.string()),
   /** A PR's result: the head revision it was reported on. */
   headSha: v.optional(v.string()),

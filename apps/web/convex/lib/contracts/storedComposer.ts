@@ -4,7 +4,7 @@ import { projectAgentAutomationWorkspaceValidator } from "./projectAgentAutomati
 import { cliEffortValidator, cliModelValidator, cliTypeValidator } from "./validators";
 
 // A thread composer saved to start threads later, shared by Recurrences and Triggers
-// (docs/specs/recurring-tasks.md#thread, docs/specs/triggers.md#stored-composer).
+// (docs/specs/recurring-tasks.md#thread, docs/specs/automations.md#stored-composer).
 // The agent and the workflow stay with their owner. Runtime overrides apply to one thread.
 export const storedComposerValidator = v.object({
   // May be empty; slash command refs stay unexpanded until the thread starts.

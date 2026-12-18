@@ -1,0 +1,86 @@
+import chalk from "chalk";
+import { Command } from "commander";
+import { addGlobalOptions } from "../../cli.js";
+import { api } from "../../convex/_generated/api.js";
+import type { Id } from "../../convex/_generated/dataModel.js";
+import { runOneShotCommand } from "../../lib/one-shot-command.js";
+import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
+import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
+import { CLI_TYPES } from "../threads/parsers.js";
+import { printAutomation } from "./formatters.js";
+import { requireAutomation } from "./get.js";
+import {
+  ACTION_FLAGS,
+  TRIGGER_FLAGS,
+  buildActions,
+  parseActionKind,
+  parseTrigger,
+  parseWheres,
+  conditionNamesFor,
+  resolveProjectAgentId,
+  resolveTaskTargets,
+  mergeNames,
+  type AutomationFlags,
+} from "./parsers.js";
+
+/** The flags `create` and `update` share (docs/specs/automations.md#cli). */
+export function addAutomationOptions(command: Command): Command {
+  return command
+    .option("--name <name>", "The automation's name")
+    .option("--on <trigger>", `Trigger: ${Object.keys(TRIGGER_FLAGS).join(", ")}`)
+    .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}`)
+    .option(
+      "--where <condition>",
+      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Issue fields: repository, labels, author, title, description; issue-labeled takes added-label in place of labels and author. Task fields: list, task-type, task-label, new-status, old-status, title, description",
+      // After --no-where the value is false, and the list starts again.
+      (value: string, previous: string[] | false | undefined) => [...(Array.isArray(previous) ? previous : []), value]
+    )
+    .option("--outside-authors", "Issue triggers: also run for issues from people outside the repository")
+    .option("--list <list>", "--do task: the List for the new task, by ref or name")
+    .option("--task-type <type>", "--do task: the new task's type, e.g. bug")
+    .option("--label <label>", "--do task: the new task's label, by name")
+    .option("--start-thread", "--do task: start a thread on the new task, with the thread flags below")
+    .option("--profile-id <profileId>", "Your CLI profile to start threads on (see `profiles list`); makes you the member it runs as")
+    .option("--path-id <pathId>", "Working path on that profile")
+    .option("--cli-type <type>", `Runtime: ${CLI_TYPES.join(", ")}`)
+    .option("--cli-model <model>", "Model for the runtime")
+    .option("--cli-effort <effort>", "Reasoning effort")
+    .option("--cli-mode <mode>", "Mode, e.g. plan")
+    .option("--prompt <text>", "The thread's prompt; the event's details are added below it")
+    .option("--prompt-file <path>", "Read the prompt from a file")
+    .option("--workspace <workspace>", "worktree: a new worktree per run, from the pull request's branch when it opens, its target branch when it merges or closes, and the path's HEAD for a task; local: the path as is")
+    .option("--agent <agent>", "Project agent (ID or name) the thread runs as")
+    .option("--no-agent", "Run without a Project agent")
+    .option("--foreground", "Show the threads in the thread list, not only in Background threads")
+    .option("--no-foreground", "Keep the threads out of the thread list, the default");
+}
+
+type CreateOptions = AutomationFlags & OutputOptions & { org?: string };
+
+export const createAutomationCommand = addGlobalOptions(
+  addOutputOptions(
+    addAutomationOptions(new Command("create").description("Create an automation that runs as you").option("--org <org>", "Organization ID or slug (used with --project alias)"))
+  )
+).action(async (options: CreateOptions, cmd: Command) => {
+  await runOneShotCommand(cmd, async ({ client, config }) => {
+    if (!options.name) throw new Error("--name is required.");
+    if (!options.on) throw new Error("--on is required.");
+    if (!options.do) throw new Error("--do is required.");
+    parseActionKind(options.do);
+    parseTrigger(options.on, [], options.outsideAuthors);
+    const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
+    const parsed = await parseWheres(client, projectId, options.where || []);
+    const trigger = parseTrigger(options.on, parsed.conditions, options.outsideAuthors);
+    const agentId = typeof options.agent === "string" ? await resolveProjectAgentId(client, projectId, options.agent) : undefined;
+    const targets = await resolveTaskTargets(client, projectId, options);
+    // Without --prompt the server stores the Trigger's default prompt; without --workspace, a worktree per run.
+    const actions = buildActions(options, undefined, { agentId, ...targets }) ?? [];
+    const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, { projectId, name: options.name, trigger, actions });
+    const automation = await requireAutomation(client, automationId);
+    const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), mergeNames(parsed.names, targets.names));
+    printOutput(resolveOutputMode(options), automation, (value) => {
+      console.log(chalk.green("✓") + " Automation created");
+      printAutomation(value, names);
+    });
+  });
+});

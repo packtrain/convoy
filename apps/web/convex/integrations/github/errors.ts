@@ -46,6 +46,8 @@ export const errors = {
   ACCOUNT_ORGANIZATION_NOT_FOUND: "You are not a member of this organization",
   GITHUB_ACCOUNT_REQUIRED: "Connect GitHub first",
   GITHUB_RECONNECT_REQUIRED: "GitHub no longer accepts Convoy's access to your account. Reconnect GitHub and try again.",
+  AUTOMATION_ISSUE_UNREADABLE: "Convoy could not read the issue from GitHub",
+  AUTOMATION_TRACKED_TASK_TRASHED: "The task that tracks this issue is in the trash. Restore it, or unlink the issue from it",
   GITHUB_REFRESH_BUSY: "Convoy is renewing your GitHub access. Try again in a moment.",
   COMMENT_EMPTY: "Write a comment first",
   COMMENT_TOO_LONG: "A comment can be at most 65,536 characters",

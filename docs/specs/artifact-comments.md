@@ -33,8 +33,10 @@ anchoring decision and `CONTEXT.md` for vocabulary (**Artifact comment**,
 New Convex table `artifactComments` (`convex/schema.ts`), keyed to an Artifact,
 modeled on `taskComments` (`schema.ts:420`) but range-anchored and threaded.
 
-- `artifactId: Id<"taskArtifacts">`
-- `taskId: Id<"tasks">` — denormalized for project/permission resolution and indexing
+- `artifactId: Id<"artifacts">`
+- `projectId: Id<"projects">` — the permission anchor, copied from the artifact
+  (backfilled by `migrations:backfillArtifactCommentProjects`)
+- `taskId?: Id<"tasks">` — the artifact's task, absent on a project artifact
 - `parentId: Id<"artifactComments">` (optional) — absent = root; present = reply to a root
 - `authorId: Id<"users">`
 - `content: string`
@@ -55,8 +57,8 @@ Indexes:
 - `by_parent_and_createdAt` `[parentId, createdAt]` — replies
 - (offsets are not indexed; they are per-comment hints)
 
-Backend module `convex/tasks/artifactComments.ts` with its entity folder
-`convex/tasks/lib/artifactComments/` (`artifactCommentsRepo.ts`, `validators.ts`,
+Backend module `convex/artifacts/artifactComments.ts` with its entity folder
+`convex/artifacts/lib/artifactComments/` (`artifactCommentsRepo.ts`, `validators.ts`,
 `anchor.ts`), paralleling `convex/tasks/comments.ts` + `tasks/lib/comments/`.
 
 Functions (all with `returns` validators):
@@ -84,7 +86,7 @@ Client-side. Anchors live in **doc-text space**: the editor's text nodes joined
 with no block separators. That is also what the MDXEditor DOM's `textContent`
 gave, so comments made before OS-2894 place unchanged.
 
-Highlights (`components/blocks/tasks/artifact-comments/comment-decorations.ts`)
+Highlights (`components/blocks/artifacts/artifact-comments/comment-decorations.ts`)
 are ProseMirror inline decorations held by one plugin, one per anchored
 comment. The editor never stores them (ADR 0005), so snapshots and
 agent writes stay clean, and they render in a read-only editor too.
@@ -124,14 +126,19 @@ search can also re-attach a deleted snippet to another copy of it elsewhere.
 ## UI
 
 - **Panel**: a collapsible right rail docked to the right edge of the Artifact
-  panel (`components/blocks/tasks/task-artifact-panel.tsx`), between Artifact
+  panel (`components/blocks/artifacts/task-artifact-panel.tsx`), between Artifact
   content and the task-details column. Integrates with the existing resize system
   in `task-sidebar-overlay.tsx` (`ARTIFACT_RESIZE_BOUNDS`, `SidebarResizeHandle`).
   When collapsed the panel is **fully hidden** (no strip) — a comment icon with a
   count badge in the artifact panel header toggles it open. Mobile: the same
-  header toggle opens a full-width comments section stacked under the editor
-  inside the existing artifact bottom `Drawer` (no resize handle), and the
-  drawer ends above the floating mobile nav. Compact
+  header toggle opens the comments over the whole editor area, below the
+  artifact header, like the task details drawer (no resize handle). The
+  header stays visible, and its toggle closes them, as does a close (X)
+  button in the Comments header. Version history covers the editor the same
+  way, with its own close button, and picking a version closes it. On
+  phones the header's save-status slot takes no width until a save starts,
+  so the name gets the room. The artifact
+  drawer and the full page end above the floating mobile nav. Compact
   artifact panel (thread-workspace sidebar): the rail floats over the editor's
   right edge as an overlay (no resize handle, capped at 85% of the panel) —
   a docked column would squeeze the editor to nothing in a narrow sidebar.
@@ -271,7 +278,7 @@ resolve` (CLI). Each block leads with `# `-prefixed technical metadata and the
 ```
 # comment id: <id>          ← the id an agent needs to resolve the comment
 # lines: <start>-<end>      ← 1-based lines of the artifact `content` string
-                              (as returned by get_task_artifact / `convoy
+                              (as returned by get_artifact / `convoy
                               tasks artifacts get`); a single line renders as
                               just "<n>"; omitted when the snippet can't be
                               located in the source (locateAnchorLines)
@@ -280,15 +287,20 @@ resolve` (CLI). Each block leads with `# `-prefixed technical metadata and the
 Reply: <reply>              ← one line per reply, if any
 ```
 
+The composer shows the `> ` anchor lines as a quote block, like any quote it
+loads from text ([thread-selection-quote.md](thread-selection-quote.md#editing-a-message)).
+Once the user edits the message, it sends with a blank line on each side of
+that quote.
+
 Resolved comments are never included, regardless of the rail's filter state.
 The message is composed when a destination is picked. In the Tiptap editor,
 lines come from the live doc serialized as Markdown, which is what
-`get_task_artifact` returns; the read copy can lag it by a snapshot.
+`get_artifact` returns; the read copy can lag it by a snapshot.
 
-Frontend hook `lib/tasks/hooks/comments/use-artifact-comments.ts` paralleling
+Frontend hook `lib/artifacts/hooks/use-artifact-comments.ts` paralleling
 `use-task-comments.ts` (`usePaginatedQuery`, `PAGE_SIZE`, create/update/delete +
 `setStatus`). Components under
-`components/blocks/tasks/artifact-comments/` paralleling the existing
+`components/blocks/artifacts/artifact-comments/` paralleling the existing
 `components/blocks/tasks/comments/` set. Real-time via Convex live queries (no
 optimistic layer required for v1, matching task comments).
 
@@ -297,7 +309,7 @@ optimistic layer required for v1, matching task comments).
 Agents read, write, reply to, and resolve artifact comments through MCP tools
 (`list_artifact_comments`, `create_artifact_comment`,
 `reply_to_artifact_comment`, `set_artifact_comment_status`, and
-`get_task_artifact` with `includeComments`) — contracts in
+`get_artifact` with `includeComments`) — contracts in
 `docs/specs/mcp-server.md`. The `convoy` CLI mirrors them under
 `convoy tasks artifacts comments list|add|reply|resolve|unresolve` and
 `convoy tasks artifacts get --comments [--comments-status]`.
@@ -324,7 +336,9 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 - HTML Artifact comments.
 - Nested replies (replies-to-replies).
 - Comment-level (non-artifact) or cross-artifact comments.
-- Comment activity in task history / notifications (revisit after v1).
+- Comment activity in task history, and notifications for comments on task
+  artifacts (revisit after v1). Project artifact comments notify:
+  [notifications.md](notifications.md#artifact-comments).
 
 ## Manual Verification
 
@@ -347,7 +361,7 @@ mobile drawer and the full page. Also check:
 6. Resolve a comment → dimmed; toggle the filter → hidden; un-resolve → back.
 7. As a non-author member: can resolve/un-resolve; cannot edit; cannot delete
    others'. As admin: can delete others'.
-8. Trigger an agent `replace_in_task_artifact` that removes commented text,
+8. Trigger an agent `replace_in_artifact` that removes commented text,
    and one whose `oldString` is exactly the quoted text → the comment detaches
    without being lost.
 9. Click the "+" in the rail header → composer opens focused, no quoted

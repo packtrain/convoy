@@ -25,6 +25,7 @@ import { join } from "../lib/shared/join";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
 import { findOrCreateProfile, getActiveCliProfilesByIds, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
+import { forgetDefaultKeyUsageLimits } from "./lib/keyUsageLimits";
 import { replaceRuntimeCatalogs } from "./lib/cliRuntimeCatalogsRepo";
 import {
   getSessionById,
@@ -293,7 +294,12 @@ export const updateRuntimeLoginByKey = mutation({
     if (live.changed) await setSessionAvailableClis(ctx, session._id, live.clis);
     const profile = await getCliProfileById(ctx, session.profileId);
     const snapshot = profile?.lastKnownClis && applyRuntimeLogins(profile.lastKnownClis, args.signedOut);
-    if (profile && snapshot?.changed) await setProfileLastKnownClis(ctx, profile._id, snapshot.clis);
+    if (profile && snapshot?.changed) {
+      const loginOf = (cli: (typeof snapshot.clis)[number]) => ("login" in cli ? cli.login : undefined);
+      const before = new Map(profile.lastKnownClis?.map((cli) => [cli.type, loginOf(cli)]));
+      const relogged = new Set(snapshot.clis.filter((cli) => loginOf(cli) !== before.get(cli.type)).map((cli) => cli.type));
+      await setProfileLastKnownClis(ctx, profile._id, snapshot.clis, forgetDefaultKeyUsageLimits(profile.keyUsageLimits, relogged));
+    }
     return "ok";
   },
 });

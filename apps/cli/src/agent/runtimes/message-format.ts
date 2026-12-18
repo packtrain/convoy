@@ -29,6 +29,28 @@ function formatIssueLine(issue: RuntimeUserMessageInput["issue"]): string | null
   return `issue(github): ${owner}/${name}#${number} https://github.com/${owner}/${name}/issues/${number}`;
 }
 
+/** Where an annotated crop came from and its notes, for the agent (OS-2773). */
+export function formatAnnotationLines({ annotation }: RuntimeResolvedAttachment): string[] {
+  if (!annotation) {
+    return [];
+  }
+  const { original, crop, marks } = annotation;
+  const from = JSON.stringify(original.fileName);
+  const whole = crop.y0 <= 0 && crop.y1 >= original.height;
+  const notes = marks.filter((mark) => mark.kind === "note" && (mark.y ?? 0) >= crop.y0 && (mark.y ?? 0) <= crop.y1);
+  return [
+    whole ? `annotated copy of ${from}` : `crop of ${from}: y ${Math.round(crop.y0)}–${Math.round(crop.y1)} of ${Math.round(original.height)}px`,
+    ...(notes.length > 0
+      ? ["notes, numbered as on the image:", ...notes.map((note) => `${note.n}. ${note.comment?.trim() || "(no comment)"}`)]
+      : []),
+  ];
+}
+
+/** The text block before an inline image: its name and type, plus any annotation lines. */
+export function formatInlineImageLabel(attachment: RuntimeResolvedAttachment, prefix = ""): string {
+  return [`${prefix}attachment: ${JSON.stringify(attachment.fileName)} (${attachment.contentType})`, ...formatAnnotationLines(attachment)].join("\n");
+}
+
 function formatAttachmentLines(
   attachments: RuntimeResolvedAttachment[],
 ): string[] {
@@ -38,10 +60,10 @@ function formatAttachmentLines(
 
   return [
     "attachments:",
-    ...attachments.map(
-      (attachment) =>
-        `- ${attachment.fileName} (${attachment.contentType}): ${attachment.localPath}`,
-    ),
+    ...attachments.flatMap((attachment) => [
+      `- ${attachment.fileName} (${attachment.contentType}): ${attachment.localPath}`,
+      ...formatAnnotationLines(attachment).map((line) => `  ${line}`),
+    ]),
   ];
 }
 
@@ -62,6 +84,8 @@ export function formatUserMessageBlock(args: {
     formatTaskRefLine(message.taskRef),
     formatPullRequestLine(message.pullRequest),
     formatIssueLine(message.issue),
+    // A name is user text: folding line breaks keeps it from forging another header line.
+    ...(message.artifacts ?? []).map((artifact) => `artifact(convoy): ${artifact.artifactId} ${artifact.name.replace(/\s+/g, " ")}`),
     "content:",
     message.contentText || "(empty)",
     ...formatAttachmentLines(args.attachments ?? []),

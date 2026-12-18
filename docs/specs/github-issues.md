@@ -244,6 +244,10 @@ as PRs do:
   that aren't PRs.
 - The linked PRs are on the stored issue row
   ([Linked pull requests](#linked-pull-requests)), never read per issue.
+- Beside `labels`, which a label write in the reader updates at once, the row
+  keeps `syncedLabels`, the label names as the sync last read them, so
+  Automations see a label added in Convoy as added
+  ([Automations → GitHub transitions](automations.md#github-transitions)).
 
 What each row costs to read:
 
@@ -293,8 +297,9 @@ What each row costs to read:
 ## Tracked issues
 
 A Tracked issue is a stored link from an Issue to a Task. Only Import as
-task and Link existing task write it; nothing matches it from labels or
-titles.
+task, Link existing task, and an Automation's Create a task
+([Automations → Create a task](automations.md#create-a-task)) write it;
+nothing matches it from labels or titles.
 
 - An Issue has at most one Task in each project. A repository connected in
   two projects can have its Issue tracked once in each, because access is
@@ -384,12 +389,14 @@ link shows.
 
 ### Back-link on GitHub
 
-Import and Link existing task both mark the Issue on GitHub
+Import, Link existing task, and an Automation's Create a task all mark the
+Issue on GitHub
 ([ADR 0018](../adr/0018-issue-back-links-post-as-the-app.md)):
 
 - They add the shared `convoy` label, color `6e56cf`, creating it in the
   repository first with the description "Tracked in Convoy" when it is
-  missing. A deleted label is created again by the next back-link.
+  missing. A deleted label is created again by the next back-link. Adding it
+  sets off no "Label added to an issue" Automation.
 - They post one comment: "Tracked in Convoy as [OS-123](task URL)".
 
 Both are written with the project's installation token, so they show as
@@ -489,8 +496,9 @@ How it's built:
   `owner/name#number`. A fork copies the thread's and each message's Issue.
   Editing the last message keeps its Issue as a locked pill; unlike a PR, it
   can't be swapped or removed. The `issue(github):` line needs CLI 0.228.0:
-  an older CLI drops the field, so the composer disables Send and says to
-  update while the selected profile runs an older one. A message with an Issue
+  an older CLI drops the field, so the composer disables Send and shows a
+  warning icon whose popover says to update, while the selected profile runs
+  an older one. A message with an Issue
   is never sent as a native runtime command: a raw command skips the
   message envelope, so the agent would not see the `issue(github):` line.
 - The Runs popover's new thread opens `/threads?attachedIssue=owner/name%23412`. The

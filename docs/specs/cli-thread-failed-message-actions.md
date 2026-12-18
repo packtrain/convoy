@@ -58,6 +58,11 @@ instead of waiting for the reset. Nothing switches keys on its own (decided
   type icon and name, as in the picker's Key section, and its accessible name
   is the key's name. No other key, no button. Replaced one button per key on
   2026-12-10: the stack pushed the title aside on a narrow pane.
+- A key with a known usage limit for the failed run's model shows it as a
+  second line on its item, which also becomes the item's accessible
+  description
+  ([cli-provider-keys.md](cli-provider-keys.md#known-usage-limits-os-2974)).
+  The item stays enabled.
 - The menu opens on its label, **Failed on <name>** or
   **Failed on Default · <type>** (the Default row's type from the picker, e.g.
   `This machine's Codex sign-in`), naming the key the run failed on. The card
@@ -85,6 +90,28 @@ instead of waiting for the reset. Nothing switches keys on its own (decided
   Continue. Read-only viewers see none.
 - No CLI command or MCP tool: an agent picks the key with `--model` /
   `cliModel` on any message.
+
+## Diagnostics (OS-2840)
+
+The card's message is plain text. Troubleshooting detail is stored apart from
+it, so it stays available on service connections, which keep no worker stderr
+([cli-service.md](cli-service.md)).
+
+- `fail` takes an optional `diagnostics` string, which the message stores as
+  `errorDiagnostics`. The server caps it at 2,048 characters. The Claude Code
+  runner sends one field per line: `reason=`, then `detail=` and `errors=`
+  when present, then `stderr:` and up to the last three stderr lines, with the
+  run's key redacted. Other runtimes send none.
+- The card shows it under a collapsed **Diagnostics** disclosure in a
+  full-width row below the title and actions, in monospace on a neutral tool
+  surface, as **Permission details** does. Without diagnostics there is no
+  disclosure. Read-only viewers see it too, like the error text.
+- A fork copies it with the failure.
+- A CLI on an older backend resends `fail` without each field the server
+  rejects, so the run still fails: an unknown `diagnostics` or `failure`, or a
+  `failure` whose reason the server does not know (`apiError` before 0.216.0).
+- No CLI command or MCP tool reads it. Agents get the plain `errorMessage`,
+  and the raw stderr helps only a person debugging the machine.
 
 ## Retry Behavior
 

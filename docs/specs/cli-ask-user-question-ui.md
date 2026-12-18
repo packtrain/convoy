@@ -65,6 +65,13 @@ tool part (`message-parts/ask-user-question-part.tsx`).
   tab's `title` so a clipped label stays discoverable.
 - Each tab shows a checkmark that is dimmed until that question is answered.
   The card header shows an `N of M answered` count.
+- Interaction card only: hovering the card, or tabbing to the button,
+  replaces the header's `N of M answered` count with a `Copy` button. A
+  single-question card shows the button in the same spot. It copies every
+  question as Markdown: `## {header}` when the question has one, the question
+  text, then one `- **{label}**: {description}` bullet per option. Answers are
+  not included. There is no CLI command for this: it copies text the agent
+  already has.
 - The primary action is `Next` on every tab except the last, and
   `Send answers` on the last tab. `Send answers` stays disabled until **every**
   question has an answer, not just the visible one.
@@ -79,37 +86,14 @@ tool part (`message-parts/ask-user-question-part.tsx`).
   exist. This is required because the card also renders inside narrow mini
   previews, where it must shrink rather than widen its host (see
   `cli-thread-embeddable-view.md`).
-- Vertical overflow: the interaction card's **question body is height-capped and
-  scrolls internally**; the header, tab strip, and action row stay pinned
-  outside the scroller. The card sits in an auto-height row *outside* the
-  scrolling conversation, so nothing upstream bounds it — unbounded, a long
-  option set grew the mini preview's fixed-height column past the viewport and
-  clamped the composer (OS-1602). The cap mixes a `vh` and a `rem` term so it
-  stays honest on short viewports. `Send answers` must never live inside the
-  scroller: pushed offscreen, the question becomes unanswerable.
-  The append-only tool part needs no such cap — it renders *inside* the
-  conversation scroller.
-- A capped body must signal that it scrolls, with **both** affordances:
-  - **Peek.** The `rem` cap is a half-multiple of the option row pitch
-    (3.75rem: a described row plus the list gap), so the cut always lands
-    mid-row. A whole-number cap lands cleanly between rows and the list reads
-    as finished — the failure mode users actually reported.
-  - **Fade.** The edge fades via `mask-image`, the same language the tab strip
-    uses on its trailing edge, rotated. In a narrow mini preview the peek alone
-    is too weak: a cut row can pass for a cramped row.
-  - The fade **follows scroll position**, fading only edges that still have
-    content past them: bottom at the top of the list, both mid-scroll, top at
-    the end, and **none when the content fits**. Every state is load-bearing —
-    a fade left on at the end dims the final option for no reason and reads as
-    a disabled row, and a fade on a short list advertises options that do not
-    exist. Measured from `scrollTop`/`scrollHeight`/`clientHeight` with a 1px
-    tolerance for sub-pixel rounding, remeasured by `ResizeObserver` for content
-    changes (tab switch, `Other…` reveal, host resize). The scroll listener is
-    passive and commits to state only when an edge flips, so scrolling does not
-    rerender the card per frame — it already rerenders throughout a run.
-  - Each fade variant must be a complete literal class. Tailwind only compiles
-    arbitrary values present in the source, so a mask assembled by string
-    interpolation silently produces no style.
+- Vertical overflow (OS-3071): put the active question after the last transcript
+  item, like an end-of-run changeset, in both the workspace and mini preview.
+  The card keeps its border, has no shadow and grows to fit its contents.
+  The thread scrolls through earlier messages, the options and the actions
+  together. The queue and composer stay outside the scroller. Switching to an
+  approval or MCP form moves the deck back above the composer without losing
+  drafts. Pending forms stay out of the printed transcript. This placement
+  change adds no CLI action.
 - Answer state is keyed by question **index**, not question text. One request
   may contain two questions with identical text, and text keys would make them
   share a single answer slot.

@@ -33,6 +33,7 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | T, then T/B/F/E/I/C/D     | Row selected / Row focused                                        | Set task type                                                     |
 | P / A / L / D / M         | Row selected / Row focused / Board card focused                   | Open the priority, assignee, label, due date or move-to-list picker |
 | I                         | Row selected / Row focused / Board card focused                   | Assign to me                                                      |
+| Escape                    | Artifact showing an older version (no menu open)                  | Back to the current version; takes precedence over closing the panel or drawer |
 | Escape                    | Task panel open (not while typing, no menu or dialog open)        | Close the task panel                                              |
 | J / K                     | Task panel open (not while typing, table does not own the key)    | Open the next / previous task in view order                       |
 | ?                         | Global (no editable field, dialog or menu focused)                | Open the keyboard shortcuts sheet                                 |
@@ -57,11 +58,15 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | Enter / Space             | Collapsed workflow rail button focused                           | Expand and pin the run rail, focus its Pin/Unpin toggle             |
 | Escape                    | Workflow run rail focused                                        | Close the rail and restore focus to its collapsed button           |
 | Shift + K / Shift + J     | Pull request reader on a stack Layer (no editable field focused)  | Open the Layer above / below                                      |
+| V / N / A / D             | Image annotator (no comment box focused)                          | Select, Note, Arrow or Draw tool ([spec](cli-thread-image-annotations.md#keyboard)) |
+| Cmd/Ctrl + Z / Backspace  | Image annotator (no comment box focused)                          | Undo / delete the selected mark                                   |
+| Left / Right              | Image annotator (no unsaved marks, no comment box focused)        | Previous / next image in the message                              |
+| Escape                    | Image annotator                                                   | Close the comment box, then close                                 |
 | Cmd/Ctrl + U              | Thread composer                                                   | Attach files or photos                                            |
 | Cmd/Ctrl + Shift + , / .  | Thread composer                                                   | Lower / raise reasoning effort one level ([spec](cli-thread-effort-selection.md#ui)) |
 | Cmd/Ctrl + L              | Text selected in a thread transcript, or diff lines selected in the thread sidebar | Quote it into the composer ([spec](thread-selection-quote.md), [code lines](thread-selection-quote.md#code-lines)) |
 | Cmd/Ctrl + Alt + M        | Text selected in a Markdown artifact's rich-text editor (can edit) | Comment on it; an open draft keeps its quote and takes focus ([spec](artifact-comments.md#ui)) |
-| Shift + F10               | Caret in a table cell of a description or artifact editor (can edit) | Open the table menu ([spec](task-description-editor.md#tables)) |
+| Shift + F10               | Caret in a table cell of a description or artifact editor (can edit) | Open the row menu; again in a menu, switch row ↔ column ([spec](task-description-editor.md#tables)) |
 | Backspace                 | Input (empty draft)                                               | Cancel draft, focus previous                                      |
 | Backspace                 | Input (at start)                                                  | Focus previous task                                               |
 | Cmd/Ctrl + Click          | Task ref badge                                                    | Copy full task link to clipboard                                  |

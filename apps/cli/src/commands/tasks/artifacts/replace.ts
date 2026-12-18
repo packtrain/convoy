@@ -41,7 +41,7 @@ export const replaceTaskArtifactCommand = addGlobalOptions(
 
     const parsedArtifactId = parseId(artifactId, "artifactId");
     const mutationArgs: Omit<
-      FunctionArgs<typeof api.tasks.artifacts.replaceInTaskArtifact>,
+      FunctionArgs<typeof api.artifacts.artifacts.replaceInTaskArtifact>,
       "apiKey"
     > = {
       artifactId: parsedArtifactId,
@@ -51,12 +51,12 @@ export const replaceTaskArtifactCommand = addGlobalOptions(
       ...threadAttributionArgs(),
     };
 
-    const result = await retryOnWriteConflict(() => http.mutation(api.tasks.artifacts.replaceInTaskArtifact, mutationArgs));
+    const result = await retryOnWriteConflict(() => http.mutation(api.artifacts.artifacts.replaceInTaskArtifact, mutationArgs));
     if (!result.ok) {
       throw new Error(result.message);
     }
 
-    const artifact = await client.query(api.tasks.artifacts.getTaskArtifact, {
+    const artifact = await client.query(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: parsedArtifactId,
     });
 

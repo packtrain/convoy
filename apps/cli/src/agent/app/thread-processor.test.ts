@@ -10,6 +10,7 @@ import {
   createMessageHandler,
   sliceRunMessagesAtSoloRunBoundary,
   type PendingChat,
+  type ThreadResumeHandle,
   type SteerRequestedUserMessage,
   type UnprocessedUserMessage,
 } from "./thread-processor.js";
@@ -140,7 +141,7 @@ describe("message-handler", () => {
 
   function setQueryResponses(params: {
     pendingRuns?: UnprocessedUserMessage[][];
-    continuationIds?: Array<string | null | { continuationId: string; forkTurnId?: string }>;
+    continuationIds?: Array<string | ThreadResumeHandle>;
   }): void {
     const sequence: Array<{ kind: "pending" | "continuation"; value: unknown }> = [];
     const pendingRuns = [...(params.pendingRuns ?? [])];
@@ -487,12 +488,14 @@ describe("message-handler", () => {
       runtimeCommand: true, content: [{ type: "text", data: "/old-command", timestamp: 1000 }] });
     const command = makeUserMessage({ runtimeCommand: true, content: [{ type: "text", data: "/compact", timestamp: 2000 }] });
     const next = makeUserMessage({ content: [{ type: "text", data: "Continue the conversation", timestamp: 3000 }] });
-    setQueryResponses({ pendingRuns: [[history, command, next], [history, next], []], continuationIds: ["previous", "after-command"] });
+    const previous = cliType === "claude-code" ? { continuationId: "stopped", claudeResumeFallbacks: ["previous"] } : "previous";
+    setQueryResponses({ pendingRuns: [[history, command, next], [history, next], []], continuationIds: [previous, "after-command"] });
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat({ cliType }));
     await waitFor(() => expect(handler.isProcessing()).toBe(false));
     const calls = vi.mocked(mockRunner.execute).mock.calls;
     expect(calls[0][1]).toBe("/compact");
+    expect(calls[0][2].claudeResumeFallbacks).toEqual(cliType === "claude-code" ? ["previous"] : undefined);
     expect(calls[1][1]).toContain("Interrupted conversation history");
     expect(calls[1][1]).toContain("/old-command");
     expect(calls[1][2].runtimeCommand).toBeUndefined();
@@ -1208,6 +1211,7 @@ describe("message-handler", () => {
           continuationId: "session-failed",
           turnId: "turn-9",
           failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000 },
+          diagnostics: "reason=sdk_error stderrTail=boom",
         });
       }
     );
@@ -1223,24 +1227,37 @@ describe("message-handler", () => {
           errorMessage: "runner boom",
           cliContext: { continuationId: "session-failed", turnId: "turn-9" },
           failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000 },
+          diagnostics: "reason=sdk_error stderrTail=boom",
         })
       );
     });
   });
 
   // Closest is the multi-repo `complete` fallback below; this is the same guard on `fail` (OS-2662).
-  it("fails without the usage-limit reason when an older backend rejects it", async () => {
+  const EXTRA_FIELD = (field: string) => `[CONVEX M(cli/messages:fail)] Server Error\nArgumentValidationError: Object contains extra field \`${field}\` that is not in the validator.`;
+  // A pre-0.193.0 server names one extra field per rejection; a pre-0.216.0 one knows `failure` but only `usageLimit`.
+  const PRE_FAILURE = (args: Record<string, unknown>) => (["diagnostics", "failure"] as const).find((field) => args[field]);
+  const USAGE_LIMIT_ONLY = (args: Record<string, unknown>) => args.diagnostics ? "diagnostics"
+    : (args.failure as { reason?: string } | undefined)?.reason === "apiError" ? "reason" : undefined;
+  it.each([
+    ["a pre-failure server, usage limit with diagnostics", PRE_FAILURE, { reason: "usageLimit" as const }, "reason=result_success", 3],
+    ["a usage-limit-only server, API error with diagnostics", USAGE_LIMIT_ONLY, { reason: "apiError" as const }, "reason=result_success", 3],
+    // Codex sends no diagnostics.
+    ["a usage-limit-only server, API error alone", USAGE_LIMIT_ONLY, { reason: "apiError" as const }, undefined, 2],
+  ])("still fails the run on %s, dropping only what the server rejects", async (_case, rejects, failure, diagnostics, attempts) => {
     setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
     (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
       // eslint-disable-next-line no-constant-condition
       if (false) yield { type: "assistant", data: "unreachable" };
-      throw new RunnerExecutionError("limit", { failure: { reason: "usageLimit" } });
+      throw new RunnerExecutionError("limit", { failure, diagnostics });
     });
     const fallback = mockMutation.getMockImplementation() as (fn: unknown, args: unknown) => Promise<unknown>;
     mockMutation.mockImplementation(async (fn, args) => {
-      if (getFunctionName(fn) === "cli/messages:fail" && args.failure) {
-        throw new Error("[CONVEX M(cli/messages:fail)] Server Error\nArgumentValidationError: Object contains extra field `failure` that is not in the validator.");
+      const rejected = getFunctionName(fn) === "cli/messages:fail" ? rejects(args) : undefined;
+      if (rejected === "reason") {
+        throw new Error("[CONVEX M(cli/messages:fail)] Server Error\nArgumentValidationError: Value does not match validator.\nPath: .failure.reason\nValue: \"apiError\"");
       }
+      if (rejected) throw new Error(EXTRA_FIELD(rejected));
       return fallback(fn, args);
     });
 
@@ -1250,13 +1267,40 @@ describe("message-handler", () => {
 
     const fails = () => mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:fail");
     try {
-      await waitFor(() => expect(fails()).toHaveLength(2));
-      expect(fails()[1][1]).toMatchObject({ errorMessage: "limit" });
-      expect(fails()[1][1].failure).toBeUndefined();
+      await waitFor(() => expect(fails()).toHaveLength(attempts));
+      // A diagnostics rejection keeps the failure for a server that knows it.
+      if (diagnostics) expect(fails()[1][1]).toMatchObject({ failure, diagnostics: undefined });
+      expect(fails().at(-1)![1]).toMatchObject({ errorMessage: "limit", failure: undefined, diagnostics: undefined });
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("can't schedule a continuation"));
     } finally {
       warn.mockRestore();
     }
+  });
+
+  // Not in the table above: a pre-0.238.0 server keeps the failure, so nothing warns.
+  it("resends a usage limit without `scope` and `limitResetsAt` to a server that rejects them, keeping the continuation (OS-2974)", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+      // eslint-disable-next-line no-constant-condition
+      if (false) yield { type: "assistant", data: "unreachable" };
+      throw new RunnerExecutionError("limit", { failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000, limitResetsAt: 1_700_000_000_000, scope: "account" } });
+    });
+    const fallback = mockMutation.getMockImplementation() as (fn: unknown, args: unknown) => Promise<unknown>;
+    mockMutation.mockImplementation(async (fn, args) => {
+      const failure = (args as { failure?: { scope?: string; limitResetsAt?: number } }).failure;
+      // The server names the first field it rejects; both are dropped together.
+      if (getFunctionName(fn) === "cli/messages:fail" && (failure?.scope || failure?.limitResetsAt)) throw new Error(`${EXTRA_FIELD("limitResetsAt")}\nPath: .failure`);
+      return fallback(fn, args);
+    });
+
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+
+    const fails = () => mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:fail");
+    await vi.waitFor(() => expect(fails()).toHaveLength(2));
+    expect(fails()[1][1]).toMatchObject({ failure: { reason: "usageLimit", resetsAt: 1_800_000_000_000 } });
+    expect((fails()[1][1] as { failure: object }).failure).not.toHaveProperty("scope");
+    expect((fails()[1][1] as { failure: object }).failure).not.toHaveProperty("limitResetsAt");
   });
 
   it("reports each repo's branch and PR in a multi-repo folder (OS-2523)", async () => {

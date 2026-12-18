@@ -1,0 +1,33 @@
+import { MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./lib/constants";
+
+/** User-facing errors of the automations domain (docs/specs/automations.md). Tests assert on these strings. */
+export const errors = {
+  AUTOMATION_NOT_FOUND: "Automation not found",
+  AUTOMATION_NAME_REQUIRED: "Automation name cannot be empty",
+  AUTOMATION_ACTIONS: "An automation has one action, or Create a task followed by Start a thread",
+  AUTOMATION_LIST_NOT_FOUND: "Pick one of the project's Lists for the new task",
+  AUTOMATION_LABEL_NOT_FOUND: "Pick one of the project's labels for the new task",
+  AUTOMATION_OUTSIDE_AUTHORS_UNSUPPORTED: "Outside authors apply to issue triggers only",
+  AUTOMATION_CONDITION_REPEATED: "Each field takes one condition",
+  AUTOMATION_TOO_LARGE: "This automation is too large to save. Shorten its prompt or its conditions",
+  RUNS_PER_HOUR_INVALID: "Runs per hour must be a whole number from 1 to 10,000",
+  AUTOMATION_NOT_MANAGER: "Only the member it runs as, or a project admin, can change this automation",
+  AUTOMATION_PROFILE_NOT_OWNED: "Pick your own CLI profile in this project",
+  AUTOMATION_PATH_NOT_FOUND: "That working path is not on the CLI profile",
+  AUTOMATION_WORKTREE_PATH: "A new worktree needs a repository path",
+  AUTOMATION_AGENT_NOT_FOUND: "Project agent not found",
+  AUTOMATION_PROMPT_REQUIRED: "Write a prompt for the thread",
+  automationPromptTooLong: (max: number) => `The prompt must be at most ${max.toLocaleString("en-US")} characters`,
+  automationNameTooLong: (max: number) => `Automation name must be at most ${max} characters`,
+  automationLimitReached: (max: number) => `A project can have up to ${max} automations`,
+  automationConditionUnknown: (field: string, trigger: string) => `${trigger} has no condition "${field}"`,
+  automationConditionOperator: (label: string, operator: string) => `${label} does not take "${operator}"`,
+  automationTaskTypeUnknown: (key: string) => `There is no task type "${key}"`,
+  automationConditionValueUnknown: (label: string, value: string) => `${label} has no value "${value}"`,
+  automationConditionValues: (label: string, text: boolean) =>
+    text
+      ? `${label} needs one text of at most ${MAX_CONDITION_VALUE_LENGTH} characters`
+      : `${label} needs 1 to ${MAX_CONDITION_VALUES} values of at most ${MAX_CONDITION_VALUE_LENGTH} characters each`,
+  /** The fit rule's refusal names both halves. */
+  automationActionDoesNotFit: (action: string, needs: string, trigger: string) => `${action} needs ${needs}, and ${trigger} has none`,
+} as const;

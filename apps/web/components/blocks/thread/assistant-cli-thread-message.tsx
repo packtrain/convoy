@@ -1,5 +1,6 @@
 "use client";
 
+import type { SteeredUserMessage } from "@/components/blocks/thread/message-parts/steered-message-part";
 import { CODEX_AGENT_GROUP_KEY } from "@/lib/cli-stream-ui/types";
 import { memo, useMemo, useState } from "react";
 import { useQuery } from "convex/react";
@@ -86,10 +87,8 @@ export interface AssistantCliMessageProps {
   onPlanDecision?: (decision: PlanDecision) => Promise<void> | void;
   showPlanDecisions?: boolean;
   pendingProposedPlan?: PlanDecision["proposedPlan"];
-  /** Resolves a user message's attachments (steered-message inline bubbles). */
-  getUserMessageAttachments?: (
-    messageId: string
-  ) => ThreadMessageAttachment[] | undefined;
+  /** Resolves a steered user message's attachments and artifacts (inline bubbles). */
+  getSteeredUserMessage?: (messageId: string) => SteeredUserMessage | undefined;
   /** The thread's project, for PR chip hover cards in steered bubbles. */
   projectId?: Id<"projects">;
   /** Opens an artifact in the host's sidebar (OS-1569). */
@@ -201,7 +200,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   onPlanDecision,
   showPlanDecisions = false,
   pendingProposedPlan,
-  getUserMessageAttachments,
+  getSteeredUserMessage,
   projectId,
   onOpenArtifact,
   onOpenTaskRef,
@@ -301,7 +300,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
       onPlanDecision,
       showPlanDecisions,
       pendingProposedPlan,
-      getUserMessageAttachments,
+      getSteeredUserMessage,
       projectId,
       onOpenArtifact,
       onOpenTaskRef,
@@ -316,7 +315,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
       onPlanDecision,
       showPlanDecisions,
       pendingProposedPlan,
-      getUserMessageAttachments,
+      getSteeredUserMessage,
       projectId,
       onOpenArtifact,
       onOpenTaskRef,

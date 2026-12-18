@@ -101,9 +101,9 @@ This document defines how CLI-specific behavior is organized in `apps/web` so pr
   `turn/plan/updated`) normalize into the provider-agnostic `plan-progress`
   (snapshot) and `plan-step-update` (patch) events inside each runtime folder,
   built through `runtimes/shared/planProgress.ts`. Neither renders inline: the
-  chunk-insert path folds them into `cliThreads.metadata.plan`, which the
+  chunk-insert path folds them into `cliThreadStreamMetadata.plan`, which the
   composer steps pill reads. Thread-level state derived from the chunk stream
-  belongs in `metadata` rather than being recomputed from loaded chunks, which
+  belongs on that row rather than being recomputed from loaded chunks, which
   pagination makes unreliable. See `docs/specs/cli-thread-plan-progress.md`.
 - Partial-streaming `stream_event` chunks normalize inside the Claude runtime
   folder into the provider-agnostic `text-delta` / `reasoning-delta` event

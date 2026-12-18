@@ -1948,13 +1948,14 @@ describe("handleMcpRequest get_tasks", () => {
         return mockResult;
       }
 
-      if (queryName === "tasks/artifacts:listTaskArtifactsByTask") {
+      if (queryName === "artifacts/artifacts:listTaskArtifactsByTask") {
         return [
           {
             _id: "artifact_1",
             taskId: "task_1",
             name: "Plan",
             fileName: "plan.md",
+            contentType: "markdown",
             source: "user",
             createdAt: 100,
             updatedAt: 100,
@@ -2144,7 +2145,7 @@ describe("handleMcpRequest get_tasks", () => {
         };
       }
 
-      if (queryName === "tasks/artifacts:listTaskArtifactsByTask") {
+      if (queryName === "artifacts/artifacts:listTaskArtifactsByTask") {
         return [];
       }
 
@@ -2422,6 +2423,7 @@ describe("handleMcpRequest get_task", () => {
           taskId: "task_1",
           name: "Plan",
           fileName: "plan.md",
+          contentType: "markdown",
           source: "agent",
           createdAt: 100,
           updatedAt: 120,
@@ -4145,14 +4147,10 @@ describe("handleMcpRequest URL-based default projectId", () => {
 
     expect(response?.error).toBeUndefined();
     expect(runQuery).not.toHaveBeenCalled();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toParent, {
-      id: "task_123",
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_123"],
       parentId: "task_parent_456",
       apiKey: "sk_user_test",
-    });
-    expect(parseToolContentJson(response)).toEqual({
-      taskId: "task_123",
-      parentId: "task_parent_456",
     });
   });
 
@@ -4165,10 +4163,6 @@ describe("handleMcpRequest URL-based default projectId", () => {
             ref: "OS-667",
             task: { _id: "task_123", refId: "OS-667" },
           },
-        ],
-      })
-      .mockResolvedValueOnce({
-        results: [
           {
             ref: "OS-100",
             task: { _id: "task_parent_456", refId: "OS-100" },
@@ -4197,18 +4191,14 @@ describe("handleMcpRequest URL-based default projectId", () => {
     );
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenNthCalledWith(1, api.tasks.core.getByRefs, {
-      refs: ["OS-667"],
+    expect(runQuery).toHaveBeenCalledTimes(1);
+    expect(runQuery).toHaveBeenCalledWith(api.tasks.core.getByRefs, {
+      refs: ["OS-667", "OS-100"],
       projectId: "url_project_456",
       apiKey: "sk_user_test",
     });
-    expect(runQuery).toHaveBeenNthCalledWith(2, api.tasks.core.getByRefs, {
-      refs: ["OS-100"],
-      projectId: "url_project_456",
-      apiKey: "sk_user_test",
-    });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toParent, {
-      id: "task_123",
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_123"],
       parentId: "task_parent_456",
       apiKey: "sk_user_test",
     });
@@ -4251,15 +4241,85 @@ describe("handleMcpRequest URL-based default projectId", () => {
       projectId: "project_123",
       apiKey: "sk_user_test",
     });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toParent, {
-      id: "task_123",
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_123"],
       parentId: null,
       apiKey: "sk_user_test",
     });
-    expect(parseToolContentJson(response)).toEqual({
-      taskId: "task_123",
-      parentId: null,
+  });
+
+  test("move_task places several tasks after an anchor and returns the mutation result", async () => {
+    const runMutation = vi.fn().mockResolvedValue({ taskIds: ["task_1", "task_2"], parentId: "task_parent" });
+    const ctx = { runQuery: vi.fn(), runMutation } as unknown as ActionCtx;
+
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 35.1,
+      method: "tools/call",
+      params: {
+        name: "move_task",
+        arguments: { taskIds: ["task_1", "task_2"], afterTaskId: "task_anchor" },
+      },
     });
+
+    expect(response?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_1", "task_2"],
+      afterTaskId: "task_anchor",
+      apiKey: "sk_user_test",
+    });
+    expect(parseToolContentJson(response)).toEqual({ taskIds: ["task_1", "task_2"], parentId: "task_parent" });
+  });
+
+  test("move_task batches ref lookups in chunks of 25 and keeps the order", async () => {
+    const runQuery = vi.fn().mockImplementation(async (_query, args: { refs: string[] }) => ({
+      results: args.refs.map((ref) => ({ ref, task: { _id: `task_${ref}`, refId: ref } })),
+    }));
+    const runMutation = vi.fn().mockResolvedValue({ taskIds: [], parentId: null });
+    const ctx = { runQuery, runMutation } as unknown as ActionCtx;
+    const refs = Array.from({ length: 25 }, (_, index) => `OS-${25 - index}`);
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      {
+        jsonrpc: "2.0",
+        id: 35.15,
+        method: "tools/call",
+        params: { name: "move_task", arguments: { taskIds: refs, beforeTaskId: "OS-99" } },
+      },
+      `${BASE_URL}?project=url_project_456`
+    );
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery.mock.calls.map(([, args]) => args.refs)).toEqual([refs, ["OS-99"]]);
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: refs.map((ref) => `task_${ref}`),
+      beforeTaskId: "task_OS-99",
+      apiKey: "sk_user_test",
+    });
+  });
+
+  test("move_task passes afterTaskId null through as first, and rejects taskId with taskIds", async () => {
+    const runMutation = vi.fn().mockResolvedValue({ taskIds: ["task_1"], parentId: null });
+    const ctx = { runQuery: vi.fn(), runMutation } as unknown as ActionCtx;
+    const call = (args: Record<string, unknown>) =>
+      handleMcpRequest(ctx, "sk_user_test", {
+        jsonrpc: "2.0",
+        id: 35.2,
+        method: "tools/call",
+        params: { name: "move_task", arguments: args },
+      });
+
+    expect((await call({ taskId: "task_1", afterTaskId: null }))?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, {
+      taskIds: ["task_1"],
+      afterTaskId: null,
+      apiKey: "sk_user_test",
+    });
+
+    const both = await call({ taskId: "task_1", taskIds: ["task_2"], parentId: null });
+    expect(JSON.stringify(both)).toContain("exactly one of taskId or taskIds");
   });
 
   test("move_tasks_to_list resolves task refs and passes List identifiers", async () => {
@@ -4764,7 +4824,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenCalledWith(api.tasks.artifacts.listTaskArtifactsByTask, {
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId: "task_123",
       apiKey: "sk_user_test",
     });
@@ -4800,10 +4860,79 @@ describe("handleMcpRequest artifact tools", () => {
     );
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenNthCalledWith(2, api.tasks.artifacts.listTaskArtifactsByTask, {
+    expect(runQuery).toHaveBeenNthCalledWith(2, api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId: "task_123",
       apiKey: "sk_user_test",
     });
+  });
+
+  test("list_task_artifacts without taskId lists the project's artifacts, first page only", async () => {
+    const runQuery = vi.fn().mockResolvedValue({ page: [{ _id: "artifact_1", preview: "Steps" }], isDone: true, continueCursor: "" });
+    const ctx = { runQuery, runMutation: vi.fn() } as unknown as ActionCtx;
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      { jsonrpc: "2.0", id: 20.7, method: "tools/call", params: { name: "list_task_artifacts", arguments: {} } },
+      `${BASE_URL}?project=url_project_456`
+    );
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifacts.listProjectArtifacts, {
+      projectId: "url_project_456",
+      paginationOpts: { numItems: 100, cursor: null },
+      apiKey: "sk_user_test",
+    });
+    expect(JSON.parse((response?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "artifact_1", preview: "Steps" }]);
+  });
+
+  test("create_task_artifact with project: true or a visibility creates a project artifact; with neither the backend picks the target", async () => {
+    const runMutation = vi.fn().mockResolvedValue("artifact_new");
+    const ctx = { runQuery: vi.fn(), runMutation } as unknown as ActionCtx;
+    const call = (args: Record<string, unknown>) =>
+      handleMcpRequest(
+        ctx,
+        "sk_user_test",
+        { jsonrpc: "2.0", id: 22.7, method: "tools/call", params: { name: "create_task_artifact", arguments: { name: "Report", ...args } } },
+        `${BASE_URL}?project=url_project_456`
+      );
+
+    const response = await call({ project: true, contentType: "html", content: "<p>Hi</p>", preview: "Weekly numbers" });
+    expect(response?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
+      projectId: "url_project_456",
+      name: "Report",
+      preview: "Weekly numbers",
+      content: "<p>Hi</p>",
+      contentType: "html",
+      apiKey: "sk_user_test",
+    });
+
+    // A visibility implies project; neither target leaves the agent default to the backend.
+    runMutation.mockClear();
+    await call({ visibility: "private" });
+    await call({});
+    expect(runMutation.mock.calls.map(([, args]) => args)).toEqual([
+      { projectId: "url_project_456", visibility: "private", name: "Report", apiKey: "sk_user_test" },
+      { name: "Report", apiKey: "sk_user_test" },
+    ]);
+
+    // With a task, visibility passes through for the backend to judge.
+    runMutation.mockClear();
+    await call({ visibility: "team", taskId: "task_1" });
+    expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ taskId: "task_1", visibility: "team" });
+
+    // A projectId alone names a project without picking a target, so the default can't quietly go elsewhere.
+    runMutation.mockClear();
+    expect((await call({ projectId: "project_b" }))?.error?.message).toContain("pass project: true or visibility");
+    expect(runMutation).not.toHaveBeenCalled();
+    await call({ projectId: "project_b", project: true });
+    expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ projectId: "project_b" });
+
+    runMutation.mockClear();
+    expect((await call({ project: true, taskId: "task_1" }))?.error?.code).toBe(-32602);
+    expect((await call({ visibility: "secret" }))?.error?.code).toBe(-32602);
+    expect(runMutation).not.toHaveBeenCalled();
   });
 
   test("get_task_artifact calls getTaskArtifact with apiKey", async () => {
@@ -4823,7 +4952,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",
       apiKey: "sk_user_test",
     });
@@ -4849,7 +4978,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.createTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
       taskId: "task_123",
       name: "Implementation Plan",
       content: "# Plan",
@@ -4878,7 +5007,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.createTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
       taskId: "task_123",
       name: "Dashboard Preview",
       content: "<!doctype html><html><body>Hi</body></html>",
@@ -4940,7 +5069,7 @@ describe("handleMcpRequest artifact tools", () => {
     );
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.createTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.createTaskArtifact, {
       taskId: "task_123",
       name: "Implementation Plan",
       apiKey: "sk_user_test",
@@ -4961,15 +5090,19 @@ describe("handleMcpRequest artifact tools", () => {
           artifactId: "artifact_1",
           name: "Updated Name",
           content: "Updated",
+          preview: "Short",
+          visibility: "private",
         },
       },
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.updateTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.updateTaskArtifact, {
       artifactId: "artifact_1",
       name: "Updated Name",
       content: "Updated",
+      preview: "Short",
+      visibility: "private",
       apiKey: "sk_user_test",
     });
   });
@@ -4992,7 +5125,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.updateTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.updateTaskArtifact, {
       artifactId: "artifact_1",
       runId: null,
       apiKey: "sk_user_test",
@@ -5018,7 +5151,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.replaceInTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.replaceInTaskArtifact, {
       artifactId: "artifact_1",
       oldString: "old",
       newString: "new",
@@ -5048,7 +5181,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.replaceInTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.replaceInTaskArtifact, {
       artifactId: "artifact_1",
       oldString: "old",
       newString: "",
@@ -5194,7 +5327,7 @@ describe("handleMcpRequest artifact tools", () => {
     );
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.moveTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
       artifactId: "artifact_1",
       taskId: "task_target",
       apiKey: "sk_user_test",
@@ -5229,9 +5362,29 @@ describe("handleMcpRequest artifact tools", () => {
       projectId: "project_explicit",
       apiKey: "sk_user_test",
     });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.moveTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
       artifactId: "artifact_1",
       taskId: "task_target",
+      apiKey: "sk_user_test",
+    });
+  });
+
+  // docs/specs/project-artifacts.md#mcp. The ref tests above assert a task lookup this case must skip.
+  test.each(["move_artifact", "move_task_artifact"])("%s with taskId null moves to the project without resolving a task", async (name) => {
+    const { ctx, runQuery, runMutation } = createActionCtx(null);
+
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 23.87,
+      method: "tools/call",
+      params: { name, arguments: { artifactId: "artifact_1", taskId: null } },
+    });
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery).not.toHaveBeenCalled();
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, {
+      artifactId: "artifact_1",
+      taskId: null,
       apiKey: "sk_user_test",
     });
   });
@@ -5273,7 +5426,7 @@ describe("handleMcpRequest artifact tools", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifacts.deleteTaskArtifact, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifacts.deleteTaskArtifact, {
       artifactId: "artifact_1",
       apiKey: "sk_user_test",
     });
@@ -5768,7 +5921,7 @@ describe("handleMcpRequest artifact comments", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runQuery).toHaveBeenCalledWith(api.tasks.artifactComments.listByArtifact, {
+    expect(runQuery).toHaveBeenCalledWith(api.artifacts.artifactComments.listByArtifact, {
       artifactId: "artifact_123",
       status: "open",
       apiKey: "sk_user_test",
@@ -5841,7 +5994,7 @@ describe("handleMcpRequest artifact comments", () => {
 
     expect(response?.error).toBeUndefined();
     expect(parseToolContentJson(response)).toEqual({ commentId: "comment_new" });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifactComments.create, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifactComments.create, {
       artifactId: "artifact_123",
       content: "Needs work",
       anchorText: "rollout",
@@ -5866,7 +6019,7 @@ describe("handleMcpRequest artifact comments", () => {
 
     expect(response?.error).toBeUndefined();
     expect(parseToolContentJson(response)).toEqual({ commentId: "comment_reply_new" });
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifactComments.reply, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifactComments.reply, {
       parentId: "comment_root",
       content: "On it",
       apiKey: "sk_user_test",
@@ -5887,7 +6040,7 @@ describe("handleMcpRequest artifact comments", () => {
     });
 
     expect(response?.error).toBeUndefined();
-    expect(runMutation).toHaveBeenCalledWith(api.tasks.artifactComments.setStatus, {
+    expect(runMutation).toHaveBeenCalledWith(api.artifacts.artifactComments.setStatus, {
       commentIds: ["comment_a", "comment_b"],
       status: "resolved",
       apiKey: "sk_user_test",
@@ -7044,6 +7197,31 @@ describe("handleMcpRequest list_threads", () => {
     expect(parseToolContentJson(response)).toEqual({ page: PAGE.page, hasMore: true, continueCursor: "cursor_2" });
   });
 
+  test("forwards includeContext to the project list (OS-2624)", async () => {
+    const { ctx, runQuery } = createActionCtx(PAGE);
+
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      {
+        jsonrpc: "2.0",
+        id: "list-threads-context",
+        method: "tools/call",
+        params: { name: "list_threads", arguments: { includeContext: true } },
+      },
+      `${BASE_URL}?project=project_123`
+    );
+
+    expect(response?.error).toBeUndefined();
+    expect(runQuery).toHaveBeenCalledWith(api.cli.threads.summaries.listSummaries, {
+      projectId: "project_123",
+      includeDone: false,
+      includeContext: true,
+      paginationOpts: { numItems: 20, cursor: null },
+      apiKey: "sk_user_test",
+    });
+  });
+
   /**
    * `threadId` selects the other query entirely — not the same one with an extra
    * argument. `limit` and `cursor` are accepted and dropped: the drill-down reads
@@ -7062,7 +7240,7 @@ describe("handleMcpRequest list_threads", () => {
         method: "tools/call",
         params: {
           name: "list_threads",
-          arguments: { threadId: "container_123", includeDone: true, limit: 50, cursor: "cursor_1" },
+          arguments: { threadId: "container_123", includeDone: true, includeContext: true, limit: 50, cursor: "cursor_1" },
         },
       },
       `${BASE_URL}?project=project_123`
@@ -7072,6 +7250,7 @@ describe("handleMcpRequest list_threads", () => {
     expect(runQuery).toHaveBeenCalledWith(api.cli.threads.summaries.listGroupSummaries, {
       parentThreadId: "container_123",
       includeDone: true,
+      includeContext: true,
       apiKey: "sk_user_test",
     });
     // The other query is not consulted at all, so no `projectId` is ever needed.
@@ -7170,7 +7349,7 @@ describe("handleMcpRequest list_threads", () => {
     expect(runQuery).not.toHaveBeenCalled();
   });
 
-  test("rejects a non-boolean includeDone", async () => {
+  test.each(["includeDone", "includeContext"])("rejects a non-boolean %s", async (flag) => {
     const { ctx, runQuery } = createActionCtx(PAGE);
 
     const response = await handleMcpRequest(
@@ -7180,15 +7359,15 @@ describe("handleMcpRequest list_threads", () => {
         jsonrpc: "2.0",
         id: "list-threads-bad-flag",
         method: "tools/call",
-        params: { name: "list_threads", arguments: { includeDone: "true" } },
+        params: { name: "list_threads", arguments: { [flag]: "true" } },
       },
       `${BASE_URL}?project=project_123`
     );
 
     // `"true"` against a boolean schema is a common model slip. Coercing it to
-    // `false` would silently omit the done threads the caller asked for.
+    // `false` would silently omit what the caller asked for.
     expect(response?.error?.code).toBe(-32602);
-    expect(response?.error?.message).toContain("includeDone");
+    expect(response?.error?.message).toContain(flag);
     expect(runQuery).not.toHaveBeenCalled();
   });
 
@@ -8889,9 +9068,9 @@ describe("recurring tasks against the real mutations", () => {
       await call("create_task", { name: "Standup", recurrence: { every: "1w", on: ["mon", "thu"], at: "10:30", timezone: "UTC" } })
     ) as { refId: string; taskId: string };
 
-    await call("update_task", { taskId: refId, recurrence: { at: "11:00", datePrefix: false } });
+    await call("update_task", { taskId: refId, recurrence: { at: "11:00", datePrefix: false, backgroundThread: true } });
     const patched = parseToolContentJson(await call("get_task", { taskId: refId })) as { recurrence: Record<string, unknown> };
-    expect(patched.recurrence).toMatchObject({ at: "11:00", datePrefix: false });
+    expect(patched.recurrence).toMatchObject({ at: "11:00", datePrefix: false, backgroundThread: true });
     const other = await testCtx.user();
     const notMine = await testCtx.cliProfile(other._id, project._id);
     const rejected = await call("update_task", {
@@ -8907,6 +9086,7 @@ describe("recurring tasks against the real mutations", () => {
       rule: { unit: "week", weekdays: [1, 4], time: "11:00" },
       startThread: true,
       datePrefix: false,
+      backgroundThread: true,
       thread: { profileId: mine._id, prompt: { displayContent: "Run standup" } },
     });
   });

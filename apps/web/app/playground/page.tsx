@@ -1,353 +1,169 @@
-import { AppLink, appRoute, href, routeTarget } from "@/lib/navigation";
+"use client";
 
-interface PlaygroundLink {
-  href: string;
+import {
+  Archive, ArrowUpRight, Blocks, Clock3, Folder, GitPullRequest,
+  ListChecks, MessagesSquare, Terminal, Workflow,
+} from "lucide-react";
+import { useState } from "react";
+
+import { SearchInput } from "@/components/custom/search-input";
+import { AppLink, appRoute } from "@/lib/navigation";
+import { cn } from "@/lib/utils";
+
+const topics = {
+  tasks: { title: "Tasks & boards", icon: ListChecks, color: "text-emerald-600 dark:text-emerald-400" },
+  threads: { title: "Threads & agents", icon: MessagesSquare, color: "text-violet-600 dark:text-violet-400" },
+  github: { title: "Git & GitHub", icon: GitPullRequest, color: "text-orange-600 dark:text-orange-400" },
+  workflows: { title: "Workflows & checks", icon: Workflow, color: "text-sky-600 dark:text-sky-400" },
+  cli: { title: "CLI & environments", icon: Terminal, color: "text-teal-600 dark:text-teal-400" },
+  projects: { title: "Projects & setup", icon: Folder, color: "text-amber-600 dark:text-amber-400" },
+  editors: { title: "Editors & components", icon: Blocks, color: "text-pink-600 dark:text-pink-400" },
+  archive: { title: "Archive", icon: Archive, color: "text-muted-foreground" },
+};
+
+interface Demo {
+  topic: keyof typeof topics;
+  slug: string;
   title: string;
-  description: string;
+  ref?: string;
 }
 
-const ACTIVE_PLAYGROUNDS: PlaygroundLink[] = [
-  {
-    href: href(appRoute.playgroundOnboarding()),
-    title: "Onboarding · Project setup",
-    description: "Name your project, simulate a CLI connection and preview your first agent thread.",
-  },
-  {
-    href: "/playground/agent-editor-layouts",
-    title: "Agent editor layouts",
-    description: "Prompt, Memory and Files on the agent edit page folded into one place: side tabs, file tabs, a file explorer, or page tabs, next to today's stacked sections.",
-  },
-  {
-    href: "/playground/thread-quote",
-    title: "Quote thread text",
-    description: "Select text in a thread (assistant prose, plan card, tool output), Add to chat or ⌘L, and it lands as a quote block at the composer cursor, with your text typed around it (OS-2874).",
-  },
-  {
-    href: "/playground/project-artifacts",
-    title: "Project artifacts",
-    description: "Project-level artifacts page, your sidebar pins, move or link by dragging between a task and the project, version history, and @-mentions in the thread composer.",
-  },
-  {
-    href: "/playground/account-usage-stale",
-    title: "Account usage without a login",
-    description: "The real /usage card on fixtures: the fallback to the thread's last seen limits when the runner has no Claude login (warning callout, age badge), next to a live report.",
-  },
-  {
-    href: "/playground/issue-row-layouts",
-    title: "Issue row",
-    description: "Proposed Issues list row: title, one muted line of ref, age and labels, and threads, PR and assignees on the right.",
-  },
-  {
-    href: "/playground/github-issues",
-    title: "GitHub issues",
-    description: "Issues page, issue reader and Start thread from an issue, shaped like the Pull requests page, on fixtures (OS-1853).",
-  },
-  {
-    href: "/playground/checks-running",
-    title: "Checks running",
-    description: "A watched thread waiting on its PR's CI: today's Working spinner next to the eye and \"Checks running\", on thread rows, tabs and Watch Tower.",
-  },
-  {
-    href: "/playground/connected-clis-empty",
-    title: "Connected CLIs empty state",
-    description: "The thread sidebar's Connected CLIs section with no CLI online: today's boxed command next to an empty row, offline profiles, a plain command, and a header-only version.",
-  },
-  {
-    href: "/playground/workspace-recovered",
-    title: "Worktree changes",
-    description: "Worktree creation and working directory recovery as one (old) → (new) divider that expands to full details (OS-2609).",
-  },
-  {
-    href: "/playground/code-change-published",
-    title: "Code change published",
-    description: "Claude's PR-published event as a quiet row, a PR card, or a transcript milestone, next to today's JSON notice (OS-2611).",
-  },
-  {
-    href: "/playground/tui-layout",
-    title: "TUI layout",
-    description: "Proposed terminal layout with titled panes, scope tabs, a command palette and a key reference, drawn at 110×34 and 80×24 next to frames from today's TUI (OS-2547).",
-  },
-  {
-    href: "/playground/git-history",
-    title: "Git history",
-    description: "Commit history as a plain list (diff on the right) or a branch graph, on the worktree page and in the thread Changes tab, with the real diff renderer on fixtures (OS-2508).",
-  },
-  {
-    href: "/playground/recurring-tasks",
-    title: "Recurring tasks",
-    description: "A recurring task in any list with its occurrences as subtasks: table, board, the repeat dropdown and a clock to step through slots, on local state (OS-2506).",
-  },
-  {
-    href: "/playground/single-project-sidebar",
-    title: "Single-project sidebar",
-    description: "Left sidebar scoped to one project: a selector at the top, then that project's notifications, Watch Tower, threads, PRs and lists (OS-1755).",
-  },
-  {
-    href: "/playground/software-factory",
-    title: "Software factory",
-    description: "Landing-page candidate: an isometric conveyor line where an agent, checks and a review gate process task cards.",
-  },
-  {
-    href: "/playground/agent-exchange",
-    title: "Agent post",
-    description: "Landing-page candidate: Convoy's architecture as a pneumatic tube post, with the browser desk, the Convex sorting hub, your machine and its runtimes.",
-  },
-  {
-    href: "/playground/watch-tower-console",
-    title: "Watch Tower console",
-    description: "Landing-page candidate: Watch Tower as an isometric controller's desk, a radar scope of live runs and a four-bay strip board for triage.",
-  },
-  {
-    href: "/playground/user-environments",
-    title: "User environments",
-    description: "One enrolled machine offered in every project, set up on first use from the composer, on local state (OS-2241).",
-  },
-  {
-    href: "/playground/pull-request-fix",
-    title: "Pull request Fix",
-    description: "The Conflicts card's split Fix button with no, own, teammate and group threads, wide and narrow, using the real button on fixtures (OS-2650).",
-  },
-  {
-    href: "/playground/pull-request-checks",
-    title: "Pull request checks",
-    description: "The PR page's checks card in every state, Run checks' disabled reasons, and the PR list icons, using the real components on fixtures (OS-2400).",
-  },
-  {
-    href: "/playground/check-rows",
-    title: "Check rows",
-    description: "Proposed check row: one-line header, then the answer, its files and artifact as cards, and a muted footer, all in one type size (OS-2385).",
-  },
-  {
-    href: "/playground/evidence",
-    title: "Evidence and checks",
-    description: "Evidence tab, task checks, and the compact task-sidebar checklist, on local state (OS-2216).",
-  },
-  {
-    href: "/playground/task-links",
-    title: "Task links",
-    description: "Task links in agent replies as snapshot blocks and chips, read from the markdown link title (OS-2149).",
-  },
-  {
-    href: "/playground/task-sections",
-    title: "Task sections",
-    description: "Asana-style sections in the real task table and board, on local state (OS-2104).",
-  },
-  {
-    href: "/playground/github-integration",
-    title: "GitHub integration",
-    description: "Connect repositories, browse and search PRs, and read diffs in an interactive prototype (OS-1852).",
-  },
-  {
-    href: "/playground/convoy-tui",
-    title: "Convoy terminal",
-    description: "Interactive terminal UI proposal with run navigation, transcripts, and connection states (OS-1997).",
-  },
-  {
-    href: "/playground/question-stack",
-    title: "Question stack",
-    description: "Overlapping question cards with hover spread, answer-in-any-order selection, and motion controls (OS-1965).",
-  },
-  {
-    href: "/playground/workflow-run-rail",
-    title: "Workflow run rail",
-    description: "Run navigator docked to the transcript's right edge, with step and run controls (OS-1368).",
-  },
-  {
-    href: "/playground/codex-sleep",
-    title: "Codex sleep",
-    description: "Interactive sleep event UX with countdown, completion, and interruption states (OS-1922).",
-  },
-  {
-    href: "/playground/emails",
-    title: "Emails",
-    description: "Preview the live shared email templates using the current outbound minimal renderer.",
-  },
-  {
-    href: "/playground/tasks",
-    title: "Tasks",
-    description: "Local-state task table playground for interaction and performance testing.",
-  },
-  {
-    href: "/playground/kanban-card",
-    title: "Kanban Card",
-    description: "Real task data variants for the Board card component.",
-  },
-  {
-    href: "/playground/timeline",
-    title: "Task Timeline",
-    description: "Unified comments + agent threads + activity stream with an inline composer (visuals only).",
-  },
-  {
-    href: "/playground/watch-tower",
-    title: "Watch Tower",
-    description: "GitHub-PR-dashboard-style global thread inbox layout (visuals only).",
-  },
-  {
-    href: "/playground/workflow-editor",
-    title: "Workflow Editor",
-    description: "Stage × Lane authoring grid layout for agentic Workflows (visuals only).",
-  },
-  {
-    href: "/playground/threads-demo",
-    title: "Threads Demo",
-    description: "Early threads layout on mock conversations, kept as a design reference.",
-  },
-  {
-    href: "/playground/tiptap-composer",
-    title: "Tiptap Composer",
-    description: "Composer prototype with mentions, commands, and markdown output.",
-  },
-  {
-    href: "/playground/tiptap-simple",
-    title: "Tiptap Simple",
-    description: "Minimal rich text editor sandbox.",
-  },
-  {
-    href: "/playground/date-time-selector",
-    title: "Date Time Selector",
-    description: "Standalone date and time selection playground.",
-  },
-  {
-    href: "/playground/ask-question-tabs",
-    title: "AskUserQuestion Tabs",
-    description: "Tabbed one-question-at-a-time agent question card compared against today's stacked layout (OS-1456).",
-  },
-  {
-    href: "/playground/claude-system-subtypes",
-    title: "Claude System Subtypes",
-    description:
-      "Proposed handling for unmapped Claude SDK system subtypes, today's output vs. proposed, per subtype (OS-1598).",
-  },
-  {
-    href: "/playground/cli-loaders",
-    title: "CLI Loaders",
-    description: "Pixel snake and grid wave loader variants for CLI and agent states.",
-  },
-  {
-    href: "/playground/components",
-    title: "Components",
-    description: "Real app component states rendered in isolation for visual review.",
-  },
-  {
-    href: "/playground/mdx-editor",
-    title: "MDX Editor",
-    description: "Reusable MDX authoring surface with live preview and source inspection.",
-  },
-  {
-    href: "/playground/mermaid-diagrams",
-    title: "Mermaid diagrams",
-    description: "Mermaid fences in MDXEditor: one example of each diagram type, plus an invalid one (OS-913).",
-  },
-  {
-    href: "/playground/tanstack-table-dnd-div-virtualization-native_dnd",
-    title: "TanStack Table DnD",
-    description: "Native drag-and-drop table virtualization experiment.",
-  },
+const demos: Demo[] = [
+  { topic: "threads", slug: "image-annotations", title: "Image annotations", ref: "OS-2773" },
+  { topic: "projects", slug: "backend-behind", title: "Backend behind the app", ref: "OS-2999" },
+  { topic: "workflows", slug: "automations", title: "Automations", ref: "OS-2801" },
+  { topic: "projects", slug: "onboarding", title: "Project onboarding" },
+  { topic: "threads", slug: "agent-editor-layouts", title: "Agent editor layouts" },
+  { topic: "threads", slug: "thread-quote", title: "Quote thread text", ref: "OS-2874" },
+  { topic: "projects", slug: "project-artifacts", title: "Project artifacts" },
+  { topic: "cli", slug: "account-usage-stale", title: "Account usage without a login" },
+  { topic: "github", slug: "issue-row-layouts", title: "Issue row layouts" },
+  { topic: "github", slug: "github-issues", title: "GitHub issues", ref: "OS-1853" },
+  { topic: "workflows", slug: "checks-running", title: "Checks running" },
+  { topic: "cli", slug: "connected-clis-empty", title: "Connected CLIs empty state" },
+  { topic: "github", slug: "workspace-recovered", title: "Worktree changes", ref: "OS-2609" },
+  { topic: "github", slug: "code-change-published", title: "Code change published", ref: "OS-2611" },
+  { topic: "cli", slug: "tui-layout", title: "TUI layout", ref: "OS-2547" },
+  { topic: "github", slug: "git-history", title: "Git history", ref: "OS-2508" },
+  { topic: "tasks", slug: "recurring-tasks", title: "Recurring tasks", ref: "OS-2506" },
+  { topic: "projects", slug: "single-project-sidebar", title: "Single-project sidebar", ref: "OS-1755" },
+  { topic: "workflows", slug: "software-factory", title: "Software factory" },
+  { topic: "threads", slug: "agent-exchange", title: "Agent post" },
+  { topic: "projects", slug: "watch-tower-console", title: "Watch Tower console" },
+  { topic: "cli", slug: "user-environments", title: "User environments", ref: "OS-2241" },
+  { topic: "github", slug: "pull-request-fix", title: "Pull request fix", ref: "OS-2650" },
+  { topic: "github", slug: "pull-request-checks", title: "Pull request checks", ref: "OS-2400" },
+  { topic: "workflows", slug: "check-rows", title: "Check rows", ref: "OS-2385" },
+  { topic: "workflows", slug: "evidence", title: "Evidence and checks", ref: "OS-2216" },
+  { topic: "tasks", slug: "task-links", title: "Task links", ref: "OS-2149" },
+  { topic: "tasks", slug: "task-sections", title: "Task sections", ref: "OS-2104" },
+  { topic: "github", slug: "github-integration", title: "GitHub integration", ref: "OS-1852" },
+  { topic: "cli", slug: "convoy-tui", title: "Convoy terminal", ref: "OS-1997" },
+  { topic: "threads", slug: "question-stack", title: "Question stack", ref: "OS-1965" },
+  { topic: "workflows", slug: "workflow-run-rail", title: "Workflow run rail", ref: "OS-1368" },
+  { topic: "cli", slug: "codex-sleep", title: "Codex sleep", ref: "OS-1922" },
+  { topic: "projects", slug: "emails", title: "Emails" },
+  { topic: "tasks", slug: "tasks", title: "Tasks" },
+  { topic: "tasks", slug: "kanban-card", title: "Kanban card" },
+  { topic: "tasks", slug: "timeline", title: "Task timeline" },
+  { topic: "projects", slug: "watch-tower", title: "Watch Tower" },
+  { topic: "workflows", slug: "workflow-editor", title: "Workflow editor" },
+  { topic: "threads", slug: "threads-demo", title: "Threads demo" },
+  { topic: "editors", slug: "tiptap-composer", title: "Tiptap composer" },
+  { topic: "editors", slug: "tiptap-simple", title: "Tiptap simple" },
+  { topic: "tasks", slug: "date-time-selector", title: "Date and time selector" },
+  { topic: "threads", slug: "ask-question-tabs", title: "AskUserQuestion tabs", ref: "OS-1456" },
+  { topic: "threads", slug: "claude-system-subtypes", title: "Claude system subtypes", ref: "OS-1598" },
+  { topic: "cli", slug: "cli-loaders", title: "CLI loaders" },
+  { topic: "editors", slug: "components", title: "Components" },
+  { topic: "editors", slug: "mdx-editor", title: "MDX editor" },
+  { topic: "editors", slug: "mermaid-diagrams", title: "Mermaid diagrams", ref: "OS-913" },
+  { topic: "editors", slug: "tanstack-table-dnd-div-virtualization-native_dnd", title: "TanStack Table DnD" },
+  { topic: "archive", slug: "emails-boxed", title: "Emails Boxed" },
+  { topic: "archive", slug: "emails-minimal", title: "Emails Minimal" },
+  { topic: "archive", slug: "obsolete/tanstack-table-dnd-div", title: "TanStack Div DnD" },
+  { topic: "archive", slug: "obsolete/tanstack-table-dnd-div-virtualization", title: "TanStack Div Virtualization" },
+  { topic: "archive", slug: "obsolete/tanstack-table-dnd-tr", title: "TanStack TR DnD" },
 ];
 
-const ARCHIVE_PLAYGROUNDS: PlaygroundLink[] = [
-  {
-    href: "/playground/emails-boxed",
-    title: "Archived: Emails Boxed",
-    description: "Older boxed brutalist email layout kept as a design reference.",
-  },
-  {
-    href: "/playground/emails-minimal",
-    title: "Archived: Emails Minimal",
-    description: "Standalone minimal-layout variant preserved for comparison with the default email route.",
-  },
-  {
-    href: "/playground/obsolete/tanstack-table-dnd-div",
-    title: "Obsolete: TanStack Div DnD",
-    description: "Older div-based table drag-and-drop experiment kept for reference.",
-  },
-  {
-    href: "/playground/obsolete/tanstack-table-dnd-div-virtualization",
-    title: "Obsolete: TanStack Div Virtualization",
-    description: "Earlier virtualization experiment retained for comparison.",
-  },
-  {
-    href: "/playground/obsolete/tanstack-table-dnd-tr",
-    title: "Obsolete: TanStack TR DnD",
-    description: "Original table-row drag-and-drop prototype.",
-  },
-];
+const recent = {
+  title: "Recent",
+  icon: Clock3,
+  color: "text-blue-600 dark:text-blue-400",
+  links: demos.filter((demo) => demo.topic !== "archive").slice(0, 6),
+};
 
-function PlaygroundSection({
-  title,
-  description,
-  links,
-}: {
-  title: string;
-  description: string;
-  links: PlaygroundLink[];
-}) {
-  return (
-    <section className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-xl font-semibold">{title}</h2>
-        <p className="text-sm leading-6 text-muted-foreground">{description}</p>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {links.map((link) => (
-          <AppLink
-            key={link.href}
-            href={routeTarget(link.href)}
-            className="group rounded-[24px] border border-border/70 bg-card/85 p-5 transition-colors hover:border-primary/40 hover:bg-card"
-          >
-            <div className="space-y-2">
-              <div className="text-lg font-medium transition-colors group-hover:text-primary">
-                {link.title}
-              </div>
-              <p className="text-sm leading-6 text-muted-foreground">{link.description}</p>
-              <div className="pt-2 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-                Open playground
-              </div>
-            </div>
-          </AppLink>
-        ))}
-      </div>
-    </section>
-  );
-}
+const groups = Object.entries(topics).map(([key, topic]) => ({
+  ...topic,
+  links: demos
+    .filter((demo) => demo.topic === key)
+    .sort((left, right) => left.title.localeCompare(right.title)),
+}));
 
 export default function PlaygroundIndexPage() {
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const visible = query
+    ? groups
+        .map((group) => ({
+          ...group,
+          links: group.links.filter(({ title, slug, ref }) =>
+            [group.title, title, slug, ref].some((value) => value?.toLowerCase().includes(query))
+          ),
+        }))
+        .filter((group) => group.links.length > 0)
+    : [recent, ...groups];
+
   return (
-    <main
-      className="min-h-screen bg-background text-foreground"
-      style={{
-        backgroundImage:
-          "radial-gradient(circle at top left, color-mix(in oklab, var(--primary) 14%, transparent), transparent 46%)",
-      }}
-    >
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-10 px-6 py-10">
-        <header className="max-w-3xl space-y-4">
-          <div className="inline-flex items-center rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-            Playground index
-          </div>
-          <div className="space-y-3">
-            <h1 className="text-4xl font-semibold tracking-tight text-balance">
-              Browse every local playground from one page
-            </h1>
-            <p className="text-base leading-7 text-muted-foreground">
-              This route is a central directory for the internal playgrounds under
-              <span className="font-medium text-foreground"> /playground</span>. Active demos are
-              listed first, with older experiments kept in a separate section below.
-            </p>
-          </div>
+    <main className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
+        <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <h1 className="text-2xl font-semibold tracking-tight">Playground</h1>
+          <SearchInput
+            aria-label="Search playgrounds"
+            placeholder="Search playgrounds…"
+            className="sm:w-72"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setSearch("");
+            }}
+            showClearButton={search.length > 0}
+            onClear={() => setSearch("")}
+          />
         </header>
-
-        <PlaygroundSection
-          title="Active playgrounds"
-          description="Current sandboxes and design-review routes that are still useful during active development."
-          links={ACTIVE_PLAYGROUNDS}
-        />
-
-        <PlaygroundSection
-          title="Archived experiments"
-          description="Older playgrounds that are still reachable but not part of the current preferred set."
-          links={ARCHIVE_PLAYGROUNDS}
-        />
+        <div className="grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+          {visible.map(({ title, icon: Icon, color, links }) => (
+            <section key={title}>
+              <h2 className="mb-2 flex items-center gap-2 border-b pb-3 text-sm font-semibold">
+                <Icon aria-hidden className={cn("size-4", color)} />
+                {title}
+                <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">
+                  {links.length}
+                </span>
+              </h2>
+              <ul>
+                {links.map((demo) => (
+                  <li key={demo.slug}>
+                    <AppLink
+                      href={appRoute.playgroundDemo(demo.slug)}
+                      prefetch={false}
+                      className="group -mx-2 flex min-h-10 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm text-foreground/80 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
+                    >
+                      {demo.title}
+                      <ArrowUpRight aria-hidden className="size-3.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
+                    </AppLink>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+        {visible.length === 0 && (
+          <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+            No matching playgrounds
+          </p>
+        )}
       </div>
     </main>
   );

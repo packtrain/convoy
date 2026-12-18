@@ -148,19 +148,27 @@ The action that creates an Occurrence immediately, outside the Slots, even while
 _Avoid_: Trigger, manual run
 
 **Acting user**:
-The user a Recurrence or a Trigger acts as when it creates Occurrences and starts threads: the member who set it up, or whoever last picked its CLI profile.
-_Avoid_: Owner, runner, creator; Execution principal until OS-1040 defines it for Recurrences and Triggers
+The user a Recurrence or an Automation acts as when it creates Occurrences, performs Actions, and starts threads: the member who set it up, or whoever last picked its CLI profile.
+_Avoid_: Owner, runner, creator; Execution principal until OS-1040 defines it for Recurrences and Automations
+
+**Automation**:
+A project rule that pairs one Trigger with an Action: when the Trigger's event happens and its conditions pass, Convoy performs the Action as the Automation's Acting user.
+_Avoid_: Trigger (only its "when" half), rule, watch (a Pull request watch messages an existing thread), webhook, hook; unqualified "automation" for agent automation
 
 **Trigger**:
-A project rule that starts a CLI thread when a Trigger event matches it. It has one event kind with its filter, a stored thread composer, and an Acting user.
-_Avoid_: Automation (agent automation starts a thread on delegation), watch (a Pull request watch messages an existing thread), webhook, hook
+The "when" half of an Automation: one event kind and the conditions an event must pass, such as a pull request opening in a Connected repository with a given label.
+_Avoid_: Automation (the whole rule), Agent trigger (why an Agent execution started), Run now
+
+**Action**:
+The "do this" half of an Automation, such as starting a CLI thread or creating a Task in a List. An Action can be picked only with a Trigger whose event gives it what it needs.
+_Avoid_: Step, task, job
 
 **Trigger event**:
-Something that happened outside Convoy that a Trigger reacts to, such as GitHub checks failing on a branch or a pull request opening. A webhook only tells Convoy to look; the state is read from the platform.
+Something that happened, inside or outside Convoy, that a Trigger reacts to, such as a pull request opening, a Task changing status, or GitHub checks failing on a branch. For an outside event a webhook only tells Convoy to look; the state is read from the platform.
 _Avoid_: Webhook, alert, incident
 
-**Trigger run**:
-One CLI thread a Trigger started for one subject of a Trigger event, such as one commit on a branch or one pull request. A Trigger starts at most one per subject.
+**Automation run**:
+One time an Automation performed its Action for one Trigger event, with the CLI thread or Task that came of it.
 _Avoid_: Execution, firing, Occurrence
 
 **Inactive project**:
@@ -188,8 +196,28 @@ A named, ordered part of one List that root tasks can belong to. Sections are no
 _Avoid_: Group (taken by Board group and Thread group)
 
 **Artifact**:
-A markdown document associated with a Task, authored by a user or produced by an agent.
+A Markdown or HTML document owned by a Task or by a project, authored by a user or produced by an agent.
 _Avoid_: Attachment for this concept; attachments are binary files
+
+**Project artifact**:
+An Artifact owned by a project, not a task. A task artifact moves to the project and back without changing identity.
+_Avoid_: Shared artifact, global artifact
+
+**Private artifact**:
+A project artifact only its owner and the owner's agents can see. The other visibility is **Team**: every project member.
+_Avoid_: Draft, personal doc
+
+**Artifact pin**:
+A team-wide shortcut to a project's Team artifact in the project's sidebar. Everyone in the project sees the same pins.
+_Avoid_: Favorite, bookmark
+
+**Artifact version**:
+A saved state of an Artifact's content, with the name it had, that people view and restore (a restore brings back the content only). A person's edits within 10 minutes share one; every agent write or restore that changes the content starts a new one. The newest is the current content.
+_Avoid_: Revision, snapshot (a snapshot is the live doc's sync state)
+
+**Artifact preview**:
+An Artifact's plain-text summary of at most 500 characters, shown on cards and lists without loading its content. Markdown Artifacts derive it on save; the writer supplies it for HTML.
+_Avoid_: Excerpt, description
 
 **Evidence**:
 Files or an Artifact an agent attaches to its reply to show its work. Evidence may answer a Check or stand alone.
@@ -200,7 +228,7 @@ A named question about a Task's work from the project catalog, such as "All test
 _Avoid_: Test, gate, Checkpoint
 
 **GitHub check**:
-A check run or commit status GitHub reports on a commit, such as a Vercel deployment. Convoy reads them on a pull request's head and, for a Trigger, on a branch's head. Not a Check: it comes from CI, not from an agent.
+A check run or commit status GitHub reports on a commit, such as a Vercel deployment. Convoy reads them on a pull request's head and, for an Automation, on a branch's head. Not a Check: it comes from CI, not from an agent.
 _Avoid_: Check (unqualified) on the pull request page
 
 **Pull request check**:
@@ -656,7 +684,7 @@ _Avoid_: Run detail page, full run view
 - A write is credited to a **CLI thread** only when it carries that thread's **CLI thread context**.
 - An **Attribution** keeps the names as they were when the work was written; later renames and deletions do not change it.
 - **Attribution** never changes what a write is allowed to do: a thread's write is checked against its user's rights.
-- A **Recurrence** or **Trigger** is never credited itself; the **CLI thread** it starts is, for the **Acting user**.
+- A **Recurrence** or **Automation** is never credited itself; the **CLI thread** it starts is, for the **Acting user**.
 - V1 **Agent** and **Project agent** assignment does not include **Agent execution** orchestration.
 - A **Task** belongs to exactly one current **List**.
 - A **Subtask** is a **Task**.
@@ -681,12 +709,14 @@ _Avoid_: Run detail page, full run view
 - A **Recurrence** may start a **CLI thread** or a **Workflow run** on each **Occurrence**. Without that, an Occurrence is a plain **Task** for a person.
 - The **Project agent** of a **Recurrence**'s thread is always the one the **Recurring task** is assigned to.
 - Archiving a project pauses its **Recurring tasks**, and so does becoming an **Inactive project**. Neither is undone automatically.
-- A **Trigger** belongs to one project and has exactly one **Acting user**. While that user cannot start threads in the project, every **Trigger event** is skipped, until another member saves the Trigger's composer and becomes its Acting user.
-- A **Trigger event** starts a new **CLI thread**, never a **Task**. The Trigger's prompt tells the agent to find or create the Task.
-- A **Trigger** starts at most one **Trigger run** per subject, and at most 10 an hour.
-- A **Trigger run**'s **CLI thread** is an ordinary thread of the **Acting user**. Deleting the **Trigger** leaves it.
-- A **Trigger** on pull requests may start Guide runs in place of plain threads. The **Acting user** is the requester of each **Guide** it starts, and a later commit gets a **Follow-up guide**.
-- A Pull request watch messages a thread about its **Attached pull request**; a **Trigger** starts a thread for a branch no thread is watching, or for a new pull request.
+- An **Automation** belongs to one project and has one **Trigger**, one or more **Actions** performed in order, and exactly one **Acting user**. While that user cannot start threads in the project, every **Trigger event** is skipped, until another member saves the Automation's composer and becomes its Acting user.
+- A **Trigger** and an **Action** are independent, and any pair is allowed when the Trigger's event gives the Action what it needs.
+- An **Automation** has one **Automation run** for each **Trigger event** that passes its conditions. A pull request or an Issue opens once: reopening it is not a Trigger event.
+- An **Automation run**'s **CLI thread** is an ordinary thread of the **Acting user**. Deleting the **Automation** leaves it.
+- **Automations** may set each other off. An **Automation** reacts to its own work at most 3 times in a row, counted on the **CLI threads** it starts; a change made by a person starts the count again.
+- An **Automation** that reaches its project's runs-per-hour number is paused until a person resumes it.
+- An **Automation** on pull requests may start Guide runs in place of plain threads. The **Acting user** is the requester of each **Guide** it starts.
+- A Pull request watch messages a thread about its **Attached pull request**; an **Automation** starts a thread for a branch no thread is watching, or for a new pull request.
 - A **Task** stores its current container as a list key.
 - A **List** belongs to one project.
 - Every project has a default **List**.
@@ -875,4 +905,5 @@ _Avoid_: Run detail page, full run view
 - "Repeat" is only the UI label for the control that sets a **Recurrence**. Docs and code say Recurrence.
 - "last occurrence" is ambiguous: the UI's "Last occurrence" link on an **Occurrence** points at the one created before it, while the **Latest Occurrence** is the newest one of the **Recurring task**. Name which.
 - "runner" was used for the CLI profile and Working path a **Recurrence** starts threads on, and for the user behind them. Resolved: say CLI profile and Working path, and call the user the **Acting user**. "Runs on" stays as the UI label.
-- "trigger" means two things: an **Agent trigger** is the reason an Agent execution started, and a **Trigger** is the project rule that starts a thread on a **Trigger event**. A thread a Trigger started has that Trigger as its Agent trigger. "Trigger" is also not **Run now**.
+- "trigger" means two things: an **Agent trigger** is the reason an Agent execution started, and a **Trigger** is the "when" half of an **Automation**. A thread an Automation started has that Automation as its Agent trigger. "Trigger" is also not **Run now**.
+- "automation" means two things: an **Automation** is a project rule with a Trigger and an Action, and agent automation is a Project agent's setting that offers a thread when a Task is delegated to it. Always write the second as "agent automation".

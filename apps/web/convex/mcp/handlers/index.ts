@@ -4,6 +4,7 @@ import { createProjectIdGetter } from "../lib/projects/resolution";
 import type { ToolCallParams } from "../lib/protocol/parsers";
 import { isRecord } from "@/lib/type-guards";
 import type { ToolName } from "../tools";
+import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "../lib/artifacts/constants";
 import type { ToolHandler, ToolHandlerContext, ToolResult } from "./context";
 import { handleListCliProfiles } from "./cliProfiles";
 import { handleListProjects } from "./projects";
@@ -79,20 +80,21 @@ import { handleReadPullRequestGuide, handleRerunFailedChecks, handleSubmitPullRe
 import {
   handleListTaskArtifacts,
   handleGetTaskArtifact,
+  handleListTaskArtifactVersions,
   handleCreateTaskArtifact,
   handleUpdateTaskArtifact,
   handleReplaceInTaskArtifact,
   handleMoveTaskArtifact,
   handleDeleteTaskArtifact,
-} from "./tasks/artifacts";
+} from "./artifacts/artifacts";
 import {
   handleListArtifactComments,
   handleCreateArtifactComment,
   handleReplyToArtifactComment,
   handleSetArtifactCommentStatus,
-} from "./tasks/artifactComments";
+} from "./artifacts/artifactComments";
 
-const HANDLERS: Record<ToolName, ToolHandler> = {
+const PRIMARY_HANDLERS: Record<Exclude<ToolName, LegacyArtifactToolName>, ToolHandler> = {
   list_projects: handleListProjects,
   list_tasks: handleListTasks,
   list_task_types: handleListTaskTypes,
@@ -142,13 +144,14 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   move_tasks_to_list: handleMoveTasksToList,
   delete_task: handleDeleteTask,
   run_recurring_task: handleRunRecurringTask,
-  list_task_artifacts: handleListTaskArtifacts,
-  get_task_artifact: handleGetTaskArtifact,
-  create_task_artifact: handleCreateTaskArtifact,
-  update_task_artifact: handleUpdateTaskArtifact,
-  replace_in_task_artifact: handleReplaceInTaskArtifact,
-  move_task_artifact: handleMoveTaskArtifact,
-  delete_task_artifact: handleDeleteTaskArtifact,
+  list_artifacts: handleListTaskArtifacts,
+  get_artifact: handleGetTaskArtifact,
+  list_artifact_versions: handleListTaskArtifactVersions,
+  create_artifact: handleCreateTaskArtifact,
+  update_artifact: handleUpdateTaskArtifact,
+  replace_in_artifact: handleReplaceInTaskArtifact,
+  move_artifact: handleMoveTaskArtifact,
+  delete_artifact: handleDeleteTaskArtifact,
   list_artifact_comments: handleListArtifactComments,
   create_artifact_comment: handleCreateArtifactComment,
   reply_to_artifact_comment: handleReplyToArtifactComment,
@@ -169,6 +172,14 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   rerun_failed_checks: handleRerunFailedChecks,
   watch_pull_request: handleWatchPullRequest,
   unwatch_pull_request: handleUnwatchPullRequest,
+};
+
+// An old artifact tool name calls its new name's handler (docs/specs/mcp-server.md#artifact-tool-names).
+const HANDLERS: Record<ToolName, ToolHandler> = {
+  ...PRIMARY_HANDLERS,
+  ...(Object.fromEntries(
+    Object.entries(LEGACY_ARTIFACT_TOOL_NAMES).map(([name, legacy]) => [legacy, PRIMARY_HANDLERS[name as keyof typeof LEGACY_ARTIFACT_TOOL_NAMES]])
+  ) as Record<LegacyArtifactToolName, ToolHandler>),
 };
 
 function isToolResult(result: unknown): result is ToolResult {

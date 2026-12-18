@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import type { NotificationType } from "../lib/contracts/notifications";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -35,6 +36,26 @@ import {
   takeUnreadByUserInOrg,
 } from "./lib/notificationsRepo";
 
+/** Types a tab from before the client sent `renders` can draw, frozen; anything newer reaches only tabs that list it. */
+const UNLISTED_RENDERS: ReadonlySet<string> = new Set<NotificationType>([
+  "task.created",
+  "task.status_changed",
+  "task.completed",
+  "task.assignee_changed",
+  "task.deleted",
+  "task.archived",
+  "task.comment_added",
+  "thread.completed",
+  "thread.failed",
+  "thread.waiting_input",
+]);
+
+/** The rows the calling tab can draw (docs/specs/notifications.md#inbox-api-convexnotificationscorets). */
+function drawable(rows: Doc<"notifications">[], renders: string[] | undefined): Doc<"notifications">[] {
+  const types = renders ? new Set(renders) : UNLISTED_RENDERS;
+  return rows.filter((row) => types.has(row.type));
+}
+
 type FeedItem = Doc<"notifications"> & {
   orgSlug?: string;
   projectAlias?: string;
@@ -58,12 +79,22 @@ async function toFeedItems(
   const idsForKind = (kind: Doc<"notifications">["subject"]["kind"]) => [
     ...new Set(rows.filter((row) => row.subject.kind === kind).map((row) => row.projectId)),
   ];
-  const [taskProjectById, threadProjectById] = await Promise.all([
-    getAccessibleProjectsById(ctx, userId, idsForKind("task"), ProjectPermission.TASK_VIEW),
+  // Automation rows link to its page in settings (PROJECT_VIEW). Artifact rows open the artifact page, which needs
+  // TASK_VIEW like a task; its own visibility is not read here (docs/specs/notifications.md#artifact-comments).
+  const [taskViewProjectById, threadProjectById, automationProjectById] = await Promise.all([
+    getAccessibleProjectsById(ctx, userId, [...new Set([...idsForKind("task"), ...idsForKind("artifact")])], ProjectPermission.TASK_VIEW),
     getAccessibleProjectsById(ctx, userId, idsForKind("thread"), ProjectPermission.CLI_THREAD),
+    getAccessibleProjectsById(ctx, userId, idsForKind("automation"), ProjectPermission.PROJECT_VIEW),
   ]);
-  const projectFor = (row: Doc<"notifications">) =>
-    (row.subject.kind === "thread" ? threadProjectById : taskProjectById).get(row.projectId);
+  const byKind = {
+    task: taskViewProjectById,
+    artifact: taskViewProjectById,
+    thread: threadProjectById,
+    automation: automationProjectById,
+    pull_request: undefined,
+    issue: undefined,
+  };
+  const projectFor = (row: Doc<"notifications">) => byKind[row.subject.kind]?.get(row.projectId);
 
   const withOrg = await join(rows)
     .on((row) => projectFor(row)?.organizationId)
@@ -95,6 +126,8 @@ export const list = query({
     organizationId: v.id("organizations"),
     unreadOnly: v.optional(v.boolean()),
     paginationOpts: paginationOptsValidator,
+    /** The types this client can draw; absent from tabs opened before the argument existed. */
+    renders: v.optional(v.array(v.string())),
   },
   returns: paginationResultValidator(notificationFeedItemValidator),
   handler: async (ctx, args) => {
@@ -111,7 +144,7 @@ export const list = query({
     );
     return {
       ...results,
-      page: await toFeedItems(ctx, auth.user._id, results.page),
+      page: await toFeedItems(ctx, auth.user._id, drawable(results.page, args.renders)),
     };
   },
 });
@@ -124,7 +157,7 @@ export const list = query({
  * client cursor and re-enabling its type can't replay it.
  */
 export const recent = query({
-  args: { organizationId: v.id("organizations") },
+  args: { organizationId: v.id("organizations"), renders: v.optional(v.array(v.string())) },
   returns: v.object({
     items: v.array(notificationFeedItemValidator),
     watermark: v.number(),
@@ -138,7 +171,7 @@ export const recent = query({
       takeRecentByUserInOrg(ctx, auth.user._id, args.organizationId, TOAST_RECENT_SCAN_LIMIT),
       listPreferencesByUser(ctx, auth.user._id),
     ]);
-    const toastable = rows
+    const toastable = drawable(rows, args.renders)
       .filter((row) => isChannelEnabled(preferences, row.type, "toast"))
       .slice(0, TOAST_RECENT_LIMIT);
     return {

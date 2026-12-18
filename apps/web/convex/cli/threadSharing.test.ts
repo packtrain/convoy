@@ -42,6 +42,7 @@ describe("cli thread sharing", () => {
     const thread = await ctx.cliThread(owner._id, project._id, profile._id, {
       pathId: "path-1",
       title: "Owner thread",
+      metadata: { plan: { steps: [{ text: "Owner plan", status: "pending" }] } },
       ...(options.shared ? { sharedAt: Date.now() } : {}),
     });
 
@@ -74,6 +75,7 @@ describe("cli thread sharing", () => {
     messageId: Id<"cliMessages">
   ) {
     expect(await as.query(api.cli.threads.core.get, { threadId })).toBeNull();
+    expect(await as.query(api.cli.threads.core.getStreamMetadata, { threadId })).toBeNull();
 
     expect(
       await as.query(api.cli.messages.listEnvelopesByThread, { threadId })
@@ -460,6 +462,8 @@ describe("cli thread sharing", () => {
 
       expect(result?._id).toBe(thread._id);
       expect(result?.isOwner).toBe(false);
+      expect(await asTeammate.query(api.cli.threads.core.getStreamMetadata, { threadId: thread._id }))
+        .toEqual({ plan: { steps: [{ text: "Owner plan", status: "pending" }] } });
     });
   });
 

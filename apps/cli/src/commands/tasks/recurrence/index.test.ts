@@ -81,7 +81,7 @@ describe("tasks recurrence commands", () => {
   });
 
   // Not in the test above: it checks the rule flags, and this one rejects a flag pair.
-  it("set --list and --under-task pick where Occurrences go, and not both at once; --no-date-prefix drops the prefix", async () => {
+  it("set --list and --under-task pick where Occurrences go, and not both at once; --no-date-prefix drops the prefix; --background starts background threads", async () => {
     query.mockResolvedValue({ ...stored, targetList: { ref: "SPRINT", name: "Sprint", gone: false } });
 
     await run(setRecurrenceCommand, { list: "SPRINT" });
@@ -97,6 +97,8 @@ describe("tasks recurrence commands", () => {
     // --no-date-prefix names Occurrences after the task alone.
     await run(setRecurrenceCommand, { datePrefix: false } as never);
     expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, { taskId: "task_1", rule, timezone: "Asia/Tokyo", datePrefix: false });
+    await run(setRecurrenceCommand, { background: true } as never);
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, { taskId: "task_1", rule, timezone: "Asia/Tokyo", backgroundThread: true });
   });
 
   // New: the --list test covers a different flag group.
@@ -165,6 +167,9 @@ describe("tasks recurrence commands", () => {
     await run(setRecurrenceCommand, { prompt: "New" });
     expect(mutation.mock.lastCall?.[1].thread).toMatchObject({ workflowId: "wf_1" });
     expect(formatRunsOn({ startThread: true, thread: withWorkflow, actingUser: stored.actingUser })).toBe("laptop · /code · workflow Release, as Alice");
+    // A Workflow run ignores Background thread, so Runs on names it only for a plain thread.
+    expect(formatRunsOn({ startThread: true, thread: withWorkflow, actingUser: stored.actingUser, backgroundThread: true })).toBe("laptop · /code · workflow Release, as Alice");
+    expect(formatRunsOn({ startThread: true, thread, actingUser: stored.actingUser, backgroundThread: true })).toBe("laptop · /code · background thread, as Alice");
     expect(formatRunsOn({ startThread: true, thread: { ...withWorkflow, workflow: { name: "Release", gone: true } }, actingUser: stored.actingUser })).toBe(
       "laptop · /code · workflow Release, as Alice: the workflow is gone, pass --workflow or --no-workflow"
     );

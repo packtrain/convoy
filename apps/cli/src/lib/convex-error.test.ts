@@ -67,7 +67,7 @@ describe("toUserFacingError", () => {
 describe("retryOnWriteConflict", () => {
   const conflict = () =>
     new Error(
-      '[CONVEX M(tasks/artifacts:replaceInTaskArtifact)] [Request ID: abc] Server Error\nOptimisticConcurrencyControlFailure: Documents read from or written to the "deltas" table changed while this mutation was being run and on every subsequent retry.'
+      '[CONVEX M(artifacts/artifacts:replaceInTaskArtifact)] [Request ID: abc] Server Error\nOptimisticConcurrencyControlFailure: Documents read from or written to the "deltas" table changed while this mutation was being run and on every subsequent retry.'
     );
 
   it("retries a write conflict until the write goes through", async () => {
@@ -120,7 +120,7 @@ describe("retryOnWriteConflict over the HTTP client", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       const http = createConvexHttpClient({ url: "https://example.convex.cloud", apiKey: "sk_user_test" });
-      const result = retryOnWriteConflict(() => http.mutation(api.tasks.artifacts.replaceInTaskArtifact, { artifactId: "a" as never, oldString: "x", newString: "y" }));
+      const result = retryOnWriteConflict(() => http.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId: "a" as never, oldString: "x", newString: "y" }));
       const settled = expect(result).rejects.toThrow("Document busy");
       await vi.runAllTimersAsync();
 

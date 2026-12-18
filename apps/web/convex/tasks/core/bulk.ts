@@ -48,7 +48,8 @@ async function fetchValidTasksForBulkOp(
   ids: Id<"tasks">[],
   permission: ProjectPermission
 ): Promise<BulkTaskFetchResult> {
-  const tasks = await Promise.all(ids.map((id) => getTaskById(ctx, id)));
+  // A repeated ID is one task: each copy would log and emit the same change again.
+  const tasks = await Promise.all([...new Set(ids)].map((id) => getTaskById(ctx, id)));
   const validTasks = tasks.filter((task): task is Doc<"tasks"> => task !== null && !task.isDeleted);
 
   if (validTasks.length === 0) {

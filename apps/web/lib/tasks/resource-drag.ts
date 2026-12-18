@@ -3,6 +3,10 @@
 // artifact or attachment (OS-1711). Mirrors task-drag.ts.
 export const RESOURCE_DRAG_MIME = "application/x-convoy-resource";
 const RESOURCE_DRAG_PROJECT_MIME_PREFIX = "application/x-convoy-resource-project-";
+// Kind marker for targets that accept one kind only, e.g. the thread composer (OS-3036).
+const RESOURCE_DRAG_KIND_MIME_PREFIX = "application/x-convoy-resource-kind-";
+// A project artifact, with no task (docs/specs/project-artifacts.md#moving).
+const RESOURCE_DRAG_FROM_PROJECT_MIME = "application/x-convoy-resource-from-project";
 
 const RESOURCE_KINDS = ["artifact", "attachment"] as const;
 
@@ -11,11 +15,17 @@ export type ResourceDragKind = (typeof RESOURCE_KINDS)[number];
 export interface ResourceDragPayload {
   kind: ResourceDragKind;
   projectId: string;
-  // `taskArtifacts` or `taskAttachments` id, per `kind`.
+  // `artifacts` or `taskAttachments` id, per `kind`.
   resourceId: string;
-  // Owning task, so a drop on it can be ignored as a no-op.
-  taskId: string;
+  // Owning task, so a drop on it can be ignored as a no-op. Absent on a project artifact.
+  taskId?: string;
+  // The owning task's ref, for the move dialog's copy.
+  taskRef?: string;
   name: string;
+  // A private project artifact, so a move into a task can say it becomes Team.
+  isPrivate?: boolean;
+  // Dragged from its sidebar pin, so a move into a task can say it leaves the sidebar.
+  isPinned?: boolean;
 }
 
 // DataTransfer values are unreadable during dragover, so the project scope is
@@ -32,6 +42,8 @@ export function setResourceDragPayload(
 ): void {
   dataTransfer.setData(RESOURCE_DRAG_MIME, JSON.stringify(payload));
   dataTransfer.setData(resourceDragProjectMime(payload.projectId), "");
+  dataTransfer.setData(`${RESOURCE_DRAG_KIND_MIME_PREFIX}${payload.kind}`, "");
+  if (payload.taskId === undefined) dataTransfer.setData(RESOURCE_DRAG_FROM_PROJECT_MIME, "");
 }
 
 export function dragHasResourceForProject(
@@ -39,6 +51,24 @@ export function dragHasResourceForProject(
   projectId: string
 ): boolean {
   return dataTransfer.types.includes(resourceDragProjectMime(projectId));
+}
+
+/** An artifact of the project; `from` narrows it to a task's artifacts or the project's own. */
+export function dragHasArtifactForProject(
+  dataTransfer: DataTransfer,
+  projectId: string,
+  from?: "task" | "project"
+): boolean {
+  return (
+    dragHasResourceForProject(dataTransfer, projectId) &&
+    dataTransfer.types.includes(`${RESOURCE_DRAG_KIND_MIME_PREFIX}artifact`) &&
+    (from === undefined || dataTransfer.types.includes(RESOURCE_DRAG_FROM_PROJECT_MIME) === (from === "project"))
+  );
+}
+
+/** A resource on one of the project's tasks, the only kind task rows move. */
+export function dragHasTaskResourceForProject(dataTransfer: DataTransfer, projectId: string): boolean {
+  return dragHasResourceForProject(dataTransfer, projectId) && !dataTransfer.types.includes(RESOURCE_DRAG_FROM_PROJECT_MIME);
 }
 
 /**
@@ -72,7 +102,7 @@ export function readResourceDragPayload(
     return null;
   }
 
-  const { kind, projectId, resourceId, taskId, name } = parsed as Record<
+  const { kind, projectId, resourceId, taskId, taskRef, name, isPrivate, isPinned } = parsed as Record<
     string,
     unknown
   >;
@@ -86,7 +116,10 @@ export function readResourceDragPayload(
   if (typeof resourceId !== "string" || resourceId.length === 0) {
     return null;
   }
-  if (typeof taskId !== "string" || taskId.length === 0) {
+  // Only a project artifact has no task.
+  if (taskId === undefined) {
+    if (kind !== "artifact") return null;
+  } else if (typeof taskId !== "string" || taskId.length === 0) {
     return null;
   }
 
@@ -94,8 +127,11 @@ export function readResourceDragPayload(
     kind,
     projectId,
     resourceId,
-    taskId,
+    ...(taskId !== undefined && { taskId }),
+    ...(typeof taskRef === "string" && taskRef.length > 0 && { taskRef }),
     // A missing name only costs the toast its label.
     name: typeof name === "string" && name.length > 0 ? name : kind,
+    ...(isPrivate === true && { isPrivate }),
+    ...(isPinned === true && { isPinned }),
   };
 }

@@ -16,19 +16,19 @@ export function AttachmentDropZone({
   disabled = false,
   className,
 }: AttachmentDropZoneProps) {
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragCounter, setDragCounter] = useState(0);
+  // How deep a file drag is inside the zone; the overlay shows while it's above zero.
+  const [depth, setDepth] = useState(0);
+  // Read-only mid-drag: drop the count, so nothing sticks once editing returns.
+  if (disabled && depth !== 0) setDepth(0);
+  const isDragging = !disabled && depth > 0;
 
   const handleDragEnter = useCallback(
     (e: DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (disabled) return;
-
-      setDragCounter((c) => c + 1);
-      if (e.dataTransfer.types.includes("Files")) {
-        setIsDragging(true);
-      }
+      // Only file drags count: an inner target can take any other drag's drop, which never reaches the reset below.
+      if (disabled || !e.dataTransfer.types.includes("Files")) return;
+      setDepth((d) => d + 1);
     },
     [disabled]
   );
@@ -36,14 +36,8 @@ export function AttachmentDropZone({
   const handleDragLeave = useCallback((e: DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-
-    setDragCounter((c) => {
-      const newCount = c - 1;
-      if (newCount === 0) {
-        setIsDragging(false);
-      }
-      return newCount;
-    });
+    if (!e.dataTransfer.types.includes("Files")) return;
+    setDepth((d) => Math.max(0, d - 1));
   }, []);
 
   const handleDragOver = useCallback((e: DragEvent) => {
@@ -55,9 +49,7 @@ export function AttachmentDropZone({
     (e: DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
-
-      setIsDragging(false);
-      setDragCounter(0);
+      setDepth(0);
 
       if (disabled) return;
 

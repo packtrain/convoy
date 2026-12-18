@@ -605,6 +605,7 @@ work on the occurrences. `recurrence` has the fields of
 | `paused` | `boolean` | `true` pauses, `false` resumes. |
 | `list` | `string` \| `null` | Create occurrences at the top of this List. `null` creates them as subtasks, the default. |
 | `startThread` | `boolean` | Start a thread on every occurrence. |
+| `backgroundThread` | `boolean` | Start each thread as a background thread, listed under Background threads. Default `false`. Doesn't turn on `startThread`; a Workflow run ignores it. |
 | `prompt` | `string` | The thread's first message. |
 | `profileId`, `pathId` | `string` | One of your own CLI profiles and a path on it, from `list_cli_profiles`. |
 | `workspace` | `"local"` \| `"worktree"` | `worktree` makes a new worktree per occurrence. |
@@ -805,15 +806,24 @@ URLs must be http(s). Tasks hold at most 20 links.
 
 ### `move_task`
 
-Move a task under a new parent, or back to top-level.
+Move tasks under a new parent or back to top-level, or place them after or
+before a task, or first in their group. The tasks stay in their List.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
-| `taskId` | `string` | Yes | Task document ID, bare ref, or scoped ref like `org-slug/ABC-5`. |
-| `parentId` | `string` \| `null` | Yes | New parent ref or ID; `null` moves the task to top-level. |
+| `taskId` | `string` | One of `taskId` / `taskIds` | Task document ID, bare ref, or scoped ref like `org-slug/ABC-5`. |
+| `taskIds` | `string[]` | One of `taskId` / `taskIds` | Up to 25 tasks, placed in this order. |
+| `parentId` | `string` \| `null` | No | New parent ref or ID; `null` for top-level. Alone, the tasks go to the end of that group. |
+| `afterTaskId` | `string` \| `null` | No | Place right after this task, under its parent. `null` places the tasks first in the group. |
+| `beforeTaskId` | `string` | No | Place right before this task, under its parent. |
 | `projectId` | `string` | When using bare refs without URL-configured project | |
 
-LexoRank generation stays server-side — callers don't pass a rank.
+Pass at least one of `parentId`, `afterTaskId` or `beforeTaskId`, and at most
+one of `afterTaskId` / `beforeTaskId`. A task in `afterTaskId` or
+`beforeTaskId` can't be combined with `parentId`, because that task sets the
+parent. The tasks must be in the same List, and archived tasks can't be
+placed. Returns `{ taskIds, parentId }`. LexoRank generation stays
+server-side, so callers don't pass a rank.
 
 ### `move_tasks_to_list`
 
@@ -884,18 +894,27 @@ Create a markdown comment on a task.
 ## Artifacts
 
 Artifacts are durable document deliverables (markdown or html) attached to a task
-(plans, reviews, handoff docs). Distinct from comments and attachments
+(plans, reviews, handoff docs), or owned by the project itself (runbooks, reports). Distinct from comments and attachments
 — see [Using Convoy](/docs/using) for the product-level distinction.
 
-### `list_task_artifacts`
+The artifact tools used to be named `list_task_artifacts`, `get_task_artifact`,
+and so on, with `_task` in the name. The old names still work and show up in
+the tool list as one-line entries that point to the new ones, so existing
+configs and approval allowlists keep working.
 
-List artifacts for a task.
+### `list_artifacts`
+
+List artifacts for a task, or without `taskId` the project's own artifacts
+you can see (the team's and your private ones), most recently updated first
+(at most 100). A summary carries `preview` when it
+has one, a plain-text summary of up to 500 characters, so you can scan
+artifacts without fetching their content. HTML uploaded in the app has none.
 
 | Argument | Type | Required |
 |---|---|---|
-| `taskId` | `string` | Yes |
+| `taskId` | `string` | No |
 
-### `get_task_artifact`
+### `get_artifact`
 
 Get a single artifact by ID, optionally with its comment threads. When people
 are editing a Markdown artifact in the web app at the same time, `content`
@@ -906,20 +925,43 @@ includes their latest typing.
 | `artifactId` | `string` | Yes | |
 | `includeComments` | `boolean` | No | Adds a `comments` array of threads (same shape as `list_artifact_comments`). Default `false`. |
 | `commentsStatus` | `string` | No | With `includeComments`, only threads whose root is `open` or `resolved`. Default: all. |
+| `versionId` | `string` | No | A version from `list_artifact_versions`. Returns that version's `name` and `content`, plus a `version` object, instead of the current ones. |
 
-### `create_task_artifact`
+### `list_artifact_versions`
 
-Create a document artifact on a task.
+List an artifact's versions, newest first (at most 100), without content. Each
+has `reason` (`edit`, `agent`, or `restore`), its author (`createdBy`,
+`authorName`, and `attribution` when the write came from a Convoy thread or an
+MCP client) and `createdAt`. The first is the current content. A person's
+edits within 10 minutes share one version; every agent write or restore that
+changes the content starts a new one, after keeping what it replaced. A write
+that changes nothing adds no version.
+Restoring a version is done by a person, in the app or with
+`convoy artifacts restore`.
+
+| Argument | Type | Required |
+|---|---|---|
+| `artifactId` | `string` | Yes |
+
+### `create_artifact`
+
+Create a document artifact on a task, or with `project: true` an artifact
+owned by the project. With neither, a call from a Convoy thread puts it on the
+thread's attached task, or, when the thread has none, makes it a private
+project artifact only you and your agents see. Outside a thread, pass one.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
-| `taskId` | `string` | Yes | |
+| `taskId` | `string` | No | Task ID or ref. |
+| `project` | `boolean` | No | `true` creates a project artifact, Team by default. Don't pass `taskId` with it. |
+| `visibility` | `string` | No | `private` (only you and your agents) or `team`. Implies `project`. |
+| `preview` | `string` | No | Plain-text card summary, up to 500 characters. Pass it for `html`; Markdown derives its own and rejects one. |
 | `name` | `string` | Yes | Artifact title. |
 | `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
 | `contentType` | `string` | No | `markdown` (default) or `html`. Immutable after creation. `html` artifacts render read-only in the UI. |
 | `runId` | `string` | No | Optional provenance identifier. |
 
-### `update_task_artifact`
+### `update_artifact`
 
 Patch an existing artifact. Only provided fields are changed.
 
@@ -928,16 +970,18 @@ Patch an existing artifact. Only provided fields are changed.
 | `artifactId` | `string` | Yes | |
 | `name` | `string` | No | |
 | `content` | `string` | No | |
+| `preview` | `string` | No | New card summary, `html` only. Without one, new content keeps the old preview. |
+| `visibility` | `string` | No | `private` or `team`, on a project artifact you own. Comments stay either way. |
 | `runId` | `string` \| `null` | No | `null` clears an existing `runId`. |
 
 When people are editing a Markdown artifact in the web app at the same time,
 `content` merges in like a task `description`: only the blocks that differ
 change. A block someone changed after you read the artifact goes back to your
-copy, so use `replace_in_task_artifact` to change part of it.
+copy, so use `replace_in_artifact` to change part of it.
 
 Artifacts on an archived task are read-only: the call fails and changes nothing.
 
-### `replace_in_task_artifact`
+### `replace_in_artifact`
 
 Replace an exact string in artifact content.
 
@@ -949,23 +993,26 @@ Replace an exact string in artifact content.
 | `replaceAll` | `boolean` | No | Defaults to `false`; when false, exactly one match is required. |
 
 While people are editing the artifact, matching runs against the text they
-see, including their latest typing. Like `update_task_artifact`, it fails on
+see, including their latest typing. Like `update_artifact`, it fails on
 an archived task.
 Zero-match and multiple-match failures return an MCP tool error (`isError: true`)
 inside a successful JSON-RPC response.
 
-### `move_task_artifact`
+### `move_artifact`
 
-Move an artifact to another task in the same project. The artifact leaves the
-source task, taking its comments with it.
+Move an artifact to another task in the same project, or to the project. The
+artifact leaves the source task, taking its comments with it. A task artifact
+moved to the project is Team, and a private project artifact moved into a task
+becomes Team. Sending an artifact where it already is changes nothing: a private
+project artifact sent to the project stays private.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `artifactId` | `string` | Yes | |
-| `taskId` | `string` | Yes | Target task ID or ref (e.g. `ABC-5`). Must be in the same project. |
+| `taskId` | `string \| null` | Yes | Target task ID or ref (e.g. `ABC-5`) in the same project, or `null` to move it to the project. |
 | `projectId` | `string` | No | Required to resolve a ref on a connection with no `?project=` default. |
 
-### `delete_task_artifact`
+### `delete_artifact`
 
 Delete an artifact.
 
@@ -1109,12 +1156,16 @@ members of one thread group.
 | `projectId` | `string` | When not URL-configured | Project ID. Not needed when `threadId` is set. |
 | `threadId` | `string` | No | A thread group / workflow run container ID: list that group's members instead of the project's threads. |
 | `includeDone` | `boolean` | No | Include threads marked done. Default `false`. |
+| `includeContext` | `boolean` | No | Add each thread's `contextWindow`. Default `false`. |
 | `limit` | `integer` | No | Page size, 1–50. Default `20`. Ignored when `threadId` is set. |
 | `cursor` | `string \| null` | No | Pagination cursor. Default `null`. Not used when `threadId` is set. |
 
 Every row carries the same fields as [`get_thread`](#get_thread), so you
 can act on a listed thread — send it a message, spawn a Group child on its
-machine — without a second call.
+machine — without a second call. The exception is `contextWindow`, which a
+row carries only when you set `includeContext`. Rows used to include it by
+default, so a caller that reads it from a list needs to pass
+`includeContext: true`. `get_thread` still returns it.
 
 A **thread group or workflow run** appears as a single row (`kind`,
 `childCount`, `aggregateStatus`) rather than as its members, so a page of

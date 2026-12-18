@@ -542,7 +542,7 @@ The input box never changes shape. The rising context ends 12px inside it, so
 its square bottom covers the box's rounded top corners: the two overlap rather
 than meet at a seam, and only the context moves.
 
-A draft (text or a file) keeps the context out after focus leaves. A menu
+A draft (text, a file, or a dropped artifact) keeps the context out after focus leaves. A menu
 opened from the composer (model, workflow) keeps it out too: focus moving
 into it counts as inside.
 

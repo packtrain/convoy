@@ -30,7 +30,7 @@ import { createJsonRpc, type JsonRpc, type JsonRpcOptions } from "../json-rpc.js
 import { createCodexInteractions } from "./interactions.js";
 import { createCodexChildDrain, createCodexChildRouter, createCodexJobTracker } from "./lifecycle.js";
 import { createCodexUsage } from "./usage/index.js";
-import { latestExhaustedResetMs } from "./usage/parsers.js";
+import { latestExhaustedResetMs, usageLimitScope } from "./usage/parsers.js";
 import { createCodexGoals } from "./goals/index.js";
 import { readSeed, saveSeed } from "./history/index.js";
 import { parseGoalCommand } from "./goals/parsers.js";
@@ -971,9 +971,10 @@ export function createCodexAppServerRunner(factoryOptions?: {
         if (failureMessage !== null) {
           // The reset time comes from the rate-limit read; without one the server's fixed delay applies.
           const usageLimited = failureInfo === "usageLimitExceeded";
-          const resetsAt = usageLimited ? await usage.read(rpc).then(report => latestExhaustedResetMs(report.buckets), () => undefined) : undefined;
+          const buckets = usageLimited ? await usage.read(rpc).then(report => report.buckets, () => []) : [];
+          const resetsAt = latestExhaustedResetMs(buckets);
           const failure: RunFailure | undefined = usageLimited
-            ? { reason: "usageLimit", ...(resetsAt ? { resetsAt } : {}) }
+            ? { reason: "usageLimit", ...(resetsAt ? { resetsAt } : {}), ...usageLimitScope(buckets) }
             : isTransientCodexError(failureInfo) ? { reason: "apiError" } : undefined;
           throw new RunnerExecutionError(failureMessage, { continuationId: threadId, turnId, failure });
         }

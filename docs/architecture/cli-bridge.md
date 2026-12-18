@@ -122,8 +122,44 @@ complete, release, read) re-ran all of them.
   or any write to `cliThreads` outside the repo (dashboard edit, import),
   re-run `backfillThreadAccess` with `reset: true`. A hard delete of a thread
   must delete its access row.
-- **Not yet.** The thread lists still re-run on every lifecycle write. Measure
-  them again after stream metadata leaves the row (OS-2624).
+- **Not yet.** The thread lists still re-run on the remaining lifecycle writes
+  (claim, start, complete, release, read). Stream folds no longer touch the
+  row (OS-2624, below).
+
+### Thread stream metadata row
+
+OS-2624. The chunk-insert fold used to patch `cliThreads.metadata` with the
+plan, context window, usage limits, background tasks and goal. Every thread
+list and `threads/core:get` read that row, so each fold re-ran them. A
+`rate_limit_event` or Codex `thread/tokenUsage/updated` changes the value on
+every event, so a guard can't skip those writes.
+
+- **Row.** `cliThreadStreamMetadata`, one per thread: `plan`,
+  `contextWindow`, `usageLimits`, `backgroundTasks`, `goal`, `proposedPlan`
+  and `stopConfirmation`. `metadata.cli` stays on the thread: it is written on
+  send, not while streaming.
+- **Writes.** `mergeThreadStreamMetadata` (`cliThreadsRepo`) is the only
+  writer: the two chunk folds, the `proposedPlan` clears on send, stream end
+  and claim reset, the `backgroundTasks` clear in
+  `patchThreadWithStatusProjection` (only for a patch naming `isDeleted`,
+  `processingState`, `activeAssistantMessageId` or `claimedBySessionId`), and
+  Stop, its acknowledgement and its 15 s expiry. The first write inserts the
+  row, seeded from the legacy fields.
+- **Readers.** `getThreadStreamMetadata` in mutations: the folds, the `/usage`
+  fallback, plan approval, the `complete` status choice and the stop paths.
+  The thread view subscribes to `threads/core:getStreamMetadata`, gated on the
+  access row; `useCliThread` merges it into the thread and holds loading
+  until both arrive. `core:get` returns only `metadata.cli`. `getSummary`
+  reads the row for `contextWindow`. Project and group summary lists read it
+  only with `includeContext`, one read per ordinary row; service lists never.
+- **Legacy.** A thread with no row reads the stream fields from
+  `cliThreads.metadata`. The `moveThreadStreamMetadata` migration copies them
+  into a row (keeping a row that already exists) and leaves `metadata` as
+  `{ cli }`. A follow-up narrows the validator and drops the fallback once an
+  upgrade stop lists the migration (AGENTS.md rule 24).
+- **Drift.** After a rollback past OS-2624, old code reads `metadata` again,
+  which the migration emptied: old threads show no plan, meter or goal until
+  their next fold.
 
 ## Claiming invariants
 
@@ -296,6 +332,8 @@ Remember to bump `apps/cli/package.json` for any `apps/cli` change.
 | `cliThreads` | Chat threads with queue flags, claim identity, processing status |
 | `cliThreadClaimLeases` | A claimed thread's lease expiry, renewed every 30 s; claim gates only |
 | `cliThreadCodexUsageCursors` | A Codex thread's cumulative-usage cursor; `appendRunContent` only |
+| `cliThreadAccess` | A thread's access and binding fields; per-thread queries gate on it |
+| `cliThreadStreamMetadata` | Stream-folded thread state (plan, context, usage, goal, stop); `getStreamMetadata` |
 | `cliMessages` | User/assistant message envelopes and run processing markers |
 | `cliMessageChunks` | Streamed chunk rows with `normalizedEvent` (the render source) |
 

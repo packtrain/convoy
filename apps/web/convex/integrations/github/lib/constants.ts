@@ -16,6 +16,9 @@ export function syncRetryDelayMs(attempt: number): number {
   return 30_000 * 2 ** (attempt - 1);
 }
 
+/** A GitHub transition older than this when the sync stores it sets off no Automation (docs/specs/automations.md#rules-every-event-passes). */
+export const TRIGGER_EVENT_FRESH_MS = 60 * 60_000;
+
 // Pull request watch (docs/specs/pull-request-watch.md).
 /** Check events in this window become one evaluation: one read and at most one message. */
 export const WATCH_EVALUATION_DELAY_MS = 45_000;
@@ -75,3 +78,5 @@ export function githubAuthorizeUrl(config: GithubAppConfig, state: string): stri
   const query = new URLSearchParams({ client_id: config.clientId, redirect_uri: githubCallbackUrl(), state });
   return `${GITHUB_WEB_URL}/login/oauth/authorize?${query}`;
 }
+
+export { BACK_LINK_LABEL_NAME } from "../../../lib/contracts/github";

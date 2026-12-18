@@ -171,11 +171,12 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: "Artifacts",
     shortcuts: [
       { label: "Comment on selected text", write: true, hotkeys: [ARTIFACT_COMMENT_SELECTION_SHORTCUT] },
+      { label: "Back to the current version (viewing an older one)", hotkeys: ["Escape"] },
     ],
   },
   {
     title: "Text editor",
-    shortcuts: [{ label: "Table options (caret in a table)", write: true, hotkeys: [TABLE_MENU_SHORTCUT] }],
+    shortcuts: [{ label: "Table row menu, again for columns (caret in a table)", write: true, hotkeys: [TABLE_MENU_SHORTCUT] }],
   },
   {
     title: "Board",
@@ -226,6 +227,18 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { label: "Exit shared threads view", hotkeys: ["Escape"] },
       { label: "Expand focused workflow rail", hotkeys: ["Enter", "Space"] },
       { label: "Close focused workflow rail", hotkeys: ["Escape"] },
+    ],
+  },
+  {
+    // docs/specs/cli-thread-image-annotations.md#keyboard: only in the annotator.
+    title: "Image annotation",
+    threads: true,
+    shortcuts: [
+      { label: "Select / Note / Arrow / Draw", hotkeys: ["V", "N", "A", "D"] },
+      { label: "Undo", hotkeys: ["Mod+Z"] },
+      { label: "Delete selected mark", hotkeys: ["Backspace"] },
+      { label: "Previous / next image", hotkeys: ["ArrowLeft", "ArrowRight"] },
+      { label: "Close comment, then close", hotkeys: ["Escape"] },
     ],
   },
   {

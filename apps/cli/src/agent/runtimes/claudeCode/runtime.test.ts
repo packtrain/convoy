@@ -166,6 +166,36 @@ describe("claudeCodeRuntime.prepareRunExecution", () => {
     const imageIndex = content.findIndex(block => block.type === "image");
     expect(content[imageIndex - 1]).toEqual({ type: "text", text: 'attachment: "screenshot.png" (image/png)' });
   });
+
+  it("puts a crop's origin and its notes in the label before the image (OS-2773)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "convoy-claude-runtime-"));
+    tempDirs.push(dir);
+    const imagePath = join(dir, "crop.png");
+    writeFileSync(imagePath, "image-bytes");
+    const marks = [
+      { kind: "note", n: 1, x: 5, y: 100, comment: "This row should say Owner, not Admin" },
+      { kind: "arrow", from: { x: 0, y: 0 }, to: { x: 1, y: 1 } },
+      { kind: "note", n: 2, x: 5, y: 400, comment: "  " },
+      { kind: "note", n: 3, x: 5, y: 2000, comment: "Not in this crop" },
+    ];
+
+    const result = await claudeCodeRuntime.prepareRunExecution({
+      messages: [{ id: "msg_1", createdAt: 1, contentText: "fix these", attachments: [{
+        storageId: "crop", fileName: "page-annotated-1.png", contentType: "image/png", localPath: imagePath, inlineImage: true,
+        annotation: { original: { fileName: "page.png", height: 2958 }, crop: { y0: 0, y1: 522 }, marks },
+      }] }],
+    });
+
+    const content = (result.bootstrapInput as Array<{ message: { content: Array<{ type: string; text?: string }> } }>)[0].message.content;
+    const imageIndex = content.findIndex((block) => block.type === "image");
+    expect(content[imageIndex - 1].text).toBe([
+      'attachment: "page-annotated-1.png" (image/png)',
+      'crop of "page.png": y 0–522 of 2958px',
+      "notes, numbered as on the image:",
+      "1. This row should say Owner, not Admin",
+      "2. (no comment)",
+    ].join("\n"));
+  });
 });
 
 describe("claudeCodeRuntime.signalsVcsStateChange", () => {

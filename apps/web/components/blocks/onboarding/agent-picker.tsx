@@ -1,7 +1,7 @@
 import { Spinner } from "@/components/custom/spinner";
 import { CLI_SIGNED_OUT_LABEL, CLI_TYPE_MAP, renderCliIcon, type CliTypeSlug } from "@/lib/cli-runtime-ui/registry";
 import type { SetupAgent, SetupTarget } from "@/lib/onboarding/targets";
-import { InfoPopover } from "./info-popover";
+import { InfoPopover } from "@/components/custom/info-popover";
 
 type Props = {
   target: SetupTarget | undefined;

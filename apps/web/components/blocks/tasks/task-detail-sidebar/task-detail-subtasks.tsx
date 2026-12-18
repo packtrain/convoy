@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { useMemo, useRef, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Plus } from "lucide-react";
@@ -14,7 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { KanbanCard, type KanbanCardProps } from "@/components/blocks/tasks/kanban-card";
 import { useTaskCardDrag } from "@/lib/tasks/hooks/use-task-card-drag";
 import { setTaskDragPayload } from "@/lib/tasks/task-drag";
-import type { Status, Task } from "@/lib/tasks/types";
+import { isEventInsideCurrentTarget } from "@/lib/tasks/table-interaction";
+import type { ReorderPosition, Status, Task } from "@/lib/tasks/types";
 import type { RouteTarget } from "@/lib/navigation";
 import type { Status as TaskStatus } from "@/lib/tasks/status";
 import { normalizeHiddenTaskTableColumns, type TaskTableColumnId } from "@/lib/tasks/task-table-columns";
@@ -43,12 +44,27 @@ interface TaskDetailSubtasksProps {
   isPage?: boolean;
 }
 
-function TaskDetailSubtaskCard({ readOnly, ...props }: KanbanCardProps & { readOnly: boolean }) {
+type CardDrag = {
+  sourceId: Task["_id"];
+  target?: { id: Task["_id"]; position: ReorderPosition };
+};
+
+function TaskDetailSubtaskCard({ readOnly, cardDrag, setCardDrag, reorderTasks, ...props }: KanbanCardProps & {
+  readOnly: boolean;
+  cardDrag: CardDrag | null;
+  setCardDrag: (drag: CardDrag | null) => void;
+  reorderTasks: TaskOperations["reorderTasks"];
+}) {
   const { task, projectId } = props;
+  const enabled = Boolean(projectId) && !task.isArchived && !readOnly;
+  const canDrop = enabled && cardDrag && cardDrag.sourceId !== task._id;
+  const position = canDrop && cardDrag.target?.id === task._id ? cardDrag.target.position : undefined;
   const drag = useTaskCardDrag({
-    enabled: Boolean(projectId) && !task.isArchived && !readOnly,
+    enabled,
+    onDragEnd: () => setCardDrag(null),
     onDragStart: (event) => {
       if (!projectId) return;
+      setCardDrag({ sourceId: task._id });
       event.dataTransfer.effectAllowed = "move";
       setTaskDragPayload(event.dataTransfer, {
         projectId,
@@ -58,7 +74,38 @@ function TaskDetailSubtaskCard({ readOnly, ...props }: KanbanCardProps & { readO
     },
   });
 
-  return <div {...drag}><KanbanCard {...props} /></div>;
+  return (
+    <div
+      {...drag}
+      data-drop-position={position}
+      className={cn(
+        "relative py-1 first:-mt-1 last:-mb-1",
+        position === "before" && "before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-info",
+        position === "after" && "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-info"
+      )}
+      onDragOver={(event) => {
+        if (!canDrop || !isEventInsideCurrentTarget(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        const rect = event.currentTarget.getBoundingClientRect();
+        const next = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+        if (next !== position) setCardDrag({ sourceId: cardDrag.sourceId, target: { id: task._id, position: next } });
+      }}
+      onDragLeave={(event) => {
+        if (!position || !cardDrag) return;
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+        setCardDrag({ sourceId: cardDrag.sourceId });
+      }}
+      onDrop={(event) => {
+        if (!position || !cardDrag || !isEventInsideCurrentTarget(event)) return;
+        event.preventDefault();
+        setCardDrag(null);
+        reorderTasks(cardDrag.sourceId, task._id, task.parentId, position);
+      }}
+    >
+      <KanbanCard {...props} />
+    </div>
+  );
 }
 
 export function TaskDetailSubtasks({
@@ -95,6 +142,7 @@ export function TaskDetailSubtasks({
     [hiddenTaskTableColumns, isPage]
   );
   const subtaskContainerRef = useRef<HTMLDivElement>(null);
+  const [cardDrag, setCardDrag] = useState<CardDrag | null>(null);
   const sectionWidth = useElementWidth(subtaskContainerRef);
   // On the page the compact table needs ~380px (docs/specs/task-page.md); phones keep cards.
   const useCards = sectionWidth === null || sectionWidth < (isPage ? 448 : 768);
@@ -187,9 +235,12 @@ export function TaskDetailSubtasks({
         {readOnly && subtaskCount === 0 ? (
           <p className="text-sm text-muted-foreground">No subtasks</p>
         ) : useCards ? (
-          <div className="space-y-2">
+          <div className="flex flex-col">
             {subtaskTable.taskTree.map((node) => (
               <TaskDetailSubtaskCard
+                cardDrag={cardDrag}
+                setCardDrag={setCardDrag}
+                reorderTasks={taskOperations.reorderTasks}
                 canUseThreads={canUseThreads}
                 key={node.clientId}
                 task={node}
@@ -209,7 +260,7 @@ export function TaskDetailSubtasks({
               />
             ))}
             {readOnly ? null : (
-              <label className="flex items-center gap-2 px-1 py-1">
+              <label className="flex items-center gap-2 px-1 py-1 not-first:mt-1">
                 <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <input
                   type="text"

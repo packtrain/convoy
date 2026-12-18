@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { migrations } from "./migrations";
 import { createTestContext } from "../convex-testing/context";
 
@@ -13,7 +14,50 @@ describe("migrations.runAll", () => {
 
   // Every deploy calls it with no arguments (docs/specs/automatic-migrations.md).
   test("runs every migration to completion, and a second deploy changes nothing", async () => {
-    const { t } = createTestContext();
+    const ctx = createTestContext();
+    const { t } = ctx;
+    // OS-2624: one thread with only legacy stream fields, one whose row is newer than them.
+    const { user, project } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const cli = { lastUsedModel: "opus" };
+    const legacyPlan = { steps: [{ text: "Legacy", status: "pending" as const }] };
+    const legacy = await ctx.cliThread(user._id, project._id, profile._id, {
+      metadata: { cli, plan: legacyPlan, contextWindow: { usedTokens: 1, maxTokens: 2 } }, withoutStreamMetadataRow: true,
+    });
+    const folded = await ctx.cliThread(user._id, project._id, profile._id, {
+      metadata: { plan: legacyPlan }, withoutStreamMetadataRow: true,
+    });
+    const newerPlan = { steps: [{ text: "Newer", status: "completed" as const }] };
+    await t.run((c) => c.db.insert("cliThreadStreamMetadata", { threadId: folded._id, plan: newerPlan }));
+    const readState = () => t.run(async (c) => Promise.all([legacy._id, folded._id].map(async (threadId) => ({
+      metadata: (await c.db.get("cliThreads", threadId))?.metadata ?? null,
+      row: await c.db.query("cliThreadStreamMetadata").withIndex("by_threadId", (q) => q.eq("threadId", threadId)).unique(),
+    }))));
+
+    // OS-2860: Markdown artifacts saved before previews, and comments saved before comment projects.
+    // More artifacts than one preview batch holds, so the backfill spans batches.
+    const task = await ctx.task(project._id, user._id);
+    const artifactIds: Id<"artifacts">[] = [];
+    for (let index = 0; index < 10; index++) {
+      artifactIds.push(
+        await ctx.asUser(user).mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content: `# Plan\n\nShip ${index}` })
+      );
+    }
+    // Comments too: more than one comment batch.
+    const commentIds: Id<"artifactComments">[] = [];
+    for (const artifactId of artifactIds) {
+      commentIds.push(await ctx.asUser(user).mutation(api.artifacts.artifactComments.create, { artifactId, content: "Ok" }));
+    }
+    await t.run(async (c) => {
+      for (const id of artifactIds) await c.db.patch("artifacts", id, { preview: undefined });
+      for (const id of commentIds) await c.db.patch("artifactComments", id, { projectId: undefined });
+    });
+    const readArtifactState = () =>
+      t.run(async (c) => [
+        await Promise.all(artifactIds.map(async (id) => (await c.db.get("artifacts", id))?.preview)),
+        await Promise.all(commentIds.map(async (id) => (await c.db.get("artifactComments", id))?.projectId)),
+      ]);
+
     const deploy = async () => {
       await t.mutation(internal.migrations.runAll, {});
       await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -23,8 +67,14 @@ describe("migrations.runAll", () => {
     const first = await deploy();
     expect(first.length).toBeGreaterThan(0);
     expect(first.filter((m) => !m.isDone || m.error)).toEqual([]);
+    const moved = await readState();
+    expect(moved[0]).toMatchObject({ metadata: { cli }, row: { plan: legacyPlan, contextWindow: { usedTokens: 1, maxTokens: 2 } } });
+    expect(moved[0].metadata).toEqual({ cli });
+    expect(moved[1]).toMatchObject({ metadata: null, row: { plan: newerPlan } });
+    expect(await readArtifactState()).toEqual([artifactIds.map((_, index) => `Ship ${index}`), commentIds.map(() => project._id)]);
 
     expect(await deploy()).toEqual(first);
+    expect(await readState()).toEqual(moved);
   });
 
   // self-hosted/start.sh waits on this; a migration runAll hasn't reached yet must count as pending.

@@ -12,6 +12,7 @@ import { findWorktreeSetupApproval, findWorktreeSetupForWorkspace } from "./lib/
 import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import {
   assertStoredAttachmentSize,
+  attachmentStorageIds,
   assertValidMessageAttachments,
   createAttachmentRefs,
   deleteMessageAttachmentRefs,
@@ -31,6 +32,7 @@ import {
   requireThreadOwnership,
   requireThreadSender,
   requireAccessibleCliTask,
+  requireMessageArtifacts,
 } from "./lib/permissions";
 import { cancelStreamWatchdog } from "./lib/messages/streamWatchdog";
 import { clampPageSize, EMPTY_PAGE } from "../lib/shared/pagination";
@@ -74,6 +76,7 @@ import {
   type CliRunDiffRepoPreview,
   type CliRunDiffSummary,
   type CliRunDiffSummaryPreview,
+  cliMessageArtifactValidator,
 } from "../lib/contracts/validators";
 import type { Doc, Id } from "../_generated/dataModel";
 import { clampChars } from "../lib/shared/strings";
@@ -112,7 +115,8 @@ import {
   resolveCliRunEffort,
   resolveCliRunModel,
 } from "./lib/runtimes/registry";
-import { getCliProfileById } from "./lib/cliProfilesRepo";
+import { getCliProfileById, setProfileKeyUsageLimits } from "./lib/cliProfilesRepo";
+import { clearKeyUsageLimits, recordKeyUsageLimit, tracksKeyUsageLimits } from "./lib/keyUsageLimits";
 import { getRuntimeCatalog } from "./lib/cliRuntimeCatalogsRepo";
 import { RUNTIME_FACT_SLASH_COMMANDS, upsertRuntimeFact } from "./lib/cliRuntimeFactsRepo";
 import { getSessionById, sessionSupportsSteeringForCliType } from "./lib/cliSessionsRepo";
@@ -148,6 +152,7 @@ import {
   requeueThreadForRetry,
   resetThreadClaim,
   getThreadCodexUsageCursor,
+  getThreadStreamMetadata,
   setThreadCodexUsageCursor,
   setThreadLastUsedCliSelection,
   setThreadPendingUserMessages,
@@ -197,6 +202,7 @@ const cliMessageItemFields = {
   task: v.optional(taskSummaryValidator),
   pullRequest: v.optional(attachedPullRequestValidator),
   issue: v.optional(attachedIssueValidator),
+  artifacts: v.optional(v.array(cliMessageArtifactValidator)),
   attachments: v.array(cliMessageAttachmentSummaryValidator),
   content: v.array(contentBlockValidator),
   status: cliMessageStatusValidator,
@@ -237,6 +243,7 @@ const cliMessageEnvelopeFields = {
   task: v.optional(taskSummaryValidator),
   pullRequest: v.optional(attachedPullRequestValidator),
   issue: v.optional(attachedIssueValidator),
+  artifacts: v.optional(v.array(cliMessageArtifactValidator)),
   // Metadata only — signed URLs resolve lazily (OS-1600).
   attachments: v.array(cliMessageAttachmentMetadataValidator),
   status: cliMessageStatusValidator,
@@ -255,6 +262,7 @@ const cliMessageEnvelopeFields = {
   stoppedBy: v.optional(cliMessageThreadSenderValidator),
   errorMessage: v.optional(v.string()),
   failureReason: v.optional(cliRunFailureReasonValidator),
+  errorDiagnostics: v.optional(v.string()),
   // Compact preview — the full file list loads on demand (OS-1600).
   diffSummary: v.optional(cliRunDiffSummaryPreviewValidator),
   chunkCount: v.number(),
@@ -281,7 +289,9 @@ async function resolveMessageAttachments(ctx: MutationCtx | QueryCtx, message: D
       dimensions: attachment.dimensions,
       display: attachment.display,
       caption: attachment.caption,
+      annotation: attachment.annotation,
       url: await ctx.storage.getUrl(attachment.storageId),
+      ...(attachment.annotation ? { originalUrl: await ctx.storage.getUrl(attachment.annotation.original.storageId) } : {}),
     }))
   );
 }
@@ -320,6 +330,7 @@ async function toMessageItem(
     ...(task ? { task } : {}),
     ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
     ...(msg.issue ? { issue: msg.issue } : {}),
+    ...(msg.artifacts ? { artifacts: msg.artifacts } : {}),
     attachments,
     content,
     status: msg.status,
@@ -397,6 +408,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     dimensions: attachment.dimensions,
     display: attachment.display,
     caption: attachment.caption,
+    annotation: attachment.annotation,
   }));
   return {
     _id: msg._id,
@@ -413,6 +425,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     ...(task ? { task } : {}),
     ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
     ...(msg.issue ? { issue: msg.issue } : {}),
+    ...(msg.artifacts ? { artifacts: msg.artifacts } : {}),
     attachments,
     status: msg.status,
     claimedBySessionId: msg.claimedBySessionId,
@@ -430,6 +443,7 @@ function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
     stoppedBy: msg.stoppedBy,
     errorMessage: msg.errorMessage,
     failureReason: msg.failureReason,
+    errorDiagnostics: msg.errorDiagnostics,
     diffSummary: msg.diffSummary ? toDiffSummaryPreview(msg.diffSummary) : undefined,
     chunkCount: msg.nextChunkOrder ?? 0,
     hasLegacyContent: msg.content.length > 0,
@@ -487,7 +501,7 @@ async function approvedPlanContent(
     error
   );
 
-  const proposal = await ensure(thread.metadata?.proposedPlan).notNull(error);
+  const proposal = await ensure((await getThreadStreamMetadata(ctx, thread)).proposedPlan).notNull(error);
   ensure(proposal.ready).isTrue(error);
   ensure(proposal.messageId).eq(source.messageId, error);
   ensure(proposal.itemId).eq(source.itemId, error);
@@ -560,6 +574,8 @@ export const send = mutation({
     pullRequestUrl: v.optional(v.string()),
     /** A github.com issue URL; the thread keeps the first one (docs/specs/github-issues.md#attached-issues). */
     issueUrl: v.optional(v.string()),
+    /** Artifacts referenced by ID, not copied (docs/specs/task-artifacts.md, OS-3036). */
+    artifactIds: v.optional(v.array(v.id("artifacts"))),
     runtimeCommand: v.optional(v.boolean()),
     /** Deliver this runtime command before every queued message (OS-2339). */
     queueFirst: v.optional(v.boolean()),
@@ -604,18 +620,19 @@ export const send = mutation({
     const task = args.taskId ? await requireAccessibleCliTask(ctx, principal, args.taskId, thread.projectId) : null;
     const pullRequest = requireAttachedPullRequest(args.pullRequestUrl);
     const issue = requireAttachedIssue(args.issueUrl);
+    const artifacts = await requireMessageArtifacts(ctx, principal, args.artifactIds, thread.projectId);
     if (args.sourceProposedPlan) {
       ensure(args.cliMode === "auto" || args.cliMode === "default" || args.cliMode === "agent").isTrue(errors.PROPOSED_PLAN_APPROVAL_INVALID);
-      ensure(Boolean(args.composerDocument || args.runtimeCommand || args.steer || args.sentBy || args.taskId || pullRequest || issue) || attachments.length > 0).isFalse(errors.PROPOSED_PLAN_APPROVAL_INVALID);
+      ensure(Boolean(args.composerDocument || args.runtimeCommand || args.steer || args.sentBy || args.taskId || pullRequest || issue) || attachments.length > 0 || artifacts.length > 0).isFalse(errors.PROPOSED_PLAN_APPROVAL_INVALID);
     }
     const trimmedContent = args.sourceProposedPlan
       ? await approvedPlanContent(ctx, thread, args.sourceProposedPlan)
       : args.content.trim();
-    ensure(trimmedContent.length > 0 || attachments.length > 0 || Boolean(task) || Boolean(pullRequest) || Boolean(issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
+    ensure(trimmedContent.length > 0 || attachments.length > 0 || artifacts.length > 0 || Boolean(task) || Boolean(pullRequest) || Boolean(issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
     // A runtime command is the whole message ("/name args"), delivered raw as its own
     // run. Attachments and org-command expansion don't apply; the runtime itself is
     // the authority on unknown command names.
-    const runtimeCommand = args.runtimeCommand === true && attachments.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
+    const runtimeCommand = args.runtimeCommand === true && attachments.length === 0 && artifacts.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
     await requireRuntimeCommandRunner(ctx, { profileId: thread.profileId, cliType: thread.cliType, content: trimmedContent, runtimeCommand });
     const hasSlashCommandRefs = !runtimeCommand && (args.composerDocument?.refs.length ?? 0) > 0;
     let processedContent: string | undefined;
@@ -663,6 +680,7 @@ export const send = mutation({
       taskId: task?._id,
       pullRequest,
       issue,
+      artifacts,
       content: trimmedContent,
       processedContent,
       runtimeCommand,
@@ -676,6 +694,7 @@ export const send = mutation({
         fileSize: attachment.fileSize,
         contentType: attachment.contentType,
         dimensions: attachment.dimensions,
+        annotation: attachment.annotation,
         uploadedAt: now,
       })),
       timestamp: now,
@@ -1568,6 +1587,8 @@ export const removeQueued = mutation({
     /** The message's text, read before deletion so Edit never restores a partial client copy (OS-2422). */
     text: v.string(),
     attachments: v.array(cliMessageAttachmentSummaryValidator),
+    /** Its artifact references, so Edit restores them as pills (OS-3036). */
+    artifacts: v.array(cliMessageArtifactValidator),
   }),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
@@ -1598,7 +1619,7 @@ export const removeQueued = mutation({
     const hasRemainingUnprocessed = await hasUnprocessedUserMessages(ctx, message.threadId);
     await setThreadPendingUserMessages(ctx, message.threadId, hasRemainingUnprocessed, now);
 
-    return { text, attachments };
+    return { text, attachments, artifacts: message.artifacts ?? [] };
   },
 });
 
@@ -1682,8 +1703,9 @@ export const editLastResend = mutation({
       await requireAccessibleCliTask(ctx, user._id, taskId, chat.projectId);
     }
     const pullRequest = args.pullRequestUrl === undefined ? message.pullRequest : requireAttachedPullRequest(args.pullRequestUrl ?? undefined);
-    // The message's Issue stays as it was (docs/specs/github-issues.md#attached-issues).
-    ensure(trimmedContent.length > 0 || attachments.length > 0 || Boolean(taskId) || Boolean(pullRequest) || Boolean(message.issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
+    // The message's Issue and artifacts stay as they were (docs/specs/github-issues.md#attached-issues).
+    const hasArtifacts = (message.artifacts?.length ?? 0) > 0;
+    ensure(trimmedContent.length > 0 || attachments.length > 0 || hasArtifacts || Boolean(taskId) || Boolean(pullRequest) || Boolean(message.issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
     const selection = normalizeMessageSelection({
       cliType: message.cliType,
       cliMode: args.cliMode === undefined ? message.cliMode : args.cliMode ?? undefined,
@@ -1691,7 +1713,7 @@ export const editLastResend = mutation({
       cliEffort: args.cliEffort === undefined ? message.cliEffort : args.cliEffort ?? undefined,
     });
     const runtimeCommand = (args.runtimeCommand ?? message.runtimeCommand) === true &&
-      attachments.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
+      attachments.length === 0 && !hasArtifacts && trimmedContent.startsWith("/") ? true : undefined;
     await requireRuntimeCommandRunner(ctx, { profileId: chat.profileId, cliType: message.cliType ?? chat.cliType, content: trimmedContent, runtimeCommand });
     let processedContent: string | undefined;
     if (!runtimeCommand && (args.composerDocument?.refs.length ?? 0) > 0) {
@@ -1712,14 +1734,15 @@ export const editLastResend = mutation({
 
     if (args.attachments !== undefined) {
       const refs = await listAttachmentRefsByMessage(ctx, message._id);
-      const retainedIds = new Set(attachments.map((attachment) => attachment.storageId));
+      const retainedIds = new Set(attachmentStorageIds(attachments));
       const existingIds = new Set(refs.map((ref) => ref.storageId));
       await createAttachmentRefs(ctx, {
         messageId: message._id,
         threadId: message.threadId,
         role: message.role,
         owner: { userId: user._id, projectId: chat.projectId },
-        attachments: attachments.filter((attachment) => !existingIds.has(attachment.storageId)),
+        attachments,
+        existingIds,
         now,
       });
       // Retained metadata is rewritten from the caller, so it gets the same size check.
@@ -2433,6 +2456,13 @@ export const complete = mutation({
     );
     await settleAssistantStreamHead(ctx, args.messageId);
 
+    // A run the provider served clears its key's known usage limit (OS-2974); `/usage` and scripts record no usage.
+    if (message.role === "assistant" && message.costRecordedAt !== undefined && tracksKeyUsageLimits(message.cliType)) {
+      const startedAt = message.claimedAt ?? message.createdAt;
+      const run = { cliType: message.cliType, cliModel: message.cliModel, rerouted: message.codexModelState?.source === "runtime", startedAt };
+      await updateKeyUsageLimits(ctx, message, user._id, (limits) => clearKeyUsageLimits(limits, run, now));
+    }
+
     await cancelStreamWatchdog(ctx, chat.streamWatchdogId);
 
     const hasRemainingUnprocessed = await hasUnprocessedUserMessages(ctx, message.threadId);
@@ -2450,7 +2480,7 @@ export const complete = mutation({
       expandCliNormalizedEvent(chunk.normalizedEvent)
     );
 
-    const proposedPlan = chat.metadata?.proposedPlan;
+    const { proposedPlan } = await getThreadStreamMetadata(ctx, chat);
     const hasReadyProposal = proposedPlan?.ready === true && proposedPlan.messageId === message._id;
     let nextStatus: "waiting_input" | "pending" | "completed";
     if (hasRemainingUnprocessed) {
@@ -2617,6 +2647,22 @@ export const cleanupMessageChunks = internalMutation({
   },
 });
 
+/** Applies `update` to the connection's known usage limits (OS-2974); writes only on change. */
+async function updateKeyUsageLimits(
+  ctx: MutationCtx,
+  message: Doc<"cliMessages">,
+  userId: Id<"users">,
+  update: (limits: Doc<"cliProfiles">["keyUsageLimits"]) => Doc<"cliProfiles">["keyUsageLimits"] | undefined
+): Promise<void> {
+  const profile = await getCliProfileById(ctx, message.profileId);
+  if (!profile || profile.isDeleted || profile.userId !== userId) return;
+  const next = update(profile.keyUsageLimits);
+  if (next) await setProfileKeyUsageLimits(ctx, profile._id, next);
+}
+
+/** The CLI sends about 1.2 KB at most; the cap bounds any other client. */
+const ERROR_DIAGNOSTICS_MAX = 2048;
+
 /**
  * Mark message as failed.
  * Only the session that claimed the message can mark it failed.
@@ -2630,6 +2676,8 @@ export const fail = mutation({
     cliContext: v.optional(cliMessageContextValidator),
     /** Why it failed, when the CLI can tell; it may schedule a continuation (OS-2662, OS-2798). */
     failure: v.optional(cliRunFailureValidator),
+    /** Redacted troubleshooting text, kept apart from the card's message (OS-2840). */
+    diagnostics: v.optional(v.string()),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -2652,6 +2700,7 @@ export const fail = mutation({
         status: "failed",
         errorMessage: args.errorMessage,
         failureReason: args.failure?.reason,
+        errorDiagnostics: args.diagnostics?.slice(0, ERROR_DIAGNOSTICS_MAX),
         cliContext: args.cliContext ?? message.cliContext,
       },
       now
@@ -2693,7 +2742,12 @@ export const fail = mutation({
     }
 
     if (args.failure) {
-      await ctx.runMutation(internal.cli.scheduledMessages.scheduleContinuation, { threadId: chat._id, failure: args.failure });
+      const failure = args.failure;
+      if (failure.reason === "usageLimit" && tracksKeyUsageLimits(message.cliType)) {
+        const run = { cliType: message.cliType, cliModel: message.cliModel, rerouted: message.codexModelState?.source === "runtime" };
+        await updateKeyUsageLimits(ctx, message, user._id, (limits) => recordKeyUsageLimit(limits, run, failure, now));
+      }
+      await ctx.runMutation(internal.cli.scheduledMessages.scheduleContinuation, { threadId: chat._id, failure });
     }
 
     return null;

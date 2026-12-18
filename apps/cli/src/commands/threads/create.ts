@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { addGlobalOptions } from "../../cli.js";
 import { api } from "../../convex/_generated/api.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 import { parseId } from "../../lib/id.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
@@ -119,6 +120,8 @@ export const createThreadCommand = addGlobalOptions(
         ...(options.title === undefined ? {} : { title: options.title }),
         ...(taskId === undefined ? {} : { taskId }),
         ...(attachments.length === 0 ? {} : { attachments }),
+        // An agent's spawn carries on its thread's Automation rounds (docs/specs/automations.md#the-round-limit).
+        ...threadAttributionArgs(),
         // The server validates the branch and that the parent is not a worktree (cli-worktrees.md).
         ...(options.worktreeBranch === undefined ? {} : {
           worktree: {

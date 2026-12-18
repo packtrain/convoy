@@ -186,6 +186,7 @@ describe("OnboardingWizard", () => {
 
     // The linked thread survives a refresh: the wizard follows it until the run settles.
     state.queries.set(getFunctionName(api.users.core.getSetup), { ...setup, threadId: "thread1" });
+    state.queries.set(getFunctionName(api.cli.threads.core.getStreamMetadata), {});
     state.queries.set(getFunctionName(api.cli.threads.core.get), { _id: "thread1", status: "streaming" });
     view.rerender(<OnboardingWizard />);
     expect(screen.getByRole("heading", { name: "Your agent is planning" })).toBeDefined();

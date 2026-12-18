@@ -4,6 +4,10 @@ import type { Doc, Id } from "../../_generated/dataModel";
 
 type Ctx = QueryCtx | MutationCtx;
 
+export function normalizeUserId(ctx: Ctx, id: string): Id<"users"> | null {
+  return ctx.db.normalizeId("users", id);
+}
+
 export async function getUserById(
   ctx: Ctx,
   userId: Id<"users">

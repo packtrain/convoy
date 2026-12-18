@@ -5,10 +5,8 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tip
 import { FileCode, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseCodeCitation } from "./code-citation";
-
-const CODE_OR_TABLE = /^(```|~~~|\|)/;
-// Fences, table separator rows and blank lines would spend the three preview lines on syntax.
-const PREVIEW_NOISE = /^\s*$|^(```|~~~)|^\|?[\s:|-]*-{3,}[\s:|-]*\|?$/;
+import { quoteBlockMarkdown } from "./quote-markdown";
+import { QuotePreview } from "./quote-preview";
 
 function View({ node, deleteNode, selected }: NodeViewProps) {
   const text: string = node.attrs.text;
@@ -31,12 +29,7 @@ function View({ node, deleteNode, selected }: NodeViewProps) {
               <span className="shrink-0 text-muted-foreground">{citation.lines}</span>
             </div>
           ) : null}
-          <div
-            data-quote-preview=""
-            className={cn("line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground", (citation || CODE_OR_TABLE.test(text)) && "font-mono")}
-          >
-            {preview.split("\n").filter((line) => !PREVIEW_NOISE.test(line)).join("\n")}
-          </div>
+          <QuotePreview text={preview} mono={citation !== null} />
         </div>
         <button
           type="button"
@@ -49,12 +42,6 @@ function View({ node, deleteNode, selected }: NodeViewProps) {
       </div>
     </NodeViewWrapper>
   );
-}
-
-/** Markdown `>` lines for a quote's text; a code citation goes as it is. Spec: docs/specs/thread-selection-quote.md#sending. */
-export function quoteBlockMarkdown(text: string): string {
-  if (parseCodeCitation(text)) return text;
-  return text.split("\n").map((line) => (line ? `> ${line}` : ">")).join("\n");
 }
 
 /** A whole-block quote in the composer: removed or moved as one, never edited in place. */

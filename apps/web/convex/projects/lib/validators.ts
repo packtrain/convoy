@@ -31,6 +31,7 @@ export const projectValidator = v.object({
   defaultListId: v.optional(v.id("taskLists")),
   pinnedSystemLists: v.optional(v.array(pinnedSystemTaskListValidator)),
   lastOpenedAt: v.optional(v.number()),
+  automations: v.optional(v.object({ runsPerHour: v.number() })),
   isArchived: v.boolean(),
   createdBy: v.id("users"),
   createdAt: v.number(),

@@ -142,7 +142,7 @@ A tool's write records who made it besides the member
 - Either way, every attributed tool passes the token to its mutation as
   `attributionToken`, and a bad one never fails the call. Without
   `THREAD_CONTEXT_SECRET` nothing is signed and writes show the member.
-- `get_task`, `list_artifact_comments` and `get_task_artifact` label an
+- `get_task`, `list_artifact_comments` and `get_artifact` label an
   agent's comment author "GPT-5.5 for Sam"; the other reads leave attribution
   out.
 
@@ -269,10 +269,10 @@ approval_mode = "approve"
 [mcp_servers.convoy.tools.update_prompt]
 approval_mode = "approve"
 
-[mcp_servers.convoy.tools.update_task_artifact]
+[mcp_servers.convoy.tools.update_artifact]
 approval_mode = "approve"
 
-[mcp_servers.convoy.tools.replace_in_task_artifact]
+[mcp_servers.convoy.tools.replace_in_artifact]
 approval_mode = "approve"
 
 [mcp_servers.convoy.tools.list_cli_profiles]
@@ -442,13 +442,14 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
 | `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
-| `list_task_artifacts` | List document artifacts (markdown or html) for a task | Sometimes** |
-| `get_task_artifact` | Get one artifact by ID, optionally with comment threads | No |
-| `create_task_artifact` | Create a document artifact (markdown or html) on a task | Sometimes** |
-| `update_task_artifact` | Update artifact name/content metadata | No |
-| `replace_in_task_artifact` | Replace an exact string in artifact content | No |
-| `move_task_artifact` | Move an artifact to another task in the same project | Sometimes** |
-| `delete_task_artifact` | Delete an artifact | No |
+| `list_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100); each with its `preview`, if any | Sometimes** |
+| `get_artifact` | Get one artifact by ID, optionally with comment threads, or one of its versions with `versionId` | No |
+| `list_artifact_versions` | List an artifact's versions, newest (current) first, first 100, without content | No |
+| `create_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true` or `visibility` on the project; with neither in a thread, the agent default; `preview` for html | Sometimes** |
+| `update_artifact` | Update artifact name, content, html `preview`, and a project artifact's `visibility` (owner only) | No |
+| `replace_in_artifact` | Replace an exact string in artifact content | No |
+| `move_artifact` | Move an artifact to another task in the same project, or to the project with `taskId: null` | Sometimes** |
+| `delete_artifact` | Delete an artifact | No |
 | `list_artifact_comments` | List an artifact's comment threads | No |
 | `create_artifact_comment` | Comment on a text snippet in a markdown artifact | No |
 | `reply_to_artifact_comment` | Reply to a root artifact comment | No |
@@ -493,6 +494,40 @@ or mutating it.
 API key scope edits take effect on the next MCP request using that key. Clients
 do not need a regenerated token, but requests outside the updated scope must be
 denied immediately after the scope change is stored.
+
+### Artifact tool names
+
+The artifact tools had `*_task_artifact*` names before project artifacts
+existed. The new names below are the documented ones; each old name stays
+listed and callable (OS-3076).
+
+| Name | Old name |
+| --- | --- |
+| `list_artifacts` | `list_task_artifacts` |
+| `get_artifact` | `get_task_artifact` |
+| `list_artifact_versions` | `list_task_artifact_versions` |
+| `create_artifact` | `create_task_artifact` |
+| `update_artifact` | `update_task_artifact` |
+| `replace_in_artifact` | `replace_in_task_artifact` |
+| `move_artifact` | `move_task_artifact` |
+| `delete_artifact` | `delete_task_artifact` |
+
+- `tools/list` lists each old name right after its new one, with the same
+  input schema and the description `Old name of <name>: same input and
+  result. Call <name> instead.` Both names call the same handler.
+- Both stay listed because MCP clients let the model call only the tools
+  `tools/list` returns. A hidden old name would break approval allowlists,
+  agent configs, and prompts that name it, as a rename would. The one-line
+  description keeps the added context to the eight copied input schemas.
+- The Codex approval snippet lists both names.
+- Thread rows render either name the same
+  ([cli-thread-tool-parts.md](cli-thread-tool-parts.md#convoy-artifact-tools)).
+  They keep reading the old names after a drop, because stored threads carry
+  them.
+- The old names can be dropped from 2027-06-17, six months after the new ones
+  shipped, once the Convoy skill and the organization prompts no longer name
+  them. Dropping breaks any allowlist still listing only old names, so the
+  release notes must say so.
 
 ### Enum Values
 
@@ -991,7 +1026,7 @@ Returns the task plus:
 Detailed task responses keep user-relevant fields such as `description`, `createdAt`, `updatedAt`, and `tags`, and include both `assignee` (hydrated human owner) and `delegatedToAgent` (hydrated executing agent) projections, but omit backend and UI-only fields such as raw rank, client IDs, deletion internals, creator IDs, avatars, and task type icon/color metadata.
 Artifact and file summaries omit redundant `taskId`; artifact summaries also omit storage-oriented `fileName`. Comment summaries omit redundant `taskId`, author avatar URLs, and UI permissions such as `canEdit` / `canDelete`.
 
-Identifier rules for `get_task`, `get_tasks`, `create_task.parentId`, `create_task_comment.taskId`, `update_task.taskId`, `replace_in_task_description.taskId`, `update_task_link.taskId`, `move_task.taskId`, `move_task.parentId`, `delete_task.taskId`, `list_task_artifacts.taskId`, and `create_task_artifact.taskId`:
+Identifier rules for `get_task`, `get_tasks`, `create_task.parentId`, `create_task_comment.taskId`, `update_task.taskId`, `replace_in_task_description.taskId`, `update_task_link.taskId`, `move_task.taskId`, `move_task.parentId`, `delete_task.taskId`, `list_artifacts.taskId`, and `create_artifact.taskId`:
 
 - Raw task document IDs are accepted directly.
 - Bare refs like `ABC-5` require project context from either:
@@ -1056,6 +1091,7 @@ The task detail shape matches `get_task`, except `isArchived` is retained so cal
 | `list` | string \| null | `--list` / `--under-task` | Create in List; `null` creates subtasks, the default |
 | `datePrefix` | boolean | `--date-prefix` / `--no-date-prefix` | Start each Occurrence's name with its slot time in brackets, `[2026-12-31 23:59] Weekly review`; default `true` |
 | `startThread` | boolean | `--start-thread` / `--no-start-thread` | |
+| `backgroundThread` | boolean | `--background` / `--no-background` | Keep each Occurrence's thread out of the thread list, in Background threads; default `false`. A Workflow run ignores it |
 | `prompt` | string | `--prompt` | |
 | `profileId`, `pathId` | string | `--profile-id`, `--path-id` | The caller's own CLI profile; the caller becomes the Acting user |
 | `workspace` | string | `--workspace` | `local` or `worktree` |
@@ -1205,16 +1241,26 @@ Semantics:
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
-| `taskId` | string | Yes | Task ID or ref (e.g. `ABC-5`) |
-| `parentId` | string \| null | Yes | Target parent document ID/ref, or `null` to move the task to top-level |
+| `taskId` | string | One of `taskId` / `taskIds` | Task ID or ref (e.g. `ABC-5`) |
+| `taskIds` | string[] | One of `taskId` / `taskIds` | Task IDs or refs, max 25, placed in this order |
+| `parentId` | string \| null | No | Target parent document ID/ref, or `null` for top-level |
+| `afterTaskId` | string \| null | No | Place after this task; `null` places first in the group |
+| `beforeTaskId` | string | No | Place before this task |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
+
+Pass at least one of `parentId`, `afterTaskId` or `beforeTaskId`, and at most
+one of `afterTaskId` / `beforeTaskId`. A task ID in `afterTaskId` or
+`beforeTaskId` rejects `parentId`, because the anchor task sets the group.
+`afterTaskId: null` matches the CLI's `--first`. Archived tasks are rejected.
+Refs resolve in one `getByRefs` call per 25. Placement rules:
+[Placing tasks](task-lists.md#placing-tasks-os-3050).
 
 Rank behavior:
 
 - `move_task` does **not** accept external LexoRank input.
-- The server computes the destination rank internally.
-- Default placement appends the moved task to the end of the destination sibling list.
-- Existing internal web UI callers may still use `tasks.updateParent` with an explicit rank for precise placement semantics.
+- The handler calls `tasks.core.move.toPosition` once; the server computes every rank.
+- With only `parentId`, the tasks go to the end of the destination sibling list.
+- Returns `{ taskIds, parentId }`.
 
 #### move_tasks_to_list
 
@@ -1251,7 +1297,7 @@ does. One of `profileId` and `pathId` without the other is rejected. Returns `{ 
 was gone. A gone Acting user, CLI profile, agent or Workflow returns its
 message as an error.
 
-#### list_task_artifacts
+#### list_artifacts
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -1260,41 +1306,55 @@ message as an error.
 
 Returns artifact summaries sorted by `updatedAt` descending.
 
-#### get_task_artifact
+#### get_artifact
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `artifactId` | string | Yes | Artifact document ID |
 | `includeComments` | boolean | No | Include the artifact's comment threads (default `false`) |
 | `commentsStatus` | string | No | With `includeComments`, only threads whose root is `open` or `resolved` (default: all) |
+| `versionId` | string | No | One of the artifact's versions: its `name` and `content` replace the current ones, and `version` describes it |
 
-Returns full artifact document including `content` and `contentType` (`markdown` | `html`; absent means `markdown` on legacy rows). With `includeComments`, a `comments` array is added using the same thread shape as `list_artifact_comments`.
+Returns full artifact document including `content` and `contentType` (`markdown` | `html`; absent means `markdown` on legacy rows). With `includeComments`, a `comments` array is added using the same thread shape as `list_artifact_comments`. A `versionId` of another artifact returns `null`.
 
-#### create_task_artifact
+#### list_artifact_versions
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `artifactId` | string | Yes | Artifact document ID |
+
+Returns up to 100 versions, newest first, without content: `_id`, `name`, `reason` (`edit` | `agent` | `restore`), `createdBy`, `authorName`, `authorAvatarUrl`, `attribution` (agent writes), `createdAt`. The first is the current content. Empty when the caller can't read the artifact. There is no restore tool ([project-artifacts.md](project-artifacts.md#mcp)).
+
+#### create_artifact
 
 | Param | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
-| `taskId` | string | Yes | — | Task ID or ref (e.g. `ABC-5`) |
+| `taskId` | string | No | — | Task ID or ref (e.g. `ABC-5`) |
+| `project` | boolean | No | `false` | Create a project artifact; not with `taskId` |
+| `visibility` | string | No | `team` | `private` or `team`; implies `project` |
+| `preview` | string | No | — | Card summary, html only |
 | `projectId` | string | No | — | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 | `name` | string | Yes | — | Artifact title |
 | `content` | string | No | `""` | Artifact content |
 | `contentType` | string | No | `markdown` | `markdown` or `html`. Immutable after creation |
 | `runId` | string | No | — | Optional agent run identifier |
 
-`source` is automatically set to `"agent"` for MCP calls.
+`source` is automatically set to `"agent"` for MCP calls. A `projectId` alone, without `taskId`, `project` or `visibility`, is rejected, so the default can't land in another project. With neither `taskId` nor `project`, the server reads the call's thread context: the thread's attached task, else a private artifact of the thread's project, else an error ([project-artifacts.md](project-artifacts.md#agent-defaults)).
 
-#### update_task_artifact
+#### update_artifact
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `artifactId` | string | Yes | Artifact document ID |
 | `name` | string | No | New title |
 | `content` | string | No | New content (content type cannot be changed) |
+| `preview` | string | No | New card summary, html only |
+| `visibility` | string | No | `private` or `team`; the owner of a project artifact only |
 | `runId` | string \| null | No | Optional run identifier (pass `null` to clear) |
 
 Only provided fields are updated. An artifact on an archived task is read-only: the call fails with "Artifacts on an archived task are read-only" and writes nothing.
 
-#### replace_in_task_artifact
+#### replace_in_artifact
 
 | Param | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
@@ -1309,23 +1369,27 @@ Semantics mirror targeted editor replacement:
 - Empty `oldString` is rejected with `-32602 Invalid params` at the MCP boundary.
 - With `replaceAll: false`, zero matches and multiple matches both fail; exactly one match is replaced.
 - With `replaceAll: true`, every occurrence is replaced; zero matches still fails.
-- On an archived task the call fails, like `update_task_artifact`.
+- On an archived task the call fails, like `update_artifact`.
 - Zero-match and multiple-match failures are MCP tool errors in a successful JSON-RPC response (`isError: true`), not JSON-RPC internal errors.
 - The operation reuses the existing `artifact_updated` activity event.
 
-#### move_task_artifact
+#### move_artifact
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `artifactId` | string | Yes | Artifact document ID |
-| `taskId` | string | Yes | Target task ID or ref (e.g. `ABC-5`) |
+| `taskId` | string \| null | Yes | Target task ID or ref (e.g. `ABC-5`), or `null` for the project |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
 Moves the artifact — it leaves the source task, taking its comments. The target
-task must be in the same project. See "Moving Artifacts Between Tasks" in
-`docs/specs/task-artifacts.md`.
+task must be in the same project. `taskId: null` moves a task artifact to its
+project as a Team artifact, and a project artifact moved into a task becomes
+Team. Sending an artifact where it already is changes nothing, so a private
+project artifact sent to the project stays private. See
+"Moving Artifacts Between Tasks" in `docs/specs/task-artifacts.md` and
+[project-artifacts.md](project-artifacts.md#moving).
 
-#### delete_task_artifact
+#### delete_artifact
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -1508,16 +1572,17 @@ carries no selection and runs on the machine's default model or effort. A
 container omits both. Without them, a spawner could not tell that a thread it
 created without `cliModel` fell back to the machine's default (OS-2556).
 
-It returns `contextWindow` too: `{ usedTokens, maxTokens, usedPercentage }`,
-read from `metadata.contextWindow`, so again no extra read (OS-2664). The
+It returns `contextWindow` too: `{ usedTokens, maxTokens, usedPercentage }`
+(OS-2664), read from the thread's `cliThreadStreamMetadata` row: one indexed
+read, since stream folds moved off the thread row (OS-2624). The
 snapshot is the last one the runtime reported with a max, which is where the
 stored value comes from (see
 [cli-thread-context-window-meter.md](cli-thread-context-window-meter.md)). For
 Claude Code that is the end of the last turn, so a streaming turn's value can
 lag. `usedPercentage` is `usedTokens / maxTokens * 100` rounded to one decimal
 and not clamped. The field is absent until a snapshot exists, and a container
-omits it. `convoy threads get` prints it as a `Context:` line, and
-`threads list --json` rows carry it.
+omits it. `convoy threads get` prints it as a `Context:` line. List rows carry
+it only on request; see `list_threads`.
 
 `projectId` is the thread's **own** project, carried by both branches (OS-1634).
 It is what a caller holding only a thread id must authorize a second call on — the
@@ -1587,6 +1652,7 @@ though the child carries no flag of its own (see
 | `projectId` | string | No* | — | Project ID. Not needed when `threadId` is set |
 | `threadId` | string | No | — | Container ID: list that group's members instead of the project's threads |
 | `includeDone` | boolean | No | `false` | Include threads marked done |
+| `includeContext` | boolean | No | `false` | Add each ordinary row's `contextWindow` |
 | `limit` | integer | No | `20` | Page size, 1–50. **Ignored when `threadId` is set** |
 | `cursor` | string \| null | No | `null` | Pagination cursor. Not used when `threadId` is set |
 
@@ -1611,17 +1677,26 @@ finished group lists as `{ page: [], isDone: true }`, so `/ccc` runs skipped
 `mark_thread_done` on the container. `hasMore` is `!isDone` for the project list
 and always `false` for the drill-down.
 
-**Every row is exactly what `get_thread` returns for that ID** — one validator
-(`cliThreadSummaryValidator` in `convex/cli/lib/validators.ts`), not a narrower
-list variant, so an agent can act on a row without a follow-up call. The fields a
+**Every row is what `get_thread` returns for that ID, except `contextWindow`**
+(opt-in, below) — one validator (`cliThreadSummaryValidator` in
+`convex/cli/lib/validators.ts`), not a narrower list variant, so an agent can act
+on a row without a follow-up call. The fields a
 list might have dropped as "per-row
 expensive" are not: the page's profiles are one batched load, and its online state
 is **one indexed read per distinct profile** on the page — never a project-keyed
 session scan, which would disagree with `get_thread` for a session predating
 `cliSessions.projectId` (see `getOnlineSessionsByProfiles`). Forking the tier
 would have bought an external contract where `targetOnline: undefined` means "not a
-thread" from one tool and "we didn't look" from the other. A field is absent for
-exactly one reason: the row is a container.
+thread" from one tool and "we didn't look" from the other. A target field such as
+`targetOnline` is absent for exactly one reason: the row is a container.
+
+**`contextWindow` is the one opt-in field** (OS-2624). It lives on the stream
+metadata row, so a page would pay one read per row, and the reactive web lists
+would re-run on every fold. Rows carry it only with `includeContext: true`
+(`convoy threads list --include-context`, kept in the next-page command); a
+default page does no stream metadata read. A row with no snapshot, and a
+container, omit it either way. Before OS-2624 a row carried any available
+snapshot by default, so a JSON caller that reads it from a list must now opt in.
 
 **A group is one row, not its members.** A container appears with `kind`,
 `childCount`, and `aggregateStatus` (raw, and with no `status` — same rules as
@@ -1650,7 +1725,7 @@ argument could only ever be redundant with it — and requiring one would reject
 answerable call on a server with no default project configured.
 
 `includeDone` defaults to `false`: "what threads do I have" almost never means the
-finished ones. Background threads (Guide and checks runs, OS-2513) never appear;
+finished ones. Background threads (Guide, checks, Automation and Recurring task runs, OS-2513) never appear;
 `convoy threads list --background` lists them. There is no `includeArchived` — threads have had no archived state
 since OS-1561 (see [thread-groups.md](thread-groups.md)). Soft-deleted threads and
 soft-deleted members never appear.
@@ -2327,7 +2402,7 @@ a no-op.
 
 Partial-edit support is scoped per resource:
 
-- **Artifacts** — supported through `replace_in_task_artifact` for exact string replacements. Full rewrites and metadata updates continue to use `update_task_artifact`.
+- **Artifacts** — supported through `replace_in_artifact` for exact string replacements. Full rewrites and metadata updates continue to use `update_artifact`.
 - **Task descriptions** — **deferred.** `get_task` now returns the description as Markdown, which gives an agent a stable `oldString` anchor. A targeted-edit tool that applies the change as ProseMirror steps comes with live collaborative editing (OS-2851, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-with-a-markdown-projection.md)).
 
 Until then, agents update task descriptions via the existing full-rewrite path on `update_task`.

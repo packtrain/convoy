@@ -7,6 +7,7 @@ import { ProjectPermission } from "../../lib/authz/permissions";
 import { getAuthenticatedAccess, getAuthenticatedUser } from "../lib/access/auth";
 import {
   availableCliValidator,
+  cliKeyUsageLimitValidator,
   cliProfilePathEntryValidator,
   cliRuntimeSummaryValidator,
   toRuntimeSummaries,
@@ -58,6 +59,8 @@ const cliProfileItemValidator = v.object({
   isOnline: v.boolean(),
   sessionStartedAt: v.optional(v.number()),
   availableClis: v.array(availableCliValidator),
+  /** Usage limits runs hit on the connection's keys, for the Key and Continue on menus (OS-2974). */
+  keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
   // @useconvoy/cli version reported by the online session, if any.
   appVersion: v.optional(v.string()),
   // Set when the profile is an environment's setup; the dropdown heads it with the environment
@@ -248,6 +251,8 @@ export const get = query({
       isOnline: session !== null,
       sessionStartedAt: session?.startedAt,
       availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
+      // Owner only: a teammate viewing a shared thread doesn't see the owner's limits.
+      keyUsageLimits: profile.userId === user._id ? profile.keyUsageLimits : undefined,
       appVersion: session?.appVersion,
     };
   },
@@ -293,6 +298,7 @@ export const listByProject = query({
         isOnline: Boolean(session),
         sessionStartedAt: session?.startedAt,
         availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
+        keyUsageLimits: profile.keyUsageLimits,
         appVersion: session?.appVersion,
         environmentId: profile.environmentId,
         environment: profile.environmentId ? environments.get(profile.environmentId) : undefined,

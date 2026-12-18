@@ -2,14 +2,15 @@
 
 import { useCallback } from "react";
 import { NotFoundState } from "@/components/blocks/not-found-state";
-import { TaskArtifactPanel } from "@/components/blocks/tasks/task-artifact-panel";
-import { TaskArtifactPanelSkeleton } from "@/components/blocks/tasks/task-artifact-panel-skeleton";
-import { appRoute, useRouteParams, withProjectTaskArtifact } from "@/lib/navigation";
+import { TaskArtifactPanel } from "@/components/blocks/artifacts/task-artifact-panel";
+import { TaskArtifactPanelSkeleton } from "@/components/blocks/artifacts/task-artifact-panel-skeleton";
+import { Button } from "@/components/ui/button";
+import { AppLink, appRoute, useNavigationLocation, useRouteParams, withProjectTaskArtifact } from "@/lib/navigation";
 import {
   useArtifactOwningTask,
   useTaskArtifact,
   useUpdateTaskArtifact,
-} from "@/lib/tasks/hooks/use-task-artifacts";
+} from "@/lib/artifacts/hooks/use-task-artifacts";
 
 export default function ArtifactFullPage() {
   const { organizationSlug, projectAlias, artifactId } = useRouteParams<{
@@ -22,8 +23,10 @@ export default function ArtifactFullPage() {
   const updateArtifact = useUpdateTaskArtifact();
   // Owning task context: archived-task read-only parity with the sidebar
   // panel, plus the back-to-task link and thread-handoff wiring.
-  const { task, isReadOnly } = useArtifactOwningTask(artifact?.taskId);
+  const { task, isReadOnly } = useArtifactOwningTask(artifact);
   const noop = useCallback(() => undefined, []);
+  // `?comment=` from a notification opens the comments rail on it.
+  const focusCommentId = new URLSearchParams(useNavigationLocation().search).get("comment") ?? undefined;
 
   if (artifact === undefined) {
     return (
@@ -36,21 +39,30 @@ export default function ArtifactFullPage() {
   if (artifact === null) {
     return (
       <div className="flex h-svh flex-col">
-        <NotFoundState title="Artifact not found" />
+        <NotFoundState
+          title="Artifact not found"
+          action={
+            <Button variant="secondary" asChild>
+              <AppLink href={appRoute.projectArtifacts(organizationSlug, projectAlias)}>Back to artifacts</AppLink>
+            </Button>
+          }
+        />
       </div>
     );
   }
 
-  // Back to the artifact opened over the task sidebar on the project list view.
-  const backTarget = task
-    ? withProjectTaskArtifact(
-        appRoute.project(organizationSlug, projectAlias).pathname,
-        {},
-        task.refId,
-        artifact._id,
-        task.isArchived ? true : undefined
-      )
-    : undefined;
+  // Back to the artifact opened over the task sidebar on the project list view, or to the project's artifacts.
+  const backTarget = !artifact.taskId
+    ? appRoute.projectArtifacts(organizationSlug, projectAlias)
+    : task
+      ? withProjectTaskArtifact(
+          appRoute.project(organizationSlug, projectAlias).pathname,
+          {},
+          task.refId,
+          artifact._id,
+          task.isArchived ? true : undefined
+        )
+      : undefined;
 
   return (
     <TaskArtifactPanel
@@ -61,9 +73,10 @@ export default function ArtifactFullPage() {
       onInvalidSelection={noop}
       onUpdateArtifact={updateArtifact}
       disabled={isReadOnly !== false}
-      projectId={task?.projectId}
+      projectId={artifact.projectId}
       taskId={task?._id}
       taskRefId={task?.refId}
+      focusCommentId={focusCommentId}
     />
   );
 }

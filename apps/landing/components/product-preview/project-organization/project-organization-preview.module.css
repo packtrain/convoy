@@ -62,6 +62,8 @@
 .runState[data-run=failed] { background:#ff6467; }
 /* Two threads stack with a 10px overlap, the latest in front. */
 .runs { display:inline-flex; align-items:center; vertical-align:middle; isolation:isolate; }
+.runButton { padding:2px; border:0; border-radius:6px; background:transparent; color:inherit; }
+.runButton:hover { background:var(--selected, #333); }
 .runs .run { border-radius:50%; background:var(--background); }
 .runs .run + .run { margin-left:-10px; }
 .runs .run:first-child { z-index:1; }
@@ -130,3 +132,9 @@
 .sectionName svg { width:20px; height:16px; color:var(--muted); transform:rotate(90deg); }
 .sectionName span { padding:0 6px; }
 .sectionName span[data-muted=true] { color:var(--muted); }
+
+/* Hero phone crop: no search or Assignee column (landing-hero.md). */
+@media (max-width:760px) {
+  .phoneCrop .search { display:none; }
+  .phoneCrop .table th:nth-child(5), .phoneCrop .table td:nth-child(5) { display:none; }
+}

@@ -140,6 +140,16 @@ describe("execution workspace recovery (real git)", () => {
     await expect(resolveExecutionWorkspace(checkout, { ...saved, parentPath: join(parent, "missing") })).rejects.toThrow("parent checkout is unavailable");
     await expect(resolveExecutionWorkspace(checkout, { ...saved, repositoryId: undefined, parentGitRemoteUrl: "https://example.com/original.git" })).rejects.toThrow("Git remote no longer matches");
   });
+
+  it("accepts a legacy parent whose remote is the same repo under another URL form", async () => {
+    const saved = await savedWorktree();
+    await runGit(parent, ["remote", "add", "origin", "git@github-personal:packtrain/convoy.git"]);
+    await runGit(parent, ["config", "url.https://github.com/.insteadOf", "git@github-personal:"]);
+    await expect(resolveExecutionWorkspace(checkout, { ...saved, repositoryId: undefined, parentGitRemoteUrl: "git@github-personal:packtrain/convoy.git" }))
+      .resolves.toMatchObject({ path: checkout });
+    await expect(resolveExecutionWorkspace(checkout, { ...saved, repositoryId: undefined, parentGitRemoteUrl: "git@github.com:packtrain/other.git" }))
+      .rejects.toThrow("Git remote no longer matches");
+  });
 });
 
 // Closest: "execution workspace recovery (real git)", whose parent is spelled as on disk; these need an alias.

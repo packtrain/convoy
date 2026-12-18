@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { MAX_GROUP_CHILDREN } from "@/lib/threads/constants";
 import { getToolDefinitions } from "./tools";
+import { LEGACY_ARTIFACT_TOOL_NAMES } from "./lib/artifacts/constants";
 import { parseRecurrenceInput } from "./lib/tasks/parsers";
 
 describe("MCP tools", () => {
@@ -523,9 +524,10 @@ describe("MCP tools", () => {
     const moveTask = tools.find((t) => t.name === "move_task");
 
     expect(moveTask).toBeDefined();
-    expect(moveTask?.inputSchema.required).toContain("taskId");
-    expect(moveTask?.inputSchema.required).toContain("parentId");
-    expect(moveTask?.inputSchema.properties).toHaveProperty("projectId");
+    expect(moveTask?.inputSchema.required ?? []).toEqual([]);
+    expect(Object.keys(moveTask?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["taskId", "taskIds", "afterTaskId", "beforeTaskId", "projectId"])
+    );
     expect(moveTask?.inputSchema.properties).not.toHaveProperty("rank");
 
     const taskId = moveTask?.inputSchema.properties.taskId as {
@@ -587,11 +589,23 @@ describe("MCP tools", () => {
     const tool = tools.find((t) => t.name === "list_task_artifacts");
 
     expect(tool).toBeDefined();
-    expect(tool?.inputSchema.required).toContain("taskId");
+    // Without taskId it lists the project's artifacts (docs/specs/project-artifacts.md#mcp).
+    expect(tool?.inputSchema.required ?? []).not.toContain("taskId");
     const taskId = tool?.inputSchema.properties.taskId as {
       description?: string;
     };
     expect(taskId.description?.toLowerCase()).toContain("ref");
+  });
+
+  it("lists each artifact tool under its new name and, with the same input, its old one", () => {
+    const tools = getToolDefinitions();
+    for (const [name, legacy] of Object.entries(LEGACY_ARTIFACT_TOOL_NAMES)) {
+      const tool = tools.find((t) => t.name === name);
+      const old = tools.find((t) => t.name === legacy);
+      expect(tool?.description).not.toMatch(/task_artifact/);
+      expect(old?.inputSchema).toEqual(tool?.inputSchema);
+      expect(old?.description).toBe(`Old name of ${name}: same input and result. Call ${name} instead.`);
+    }
   });
 
   it("should have correct required fields for get_task_artifact", () => {
@@ -600,6 +614,8 @@ describe("MCP tools", () => {
 
     expect(tool).toBeDefined();
     expect(tool?.inputSchema.required).toContain("artifactId");
+    expect(tool?.inputSchema.properties).toHaveProperty("versionId");
+    expect(tools.find((t) => t.name === "list_task_artifact_versions")?.inputSchema.required).toEqual(["artifactId"]);
   });
 
   it("should have correct required fields for create_task_artifact", () => {
@@ -607,10 +623,11 @@ describe("MCP tools", () => {
     const tool = tools.find((t) => t.name === "create_task_artifact");
 
     expect(tool).toBeDefined();
-    expect(tool?.inputSchema.required).toContain("taskId");
-    expect(tool?.inputSchema.required).toContain("name");
+    expect(tool?.inputSchema.required).toEqual(["name"]);
     expect(tool?.inputSchema.properties).toHaveProperty("content");
     expect(tool?.inputSchema.properties).toHaveProperty("runId");
+    expect(tool?.inputSchema.properties).toHaveProperty("project");
+    expect(tool?.inputSchema.properties).toHaveProperty("preview");
     const taskId = tool?.inputSchema.properties.taskId as {
       description?: string;
     };

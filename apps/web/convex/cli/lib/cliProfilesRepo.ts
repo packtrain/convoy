@@ -2,6 +2,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { sameStoredValue } from "../../lib/shared/patch";
 import { getBasename } from "./paths";
+import { toRepoKey } from "./normalize";
 import { isConfiguredPath, isInsideRelativePath, isWorktreeParent, type CliWorktreeLastCommit } from "../../lib/contracts/validators";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -12,6 +13,45 @@ type IncomingPath = { path: string; label?: string; gitRemoteUrl?: string };
 /** A single profile by id, or null when it no longer exists. */
 export async function getCliProfileById(ctx: Ctx, profileId: Id<"cliProfiles">): Promise<Doc<"cliProfiles"> | null> {
   return ctx.db.get("cliProfiles", profileId);
+}
+
+/** A stored composer's profile and path; `available` is false once the Acting user can no longer start a thread there. */
+export async function getThreadTarget(
+  ctx: Ctx,
+  target: { actingUserId: Id<"users">; projectId: Id<"projects">; thread: { profileId: Id<"cliProfiles">; pathId: string } }
+): Promise<{ profileName: string | null; path: string | null; available: boolean; problem: "profile" | "path" | null; worktreeParent: boolean }> {
+  const { thread } = target;
+  const profile = await getCliProfileById(ctx, thread.profileId);
+  const entry = profile?.paths.find((candidate) => candidate.id === thread.pathId);
+  const path = entry?.path ?? null;
+  const ownProfile = profile !== null && !profile.isDeleted && profile.userId === target.actingUserId && profile.projectId === target.projectId;
+  const problem = !ownProfile ? "profile" : path === null ? "path" : null;
+  // `createThreadCore` branches a new worktree only off a repository path.
+  const worktreeParent = profile !== null && entry !== undefined && isWorktreeParent(profile.paths, entry);
+  return { profileName: profile?.name ?? null, path, available: problem === null, problem, worktreeParent };
+}
+
+/**
+ * A checkout of the `owner/name` repository among the profile's paths, by `origin` remote: the stored path first,
+ * then a repo inside it, then any other. Never a worktree entry. Null when none matches (automations.md#which-checkout).
+ */
+export function findRepositoryCheckout(
+  paths: readonly ProfilePathEntry[],
+  stored: { pathId: string; workspace?: "local" | "worktree" },
+  repository: string
+): ProfilePathEntry | null {
+  const key = repository.toLowerCase();
+  const rank = (entry: ProfilePathEntry) => (entry.id === stored.pathId ? 0 : entry.parentPathId === stored.pathId ? 1 : 2);
+  const matches = paths.filter(
+    (entry) => entry.kind !== "worktree" && toRepoKey(entry.gitRemoteUrl) === key && (stored.workspace !== "worktree" || isWorktreeParent(paths, entry))
+  );
+  return matches.sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}
+
+/** The stored path itself, when the profile still has it and it can hold a new worktree if one is asked for: a task event has no repository to match. */
+export function findStoredCheckout(paths: readonly ProfilePathEntry[], stored: { pathId: string; workspace?: "local" | "worktree" }): ProfilePathEntry | null {
+  const entry = paths.find((path) => path.id === stored.pathId);
+  return entry && (stored.workspace !== "worktree" || isWorktreeParent(paths, entry)) ? entry : null;
 }
 
 /**
@@ -130,6 +170,8 @@ export function buildProfileReconnectPatch(input: ProfileReconnectInput): Partia
   return {
     hostname: input.hostname,
     lastConnectedAt: input.now,
+    // Keys are snapshotted at connect, so a reconnect may bring a replaced one (OS-2974).
+    keyUsageLimits: undefined,
     ...(input.paths !== undefined ? { paths: input.paths } : {}),
     // An empty detection (fixture/stream mode) must not wipe the snapshot.
     ...(input.availableClis?.length ? { lastKnownClis: input.availableClis } : {}),
@@ -146,9 +188,19 @@ export async function patchProfileOnReconnect(
   await ctx.db.patch("cliProfiles", profile._id, buildProfileReconnectPatch({ ...input, now: Date.now() }));
 }
 
-/** Replace a profile's offline runtime snapshot, e.g. after a login change (OS-2654). */
-export async function setProfileLastKnownClis(ctx: MutationCtx, profileId: Id<"cliProfiles">, lastKnownClis: Doc<"cliProfiles">["lastKnownClis"]): Promise<void> {
-  await ctx.db.patch("cliProfiles", profileId, { lastKnownClis });
+/** Replace a profile's offline runtime snapshot and known usage limits after a login change (OS-2654, OS-2974). */
+export async function setProfileLastKnownClis(
+  ctx: MutationCtx,
+  profileId: Id<"cliProfiles">,
+  lastKnownClis: Doc<"cliProfiles">["lastKnownClis"],
+  keyUsageLimits: Doc<"cliProfiles">["keyUsageLimits"]
+): Promise<void> {
+  await ctx.db.patch("cliProfiles", profileId, { lastKnownClis, keyUsageLimits });
+}
+
+/** Replace the usage limits runs hit on the connection's keys (OS-2974); empty clears the field. */
+export async function setProfileKeyUsageLimits(ctx: MutationCtx, profileId: Id<"cliProfiles">, limits: Doc<"cliProfiles">["keyUsageLimits"]): Promise<void> {
+  await ctx.db.patch("cliProfiles", profileId, { keyUsageLimits: limits?.length ? limits : undefined });
 }
 
 /** Set a profile's display name. */
@@ -220,7 +272,8 @@ export function mergeProfilePaths(existingPaths: ProfilePathEntry[], incomingPat
       id: existing.id,
       path: incoming.path,
       label: incoming.label ?? existing.label,
-      gitRemoteUrl: incoming.gitRemoteUrl ?? existing.gitRemoteUrl,
+      // The CLI reads `origin` on every report, so none means the path has none now.
+      gitRemoteUrl: incoming.gitRemoteUrl,
     };
   });
 

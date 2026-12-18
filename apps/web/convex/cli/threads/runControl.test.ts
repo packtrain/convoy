@@ -1,7 +1,7 @@
 import { expect, test, describe, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
-import { createTestContext, setupFakeTimers } from "../../../convex-testing";
+import { createTestContext, readThreadStreamMetadata, setupFakeTimers } from "../../../convex-testing";
 import { deleteSession } from "../lib/cliSessionsRepo";
 import { MAX_EXTERNAL_LINKS_PER_TASK } from "@/lib/tasks/external-links";
 import { extendThreadClaimLease } from "./lib/cliThreadsRepo";
@@ -2290,90 +2290,98 @@ describe.each(["claude-code", "codex"] as const)("%s stop confirmation", (cliTyp
     const assistant = await ctx.cliMessage(chat._id, profile._id, {
       cliType, role: "assistant", status: "streaming", runId: "stopped-run", claimedBySessionId: session._id,
     });
-    await t.run(async (c) => c.db.patch("cliThreads", chat._id, {
-      activeAssistantMessageId: assistant._id,
-      metadata: { backgroundTasks: { messageId: assistant._id, totalCount: 1,
-        tasks: [{ id: "job", type: "local_bash", description: "Tests" }] } },
-    }));
+    await t.run(async (c) => {
+      await c.db.patch("cliThreads", chat._id, { activeAssistantMessageId: assistant._id });
+      await c.db.insert("cliThreadStreamMetadata", { threadId: chat._id, backgroundTasks: { messageId: assistant._id, totalCount: 1,
+        tasks: [{ id: "job", type: "local_bash", description: "Tests" }] } });
+    });
     const read = () => t.run((c) => c.db.get("cliThreads", chat._id));
+    const meta = () => t.run((c) => readThreadStreamMetadata(c.db, chat._id));
     const stop = () => asUser.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: chat._id });
-    return { ctx, user, project, profile, session, chat, assistant, asUser, t, read, stop };
+    return { ctx, user, project, profile, session, chat, assistant, asUser, t, read, meta, stop };
   }
 
   test("retains last-known jobs after releasing the claim and repeated Stop", async () => {
     const s = await setup();
     await s.stop();
     const stopped = await s.read();
-    expect(stopped?.metadata).toHaveProperty("stopConfirmation", expect.objectContaining({
+    const stoppedMeta = await s.meta();
+    expect(stoppedMeta).toHaveProperty("stopConfirmation", expect.objectContaining({
       runId: "stopped-run", status: "stopping",
       jobs: expect.objectContaining({ totalCount: 1 }),
     }));
     expect(stopped?.claimedBySessionId).toBeUndefined();
     await s.stop();
-    expect((await s.read())?.metadata).toEqual(stopped?.metadata);
+    expect(await s.meta()).toEqual(stoppedMeta);
   });
   test("timeout and late acknowledgment leave a newer run and its jobs intact", async () => {
     const s = await setup();
     await s.stop();
-    const stop = (await s.read())!.metadata!.stopConfirmation!;
+    const stop = (await s.meta()).stopConfirmation!;
     await s.t.mutation(internal.cli.threads.runControl.expireStopConfirmation, {
       threadId: s.chat._id, runId: stop.runId, requestedAt: stop.requestedAt,
     });
-    expect((await s.read())?.metadata?.stopConfirmation?.status).toBe("unconfirmed");
+    expect((await s.meta()).stopConfirmation?.status).toBe("unconfirmed");
     const next = await s.ctx.cliMessage(s.chat._id, s.profile._id, {
       cliType, role: "assistant", status: "streaming", runId: "next-run",
     });
-    await s.t.run(async (c) => c.db.patch("cliThreads", s.chat._id, {
-      processingState: "streaming", status: "streaming", activeAssistantMessageId: next._id,
-      claimedBySessionId: s.session._id,
-      metadata: { stopConfirmation: stop, backgroundTasks: { messageId: next._id, totalCount: 0, tasks: [] } },
-    }));
+    await s.t.run(async (c) => {
+      await c.db.patch("cliThreads", s.chat._id, {
+        processingState: "streaming", status: "streaming", activeAssistantMessageId: next._id,
+        claimedBySessionId: s.session._id,
+      });
+      const row = await c.db.query("cliThreadStreamMetadata").withIndex("by_threadId", (q) => q.eq("threadId", s.chat._id)).unique();
+      await c.db.replace("cliThreadStreamMetadata", row!._id, {
+        threadId: s.chat._id, stopConfirmation: stop, backgroundTasks: { messageId: next._id, totalCount: 0, tasks: [] },
+      });
+    });
     const ack = { threadId: s.chat._id, sessionId: s.session._id, runId: stop.runId, messageId: s.assistant._id };
     await s.asUser.mutation(api.cli.threads.runControl.acknowledgeStop, ack);
     const after = await s.read();
-    expect(after?.metadata?.stopConfirmation?.status).toBe("stopped");
+    const afterMeta = await s.meta();
+    expect(afterMeta.stopConfirmation?.status).toBe("stopped");
     expect(after?.activeAssistantMessageId).toBe(next._id);
     expect(after?.processingState).toBe("streaming");
-    expect(after?.metadata?.backgroundTasks?.messageId).toBe(next._id);
+    expect(afterMeta.backgroundTasks?.messageId).toBe(next._id);
     await s.asUser.mutation(api.cli.threads.runControl.acknowledgeStop, ack);
-    expect((await s.read())?.metadata).toEqual(after?.metadata);
+    expect(await s.meta()).toEqual(afterMeta);
     await s.stop();
     await s.asUser.mutation(api.cli.threads.runControl.acknowledgeStop, ack);
     await s.t.mutation(internal.cli.threads.runControl.expireStopConfirmation, {
       threadId: s.chat._id, runId: stop.runId, requestedAt: stop.requestedAt,
     });
-    expect((await s.read())?.metadata?.stopConfirmation).toMatchObject({ runId: "next-run", status: "stopping" });
+    expect((await s.meta()).stopConfirmation).toMatchObject({ runId: "next-run", status: "stopping" });
   });
 
   test("a confirmed goal pause on Stop marks an active goal paused (OS-2277)", async () => {
     const s = await setup();
     const goal = { objective: "count.txt holds 9", status: "active" as const, iterations: 0, tokensUsed: 40 };
     await s.t.run(async (c) => {
-      const chat = await c.db.get("cliThreads", s.chat._id);
-      await c.db.patch("cliThreads", s.chat._id, { metadata: { ...chat!.metadata, goal } });
+      const row = await c.db.query("cliThreadStreamMetadata").withIndex("by_threadId", (q) => q.eq("threadId", s.chat._id)).unique();
+      await c.db.patch("cliThreadStreamMetadata", row!._id, { goal });
     });
     await s.stop();
-    const stop = (await s.read())!.metadata!.stopConfirmation!;
+    const stop = (await s.meta()).stopConfirmation!;
     await s.asUser.mutation(api.cli.threads.runControl.acknowledgeStop, {
       threadId: s.chat._id, sessionId: s.session._id, runId: stop.runId, messageId: s.assistant._id, goalPaused: true,
     });
-    expect((await s.read())?.metadata?.goal).toEqual({ ...goal, status: "paused" });
+    expect((await s.meta()).goal).toEqual({ ...goal, status: "paused" });
   });
 
   test("disconnected CLI times out and an unrelated session cannot acknowledge", async () => {
     const s = await setup();
     await s.stop();
-    const stop = (await s.read())!.metadata!.stopConfirmation!;
+    const stop = (await s.meta()).stopConfirmation!;
     const key = await s.asUser.mutation(api.apiKeys.core.create, { name: "Other CLI", expiresAt: Date.now() + 86400000 });
     const other = await s.ctx.cliSession(s.profile._id, key.id);
     await s.asUser.mutation(api.cli.threads.runControl.acknowledgeStop, {
       threadId: s.chat._id, sessionId: other._id, messageId: s.assistant._id, runId: stop.runId,
     });
-    expect((await s.read())?.metadata?.stopConfirmation?.status).toBe("stopping");
+    expect((await s.meta()).stopConfirmation?.status).toBe("stopping");
     await s.t.run((c) => c.db.delete("cliSessions", s.session._id));
     await s.t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(15_000));
-    expect((await s.read())?.metadata?.stopConfirmation?.status).toBe("unconfirmed");
-    expect((await s.read())?.metadata?.stopConfirmation?.jobs?.totalCount).toBe(1);
+    expect((await s.meta()).stopConfirmation?.status).toBe("unconfirmed");
+    expect((await s.meta()).stopConfirmation?.jobs?.totalCount).toBe(1);
   });
 
   test("a previous run's claim watch stays false after the same session claims a new run", async () => {

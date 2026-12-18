@@ -77,6 +77,7 @@ export interface RunnerExecutionOptions {
   /** Signed CLI thread context from run start; set on the runtime as CONVOY_THREAD_CONTEXT. Absent when attribution is off. */
   threadContext?: string;
   continuationId?: string;
+  claudeResumeFallbacks?: (string | null)[];
   /** Codex: `continuationId` is another thread's session; fork it through this turn instead of resuming (OS-2073). */
   forkTurnId?: string;
   cliMode?: CliMode;
@@ -138,22 +139,31 @@ export interface RunnerExecutionResult {
   scriptResult?: ScriptResult;
 }
 
-/** Why a run failed, when the runtime can tell; `fail` takes it as `failure` (OS-2662, OS-2798). `resetsAt` is Unix ms. */
-export type RunFailure = { reason: "usageLimit"; resetsAt?: number } | { reason: "apiError" };
+/**
+ * Why a run failed, when the runtime can tell; `fail` takes it as `failure` (OS-2662, OS-2798). Times are Unix ms.
+ * `resetsAt` is the latest reset, for the continuation; `scope` says whether the limit covers every model of the
+ * credential, and `limitResetsAt` is when that limit resets, for the key's warning (OS-2974).
+ */
+export type RunFailure =
+  | { reason: "usageLimit"; resetsAt?: number; limitResetsAt?: number; scope?: "account" | "model" }
+  | { reason: "apiError" };
 
 export class RunnerExecutionError extends Error {
   continuationId?: string;
   turnId?: string;
   readonly launchFailed: boolean;
   readonly failure?: RunFailure;
+  /** Redacted reason code, detail and stderr tail, for the card's collapsed Diagnostics (OS-2840). */
+  readonly diagnostics?: string;
 
-  constructor(message: string, options?: { continuationId?: string; turnId?: string; launchFailed?: boolean; failure?: RunFailure }) {
+  constructor(message: string, options?: { continuationId?: string; turnId?: string; launchFailed?: boolean; failure?: RunFailure; diagnostics?: string }) {
     super(message);
     this.name = "RunnerExecutionError";
     this.continuationId = options?.continuationId;
     this.turnId = options?.turnId;
     this.launchFailed = options?.launchFailed ?? false;
     this.failure = options?.failure;
+    this.diagnostics = options?.diagnostics;
     Object.setPrototypeOf(this, RunnerExecutionError.prototype);
   }
 }
@@ -263,12 +273,20 @@ export interface ChunkStreamPolicy {
   stream?(chunk: ContentChunk): string;
 }
 
+/** The part of a crop's annotation the agent reads (docs/specs/cli-thread-image-annotations.md#cli-delivery). */
+export interface RuntimeAttachmentAnnotation {
+  original: { fileName: string; height: number };
+  crop: { y0: number; y1: number };
+  marks: Array<{ kind: string; n?: number; y?: number; comment?: string }>;
+}
+
 export interface RuntimeResolvedAttachment {
   storageId: string;
   fileName: string;
   contentType: string;
   localPath: string;
   inlineImage: boolean;
+  annotation?: RuntimeAttachmentAnnotation;
 }
 
 export interface RuntimeUserMessageInput {
@@ -281,6 +299,8 @@ export interface RuntimeUserMessageInput {
   pullRequest?: { owner: string; name: string; number: number };
   /** The message's Attached issue; the agent reads it with `gh issue view`. */
   issue?: { owner: string; name: string; number: number };
+  /** Referenced artifacts; the agent reads each with `convoy tasks artifacts get` (OS-3036). */
+  artifacts?: Array<{ artifactId: string; name: string }>;
   contentText: string;
   /**
    * Message is a runtime slash command ("/compact", "/my-skill args"). The

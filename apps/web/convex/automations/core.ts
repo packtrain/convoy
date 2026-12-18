@@ -1,0 +1,436 @@
+import { v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import { EMPTY_PAGE } from "../lib/shared/pagination";
+import { updateProject } from "../projects/lib/projectsRepo";
+import { listNewestPullRequests } from "../integrations/github/lib/integrationPullRequestsRepo";
+import { listNewestIssues } from "../integrations/github/lib/integrationIssuesRepo";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { authorizeProjectAccess, hasAuthorizedProjectPermission, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
+import { ProjectPermission } from "../../lib/authz/permissions";
+import { ensure } from "../lib/shared/ensure";
+import {
+  DEFAULT_RUNS_PER_HOUR,
+  MAX_RUNS_PER_HOUR,
+  TRIGGER_CATALOG,
+  automationActionValidator,
+  automationTriggerValidator,
+  type AutomationAction,
+  type AutomationTrigger,
+} from "../lib/contracts/automations";
+import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/projectAgentAutomation";
+import { getUsersByIds } from "../users/lib/usersRepo";
+import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
+import { errors } from "./errors";
+import { MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
+import { normalizeAutomationName } from "./lib/naming";
+import { requireOwnThreadAction, requireStoredSize, requireTaskAction, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
+import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
+import { getRepositoryById } from "../integrations/github/lib/integrationRepositoriesRepo";
+import { listActiveTaskLists } from "../tasks/lib/taskListsRepo";
+import { listLabelsByProject } from "../tasks/lib/taskLabelsRepo";
+import { createPersistedTaskListKey } from "../lib/contracts/taskListKeys";
+import { BACKLOG_SYSTEM_LIST } from "../../lib/task-lists/system-lists";
+import { MAX_ACTIVE_TASK_LISTS } from "../../lib/task-lists/constants";
+import {
+  automationReturnValidator,
+  automationRunReturnValidator,
+  conditionOptionsValidator,
+  connectedRepositoryValidator,
+  taskConditionOptionsValidator,
+  toAutomation,
+  toAutomationRun,
+  type AutomationReturn,
+} from "./lib/validators";
+import {
+  deleteAutomation,
+  getAutomationById,
+  insertAutomation,
+  listAutomationsByProject,
+  normalizeAutomationId,
+  patchAutomation,
+  takeAutomationsByProject,
+  type AutomationInsert,
+  type AutomationPatch,
+} from "./lib/automationsRepo";
+import { deleteAutomationRuns, paginateAutomationRuns } from "./lib/automationRunsRepo";
+
+// Callables the settings section and `convoy automations` use (docs/specs/automations.md#permissions).
+
+async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"automations">[], canUpdateProject: boolean): Promise<AutomationReturn[]> {
+  const users = await getUsersByIds(ctx, [...new Set(rows.map((row) => row.actingUserId))]);
+  const people = new Map(
+    users.flatMap((user) =>
+      user ? [[user._id, { name: user.name ?? user.email ?? "Unknown", ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}) }] as const] : []
+    )
+  );
+  return rows.map((row) =>
+    toAutomation(row, { actingUser: people.get(row.actingUserId) ?? { name: "Unknown" }, canManage: canUpdateProject || row.actingUserId === viewerId })
+  );
+}
+
+/** The project's Automations, oldest first. Empty without `PROJECT_VIEW`. */
+export const list = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.array(automationReturnValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth) return [];
+    const access = await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW);
+    if (!access) return [];
+    const rows = await listAutomationsByProject(ctx, args.projectId);
+    return toAutomations(ctx, auth.user._id, rows, hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE));
+  },
+});
+
+/** One Automation, or null when it is gone or the caller cannot view its project. */
+export const get = query({
+  args: { automationId: v.string(), apiKey: v.optional(v.string()) },
+  returns: v.union(automationReturnValidator, v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const automationId = normalizeAutomationId(ctx, args.automationId);
+    if (!auth || !automationId) return null;
+    const row = await getAutomationById(ctx, automationId);
+    if (!row) return null;
+    const access = await authorizeProjectAccess(ctx, auth.principal, row.projectId, ProjectPermission.PROJECT_VIEW);
+    if (!access) return null;
+    const [automation] = await toAutomations(ctx, auth.user._id, [row], hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE));
+    return automation;
+  },
+});
+
+/** Whether the project has a Connected repository, which pull request Triggers need. False without `PROJECT_VIEW`. */
+export const hasConnectedRepository = query({
+  args: { projectId: v.id("projects") },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx);
+    if (!auth) return false;
+    const access = await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW);
+    return access !== null && (await listActiveRepositoryLinksForProject(ctx, args.projectId)).length > 0;
+  },
+});
+
+/**
+ * Each Connected repository and the checkout on the profile its pull requests run in, null for none
+ * (docs/specs/automations.md#which-checkout). Labels only: the profile may be another member's.
+ */
+export const checkouts = query({
+  args: { projectId: v.id("projects"), profileId: v.id("cliProfiles"), pathId: v.string(), workspace: v.optional(projectAgentAutomationWorkspaceValidator) },
+  returns: v.array(v.object({ repository: v.string(), checkout: v.union(v.string(), v.null()) })),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    const profile = await getCliProfileById(ctx, args.profileId);
+    if (!profile || profile.isDeleted || profile.projectId !== args.projectId) return [];
+    const links = await listActiveRepositoryLinksForProject(ctx, args.projectId);
+    const repositories = await Promise.all(links.map((link) => getRepositoryById(ctx, link.repositoryId)));
+    return repositories.flatMap((repository) => {
+      if (!repository) return [];
+      const name = `${repository.owner}/${repository.name}`;
+      return [{ repository: name, checkout: findRepositoryCheckout(profile.paths, args, name)?.label ?? null }];
+    });
+  },
+});
+
+/** The name a message badge shows; null once the Automation is deleted. */
+export const getName = query({
+  args: { automationId: v.id("automations") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx);
+    if (!auth) return null;
+    const row = await getAutomationById(ctx, args.automationId);
+    if (!row) return null;
+    const access = await authorizeProjectAccess(ctx, auth.principal, row.projectId, ProjectPermission.PROJECT_VIEW);
+    return access ? row.name : null;
+  },
+});
+
+/** The Automation's runs, newest first, a page at a time. Empty without `PROJECT_VIEW`. */
+export const runs = query({
+  args: { automationId: v.string(), paginationOpts: paginationOptsValidator, apiKey: v.optional(v.string()) },
+  returns: paginationResultValidator(automationRunReturnValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const automationId = normalizeAutomationId(ctx, args.automationId);
+    const row = auth && automationId ? await getAutomationById(ctx, automationId) : null;
+    if (!auth || !row || !(await authorizeProjectAccess(ctx, auth.principal, row.projectId, ProjectPermission.PROJECT_VIEW))) return EMPTY_PAGE;
+    const page = await paginateAutomationRuns(ctx, row._id, args.paginationOpts);
+    // Each run names the member it ran as, who may no longer be the Acting user.
+    const ids = [...new Set(page.page.flatMap((run) => (run.actingUserId ? [run.actingUserId] : [])))];
+    const names = new Map((await getUsersByIds(ctx, ids)).flatMap((user) => (user ? [[user._id, user.name ?? user.email ?? "Unknown"] as const] : [])));
+    return { ...page, page: page.page.map((run) => toAutomationRun(run, auth.user._id, run.actingUserId ? names.get(run.actingUserId) : undefined)) };
+  },
+});
+
+/** The project's Runs per hour, for each Automation on its own; null without `PROJECT_VIEW`. */
+export const runLimit = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.union(v.object({ runsPerHour: v.number(), canChange: v.boolean() }), v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const access = auth && (await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW));
+    if (!access) return null;
+    return {
+      runsPerHour: access.project.automations?.runsPerHour ?? DEFAULT_RUNS_PER_HOUR,
+      canChange: hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE),
+    };
+  },
+});
+
+export const setRunLimit = mutation({
+  args: { projectId: v.id("projects"), runsPerHour: v.number(), apiKey: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.PROJECT_UPDATE);
+    ensure(Number.isInteger(args.runsPerHour) && args.runsPerHour >= 1 && args.runsPerHour <= MAX_RUNS_PER_HOUR).isTrue(errors.RUNS_PER_HOUR_INVALID);
+    await updateProject(ctx, args.projectId, { automations: { runsPerHour: args.runsPerHour } });
+    return null;
+  },
+});
+
+/** Repositories whose recent pull requests offer condition values: each stored row carries its whole description. */
+const OPTION_REPOSITORIES = 5;
+const OPTION_PULL_REQUESTS = 20;
+
+/** The project's Connected repositories, for naming a repository condition and resolving `owner/name`. Empty without `PROJECT_VIEW`. */
+export const repositories = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.array(connectedRepositoryValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    return (await listConnectedRepositories(ctx, args.projectId)).map((repository) => ({ id: repository._id, name: `${repository.owner}/${repository.name}` }));
+  },
+});
+
+async function listConnectedRepositories(ctx: QueryCtx, projectId: Id<"projects">) {
+  const links = await listActiveRepositoryLinksForProject(ctx, projectId);
+  return (await Promise.all(links.map((link) => getRepositoryById(ctx, link.repositoryId)))).flatMap((row) => (row ? [row] : []));
+}
+
+/**
+ * The values the condition pickers offer (docs/specs/automations.md#conditions). Read once when the form opens, not
+ * subscribed: a sync rewrites pull request rows often. Null without `PROJECT_VIEW`.
+ */
+// ponytail: values come from the 20 newest stored PRs of the first 5 repositories; the picker takes typed values for the rest.
+export const conditionOptions = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.union(conditionOptionsValidator, v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return null;
+    // The links carry the repository ids, so no repository row is read here.
+    const links = (await listActiveRepositoryLinksForProject(ctx, args.projectId)).slice(0, OPTION_REPOSITORIES);
+    const pullRequests = (await Promise.all(links.map((link) => listNewestPullRequests(ctx, link.repositoryId, OPTION_PULL_REQUESTS)))).flat();
+    const distinct = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+    return {
+      targetBranches: distinct(pullRequests.map((pullRequest) => pullRequest.baseRef)),
+      labels: distinct(pullRequests.flatMap((pullRequest) => pullRequest.labels)),
+      authors: distinct(pullRequests.map((pullRequest) => pullRequest.author)),
+    };
+  },
+});
+
+/** As `conditionOptions`, for the issue Triggers: the labels and authors of the 20 newest stored issues of the first 5 repositories. */
+export const issueConditionOptions = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.union(conditionOptionsValidator, v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return null;
+    const links = (await listActiveRepositoryLinksForProject(ctx, args.projectId)).slice(0, OPTION_REPOSITORIES);
+    const issues = (await Promise.all(links.map((link) => listNewestIssues(ctx, link.repositoryId, OPTION_PULL_REQUESTS)))).flat();
+    const distinct = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+    return { targetBranches: [], labels: distinct(issues.flatMap((issue) => issue.labels.map((label) => label.name))), authors: distinct(issues.map((issue) => issue.author)) };
+  },
+});
+
+/**
+ * The values the task conditions' pickers offer, and what `--where list=` and `task-label=` resolve with: the project's
+ * active Lists, Backlog, and its labels. Read once, as `conditionOptions` is. Null without `PROJECT_VIEW`.
+ */
+export const taskConditionOptions = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.union(taskConditionOptionsValidator, v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return null;
+    const lists = await listActiveTaskLists(ctx, args.projectId, MAX_ACTIVE_TASK_LISTS);
+    const labels = await listLabelsByProject(ctx, args.projectId);
+    return {
+      lists: [
+        ...lists.map((list) => ({ key: createPersistedTaskListKey(list._id), ref: list.ref, name: list.name })),
+        { key: BACKLOG_SYSTEM_LIST.listKey, ref: BACKLOG_SYSTEM_LIST.ref, name: BACKLOG_SYSTEM_LIST.name },
+      ],
+      labels: labels.map((label) => ({ id: label._id, name: label.name, color: label.color })),
+    };
+  },
+});
+
+/** A thread prompt left empty takes the Trigger's default (docs/specs/automations.md#cli). */
+function withDefaultPrompts(actions: AutomationAction[], kind: AutomationTrigger["kind"]): AutomationAction[] {
+  return actions.map((action) =>
+    action.kind !== "start_thread" || action.composer.prompt.displayContent.trim()
+      ? action
+      : { ...action, composer: { ...action.composer, prompt: { displayContent: TRIGGER_CATALOG[kind].prompt } } }
+  );
+}
+
+/** Saving the Trigger or Actions needs `CLI_THREAD` and the caller's own profile, and makes them the Acting user. */
+async function requireRule(
+  ctx: MutationCtx,
+  principal: AuthenticatedAccess,
+  projectId: Id<"projects">,
+  trigger: AutomationTrigger,
+  actions: AutomationAction[]
+): Promise<{ trigger: AutomationTrigger; actions: AutomationAction[] }> {
+  await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.CLI_THREAD);
+  const validTrigger = requireValidRule(trigger, actions);
+  // Create a task runs as the saver too, so it needs their `TASK_CREATE`.
+  if (actions.some((action) => action.kind === "create_task")) await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_CREATE);
+  const checked = async (action: AutomationAction): Promise<AutomationAction> => {
+    if (action.kind === "start_thread") return requireOwnThreadAction(ctx, action, { userId: principal.userId, projectId });
+    await requireTaskAction(ctx, action, projectId);
+    return action;
+  };
+  return { trigger: validTrigger, actions: await Promise.all(actions.map(checked)) };
+}
+
+export const create = mutation({
+  args: {
+    projectId: v.id("projects"),
+    name: v.string(),
+    trigger: automationTriggerValidator,
+    actions: v.array(automationActionValidator),
+    apiKey: v.optional(v.string()),
+  },
+  returns: v.id("automations"),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, withDefaultPrompts(args.actions, args.trigger.kind));
+    const existing = await listAutomationsByProject(ctx, args.projectId);
+    ensure(existing.length).lt(MAX_AUTOMATIONS_PER_PROJECT, errors.automationLimitReached(MAX_AUTOMATIONS_PER_PROJECT));
+    const automation: AutomationInsert = {
+      projectId: args.projectId,
+      name: normalizeAutomationName(args.name),
+      paused: false,
+      actingUserId: principal.userId,
+      runAs: "member",
+      trigger,
+      actions,
+    };
+    requireStoredSize(automation);
+    return insertAutomation(ctx, automation);
+  },
+});
+
+/** The Automation the caller may manage: its Acting user, or `PROJECT_UPDATE`. */
+async function requireManaged(ctx: MutationCtx, principal: AuthenticatedAccess, automationId: Id<"automations">): Promise<Doc<"automations">> {
+  const row = await ensure(getAutomationById(ctx, automationId)).notNull(errors.AUTOMATION_NOT_FOUND);
+  const access = await requireAuthorizedProject(ctx, principal, row.projectId, ProjectPermission.PROJECT_VIEW, {
+    convexErrorMessage: errors.AUTOMATION_NOT_FOUND,
+  });
+  const manages = row.actingUserId === principal.userId || hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
+  ensure(manages).isTrue(errors.AUTOMATION_NOT_MANAGER);
+  return row;
+}
+
+/** Fields left out keep their value. A new Trigger or Actions makes the caller the Acting user. */
+export const update = mutation({
+  args: {
+    automationId: v.id("automations"),
+    name: v.optional(v.string()),
+    trigger: v.optional(automationTriggerValidator),
+    actions: v.optional(v.array(automationActionValidator)),
+    apiKey: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const row = await ensure(getAutomationById(ctx, args.automationId)).notNull(errors.AUTOMATION_NOT_FOUND);
+    // Outside the project, an ID that exists reads like one that does not.
+    await requireAuthorizedProject(ctx, principal, row.projectId, ProjectPermission.PROJECT_VIEW, { convexErrorMessage: errors.AUTOMATION_NOT_FOUND });
+    const patch: AutomationPatch = {};
+    if (args.trigger || args.actions) {
+      // The stored profile is the Acting user's, so another member passes their own.
+      const trigger = args.trigger ?? row.trigger;
+      // A thread added to a rule that had none starts as a new one does; an existing thread's prompt cannot be cleared.
+      const added = row.actions.some((action) => action.kind === "start_thread") ? args.actions : args.actions && withDefaultPrompts(args.actions, trigger.kind);
+      const actions = swapDefaultPrompts(added ?? row.actions, row.trigger.kind, trigger.kind);
+      const rule = await requireRule(ctx, principal, row.projectId, trigger, actions);
+      patch.actions = rule.actions;
+      patch.trigger = rule.trigger;
+      patch.actingUserId = principal.userId;
+      // A new Acting user, profile, path, workspace, agent, List, or kind of Trigger can fix what an `unavailable` skip
+      // found gone; a prompt or condition cannot.
+      const target = (actions: AutomationAction[]) =>
+        actions
+          .map((action) =>
+            action.kind === "create_task"
+              ? action.listKey
+              : [action.composer.profileId, action.composer.pathId, action.composer.workspace ?? "local", action.projectAgentId ?? ""].join(" ")
+          )
+          .join();
+      const retargeted =
+        row.actingUserId !== principal.userId ||
+        target(row.actions) !== target(rule.actions) ||
+        TRIGGER_CATALOG[row.trigger.kind].about !== TRIGGER_CATALOG[rule.trigger.kind].about;
+      if (row.lastRun?.reason === "unavailable" && retargeted) patch.lastRun = undefined;
+    } else {
+      await requireManaged(ctx, principal, row._id);
+    }
+    if (args.name !== undefined) patch.name = normalizeAutomationName(args.name);
+    requireStoredSize({ ...row, ...patch });
+    await patchAutomation(ctx, row._id, patch);
+    return null;
+  },
+});
+
+/** Resume clears the run limit's reason and starts a new hour, so it reacts to the next event. Pausing keeps the Acting user. */
+export const setPaused = mutation({
+  args: { automationId: v.id("automations"), paused: v.boolean(), apiKey: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const row = await requireManaged(ctx, principal, args.automationId);
+    // A repeated Resume or Pause changes nothing: only a paused Automation's resume starts a new hour.
+    if (row.paused === args.paused) return null;
+    await patchAutomation(ctx, row._id, args.paused ? { paused: true } : { paused: false, pauseReason: undefined, runWindow: undefined });
+    return null;
+  },
+});
+
+/** A deleted project's Automations and runs, a batch at a time (docs/specs/automations.md#stopping). Threads stay. */
+export const removeProject = internalMutation({
+  args: { projectId: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    // 20 Automations of at most 100 runs each stay well inside one mutation's writes.
+    const rows = await takeAutomationsByProject(ctx, args.projectId, 20);
+    for (const row of rows) {
+      await deleteAutomationRuns(ctx, row._id);
+      await deleteAutomation(ctx, row._id);
+    }
+    if (rows.length === 20) await ctx.scheduler.runAfter(0, internal.automations.core.removeProject, args);
+    return null;
+  },
+});
+
+/** Removes the Automation and its runs. Threads it started stay. */
+export const remove = mutation({
+  args: { automationId: v.id("automations"), apiKey: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const row = await requireManaged(ctx, principal, args.automationId);
+    await deleteAutomationRuns(ctx, row._id);
+    await deleteAutomation(ctx, row._id);
+    return null;
+  },
+});

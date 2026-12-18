@@ -19,8 +19,9 @@ other.
   batched TTL janitor (`internal.events.core.cleanup`) → dispatch each event to
   registered handlers inline.
 - Emission is batch-first: loop/bulk producers collect their events and call
-  `emitEvents` once per mutation, so every mutation costs exactly one scheduled
-  ingest plus one scheduled janitor regardless of event count. Single-event
+  `emitEvents` once per mutation, so every mutation schedules one ingest.
+  An ingest dispatches at most 100 events and schedules the rest as the next
+  ingest, so each 100 events cost one ingest and one janitor. Single-event
   sites use the `emitEvent` convenience wrapper.
 - The handler registry (`convex/lib/eventRegistry.ts`) is code-level and typed
   per event type. The notifications fan-out (OS-1354,
@@ -29,9 +30,9 @@ other.
   automation rules) belongs inside a registered handler, not in the registry.
 - **Emit-time filtering**: `emitEvents` drops events whose type has no
   registered handler, so unconsumed types cost zero scheduled functions and
-  zero rows. Corollary: dispatch is the `events` table's only reader; never
-  build a consumer that queries the table directly, because rows only exist
-  for handled types.
+  zero rows. Corollary: dispatch and the [event key](#event-keys) lookup are
+  the `events` table's only readers; never build a consumer that queries the
+  table directly, because rows only exist for handled types.
 
 ## Data Model
 
@@ -42,25 +43,41 @@ Table `events` (`convex/schema.ts`), defined as the discriminated union
   system/CLI-originated events), `projectId` (`v.optional(v.id("projects"))` —
   always set by current producers), `subject`, `type` (literal) and a
   per-type `payload`. The subject kind is encoded per union member — task
-  events carry `{ kind: "task", id: v.id("tasks") }` and thread events
-  `{ kind: "thread", id: v.id("cliThreads") }` — so an impossible pairing
+  events carry `{ kind: "task", id: v.id("tasks") }`, thread events
+  `{ kind: "thread", id: v.id("cliThreads") }`, and artifact events
+  `{ kind: "artifact", id: v.id("artifacts") }` — so an impossible pairing
   (a thread event with a task subject) fails both compilation and validation.
 - Payloads are minimal — ids and status literals only. Handlers load documents
   for anything richer. No denormalized names (events are short-lived, unlike
   the activity log).
-- No custom indexes and no `createdAt` field: nothing queries the table yet
-  (the janitor deletes by `_id`, `_creationTime` covers debugging). Add an
-  index only when a consumer needs a query.
+- No `createdAt` field: the janitor deletes by `_id`, and `_creationTime`
+  covers debugging. The one index is on `key` ([event keys](#event-keys)).
+  Add another only when a consumer needs a query.
 - TTL: `EVENT_TTL_MS` = 7 days (`events/lib/constants.ts`). Each ingest batch
   schedules one janitor run that deletes the batch's rows. The TTL must stay
   well under ~24.8 days — longer delays overflow Node's 32-bit `setTimeout` in
   convex-test and fire immediately.
 
+### Event keys
+
+An event may carry a `key`, a string that names what must be handled once.
+Ingest looks the key up before it stores the event. When a stored event has
+the same key, the new one is dropped: no row, and no handler sees it.
+
+- The producer builds the key. `pull_request.opened` uses
+  `pull_request.opened:<pull request id>`
+  ([Automations](automations.md#rules-every-event-passes)). An integration
+  that keeps no rows in Convoy uses the id its provider sends with the
+  event, so a delivery that arrives twice is handled once.
+- An event with no key is never dropped. A task status change has none,
+  because every change counts.
+- The bus remembers a key for as long as it keeps the row, which is the TTL.
+
 ## Event Types (v1)
 
 | Type | Payload | Producers |
 | --- | --- | --- |
-| `task.created` | `{}` | `tasks/core.ts` create |
+| `task.created` | `{ automationRounds? }`: the run's rounds when Create a task made it | `tasks/core.ts` create and `createForAutomation` |
 | `task.status_changed` | `{ oldStatus?, newStatus }` | `tasks/core.ts` update, `tasks/core/bulk.ts` update |
 | `task.assignee_changed` | `{ oldAssigneeId?, newAssigneeId? }` (raw user ids) | `tasks/core.ts` update, `tasks/core/bulk.ts` update |
 | `task.deleted` | `{}` | `tasks/core.ts` remove, `tasks/core/bulk.ts` remove (root tasks only, matching the activity log) |
@@ -68,6 +85,14 @@ Table `events` (`convex/schema.ts`), defined as the discriminated union
 | `task.comment_added` | `{ commentId }` | `tasks/comments.ts` `createCommentCore` |
 | `thread.completed` | `{ messageId? }` | `cli/messages.ts` `complete` (run ended with no queued input) |
 | `thread.waiting_input` | `{ messageId? }` | `cli/messages.ts` `complete` (run ended awaiting input — skipped when a still-pending interaction request already emitted for the same wait), `cli/interactionRequests.ts` `create` (new mid-run approval/question; lease refreshes don't re-emit) |
+| `pull_request.opened` | `{}`, with the key `pull_request.opened:<pull request id>` | `integrations/github/sync.ts` `commitSync` (a fresh open, non-draft row, or a draft marked ready) |
+| `pull_request.merged` | `{}`, no key | `integrations/github/sync.ts` `commitSync` (a stored open row becomes merged, freshly) |
+| `pull_request.closed` | `{}`, no key: closed without merging | `integrations/github/sync.ts` `commitSync` (a stored open row becomes closed, freshly, unless it closed as a draft) |
+| `issue.opened` | `{}`, with the key `issue.opened:<issue id>` | `integrations/github/sync.ts` `commitSync` (a row first stored open, freshly) |
+| `issue.closed` | `{}`, no key | `integrations/github/sync.ts` `commitSync` (a stored open row becomes completed or not planned, freshly) |
+| `issue.labeled` | `{ label }`, the label's name, no key | `integrations/github/sync.ts` `commitSync` (once per label the row's `syncedLabels` lacked, freshly; a label written in Convoy too, since that write leaves `syncedLabels`) |
+| `automation.paused` | `{ runs, actingUserId }`: the runs it had in the hour, and who it ran as | `automations/runs.ts` `run`, when [the run limit](automations.md#the-run-limit) pauses an Automation |
+| `artifact.commented` | `{ commentId }`: the new root or reply | `artifacts/artifactComments.ts` `create` and `reply`, project artifacts only ([notifications](notifications.md#artifact-comments)) |
 | `thread.failed` | `{ messageId? }` | `cli/messages.ts` `fail`, `cli/threads/runControl.ts` `failStreamingChat` (claim release, watchdog, session disconnect, thread delete) and `cancelProcessing` — only when the thread lands in `failed` (not requeued as `pending`) |
 
 `messageId` is the run's assistant message (`cliMessages`): the notifications
@@ -83,13 +108,24 @@ would self-suppress the only notification recipient. Browser-driven wind-downs
 (cancel run, delete thread) set the acting user so consumers can apply
 self-action suppression.
 
-Events from outside Convoy, such as a failed GitHub check, do not go through
-the bus. Triggers handle them
-([ADR 0015](../adr/0015-triggers-are-their-own-domain.md)).
+Events from outside Convoy go through the bus too
+([ADR 0021](../adr/0021-trigger-events-arrive-on-the-internal-event-bus.md)).
+The GitHub sync emits pull request and issue events where it writes the
+stored rows, with the `pull_request` and `issue` subject kinds, and Automations
+is registered as the second handler (`automations/fanout.ts`).
+`pull_request.opened`, `.merged`, and `.closed`, and `issue.opened`, `.closed`,
+and `.labeled` are built; the other types are listed in
+[Automations → GitHub transitions](automations.md#github-transitions).
+Automations also handles `task.created` and `task.status_changed`, next to
+notifications. An ingest dispatches at most 100 events and schedules the rest,
+since every handler reads and schedules per event inside its transaction: a
+bulk change of many tasks would otherwise pass Convex's read and scheduling
+limits. The producer still schedules one ingest, whatever the count. It reads the thread behind a task event from its
+`attribution` ([the round limit](automations.md#the-round-limit)).
 
 Out of scope (add when a consumer needs them): restore/unarchive, priority,
 due date, label, list, parent, delegation, name/description edits, attachments,
-artifacts.
+artifact create, edit, and delete.
 
 Adding a type = one union member in `appEventValidator` + one emit call at the
 producer.
@@ -108,7 +144,7 @@ producer.
   the single place to swap inline execution for durable enqueueing
   (`@convex-dev/workpool`) when push channels need retries. Callers don't
   change.
-- **TTL cleanup scaling**: per-batch janitors cost one extra function call per
+- **TTL cleanup scaling**: per-batch janitors cost one extra function call per 100 events of an
   emitting mutation. At high event volume, replace them with an hourly cron
   sweep over the built-in `_creationTime` index (tracked as a subtask of
   OS-1123).

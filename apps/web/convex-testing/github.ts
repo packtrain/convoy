@@ -23,6 +23,8 @@ export type FakePullRequest = {
   labels: string[];
   headRef: string;
   headSha: string;
+  /** The target branch; main by default. */
+  baseRef?: string;
   baseSha: string;
   createdAt: number;
   updatedAt: number;
@@ -72,13 +74,15 @@ export type FakePullRequest = {
   mergeableState?: string;
   /** A fork's repository id; the head lives in the base repository by default. */
   headRepositoryId?: number;
+  /** GitHub's `author_association` on the PR; MEMBER by default. */
+  authorAssociation?: string;
   /** Who merged or closed it: `merged_by` on the PR, `closed_by` on its issue. */
   mergedBy?: FakeGithubUser;
   closedBy?: FakeGithubUser;
   mergeCommitSha?: string;
 };
 
-export type FakeGithubUser = { id: number; login: string };
+export type FakeGithubUser = { id: number; login: string; type?: "User" | "Bot" };
 
 /** An issue that is not a PR; the issues list serves PRs beside it, as GitHub does. */
 export type FakeIssue = {
@@ -99,6 +103,10 @@ export type FakeIssue = {
   conversation?: NonNullable<FakePullRequest["comments"]>;
   /** Raw timeline items, served as GitHub's issue timeline. */
   timeline?: Record<string, unknown>[];
+  /** GitHub's `author_association`; COLLABORATOR when unset. */
+  association?: string;
+  /** Moved to another repository: GitHub answers for it with the new number. */
+  answersAs?: number;
 };
 
 export type FakeRepository = { id: number; owner: string; name: string; private: boolean; admin: boolean; installationId: number };
@@ -159,7 +167,7 @@ export function fakeIssue(number: number, overrides: Partial<FakeIssue> = {}): F
 export function issueJson(issue: FakeIssue) {
   return {
     id: issue.id,
-    number: issue.number,
+    number: issue.answersAs ?? issue.number,
     title: issue.title,
     state: issue.state,
     state_reason: issue.stateReason ?? null,
@@ -170,6 +178,7 @@ export function issueJson(issue: FakeIssue) {
     milestone: issue.milestone ?? null,
     html_url: `https://github.com/acme/issues/${issue.number}`,
     user: { ...githubUser(issue.author), id: fakeUserId(issue.author) },
+    ...association(issue),
     created_at: new Date(issue.createdAt).toISOString(),
     updated_at: new Date(issue.updatedAt).toISOString(),
   };
@@ -318,9 +327,10 @@ export function createFakeGithub() {
       draft: pr.draft,
       labels: pr.labels.map((name) => ({ name })),
       assignees: (pr.assignees ?? []).map((login) => ({ ...githubUser(login), id: fakeUserId(login) })),
-      user: pr.author ?? { id: fakeUserId("octocat"), login: "octocat" },
+      user: pr.author ? { ...githubUser(pr.author.login), ...pr.author } : { id: fakeUserId("octocat"), login: "octocat" },
+      author_association: pr.authorAssociation ?? "MEMBER",
       head: { ref: pr.headRef, sha: pr.headSha },
-      base: { ref: "main", sha: pr.baseSha },
+      base: { ref: pr.baseRef ?? "main", sha: pr.baseSha },
       created_at: new Date(pr.createdAt).toISOString(),
       updated_at: new Date(pr.updatedAt).toISOString(),
       changed_files: pr.files.length,
@@ -352,6 +362,7 @@ export function createFakeGithub() {
     return {
       ...json,
       head: { ...json.head, repo: { id: pr.headRepositoryId ?? repositoryId } },
+      base: { ...json.base, repo: { id: repositoryId } },
       merged_by: pr.mergedBy ?? null,
       merge_commit_sha: pr.mergeCommitSha ?? null,
       mergeable: pr.mergeable === undefined ? true : pr.mergeable,

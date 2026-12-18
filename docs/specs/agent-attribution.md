@@ -43,11 +43,12 @@ it worked for:
 | none (field absent) | A member wrote it in the app, or with a `convoy` command outside a thread | the member |
 | `thread` | The write carried a valid CLI thread context | Project agent name, else the model's label, else the runtime's name |
 | `mcpClient` | The write came through `/api/mcp` with no CLI thread context | "MCP client" (`clientName` is in the shape but nothing sets it yet) |
+| `automation` | An Automation's Create a task made the task, as its Acting user. It holds the Automation's id and its name as of the run | "Alice, by the automation Triage bugs", with a lightning icon ([Automations → Create a task](automations.md#create-a-task)) |
 
-There is no kind for a Recurrence or a Trigger. The thread one of them
+There is no kind for a Recurrence. The thread a Recurrence or an Automation
 starts is an ordinary thread of the Acting user, so its writes are credited
-to that thread, for that user. A kind for writes that no person or agent
-made can be added later without touching stored rows.
+to that thread, for that user. Only a write an Automation makes itself, with
+no thread, has the `automation` kind.
 
 ## What is attributed
 
@@ -60,7 +61,7 @@ attribution is a new optional field beside it.
 | `artifactComments` | `authorId` | `attribution` | yes, comment author line |
 | `taskActivityLogs` | `userId` | `attribution` | yes, activity entry |
 | `tasks` | `createdBy` | `createdAttribution` | yes, the "by …" line |
-| `taskArtifacts` | `createdBy`, `updatedBy` | `createdAttribution`, `updatedAttribution` | no, recorded only |
+| `artifacts` | `createdBy`, `updatedBy` | `createdAttribution`, `updatedAttribution` | no, recorded only |
 | `taskAttachments` | `uploadedBy` | `attribution` | no, recorded only |
 | `notifications`, bus events | `actorUserId` | `attribution` | yes, the actor |
 
@@ -80,7 +81,7 @@ Deleting a task writes a `deleted` activity entry for the task the command
 names, and that entry carries the attribution, so deletion needs no field of
 its own. Subtasks removed with it get no entry, for members and agents alike.
 
-`taskArtifacts.updatedAttribution` follows `updatedBy`: an edit the member
+`artifacts.updatedAttribution` follows `updatedBy`: an edit the member
 makes clears it.
 
 "Recorded, not shown" means reads leave the field out: the artifact and
@@ -132,7 +133,7 @@ export const attributionValidator = v.union(
 - `model` and `effort` are the selection recorded on the reply, the same
   values the thread view shows.
 - No new indexes. Nothing queries by attribution.
-- Old rows are not backfilled. `taskArtifacts.source` is left as it is.
+- Old rows are not backfilled. `artifacts.source` is left as it is.
 
 ## The signed CLI thread context
 
@@ -213,7 +214,7 @@ A thread on a CLI older than 0.201.0 gets no supplied server, so its MCP
 writes read "MCP client for Alice" while its `convoy` commands read the
 agent. Upgrading the CLI fixes it.
 
-**Reads.** `get_task`, `list_artifact_comments` and `get_task_artifact`
+**Reads.** `get_task`, `list_artifact_comments` and `get_artifact`
 (MCP), and `convoy tasks get --comments`, print an agent's comment author as
 "GPT-5.5 for Sam". One function builds the label: `getAuthorLabel` in
 `convex/cli/lib/runtimes/registry.ts`, beside the runtime and model labels.

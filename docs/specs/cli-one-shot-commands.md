@@ -41,13 +41,17 @@ Commands covered:
 - `convoy tasks attachments download <taskId> <attachmentId> [--output <path>] [--force]`
 - `convoy tasks attachments move <taskId> <attachmentId> --to-task <taskId>`
 - `convoy tasks attachments delete <taskId> <attachmentId> [--yes]`
-- `convoy tasks artifacts list <taskId|ref>`
-- `convoy tasks artifacts get <artifactId>`
-- `convoy tasks artifacts create <taskId|ref> ...`
-- `convoy tasks artifacts update <artifactId> ...`
-- `convoy tasks artifacts move <artifactId> --to-task <taskId|ref>`
-- `convoy tasks artifacts delete <artifactId>`
-- `convoy tasks artifacts upload-image <taskId|ref> <file>`
+- `convoy artifacts list [<taskId|ref> | --task <ref> | --private | --team]`
+- `convoy artifacts get <artifactId> [--version <versionId>]`
+- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] ...`
+- `convoy artifacts update <artifactId> [--private | --team] ...`
+- `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project)`
+- `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
+- `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
+- `convoy artifacts delete <artifactId>`
+- `convoy artifacts upload-image <taskId|ref> <file>`
+- `convoy tasks artifacts ...` is an alias that hands its arguments to
+  `convoy artifacts` ([project artifacts](project-artifacts.md#cli)).
 - `convoy tasks create ...`
 - `convoy tasks update <taskId> ...`
 - `convoy tasks move <taskId> ...`
@@ -394,7 +398,7 @@ project discovery. Missing refs fail before fetching dependent task resources.
 Default response is a rich composed task payload:
 
 - task core (`tasks.getById`)
-- artifacts (`tasks.artifacts.listTaskArtifactsByTask`)
+- artifacts (`artifacts.artifacts.listTaskArtifactsByTask`)
 - files (`taskAttachments.listTaskAttachmentsByTask`)
 - subtasks (`tasks.listByParent`)
 
@@ -449,6 +453,9 @@ kept `occurrences`. Plain tasks make no extra query.
 - `--date-prefix` and `--no-date-prefix` send `datePrefix`: whether an
   Occurrence's name starts with its slot time. Without either, the stored
   choice stays; a new Recurrence has it on.
+- `--background` and `--no-background` send `backgroundThread`: whether each
+  Occurrence's thread is a background thread. Without either, the stored
+  choice stays; a new Recurrence has it off.
 - `--start-thread` and `--no-start-thread` send `startThread`. `--prompt
   <text>`, `--profile-id`, `--path-id`, `--workspace local|worktree`,
   `--cli-type`, `--cli-model`, `--cli-effort` and `--cli-mode` send `thread`: the given flags over the
@@ -594,44 +601,88 @@ does not repeat". `--limit` takes a whole number from 1.
 - Prompts for confirmation by default. `--yes` skips confirmation.
 - JSON output returns `{ taskId, attachmentId, deleted }`.
 
-### `tasks artifacts list`
+### `artifacts list`
 
-- Calls `tasks.artifacts.listTaskArtifactsByTask`.
-- `<taskId>` accepts a task ID or ref, resolved like `tasks get` (`--project`, `--org`).
-- Returns artifact summaries only (no markdown content).
+- With a task (`<taskId>` or `--task`), calls `artifacts.artifacts.listTaskArtifactsByTask`.
+  The task accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
+- Without one, reads every page of `artifacts.artifacts.listProjectArtifacts` for the
+  project (`--project`, else the configured one): the team's artifacts and your private ones.
+  `--private` (`owner: "private"`) or `--team` (`owner: "team"`) narrows it; neither combines with a task.
+- Returns artifact summaries only (no content). `--json` includes each `preview` there is; the text output shows names and IDs, and `private` on private ones.
+- An empty task value fails instead of listing the project.
 
-### `tasks artifacts get`
+### `artifacts get`
 
-- Calls `tasks.artifacts.getTaskArtifact`.
+- Calls `artifacts.artifacts.getTaskArtifact`.
 - Returns the full artifact including markdown content.
+- `--version <versionId>` returns that version's name and content instead,
+  with a `version` object (JSON) or a `Version:` line (text). A version of
+  another artifact fails as not found.
 
-### `tasks artifacts create`
+### `artifacts create`
 
-- Calls `tasks.artifacts.createTaskArtifact`, then refetches via `tasks.artifacts.getTaskArtifact`.
-- `<taskId>` accepts a task ID or ref, resolved like `tasks get` (`--project`, `--org`).
-- Supports `--name`, `--content`, `--content-file`, and `--run-id`.
+- Calls `artifacts.artifacts.createTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
+- The task (`<taskId>` or `--task`) accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
+- Without a task, `--project` (bare or with an ID or alias) creates a project artifact, Team unless
+  `--private`. `--private` or `--team` without a task means `--project`; they conflict with each other.
+- Neither a task nor `--project` sends no target, and the server applies the agent default
+  (docs/specs/project-artifacts.md#agent-defaults): it fails outside a Convoy thread. An empty task value fails.
+- Supports `--name`, `--content`, `--content-file`, `--content-type`, `--preview`, and `--run-id`.
+  The server rejects `--preview` for Markdown.
 - `--content` and `--content-file` are mutually exclusive.
 
-### `tasks artifacts update`
+### `artifacts update`
 
-- Calls `tasks.artifacts.updateTaskArtifact`, then refetches via `tasks.artifacts.getTaskArtifact`.
-- Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--run-id`, and `--clear-run-id`.
+- Calls `artifacts.artifacts.updateTaskArtifact`, then refetches via `artifacts.artifacts.getTaskArtifact`.
+- Supports `--name`, `--content`, `--content-file`, `--clear-content`, `--preview` (html only), `--private`/`--team` (a project artifact's owner only), `--run-id`, and `--clear-run-id`.
 - `--content`, `--content-file`, and `--clear-content` are mutually exclusive.
 - `--run-id` and `--clear-run-id` are mutually exclusive.
 - Empty updates fail fast.
 - `--content` replaces the whole content. A block someone edited since you read the artifact goes back to your copy, so the help points at `replace` for part of it.
 
-### `tasks artifacts move`
+### `artifacts move`
 
-- Calls `tasks.artifacts.moveTaskArtifact`.
-- Usage: `convoy tasks artifacts move <artifactId> --to-task <taskId>`.
-- `--to-task` is required and accepts a task ID or ref, resolved like
-  `tasks get` (`--project`, `--org`).
-- JSON output returns `{ artifactId, taskId }`.
+- Calls `artifacts.artifacts.moveTaskArtifact`.
+- Usage: `convoy artifacts move <artifactId> (--to-task <taskId> | --to-project)`.
+- Exactly one of `--to-task` and `--to-project` is required.
+- `--to-task` accepts a task ID or ref, resolved like `tasks get` (`--project`,
+  `--org`). A private project artifact moved into a task becomes Team, and the
+  help says so: the CLI has no confirm dialog.
+- `--to-project` moves the artifact out of its task into its own project, as a
+  Team artifact ([project-artifacts.md](project-artifacts.md#moving)).
+- JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
+  move to the project. Text output says `Location: project` and claims no
+  visibility: a project artifact sent there stays as it is.
 
-### `tasks artifacts delete`
+### `artifacts pin` / `artifacts unpin`
 
-- Calls `tasks.artifacts.deleteTaskArtifact`.
+- Call `artifacts.artifacts.pinArtifact` / `unpinArtifact`.
+- Pin a project's Team artifact to the project sidebar, for everyone in the
+  project ([project-artifacts.md](project-artifacts.md#pins)). Both need
+  edit access and are idempotent. `pin` fails with the server's message on a
+  task artifact, a private one, or a 21st pin; `unpin` on an artifact that
+  isn't pinned changes nothing.
+- JSON output returns `{ artifactId, pinned }`.
+
+### `artifacts versions` / `artifacts restore`
+
+- `versions` reads every page of `artifacts.artifacts.listArtifactVersions`,
+  newest first; the first is the current content
+  ([project-artifacts.md](project-artifacts.md#versions)). Text output prints
+  each version's ID, time, reason and author, and marks the current one. JSON
+  output is the array. No versions fails as not found: the artifact is
+  missing, not readable, or hasn't been written since versions shipped.
+- `restore --version <versionId>` calls `artifacts.artifacts.restoreArtifactVersion`
+  with the thread context, retrying a write conflict like `update`. It needs
+  edit access. Restoring a version that holds the current content (the
+  current one, or an older match) changes nothing and says so ("Content
+  already matches; nothing changed"). JSON output returns
+  `{ artifactId, versionId, restored }`; `restored` is false for that no-op.
+- MCP has no restore tool ([project-artifacts.md](project-artifacts.md#mcp)).
+
+### `artifacts delete`
+
+- Calls `artifacts.artifacts.deleteTaskArtifact`.
 
 ### `tasks create`
 
@@ -662,18 +713,28 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `tasks move`
 
-- Calls `tasks.updateParent`.
-- Supports:
+- Usage: `convoy tasks move <taskId|ref...>` with 1-25 tasks.
+- Group options (at most one):
   - `--parent <taskId|REF>`
   - `--top-level`
-- Exactly one of `--parent` or `--top-level` is required.
+- Position options (at most one):
+  - `--after <taskId|REF>`
+  - `--before <taskId|REF>`
+  - `--first`
+- At least one option is required. `--after` and `--before` reject `--parent`
+  and `--top-level`, because the anchor task sets the group.
+- Resolves every identifier, then calls `tasks.core.move.toPosition` once.
+  Placement rules: [Placing tasks](task-lists.md#placing-tasks-os-3050).
+- JSON output is `{ taskIds, parentId }`.
+- Bare refs resolve in one `getByRefs` call per 25 refs, in the order given.
 - Accepts:
   - raw task document IDs
   - bare task refs like `ABC-5`
   - scoped refs like `acme/ABC-5`
 - Bare refs resolve through the same project/profile resolution flow as `tasks refs`.
 - Scoped refs resolve directly from the accessible project catalog and do not require `--project`.
-- External callers do not provide rank; the backend appends to the end of the destination sibling list.
+- External callers do not provide rank. With only `--parent` or `--top-level`,
+  the backend appends the tasks to the end of that sibling group.
 
 ### `tasks move-to-list`
 
@@ -750,7 +811,7 @@ does not repeat". `--limit` takes a whole number from 1.
   output wraps it in the same `{ page, isDone: true, continueCursor: "" }` envelope
   the flat list returns.
 - Supports `--include-done` (default off) and cursor pagination on the flat list.
-- `--background` lists background threads (Guide and checks runs) instead of the
+- `--background` lists background threads (Guide, checks, Automation and Recurring task runs) instead of the
   normal list, which leaves them out (OS-2513, see
   [cli-thread-list.md](cli-thread-list.md#background-threads-view-os-2513)).
 - Text output prints one row per unit of work: a thread group shows its child count

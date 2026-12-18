@@ -1,6 +1,6 @@
 "use client";
 
-import { folderRepos, isConfiguredPath, type CliProfilePathEntry } from "@/convex/lib/contracts/validators";
+import { folderRepos, isConfiguredPath, type CliKeyUsageLimit, type CliProfilePathEntry } from "@/convex/lib/contracts/validators";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { createPortal } from "react-dom";
@@ -41,6 +41,8 @@ export type WorkingDirectorySelectorProfile = {
   sessionStartedAt?: number;
   appVersion?: string;
   availableClis?: AvailableCliInfo[];
+  /** Usage limits runs hit on the connection's keys (OS-2974). */
+  keyUsageLimits?: readonly CliKeyUsageLimit[];
   environmentId?: Id<"environments">;
   /** Heads the profile in the dropdown in place of its own name. */
   environment?: { name: string; mode: "shared" | "isolated" };

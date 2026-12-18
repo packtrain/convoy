@@ -1,6 +1,6 @@
 import { registerEnvironmentCommands } from "./commands/environment/index.js";
 import { registerRemoteCommands } from "./commands/remote/index.js";
-import { Command } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { attachCommand } from "./commands/service/attach.js";
 import { tuiCommand } from "./commands/tui/index.js";
 import { configCommand } from "./commands/config/command.js";
@@ -11,6 +11,7 @@ import { statusCommand } from "./commands/status/command.js";
 import { pathsCommand } from "./commands/paths/command.js";
 import { keysCommand } from "./commands/keys/command.js";
 import { projectsCommand } from "./commands/projects/index.js";
+import { artifactsCommand } from "./commands/tasks/artifacts/index.js";
 import { projectCommand } from "./commands/project/command.js";
 import { initCommand } from "./commands/init.js";
 import { devcontainerCommand } from "./commands/devcontainer/command.js";
@@ -23,6 +24,7 @@ import { taskTypesCommand } from "./commands/task-types/index.js";
 import { projectAgentsCommand } from "./commands/project-agents/index.js";
 import { agentCommand } from "./commands/agent/index.js";
 import { worktreeSetupsCommand } from "./commands/worktree-setups/index.js";
+import { automationsCommand } from "./commands/automations/index.js";
 import { promptsCommand } from "./commands/prompts/index.js";
 import { skillsCommand } from "./commands/skills/index.js";
 import { threadsCommand } from "./commands/threads/index.js";
@@ -34,13 +36,20 @@ import { serviceCommand } from "./commands/service/command.js";
 /**
  * Add global CLI options (--profile, --url, --api-key, --project) to a command.
  * These mirror the root program options so they can be placed after subcommands.
+ * Only `artifacts create` takes a bare `--project` (docs/specs/project-artifacts.md#cli).
  */
-export function addGlobalOptions<T extends Command>(cmd: T): T {
-  return cmd
+export function addGlobalOptions<T extends Command>(cmd: T, project: "--project <id>" | "--project [id]" = "--project <id>"): T {
+  const withGlobals = cmd
     .option("--profile <name>", "Profile key (for profile lookup)")
     .option("--url <url>", "Convex backend URL (overrides config)")
-    .option("--api-key <key>", "API key (overrides config)")
-    .option("--project <id>", "Project ID (overrides config)") as T;
+    .option("--api-key <key>", "API key (overrides config)");
+  if (project === "--project <id>") return withGlobals.option(project, "Project ID (overrides config)") as T;
+  // Bare means "the project named so far": it never replaces a named one, and an empty value is an error.
+  const option = new Option(project, "Project ID (overrides config)").preset(true).argParser((value: string | true, previous?: string | true) => {
+    if (value === "") throw new InvalidArgumentError("Pass a project ID or alias, or --project alone for the configured project.");
+    return value === true && typeof previous === "string" ? previous : value;
+  });
+  return withGlobals.addOption(option) as T;
 }
 
 export function registerCommands(program: Command): void {
@@ -73,6 +82,7 @@ export function registerCommands(program: Command): void {
   program.addCommand(projectAgentsCommand);
   program.addCommand(agentCommand);
   program.addCommand(worktreeSetupsCommand);
+  program.addCommand(automationsCommand);
   program.addCommand(promptsCommand);
   program.addCommand(skillsCommand);
   program.addCommand(threadsCommand);
@@ -80,6 +90,7 @@ export function registerCommands(program: Command): void {
   program.addCommand(profilesCommand);
 
   program.addCommand(tasksCommand);
+  program.addCommand(artifactsCommand);
   program.addCommand(issuesCommand);
   // Remote first: its preAction rejects --remote with --environment before Docker is touched.
   registerRemoteCommands(program);

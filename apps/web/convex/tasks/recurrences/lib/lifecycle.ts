@@ -9,11 +9,11 @@ import { hasProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } 
 import { ensure } from "../../../lib/shared/ensure";
 import type { Attribution } from "../../../lib/contracts/attribution";
 import type { StoredComposer } from "../../../lib/contracts/storedComposer";
-import { DEFAULT_FALLBACK_CLI_TYPE, isWorktreeParent } from "../../../lib/contracts/validators";
+import { DEFAULT_FALLBACK_CLI_TYPE } from "../../../lib/contracts/validators";
 import type { RecurrenceMissing, RecurrenceThread } from "../../../lib/contracts/recurrences";
 import { deriveTaskWorktreeBranchName } from "@/lib/threads/worktree-branches";
 import { getProjectAgentById } from "../../../agents/lib/projectAgentsRepo";
-import { getCliProfileById } from "../../../cli/lib/cliProfilesRepo";
+import { getThreadTarget } from "../../../cli/lib/cliProfilesRepo";
 import { getWorkflowById } from "../../../workflows/lib/workflowsRepo";
 import { errors } from "../../errors";
 import { getUserById } from "../../../users/lib/usersRepo";
@@ -36,7 +36,7 @@ import { isTaskOpenForSlots, patchRecurrence } from "./recurrencesRepo";
 
 type Recurrence = Pick<
   Doc<"taskRecurrences">,
-  "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey" | "startThread" | "thread" | "timezone" | "datePrefix"
+  "_id" | "projectId" | "actingUserId" | "occurrenceIds" | "targetListKey" | "startThread" | "thread" | "timezone" | "datePrefix" | "backgroundThread"
 >;
 
 /** The "Create in" List, null for under the task. `gone` (archived or deleted) sends Occurrences to the default List. */
@@ -55,22 +55,6 @@ export async function getTargetList(
 /** Rule 4's member check: the Acting user can still create tasks in the project. */
 export async function isActingUserMember(ctx: QueryCtx | MutationCtx, recurrence: Pick<Recurrence, "actingUserId" | "projectId">): Promise<boolean> {
   return hasProjectAccess(ctx, recurrence.actingUserId, recurrence.projectId, ProjectPermission.TASK_CREATE);
-}
-
-/** The stored composer's CLI profile and path; `available` is false once the Acting user can no longer start a thread there. */
-export async function getThreadTarget(
-  ctx: QueryCtx | MutationCtx,
-  recurrence: Pick<Recurrence, "actingUserId" | "projectId"> & { thread: Pick<StoredComposer, "profileId" | "pathId"> }
-): Promise<{ profileName: string | null; path: string | null; available: boolean; problem: "profile" | "path" | null; worktreeParent: boolean }> {
-  const { thread } = recurrence;
-  const profile = await getCliProfileById(ctx, thread.profileId);
-  const entry = profile?.paths.find((candidate) => candidate.id === thread.pathId);
-  const path = entry?.path ?? null;
-  const ownProfile = profile !== null && !profile.isDeleted && profile.userId === recurrence.actingUserId && profile.projectId === recurrence.projectId;
-  const problem = !ownProfile ? "profile" : path === null ? "path" : null;
-  // `createThreadCore` branches a new worktree only off a repository path.
-  const worktreeParent = profile !== null && entry !== undefined && isWorktreeParent(profile.paths, entry);
-  return { profileName: profile?.name ?? null, path, available: problem === null, problem, worktreeParent };
 }
 
 /** A profile and path the caller passes: their own, in this project, with `CLI_THREAD`. Returns whether it holds a worktree. */
@@ -247,6 +231,8 @@ export async function spawnOccurrence(
   await logTaskActivity.created(ctx, { taskId: occurrenceId, userId: recurrence.actingUserId, attribution });
   if (recurrence.startThread && recurrence.thread) {
     const start = {
+      recurrenceId: recurrence._id,
+      background: recurrence.backgroundThread === true,
       userId: recurrence.actingUserId,
       thread: recurrence.thread,
       occurrence: { _id: occurrenceId, refId: `${args.project.alias}-${refNumber}`, name: task.name, taskTypeKey: task.taskTypeKey },
@@ -274,6 +260,8 @@ export async function spawnOccurrence(
 }
 
 type StartArgs = {
+  recurrenceId: Id<"taskRecurrences">;
+  background: boolean;
   userId: Id<"users">;
   thread: RecurrenceThread;
   occurrence: { _id: Id<"tasks">; refId: string; name: string; taskTypeKey?: string };
@@ -304,8 +292,10 @@ async function startRun(ctx: MutationCtx, args: StartArgs, workflowId: Id<"workf
  * New worktree branches off the path, named after the Occurrence's ref (docs/specs/recurring-tasks.md#starting-the-thread).
  */
 async function startThread(ctx: MutationCtx, args: StartArgs): Promise<void> {
-  const { userId, thread, occurrence, projectAgentId } = args;
+  const { recurrenceId, background, userId, thread, occurrence, projectAgentId } = args;
   await ctx.runMutation(internal.cli.threads.core.createForRecurrence, {
+    recurrenceId,
+    background,
     userId,
     profileId: thread.profileId,
     pathId: thread.pathId,

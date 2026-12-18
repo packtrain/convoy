@@ -91,7 +91,7 @@ backfills), and tests/convex-testing setup that intentionally build edge states.
 
 A separate callable module — and the `api.*` namespace it creates — is for an **entity**: something with its own table or lifecycle. An **embedded field or value-object on an existing entity does not get its own module, namespace, `lib/` sub-folder, or adapter handler file.** Its mutations/queries live on the owning domain's core module, and its helpers live as a flat file in the domain's `lib/`.
 
-- `taskComments`, `taskArtifacts`, `taskLists` each own a table → each is its own module/namespace, and `tasks/lib/` mirrors that with one sub-folder per entity (`comments/`, `artifacts/`, `lists/`).
+- `taskComments`, `artifacts`, `taskLists` each own a table → each is its own module/namespace, and `tasks/lib/` mirrors that with one sub-folder per entity (`comments/`, `artifacts/`, `lists/`).
 - `externalLinks` is an embedded array field on `tasks`, not an entity → its mutation is `api.tasks.core.updateExternalLink` (on `tasks/core.ts`), **not** `api.tasks.links.*`; its normalizer is the flat file `tasks/lib/externalLinks.ts`, **not** a `tasks/lib/links/` folder.
 
 Rule of thumb: **folders under `<domain>/lib/` map to entities; flat files are helpers and value-objects.** Adapters follow suit — an embedded field is handled in the domain's core handler (e.g. `mcp/handlers/tasks/core.ts`), never a dedicated `links.ts` handler.
@@ -187,13 +187,15 @@ mcp/
   handler.ts / router.ts / tools.ts   # protocol entry points
   handlers/
     projects.ts
-    tasks/{core,lists,artifacts,comments,types}.ts   # CRUD in core.ts
+    artifacts/{artifacts,artifactComments}.ts
+    tasks/{core,lists,comments,types}.ts   # CRUD in core.ts
   lib/
     should.ts                         # adapter-wide input validation (throws InvalidParamsError)
     protocol/                         # JSON-RPC / envelope parsers + guards
+    artifacts/formatters.ts
     projects/resolution.ts
     tasks/{parsers,formatters,resolution,resources}.ts
-    tasks/{lists,artifacts,comments,types}/...
+    tasks/{lists,comments,types}/...
 ```
 
 Role names mean one thing each: `parsers` = tool args in, `formatters` = results out, `resolution` = identifier → entity via the api.
@@ -353,7 +355,7 @@ In the narrowing commit, add the stop to `apps/web/convex/upgradeStops.json`
 with its commit and the `runAll` migrations it guarantees. The deploy gate
 reads only that file, and it blocks a deploy that skipped the stop.
 
-Naming, pruning `runAll`, the manifest, and how `self-hosted/upgrade.sh` uses the tags:
+Naming, pruning `runAll`, the manifest, and how `self-hosted/start.sh` walks the stops:
 [Automatic migrations → Upgrade stops](../../specs/automatic-migrations.md#upgrade-stops).
 Writing the migration itself: `apps/docs/content/docs/operations/migrations.mdx`.
 

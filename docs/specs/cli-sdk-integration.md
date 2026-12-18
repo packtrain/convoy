@@ -96,7 +96,7 @@ other runtime has its own runner under `apps/cli/src/agent/runtimes/`.
 - Claude `command_lifecycle` chunks (a queued prompt's `queued` / `started` / `cancelled` state) normalize to silent `metadata`. Like `prompt_suggestion`, the top-level `type` is not `system`; without its own branch it rendered one "Unsupported CLI event" card per state change.
 - The generic unmapped-subtype fallback (`claude-system-<subtype>`, "Claude runtime notice", "Claude reported {subtype}.") stays as it is, deliberately (OS-1598). Its noise is the point: the card is how anyone learns that Claude emitted something this repo does not handle, including subtypes future SDK releases add. Silencing it was considered and rejected — a silent fallback means new subtypes arrive invisibly with nobody to notice them. The accepted cost is that unmapped events stay noisy until mapped.
 - Claude `rate_limit_event` chunks normalize to first-class provider-agnostic `usage-limit` events (usage is account state, not a conversation event): `window` (`five_hour` → `5h`, `seven_day`/`weekly` → `weekly`), `utilization`, `resetsAt`, `isUsingOverage`, `status`, raw payload in `detailsJson`. Events without `rate_limit_info` stay silent `metadata`.
-- `usage-limit` events never render as inline cards. The thread footer shows a usage pill per rate-limit window next to the context-window meter, driven by the latest snapshot per window (persisted on `cliThreads.metadata.usageLimits` at chunk insert, since the loaded chunk window is bounded; OS-1889, `docs/specs/cli-thread-context-window-meter.md`): hidden below 80% utilization, warning tier at 80–95%, critical at ≥ 95% or when using overage; the pill shows the window label, percentage, relative reset time, and an overage suffix, with details in a popover.
+- `usage-limit` events never render as inline cards. The thread footer shows a usage pill per rate-limit window next to the context-window meter, driven by the latest snapshot per window (persisted on `cliThreadStreamMetadata.usageLimits` at chunk insert, since the loaded chunk window is bounded; OS-1889, `docs/specs/cli-thread-context-window-meter.md`): hidden below 80% utilization, warning tier at 80–95%, critical at ≥ 95% or when using overage; the pill shows the window label, percentage, relative reset time, and an overage suffix, with details in a popover.
 - Inline, only a severity escalation per window (none → warning, warning → critical) surfaces a single collapsed runtime-notice line (`usage-limit` code); same-tier repeats stay silent, and severity tracking persists across messages within a thread.
 - Claude `permission_denied` system notices surface as `claude-permission-denied` ("Tool blocked") runtime notices; `files_persisted` and `mirror_error` surface as `claude-files-persisted` / `claude-mirror-error` notices.
 - Claude `tool_progress` chunks normalize to first-class `tool-progress` events (`toolCallId`, optional `toolName`/`elapsedSeconds`/`parentToolUseId`). They are persisted for future live-progress UI and are not rendered yet.
@@ -307,12 +307,10 @@ is not required before release. Existing bounded scans remain unchanged.
   - `cliContext.continuationId`
 - `cliMessages.complete` and `cliMessages.fail` must preserve an already stored
   `cliContext.continuationId` when called without `cliContext`.
-- Before each Thread run, CLI resolves the latest continuation from the newest
-  assistant message, including failed or streaming assistant turns, via:
-  - `cliMessages.getLatestContinuationForThread`
-- No fallback to chunk storage or older assistant rows is required. If the
-  newest assistant message has no persisted continuation id, the thread is not
-  resumable.
+- Before each thread run, the CLI calls `cliMessages.getResumeHandleForThread`.
+  See [message context](cli-message-context.md#claude-resume-after-stop-os-3084)
+  for the fallback order when Stop interrupts a Claude fork before it writes
+  a transcript. Resolve the session before submitting the prompt or command once.
 - Claude follow-up runs use the Agent SDK `resume: <continuationId>` +
   `forkSession: true` options (equivalent to `--resume … --fork-session`).
 - If a Claude run reports completed status but no `session_id`/`sessionId` is observed in output, run completion must fail.
@@ -397,7 +395,24 @@ Claude runs (Agent SDK):
   SDK message for 600s) must fail the run with an explicit timeout reason.
 - The subprocess environment must strip `CONVOY_API_KEY` and pin
   `HOME`/`XDG_*` overrides so Claude auth/config resolution is stable.
-- stderr output is captured (bounded tail) and included in failure messages.
+- stderr output is captured as a bounded raw tail, cut only at line starts;
+  an overlong line is dropped through its end. On failure the runner redacts
+  every credential the child can see (the provider overrides, the inherited
+  env and the Convoy MCP key) from the tail and the detail before it truncates
+  either, since pipe reads can split a key. An unfinished last line that ends
+  in the start of a key (8+ characters) is masked too. Streamed chunks,
+  including the `result`, are redacted only for the connection's configured
+  keys, as before: the transcript already carries whatever the agent prints. The card text is plain
+  (OS-2840): Claude's detail, else a fallback per cause. The causes are a
+  startup or idle timeout, the turn, spending or structured-output limit, an
+  error result with no detail, and a crash with no message. Blank `errors[]`
+  entries and Claude's own `[ede_diagnostic]` / `[session_crash]` entries
+  count as no detail; the web `claude-result-error` notice uses the same rules
+  and fallbacks, with the raw entries in its details. The reason code, detail,
+  those diagnostic entries and the last three stderr lines go to `fail` as
+  `diagnostics`, which the card shows collapsed
+  ([failed message actions](cli-thread-failed-message-actions.md#diagnostics-os-2840)).
+  The foreground CLI prints them with the `[Failed]` line.
 - Runs whose `result` message reports an error subtype (or `is_error`) must
   fail run completion even if the stream ends cleanly, preserving any
   observed continuation id. Explicit interruption is exempt; structured failures
@@ -519,14 +534,14 @@ use the task-type label. Missing or malformed arrays and wholly invalid
 nonempty arrays do not overwrite the previous snapshot. Child-process
 snapshots do not replace the root process's membership.
 
-`cliThreads.metadata.backgroundTasks` holds the active assistant message ID,
+`cliThreadStreamMetadata.backgroundTasks` (OS-2624) holds the active assistant message ID,
 provider session ID when supplied, total task count, and task descriptions.
 The chunk-ingestion fold replaces it with the last valid snapshot in arrival
 order, including when several changes share a batch. Identical snapshots do
-not write the thread, and neither does an empty snapshot when none is stored:
+not write the row, and neither does an empty snapshot when none is stored:
 the run-start reset has already cleared it, so the empty snapshot from a root
-`system/init` or Codex `thread/started` would only re-run every thread
-subscription (OS-2623). This uses the existing metadata subscription and adds
+`system/init` or Codex `thread/started` would only re-run the stream metadata
+subscription (OS-2623). This uses the existing `getStreamMetadata` subscription and adds
 no chunk scans or query endpoints. Codex uses a synthetic snapshot chunk. Only the active
 Claude or Codex assistant message on a streaming thread can update this projection.
 
@@ -639,7 +654,7 @@ reports exist upstream, but this implementation uses the no-prompt control
 request to avoid command text ever reaching a model on an older executable.
 
 On unavailable lookup, chunk insertion freezes the thread's existing
-`metadata.usageLimits` into the stored report. Each window retains its original
+stream metadata `usageLimits` into the stored report. Each window retains its original
 `reportedAt` observation time. Legacy snapshots without that field stay undated.
 With no snapshots it shows unavailable.
 

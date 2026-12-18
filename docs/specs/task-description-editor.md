@@ -89,6 +89,7 @@ as Markdown (OS-2850, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-wi
 | Hard break | `\` at the line end; `<br>` in a table cell |
 | Task list | `- [ ]` / `- [x]`, nested by indent. A list mixing `- [ ]` and plain `-` items splits into a task list and a bullet list. |
 | Table | GFM pipe table; the first row is the header |
+| Table column widths | `<!-- table-widths: 240 auto -->` on the line above the table, once a column is resized |
 | Horizontal rule | `---` |
 | Strike | `~~text~~` |
 | Highlight | `==text==` (one color) |
@@ -112,8 +113,8 @@ as Markdown (OS-2850, [ADR 0019](../adr/0019-task-descriptions-stay-on-tiptap-wi
 - `@tiptap/markdown`'s `MarkdownManager` parses, on its own `marked` instance.
   It runs in the Convex default runtime (checked on a preview deployment with
   `tasks/core:update` then `getById`). There is no DOM, so raw HTML stays
-  literal text, except the tags the serializer writes: `<u>`, `<em>`,
-  `<strong>` and `<br>`.
+  literal text, except what the serializer writes: `<u>`, `<em>`,
+  `<strong>`, `<br>`, and the `table-widths` comment above a table.
 - The schema and the manager are built on first use. Every function in
   `tasks/core.ts` still imports Tiptap and marked; loading that bundle takes
   about 20 ms on a cold isolate, and building them about 7 ms more.
@@ -192,10 +193,15 @@ built outside the editor.
 - `Insert table` adds a table; see [Tables](#tables). Horizontal rules render
   and can be edited, but have no insert button. They come from agents and
   paste.
-- The toolbar stays one row. Below 560px wide, undo, redo, quote, code block,
-  strike, underline, highlight, `Insert table` and `Copy as markdown` move into
-  a `More formatting` menu at the end; headings, lists, bold, italic, link and
-  image stay inline. A toolbar narrower than that scrolls horizontally.
+- The toolbar stays one row. When it has less than 560px for its actions,
+  undo, redo, quote, code block, strike, underline, highlight, `Insert table`
+  and `Copy as markdown` move into a `More formatting` menu at the end;
+  headings, lists, bold, italic, link and image stay inline. A toolbar narrower than that scrolls horizontally.
+- A live description ends the toolbar with the avatars of the other people in
+  it ([Collaborative documents → Presence](collaborative-documents.md#presence)).
+  Arrow keys reach them like the buttons; a toolbar item that isn't a button
+  joins the one Tab stop with `data-toolbar-item`. Whatever ends the toolbar
+  (avatars, the mobile table of contents) counts against that 560px.
 
 ## Tables
 
@@ -207,21 +213,28 @@ controls (OS-2956). They live in
   caret. It is disabled while either end of the selection is in a table or a
   code block: a table there would land inside a cell, and a Markdown cell
   can't hold one.
-- While the editor has focus and the caret is in a cell, a small `Table
-  options` button sits on that cell's right border. A text range inside one
-  cell, or a selection of several cells, counts too; a range that reaches
-  outside the cell shows no button. Its menu: add row above or below, add
-  column left or right, delete row, delete column, delete table. Delete row
+- While the editor has focus and the caret is in a cell, that cell gets a
+  blue outline and two small chevron buttons appear (OS-3048): `Column
+  options` centered above the cell on the table's top edge, and `Row options`
+  centered beside it on the table's left edge. A text range inside one cell, or
+  a selection of several cells, counts too (the outline and buttons follow the
+  cell the selection's head is in); a range that reaches outside the cell
+  shows none of them. The column menu: add column left or right, delete
+  column, delete table. The row menu: add row above or below, delete row,
+  delete table. Delete table is in both so neither handle hides it. Delete row
   and delete column are disabled on the last row or column, and follow edits
-  made while the menu is open. The button moves with the caret from cell to
+  made while the menu is open. The controls move with the caret from cell to
   cell. An open menu belongs to its table: it closes when someone else
   deletes that table or the caret moves to another one.
-- `Shift+F10` opens the menu from the keyboard, focused on its first item.
-  Picking an action or pressing Escape puts focus back in the editor with the
-  caret where it was. Closing it by clicking or focusing elsewhere leaves focus
-  there. Tab stays with the table: it moves between cells and adds a row in
-  the last one. The shortcut is listed in the shortcuts dialog and in
-  [Keyboard navigation](keyboard-navigation.md).
+- Neither button sits on a column border, so dragging a border only resizes
+  the column (OS-3041) and never opens a menu.
+- `Shift+F10` opens the row menu from the keyboard, focused on its first item.
+  `Shift+F10` again inside an open menu switches to the other one, row to
+  column and back. Picking an action or pressing Escape puts focus back in
+  the editor with the caret where it was. Closing it by clicking or focusing
+  elsewhere leaves focus there. Tab stays with the table: it moves between
+  cells and adds a row in the last one. The shortcut is listed in the
+  shortcuts dialog and in [Keyboard navigation](keyboard-navigation.md).
 - The first row is always the header, since a GFM table has exactly one,
   there. After a menu action, the first row's cells become header cells and
   the rest plain cells. Adding a row above the header makes the new row the
@@ -230,10 +243,34 @@ controls (OS-2956). They live in
   as it was. There is no header on/off toggle: a table without a header has
   no Markdown form, and the Markdown would gain an empty header row the
   screen doesn't show.
-- Read-only editors show neither control. Column resizing is off, because
-  widths have no Markdown form.
-- No CLI command: agents edit tables as Markdown pipe rows, through the
+- Read-only editors show neither control.
+- No CLI command: agents edit tables, widths included, as Markdown, through the
   existing description and artifact writes.
+
+### Column widths
+
+- Dragging a column's right border resizes it (OS-3041). Read-only editors
+  show the widths but have no handle. A drag ends without resizing when its
+  table is deleted (by a collaborator, say) or the editor turns read-only. A width is in pixels, the unit Tiptap
+  resizes in. A table wider than its editor scrolls sideways, so a table sized
+  in the expanded artifact view scrolls in the narrower description sidebar.
+- The widths are written as an HTML comment on the line above the table:
+  `<!-- table-widths: 240 160 auto -->`. Each entry is one column's `colwidth`,
+  and `auto` is a column nobody resized, which sizes itself. A table with no
+  resized column gets no comment, so existing descriptions and tables agents
+  write keep their Markdown.
+- Reading, the comment joins the table on the next line; only a line that
+  holds nothing but the comment counts. Missing entries are `auto`, extra ones
+  are dropped, and an entry that is not a positive whole number is `auto`. A
+  comment with no table under it, or with another comment under it, stays
+  literal text, in the browser's parser too.
+  GitHub and other Markdown renderers hide the comment.
+- Agents keep the widths because the comment is part of the Markdown they
+  read: `replace_in_task_description` on a cell leaves it alone, and an
+  `update_task` rewrite copies it. An agent adding a column adds `auto`.
+- Rejected: widths from the dash count in the `| --- |` row, as Pandoc does.
+  The serializer already pads that row to the cell text, so every existing
+  table would gain widths, and a `|---|` rewrite would drop them unseen.
 
 ## Heading Menu
 

@@ -1,0 +1,607 @@
+"use client";
+
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useMutation, useQuery } from "convex/react";
+// Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
+import { usePaginatedQuery } from "convex-helpers/react";
+import type { FunctionReturnType } from "convex/server";
+import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { NoAccess } from "@/components/blocks/no-access";
+import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
+import {
+  SheetMenu,
+  SheetMenuLabel,
+  SheetMenuRadioGroup,
+  SheetMenuRadioItem,
+  SheetMenuSeparator,
+} from "@/components/blocks/mobile/mobile-sheet-menu";
+import { EmptyState } from "@/components/custom/empty-state";
+import { SearchInput } from "@/components/custom/search-input";
+import { TooltipExt } from "@/components/custom/tooltip-ext";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useDebounce } from "@/hooks/react/use-debounce";
+import { useLastResolvedValue } from "@/hooks/react/use-last-resolved-value";
+import { useAppConvexAuth } from "@/lib/auth/hooks";
+import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
+import { artifactNameFromFile, getArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
+import { useProjectArtifactPins, type ArtifactPin } from "@/lib/artifacts/hooks/use-artifact-pin";
+import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
+import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { showConvexErrorToast } from "@/lib/errors";
+import { formatCompactRelativeTime } from "@/lib/format-relative-time";
+import { AppLink, appRoute, href, useNavigation, useRouteParams } from "@/lib/navigation";
+import { copyArtifactLink } from "@/lib/artifacts/share-link";
+import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
+import { cn } from "@/lib/utils";
+import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
+
+const PAGE_SIZE = 40;
+const LAYOUT_STORAGE_KEY = "project-artifacts-layout";
+
+const LAYOUTS = { grid: { label: "Grid", icon: LayoutGrid }, list: { label: "List", icon: List } } as const;
+type Layout = keyof typeof LAYOUTS;
+const TYPES = {
+  all: { label: "All types", icon: Files },
+  markdown: { label: "Markdown", icon: FileText },
+  html: { label: "HTML", icon: FileCode },
+} as const;
+type TypeFilter = keyof typeof TYPES;
+const SORTS = {
+  updatedAt: { label: "Last updated", icon: Clock },
+  createdAt: { label: "Date created", icon: CalendarPlus },
+  name: { label: "Name", icon: ArrowDownAZ },
+} as const;
+type Sort = keyof typeof SORTS;
+const OWNERS = {
+  anyone: { label: "Owned by anyone", icon: Users },
+  you: { label: "Owned by you", icon: User },
+  // Other members' Team artifacts, and yours: v1 shares with the whole team only.
+  sharedWithYou: { label: "Team, by others", icon: Inbox },
+  sharedByYou: { label: "Team, by you", icon: Send },
+  private: { label: "Private", icon: Lock },
+} as const;
+type Owner = keyof typeof OWNERS;
+
+const readLayout = (): Layout => (readLocalString(LAYOUT_STORAGE_KEY) === "list" ? "list" : "grid");
+
+type ArtifactSummary = FunctionReturnType<typeof api.artifacts.artifacts.listProjectArtifacts>["page"][number];
+
+/** The project's own artifacts (docs/specs/project-artifacts.md#artifacts-page): a paginated grid or list. */
+export function ProjectArtifactsPage() {
+  const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
+  const { organizationId } = useCurrentOrgProject();
+  const { isAuthenticated } = useAppConvexAuth();
+  const project = useQuery(api.projects.core.getByAlias, isAuthenticated ? { organizationId, alias: projectAlias } : "skip");
+  const projectId = project?._id;
+  const { myRole, readOnlyReason } = useProjectPermissions(projectId ?? null);
+  const navigation = useNavigation();
+  const createArtifact = useMutation(api.artifacts.artifacts.createTaskArtifact);
+
+  const [layout, setLayout] = useState<Layout>(readLayout);
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState<TypeFilter>("all");
+  const [sort, setSort] = useState<Sort>("updatedAt");
+  const [owner, setOwner] = useState<Owner>("anyone");
+  // The server searches letter and digit runs only (normalizeArtifactSearch); punctuation alone is no search.
+  const search = useDebounce(/[\p{L}\p{N}]/u.test(query) ? query.trim() : "", 200);
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.artifacts.artifacts.listProjectArtifacts,
+    projectId
+      ? { projectId, owner, sort, ...(type !== "all" && { contentType: type }), ...(search && { search }) }
+      : "skip",
+    { initialNumItems: PAGE_SIZE }
+  );
+  // A new search or filter keeps the last cards up until its first match or its end.
+  const isPending = status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted");
+  const shown = useLastResolvedValue({
+    cacheKey: projectId ? `project-artifacts:${projectId}` : null,
+    enabled: true,
+    value: isPending ? undefined : results,
+  });
+
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (status !== "CanLoadMore") return;
+    // A filter that matched nothing yet shows no sentinel, so read on.
+    if (results.length === 0) {
+      loadMore(PAGE_SIZE);
+      return;
+    }
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMore(PAGE_SIZE);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [status, loadMore, results.length]);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  // Viewers get no create actions (docs/specs/read-only-viewer-ux.md); while the role loads they show disabled.
+  const showCreate = myRole === undefined || readOnlyReason === null;
+  const canCreate = projectId !== undefined && readOnlyReason === null && !isCreating;
+  const open = (artifactId: Id<"artifacts">) => navigation.push(appRoute.projectArtifact(organizationSlug, projectAlias, artifactId));
+  const create = async (
+    args: () => Promise<{ name: string; content?: string; contentType?: "markdown" | "html"; visibility?: "private" }>,
+    failure: string
+  ) => {
+    if (!projectId || isCreating) return;
+    setIsCreating(true);
+    try {
+      open(await createArtifact({ projectId, ...(await args()) }));
+    } catch (error) {
+      showConvexErrorToast(error, failure);
+    } finally {
+      setIsCreating(false);
+    }
+  };
+  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    const contentType = file && getArtifactFileContentType(file);
+    if (!file || !contentType) return;
+    await create(async () => ({ name: artifactNameFromFile(file), content: await file.text(), contentType }), `Could not upload "${file.name}"`);
+  };
+  // Members move artifacts between the page and a task's Resources (docs/specs/project-artifacts.md#moving).
+  const canMove = projectId !== undefined && readOnlyReason === null;
+  const moveDrop = useArtifactMoveDrop({ projectId: canMove ? projectId : undefined, to: "project" });
+  const pinFor = useProjectArtifactPins(projectId, { canEdit: canMove });
+  const [deleteTarget, setDeleteTarget] = useState<ArtifactSummary | null>(null);
+  const dragProps = (artifact: ArtifactSummary) =>
+    canMove
+      ? {
+          draggable: true,
+          onDragStart: (event: DragEvent<HTMLElement>) => {
+            setResourceDragPayload(event.dataTransfer, {
+              kind: "artifact",
+              projectId,
+              resourceId: artifact._id,
+              name: artifact.name,
+              isPrivate: artifact.visibility === "private",
+            });
+            event.dataTransfer.effectAllowed = "move";
+          },
+        }
+      : {};
+  const chooseLayout = (next: Layout) => {
+    setLayout(next);
+    writeLocalString(LAYOUT_STORAGE_KEY, next);
+  };
+
+  if (project === null) {
+    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
+  }
+
+  const isFiltered = search !== "" || type !== "all" || owner !== "anyone";
+  const clearFilters = () => {
+    setQuery("");
+    setType("all");
+    setOwner("anyone");
+    // The button leaves with the empty state.
+    searchRef.current?.focus();
+  };
+  const createDocument = () => void create(async () => ({ name: "Untitled" }), "Could not create the document");
+  return (
+    <main
+      {...moveDrop.dropProps}
+      className={cn("flex min-h-screen flex-col bg-background text-foreground", moveDrop.isOver && "ring-2 ring-inset ring-ring")}
+    >
+      {moveDrop.dialog}
+      <header className="flex h-14 shrink-0 items-center border-b px-4">
+        <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
+      </header>
+      <div className="flex flex-1 flex-col overflow-y-auto">
+        <div className="mx-auto w-full max-w-6xl px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8">
+          <div className="@container mb-4">
+            <div className="flex items-center gap-2">
+              <SearchInput
+                ref={searchRef}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search artifacts"
+                aria-label="Search artifacts"
+                showClearButton={query !== ""}
+                onClear={() => setQuery("")}
+                className="w-auto min-w-0 flex-1 @5xl:mr-auto @5xl:w-64 @5xl:flex-none"
+              />
+              <FilterMenu
+                layout={layout}
+                onLayoutChange={chooseLayout}
+                type={type}
+                owner={owner}
+                sort={sort}
+                isSearching={search !== ""}
+                onTypeChange={setType}
+                onOwnerChange={setOwner}
+                onSortChange={setSort}
+              />
+              {showCreate ? (
+                <ButtonGroup className="shrink-0">
+                  <Button variant="outline" size="settings" disabled={!canCreate} onClick={createDocument}>
+                    <Plus />
+                    New document
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="settings" className="px-2" aria-label="More ways to create an artifact" disabled={!canCreate}>
+                        <ChevronDown />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-52">
+                      <DropdownMenuItem
+                        onSelect={() => void create(async () => ({ name: "Untitled", visibility: "private" }), "Could not create the document")}
+                      >
+                        <FileLock /> Private document
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                        <FileCode /> Upload .md or .html
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </ButtonGroup>
+              ) : null}
+              <input ref={fileInputRef} type="file" accept=".md,.html,.htm" className="hidden" onChange={(event) => void upload(event)} />
+            </div>
+          </div>
+          {shown === undefined || (isPending && shown.length === 0) ? (
+            <ArtifactsSkeleton layout={layout} />
+          ) : shown.length === 0 ? (
+            <EmptyState
+              icon={FileText}
+              title={isFiltered ? "No artifacts match" : "No artifacts yet"}
+              description={isFiltered ? "Try another name, type, or owner." : "Documents the team and its agents write for the whole project show up here."}
+              action={
+                isFiltered ? (
+                  <Button variant="secondary" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                ) : showCreate ? (
+                  <Button variant="secondary" disabled={!canCreate} onClick={createDocument}>
+                    Write the first document
+                  </Button>
+                ) : null
+              }
+            />
+          ) : layout === "grid" ? (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
+              {shown.map((artifact) => (
+                <ArtifactCard
+                  key={artifact._id}
+                  artifact={artifact}
+                  pin={pinFor?.(artifact) ?? null}
+                  onDelete={canMove ? () => setDeleteTarget(artifact) : null}
+                  href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
+                  dragProps={dragProps(artifact)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="divide-y rounded-lg border edge-quiet">
+              {shown.map((artifact) => (
+                <ArtifactRow
+                  key={artifact._id}
+                  artifact={artifact}
+                  pin={pinFor?.(artifact) ?? null}
+                  onDelete={canMove ? () => setDeleteTarget(artifact) : null}
+                  href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
+                  dragProps={dragProps(artifact)}
+                />
+              ))}
+            </div>
+          )}
+          <div ref={sentinelRef} className="h-px" />
+          <DeleteArtifactDialog artifact={deleteTarget} onOpenChange={() => setDeleteTarget(null)} />
+          {status === "LoadingMore" && !isPending ? <ArtifactsSkeleton layout={layout} count={layout === "grid" ? 6 : 3} className="mt-3" /> : null}
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/** Layout, type, owner, and sort in one menu that stays open across picks; a bottom sheet on mobile. */
+function FilterMenu({
+  layout,
+  onLayoutChange,
+  type,
+  owner,
+  sort,
+  isSearching,
+  onTypeChange,
+  onOwnerChange,
+  onSortChange,
+}: {
+  layout: Layout;
+  onLayoutChange: (layout: Layout) => void;
+  type: TypeFilter;
+  owner: Owner;
+  sort: Sort;
+  isSearching: boolean;
+  onTypeChange: (type: TypeFilter) => void;
+  onOwnerChange: (owner: Owner) => void;
+  onSortChange: (sort: Sort) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const isFiltered = type !== "all" || owner !== "anyone";
+  return (
+    <SheetMenu
+      open={open}
+      onOpenChange={setOpen}
+      title="Filter and sort"
+      description="Filter artifacts by type and owner, and choose their order."
+      contentClassName="w-52"
+      trigger={
+        <Button variant="outline" size="settings" className="relative px-2" aria-label="Filter and sort">
+          <ListFilter />
+          {isFiltered ? <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" /> : null}
+        </Button>
+      }
+    >
+      <RadioSection label="Layout" options={LAYOUTS} value={layout} onChange={onLayoutChange} />
+      <SheetMenuSeparator />
+      <RadioSection label="Type" options={TYPES} value={type} onChange={onTypeChange} />
+      <SheetMenuSeparator />
+      <RadioSection label="Owner" options={OWNERS} value={owner} onChange={onOwnerChange} />
+      <SheetMenuSeparator />
+      {isSearching ? (
+        <SheetMenuLabel className="text-xs font-normal text-muted-foreground">Search results sort by relevance</SheetMenuLabel>
+      ) : (
+        <RadioSection label="Sort by" options={SORTS} value={sort} onChange={onSortChange} />
+      )}
+    </SheetMenu>
+  );
+}
+
+function RadioSection<K extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: Record<K, { label: string; icon: LucideIcon }>;
+  value: K;
+  onChange: (value: K) => void;
+}) {
+  return (
+    <>
+      <SheetMenuLabel className="text-xs text-muted-foreground">{label}</SheetMenuLabel>
+      <SheetMenuRadioGroup value={value} onValueChange={(next) => onChange(next as K)}>
+        {(Object.keys(options) as K[]).map((key) => {
+          const { label, icon: Icon } = options[key];
+          return (
+            <SheetMenuRadioItem key={key} value={key} onSelect={(event) => event.preventDefault()}>
+              <Icon className="size-4" />
+              {label}
+            </SheetMenuRadioItem>
+          );
+        })}
+      </SheetMenuRadioGroup>
+    </>
+  );
+}
+
+function ArtifactIcon({ contentType, className }: { contentType: ArtifactSummary["contentType"]; className?: string }) {
+  const Icon = contentType === "html" ? FileCode : FileText;
+  return <Icon className={cn("size-4 shrink-0 text-muted-foreground", className)} aria-hidden="true" />;
+}
+
+const TYPE_NAMES = { markdown: "Markdown", html: "HTML" } as const satisfies Record<ArtifactSummary["contentType"], string>;
+
+/** The Resources pill's type badge: the two file icons look alike at this size. */
+function TypeBadge({ contentType }: { contentType: ArtifactSummary["contentType"] }) {
+  return (
+    <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+      <span aria-hidden="true">{contentType === "html" ? "html" : "md"}</span>
+      <span className="sr-only">{TYPE_NAMES[contentType]}</span>
+    </span>
+  );
+}
+
+function PrivateLock({ artifact }: { artifact: ArtifactSummary }) {
+  if (artifact.visibility !== "private") return null;
+  return (
+    <TooltipExt content="Private: only you and your agents">
+      <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="Private" />
+    </TooltipExt>
+  );
+}
+
+function updatedLabel(updatedAt: number) {
+  const ago = formatCompactRelativeTime(updatedAt);
+  return ago === "now" ? "Updated just now" : `Updated ${ago} ago`;
+}
+
+type ItemProps = {
+  artifact: ArtifactSummary;
+  /** Null for viewers, task artifacts and private ones (docs/specs/project-artifacts.md#pins). */
+  pin: ArtifactPin | null;
+  /** Null for viewers. */
+  onDelete: (() => void) | null;
+  href: ReturnType<typeof appRoute.projectArtifact>;
+  dragProps: { draggable?: boolean; onDragStart?: (event: DragEvent<HTMLElement>) => void };
+};
+
+// Only where the input can hover: a touch tablet at `md` width would tap invisible buttons.
+const HOVER_ONLY = "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
+// A row's time sits in the ... slot and gives way to it; touch screens show the ... instead.
+const TIME_IN_SLOT =
+  "[@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-0 group-has-[[aria-expanded=true]]:opacity-0 [@media(hover:none)]:hidden";
+
+async function copyArtifactId(artifactId: string) {
+  try {
+    await navigator.clipboard.writeText(artifactId);
+    toast.success("Artifact ID copied to clipboard");
+  } catch {
+    toast.error("Could not copy the artifact ID");
+  }
+}
+
+/**
+ * Pin and `...`, shown on hover; a pinned artifact keeps its pin in view (docs/specs/project-artifacts.md#artifacts-page).
+ * A row passes `time`, which holds the `...` slot until then.
+ */
+function ArtifactActions({
+  artifact,
+  link,
+  pin,
+  onDelete,
+  time,
+  className,
+}: {
+  artifact: ArtifactSummary;
+  link: ItemProps["href"];
+  pin: ArtifactPin | null;
+  onDelete: (() => void) | null;
+  time?: number;
+  className?: string;
+}) {
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const PinIcon = pin?.isPinned ? PinOff : Pin;
+  return (
+    <div className={cn("flex items-center gap-0.5", className)}>
+      {pin ? (
+        <TooltipExt content={pin.label}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={pin.isPinned ? `Unpin ${artifact.name} from sidebar` : `Pin ${artifact.name} to sidebar`}
+            onClick={pin.toggle}
+            className={cn("size-7 text-muted-foreground", !pin.isPinned && !isMenuOpen && HOVER_ONLY)}
+          >
+            <Pin className={cn(pin.isPinned && "fill-current")} />
+          </Button>
+        </TooltipExt>
+      ) : null}
+      <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
+        <span className="grid items-center justify-items-end">
+          {time !== undefined ? (
+            <span className={cn("pointer-events-none text-xs text-muted-foreground [grid-area:1/1]", TIME_IN_SLOT)}>
+              {formatCompactRelativeTime(time)}
+            </span>
+          ) : null}
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Actions for ${artifact.name}`}
+              className={cn("size-7 text-muted-foreground [grid-area:1/1]", !isMenuOpen && HOVER_ONLY)}
+            >
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+        </span>
+        <DropdownMenuContent align="end" className="w-48">
+          {pin ? (
+            <DropdownMenuItem onSelect={pin.toggle}>
+              <PinIcon /> {pin.label}
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onSelect={() => void copyArtifactLink(href(link))}>
+            <Link2 /> Copy link
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void copyArtifactId(artifact._id)}>
+            <Copy /> Copy ID
+          </DropdownMenuItem>
+          {onDelete ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <Trash2 /> Delete…
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+/** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
+function ArtifactCard({ artifact, pin, onDelete, href, dragProps }: ItemProps) {
+  return (
+    <div className="group relative">
+      <AppLink
+        href={href}
+        {...dragProps}
+        // The explicit label overrides the badge's text, so it carries the type itself.
+        aria-label={[artifact.name, TYPE_NAMES[artifact.contentType], artifact.visibility === "private" && "private"].filter(Boolean).join(", ")}
+        className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex items-center gap-1.5">
+          <ArtifactIcon contentType={artifact.contentType} />
+          <TypeBadge contentType={artifact.contentType} />
+          <PrivateLock artifact={artifact} />
+        </span>
+        <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium wrap-anywhere">
+          {artifact.name}
+        </span>
+        <span className="mt-0.5 text-xs text-muted-foreground">{updatedLabel(artifact.updatedAt)}</span>
+        {artifact.preview ? (
+          <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground mask-b-from-60%">{artifact.preview}</p>
+        ) : null}
+      </AppLink>
+      <ArtifactActions artifact={artifact} link={href} pin={pin} onDelete={onDelete} className="absolute top-2 right-2" />
+    </div>
+  );
+}
+
+function ArtifactRow({ artifact, pin, onDelete, href, dragProps }: ItemProps) {
+  return (
+    <div className="group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
+      {/* The right padding keeps the name clear of the actions and time. */}
+      <AppLink href={href} {...dragProps} className="flex items-center gap-3 py-3 pr-20 pl-4">
+        <ArtifactIcon contentType={artifact.contentType} />
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
+          <TypeBadge contentType={artifact.contentType} />
+          <PrivateLock artifact={artifact} />
+        </span>
+      </AppLink>
+      <ArtifactActions artifact={artifact} link={href} pin={pin} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
+    </div>
+  );
+}
+
+/** Cards or rows at their loaded size (hard rule 18). */
+function ArtifactsSkeleton({ layout, count, className }: { layout: Layout; count?: number; className?: string }) {
+  if (layout === "list") {
+    return (
+      <div className={cn("divide-y rounded-lg border edge-quiet", className)} aria-label="Loading artifacts">
+        {Array.from({ length: count ?? 8 }, (_, index) => (
+          <div key={index} className="flex items-center gap-3 px-4 py-3">
+            <Skeleton className="size-4 rounded-sm" />
+            <Skeleton className="h-4 w-56 max-w-full rounded-sm" />
+            <Skeleton className="ml-auto h-3 w-8 rounded-sm" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className={cn("grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3", className)} aria-label="Loading artifacts">
+      {Array.from({ length: count ?? 12 }, (_, index) => (
+        <div key={index} className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5">
+          <Skeleton className="size-4 rounded-sm" />
+          <Skeleton className="mt-2.5 h-4 w-3/4 rounded-sm" />
+          <Skeleton className="mt-1.5 h-3 w-1/2 rounded-sm" />
+          <Skeleton className="mt-3.5 h-3 w-full rounded-sm" />
+          <Skeleton className="mt-1.5 h-3 w-5/6 rounded-sm" />
+        </div>
+      ))}
+    </div>
+  );
+}

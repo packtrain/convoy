@@ -1072,8 +1072,27 @@ describe("normalizeCliChunkToEvent (telemetry and notices)", () => {
     if (result.kind === "metadata" && result.otherJson) {
       const parsed = JSON.parse(result.otherJson) as { events: Array<{ kind: string; message?: string }> };
       const notice = parsed.events.find((event) => event.kind === "runtime-notice");
-      expect(notice?.message).toBe("Claude run ended with error_max_turns.");
+      expect(notice?.message).toBe("Claude Code stopped at its turn limit. Continue to let it keep going.");
     }
+  });
+
+  // Same cause rules as the CLI's failure card (OS-2840): blank and diagnostic entries are no cause.
+  test.each([
+    [[" ", ""], "Claude Code ended the run with an error but gave no details."],
+    [["[ede_diagnostic] result_type=assistant last_content_type=text stop_reason=end_turn"], "Claude Code ended the run with an error but gave no details."],
+    [["[session_crash] error_name=APIError", "Unable to connect"], "Unable to connect"],
+    // A structured reason keeps the cause after it, as on the card (OS-2298).
+    [["[ede_diagnostic] result_type=assistant last_content_type=text stop_reason=end_turn", "Unable to connect"],
+      "Claude gave up after repeated API errors. Unable to connect", { terminal_reason: "api_error" }],
+  ] as Array<[string[], string, Record<string, unknown>?]>)("a run-error notice with errors %j reads %j", (errors, message, fields = {}) => {
+    const result = normalizeCliChunkToEvent(chunk("result", { type: "result", subtype: "error_during_execution", is_error: true, errors, ...fields }));
+    const parsed = result.kind === "metadata" && result.otherJson
+      ? JSON.parse(result.otherJson) as { events: Array<{ kind: string; message?: string; detailsJson?: string }> }
+      : { events: [] };
+    const notice = parsed.events.find((event) => event.kind === "runtime-notice");
+    expect(notice?.message).toBe(message);
+    // The raw entries stay in the notice's details.
+    expect(JSON.parse(notice?.detailsJson ?? "{}").errors).toEqual(errors);
   });
 
   test("an interrupted-while-parked result carries no run-error notice (OS-1463)", () => {

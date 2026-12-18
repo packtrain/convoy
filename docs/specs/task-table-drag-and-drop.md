@@ -114,7 +114,7 @@ Behavior:
   affordance, which would advertise a drop the row cannot accept. Hence two
   checks: the unscoped mime says "this is a resource", the project-scoped marker
   says "this row can take it".
-- Dropping calls `tasks.artifacts.moveTaskArtifact` or
+- Dropping calls `artifacts.artifacts.moveTaskArtifact` or
   `tasks.attachments.moveTaskAttachment` per `kind`, with the row's task id. A
   drop on the resource's own task, on a row from another project, or on an
   add-task row does nothing.
@@ -150,5 +150,6 @@ Behavior:
 - Task reordering is allowed to encounter duplicate LexoRank values from earlier concurrent writes.
 - Healing is lazy: the original concurrent collision may leave duplicate ranks until a later reorder inserts into that duplicate sibling run.
 - When a reorder inserts between two siblings with the same rank, the client heals the full duplicate run plus the moved task or tasks in one batch rank mutation.
-- Healing only applies to reorder operations where the moved tasks are already in the same sibling scope locally. Cross-parent moves keep the existing parent update plus rank update flow.
+- The moved tasks join the healing batch only when they are already in the same sibling scope locally. On a cross-parent move the batch heals only the duplicate run, and the moved tasks keep the existing parent update plus rank update flow.
+- One planner, `planRankInsert` in `apps/web/lib/tasks/rank.ts`, computes both the plain insert ranks and the healed run, for the web and for the server's `tasks.core.move.toPosition` ([Placing tasks](task-lists.md#placing-tasks-os-3050)).
 - The batch rank mutation must only patch tasks from one sibling scope: same project, parent, archive state, and List scope.

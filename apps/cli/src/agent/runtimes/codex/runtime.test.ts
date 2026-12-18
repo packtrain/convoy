@@ -39,6 +39,26 @@ describe("codexRuntime.prepareRunExecution", () => {
     );
   });
 
+  it("indents an annotated image's lines under its attachment entry (OS-2773)", async () => {
+    const prepared = await codexRuntime.prepareRunExecution({
+      messages: [
+        message("fix it", {
+          attachments: [{
+            storageId: "st_1", fileName: "shot-annotated.png", contentType: "image/png", localPath: "/tmp/cache/shot-annotated.png", inlineImage: false,
+            annotation: { original: { fileName: "shot.png", height: 800 }, crop: { y0: 0, y1: 800 }, marks: [{ kind: "note", n: 1, y: 10, comment: "Too dark" }] },
+          }],
+        }),
+      ],
+    });
+
+    expect(prepared.prompt).toContain([
+      "- shot-annotated.png (image/png): /tmp/cache/shot-annotated.png",
+      '  annotated copy of "shot.png"',
+      "  notes, numbered as on the image:",
+      "  1. Too dark",
+    ].join("\n"));
+  });
+
   it("delivers a solo /compact as a runtime command, not a wrapped run (OS-1582)", async () => {
     const prepared = await codexRuntime.prepareRunExecution({
       messages: [message("/compact", { runtimeCommand: true })],

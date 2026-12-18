@@ -17,7 +17,7 @@ const downloadArtifact = vi.hoisted(() =>
 );
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 
-vi.mock("@/lib/tasks/download-artifact", () => ({ downloadArtifact }));
+vi.mock("@/lib/artifacts/download-artifact", () => ({ downloadArtifact }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), toast) }));
 const readWholeForkPrefix = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", () => ({ useConvex: () => ({}) }));

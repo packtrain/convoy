@@ -5,14 +5,16 @@ import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { AgentThreadWorkSource } from "../../../lib/contracts/agentThreadWork";
 import type { AttachedIssue, AttachedPullRequest } from "../../../lib/contracts/github";
+import type { AutomationRounds } from "../../../lib/contracts/automations";
 import type { CodexUsageCursor } from "../../../lib/contracts/costUsage";
-import type {
-  CliThreadMetadata,
-  CliThreadAggregateStatus,
-  CliThreadForkedFrom,
-  CliThreadPullRequest,
-  CliThreadRepoPullRequest,
-  CliThreadWatchStatus,
+import {
+  toThreadStreamMetadata,
+  type CliThreadStreamMetadata,
+  type CliThreadAggregateStatus,
+  type CliThreadForkedFrom,
+  type CliThreadPullRequest,
+  type CliThreadRepoPullRequest,
+  type CliThreadWatchStatus,
 } from "../../../lib/contracts/validators";
 import { getProjectAgentById } from "../../../agents/lib/projectAgentsRepo";
 import { PINNED_THREADS_MAX, TASK_THREADS_MAX } from "../../../../lib/threads/constants";
@@ -54,6 +56,15 @@ type Ctx = QueryCtx | MutationCtx;
 /** A single thread by id, or null when it no longer exists. */
 export async function getThreadById(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliThreads"> | null> {
   return ctx.db.get("cliThreads", threadId);
+}
+
+/** The project's newest live threads whose checkout ran on `branch`, newest first: a pull request's candidates (docs/specs/automations.md#the-round-limit). */
+export async function listNewestThreadsOnBranch(ctx: Ctx, projectId: Id<"projects">, branch: string, limit: number): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_project_executionBranch_deleted", (q) => q.eq("projectId", projectId).eq("git.executionBranch", branch).eq("isDeleted", false))
+    .order("desc")
+    .take(limit);
 }
 
 type ThreadAccessRow = WithoutSystemFields<Doc<"cliThreadAccess">>;
@@ -573,13 +584,16 @@ async function patchThreadWithStatusProjection(
   const current = await ctx.db.get("cliThreads", threadId);
   const effective = { ...patch };
   const merged = current ? { ...current, ...effective, git: { ...current.git, ...effective.git } } : undefined;
-  // Background membership belongs to one live process/run. All lifecycle resets pass here.
-  if (current?.metadata?.backgroundTasks && merged && (
+  // Background membership belongs to one live process/run. All lifecycle resets pass here,
+  // and each names one of these fields, so other patches skip the stream row read.
+  const namesRunField = "isDeleted" in patch || "processingState" in patch ||
+    "activeAssistantMessageId" in patch || "claimedBySessionId" in patch;
+  if (current && merged && namesRunField && (
     merged.isDeleted || merged.processingState !== "streaming" ||
     merged.activeAssistantMessageId !== current.activeAssistantMessageId ||
     merged.claimedBySessionId !== current.claimedBySessionId
   )) {
-    effective.metadata = { ...(effective.metadata ?? current.metadata), backgroundTasks: undefined };
+    await mergeThreadStreamMetadata(ctx, current, (stream) => stream.backgroundTasks ? { backgroundTasks: undefined } : undefined);
   }
   await patchThreadRow(ctx, threadId, {
     ...effective,
@@ -695,6 +709,13 @@ export type ThreadInsert = {
   pullRequestChecks?: { headSha: string };
   /** A Guide run's head revision at launch (OS-2412). Set only here at creation. */
   pullRequestGuide?: { headSha: string };
+  /** The Automation that started it, and its Background thread toggle (docs/specs/automations.md#the-thread). */
+  automationId?: Id<"automations">;
+  /** The Automations behind it (docs/specs/automations.md#the-round-limit). Set only here at creation. */
+  automationRounds?: AutomationRounds;
+  /** The Recurrence that started it; with `background`, a Recurring task background thread. */
+  recurrenceId?: Id<"taskRecurrences">;
+  background?: true;
   /** How the task association was initiated — recorded on the thread's `agentThreadWork` row, not on the thread. */
   agentWorkSource?: AgentThreadWorkSource;
   /**
@@ -770,7 +791,10 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     pullRequestChecks: thread.pullRequestChecks,
     pullRequestGuide: thread.pullRequestGuide,
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
-    isBackground: thread.pullRequestGuide || thread.pullRequestChecks ? true : undefined,
+    isBackground: thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
+    automationId: thread.automationId,
+    automationRounds: thread.automationRounds,
+    recurrenceId: thread.recurrenceId,
     projectAgentId: thread.projectAgentId,
     agentPromptSnapshot: thread.agentPromptSnapshot,
     ...(thread.worktree || thread.executionBranch ? {
@@ -838,8 +862,8 @@ function containerChildFields(container: Doc<"cliThreads">, children: Doc<"cliTh
 }
 
 /**
- * Insert a group container, snapshotting identity — and any pin or share — from
- * its first child (OS-1474, OS-1579). Both follow the list row, and neither
+ * Insert a group container, snapshotting identity — and any pin, share or
+ * background placement — from its first child (OS-1474, OS-1579, OS-3060). Both follow the list row, and neither
  * index is parent-aware, so the caller clears them on the source after
  * reparenting; the share must move for the owner's link to survive group creation.
  * Containers have no lifecycle of their own: status is terminal from birth.
@@ -856,6 +880,10 @@ export async function insertGroupContainer(ctx: MutationCtx, source: Doc<"cliThr
     isPinned: source.isPinned,
     pinnedAt: source.pinnedAt,
     sharedAt: source.sharedAt,
+    // The group replaces the source's list row, so it keeps its Background threads place and badge.
+    isBackground: source.isBackground,
+    automationId: source.automationId,
+    recurrenceId: source.recurrenceId,
     kind: "group",
     status: "completed",
     processingState: "idle",
@@ -1055,6 +1083,9 @@ type MarkThreadPendingIntent = {
   attachedIssue?: AttachedIssue;
 };
 
+const clearProposedPlan = (stream: CliThreadStreamMetadata) =>
+  stream.proposedPlan ? { proposedPlan: undefined } : undefined;
+
 /**
  * Mark a thread as having freshly-queued user input (the `send` path). Always
  * flags `hasPendingUserMessages`, stamps `lastActivityAt`, and clears any
@@ -1065,8 +1096,8 @@ type MarkThreadPendingIntent = {
 export async function markThreadPending(ctx: MutationCtx, threadId: Id<"cliThreads">, intent: MarkThreadPendingIntent): Promise<void> {
   const thread = await getThreadById(ctx, threadId);
   await reopenThreadForUserTurn(ctx, thread);
-  if (thread?.metadata?.proposedPlan) {
-    await mergeThreadStreamMetadata(ctx, thread, { proposedPlan: undefined });
+  if (thread) {
+    await mergeThreadStreamMetadata(ctx, thread, clearProposedPlan);
   }
   await patchThreadWithStatusProjection(ctx, threadId, {
     hasPendingUserMessages: true,
@@ -1188,8 +1219,8 @@ type ThreadStreamingEndPatch = {
 export async function markThreadStreamEnded(ctx: MutationCtx, threadId: Id<"cliThreads">, patch: ThreadStreamingEndPatch): Promise<void> {
   const { preserveProposedPlan, runError, ...streamPatch } = patch;
   const thread = await getThreadById(ctx, threadId);
-  if ((!preserveProposedPlan || patch.status !== "waiting_input") && thread?.metadata?.proposedPlan) {
-    await mergeThreadStreamMetadata(ctx, thread, { proposedPlan: undefined });
+  if (thread && (!preserveProposedPlan || patch.status !== "waiting_input")) {
+    await mergeThreadStreamMetadata(ctx, thread, clearProposedPlan);
   }
   // Waiting for input or queued work is not the end of a Guide run.
   if (thread && (patch.status === "completed" || patch.status === "failed")) {
@@ -1228,9 +1259,10 @@ type ThreadClaimResetPatch = {
 export async function resetThreadClaim(ctx: MutationCtx, threadId: Id<"cliThreads">, patch: ThreadClaimResetPatch): Promise<void> {
   const status = patch.status === "pending" && !patch.hasPendingUserMessages ? "completed" : patch.status;
   const thread = await getThreadById(ctx, threadId);
-  if (thread?.metadata?.proposedPlan &&
-      (thread.processingState === "streaming" || patch.status !== "waiting_input" || !thread.metadata.proposedPlan.ready)) {
-    await mergeThreadStreamMetadata(ctx, thread, { proposedPlan: undefined });
+  if (thread) {
+    const keepsReady = thread.processingState !== "streaming" && patch.status === "waiting_input";
+    await mergeThreadStreamMetadata(ctx, thread, (stream) =>
+      keepsReady && stream.proposedPlan?.ready ? undefined : clearProposedPlan(stream));
   }
   // Stop and a lost CLI fail the run; a superseded or parked one is not failure.
   if (thread && patch.status === "failed") {
@@ -1358,19 +1390,45 @@ export async function setThreadPullRequest(
   await patchThreadWithStatusProjection(ctx, threadId, { git: patch });
 }
 
+async function getStreamMetadataRow(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliThreadStreamMetadata"> | null> {
+  return ctx.db.query("cliThreadStreamMetadata").withIndex("by_threadId", (q) => q.eq("threadId", threadId)).unique();
+}
+
+/** A thread's stream-folded state (OS-2624): its row, or the legacy `metadata` until the first fold or the migration. */
+export async function getThreadStreamMetadata(ctx: Ctx, thread: Doc<"cliThreads">): Promise<CliThreadStreamMetadata> {
+  const row = await getStreamMetadataRow(ctx, thread._id);
+  return toThreadStreamMetadata(row ?? thread.metadata);
+}
+
+/** `getThreadStreamMetadata` by id; reads the thread row only when no stream row exists. Null for a missing thread. */
+export async function getThreadStreamMetadataById(ctx: Ctx, threadId: Id<"cliThreads">): Promise<CliThreadStreamMetadata | null> {
+  const row = await getStreamMetadataRow(ctx, threadId);
+  if (row) return toThreadStreamMetadata(row);
+  const thread = await getThreadById(ctx, threadId);
+  return thread ? toThreadStreamMetadata(thread.metadata) : null;
+}
+
 /**
- * Merge chunk-stream snapshots into the thread's denormalized `metadata`
- * (plan OS-1442, context window and usage limits OS-1889, goal OS-2276). Written from the
- * chunk-insert fold; merges so sibling keys survive.
+ * Merge a patch into the thread's `cliThreadStreamMetadata` row, never the thread (OS-2624). `fold`
+ * gets the current state from one lookup and returns the patch, or undefined to write nothing. An
+ * undefined value clears its field. The first write inserts the row, seeded from legacy `metadata`.
  */
 export async function mergeThreadStreamMetadata(
   ctx: MutationCtx,
   thread: Doc<"cliThreads">,
-  patch: Pick<CliThreadMetadata, "plan" | "contextWindow" | "usageLimits" | "proposedPlan" | "backgroundTasks" | "stopConfirmation" | "goal">
+  fold: (current: CliThreadStreamMetadata) => Partial<CliThreadStreamMetadata> | undefined
 ): Promise<void> {
-  await patchThreadRow(ctx, thread._id, {
-    metadata: { ...thread.metadata, ...patch },
-  });
+  const row = await getStreamMetadataRow(ctx, thread._id);
+  const patch = fold(toThreadStreamMetadata(row ?? thread.metadata));
+  if (!patch) return;
+  if (row) {
+    if (Object.keys(patch).length > 0) await ctx.db.patch("cliThreadStreamMetadata", row._id, patch);
+  } else {
+    await ctx.db.insert("cliThreadStreamMetadata", {
+      threadId: thread._id,
+      ...toThreadStreamMetadata({ ...thread.metadata, ...patch }),
+    });
+  }
 }
 
 /**

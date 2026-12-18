@@ -7,7 +7,7 @@ import { appRoute } from "../../../lib/navigation/routes";
 import { href } from "../../../lib/navigation/target";
 import { BUILT_IN_TASK_TYPES } from "../../../lib/tasks/task-types";
 import { attributionTokenArgs } from "../../lib/access/threadContext";
-import { IMPORT_MAX_ISSUES } from "../../lib/contracts/github";
+import { attachedIssueUrl, IMPORT_MAX_ISSUES } from "../../lib/contracts/github";
 import { normalizeTaskDescription } from "../../lib/contracts/taskDescription";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
@@ -15,9 +15,14 @@ import { getProjectById } from "../../projects/lib/projectsRepo";
 import { getActiveTaskById, getTaskById } from "../../tasks/lib/tasksRepo";
 import type { createTaskResultValidator } from "../../tasks/lib/validators";
 import { errors } from "./errors";
-import { ensureBackLinkLabel, GithubError, githubFetch, mintIssueWriteToken, postBackLink, repoPath, requireConfig } from "./lib/github";
+import { ensureBackLinkLabel, GithubError, githubFetch, isAccessLoss, mintIssueWriteToken, mintRepositoryToken, postBackLink, repoPath, requireConfig } from "./lib/github";
+import { MAX_SYNC_ATTEMPTS, syncRetryDelayMs } from "./lib/constants";
+import { getIssueById } from "./lib/integrationIssuesRepo";
+import { automationIssueSubjectValidator, automationRoundsValidator, automationTriggerValidator, issuePassesStoredFields, needsIssueBody, type AutomationIssueRead } from "../../lib/contracts/automations";
+import { getAutomationById } from "../../automations/lib/automationsRepo";
+import { automationAttributionValidator } from "../../lib/contracts/attribution";
 import { findLinkedRepository, getRepositoryById } from "./lib/integrationRepositoriesRepo";
-import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
+import { findRepositoryLinkForProjectAndRepository, getRepositoryLinkById, listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
 import { getTrackedIssue, listTrackedIssuesForTask, MAX_TRACKED_PER_TASK } from "./lib/integrationTrackedIssuesRepo";
 import { trackIssue, untrackIssue, untrackTask } from "./lib/lifecycle";
 import { issueTaskFields, normalizeIssue, record, str, stripHiddenComments } from "./lib/parsers";
@@ -165,7 +170,7 @@ export const importAsTasks = action({
         title: issue.title,
         url,
         ...issueTaskFields(issue.labels, BUILT_IN_TASK_TYPES),
-        description: normalizeTaskDescription(`[${repository}#${issue.number}](${url})\n\n${body}`),
+        description: issueTaskDescription(repository, issue.number, url, body),
       });
       (status === "imported" ? imported : tracked).push(result);
     }
@@ -199,28 +204,39 @@ export const createTrackedTask = internalMutation({
     ...apiKeyArg,
   },
   returns: v.object({ status: v.union(v.literal("imported"), v.literal("tracked")), ...resultValidator.fields }),
-  handler: async (ctx, { projectId, repositoryId, number, title, url, apiKey, backLinkAfterMs, ...task }) => {
+  handler: async (ctx, { projectId, repositoryId, number, title, url, apiKey, backLinkAfterMs, ...task }): Promise<{ status: "imported" | "tracked" } & ImportResult> => {
     const access = await authorizeIntegrationProject(ctx, projectId, ProjectPermission.TASK_CREATE, apiKey);
     if (!access) throw new ConvexError(errors.IMPORT_NOT_ALLOWED);
-    const repository = await connectedForWrite(ctx, projectId, repositoryId);
     // An import that raced this one may have tracked the issue since it was resolved.
-    const existing = await trackedResult(ctx, access.project.alias, projectId, repository, number);
-    if (existing) return { status: "tracked" as const, ...existing };
-    // Nested, so the Task and its link commit together.
-    const created: Infer<typeof createTaskResultValidator> = await ctx.runMutation(api.tasks.core.create, {
-      projectId,
-      clientId: crypto.randomUUID(),
-      name: title,
-      priority: "None",
-      status: "To Do",
-      apiKey,
-      ...task,
-    });
-    await trackIssue(ctx, repository, { projectId, number, title, url }, created);
-    await ctx.scheduler.runAfter(backLinkAfterMs, internal.integrations.github.trackedIssues.backLink, { projectId, repositoryId, number, refId: created.refId });
-    return { status: "imported" as const, repositoryId, number, taskId: created.taskId, refId: created.refId };
+    return importIssueTask(ctx, { project: access.project, repositoryId, number, title, url, backLinkAfterMs }, (): Promise<Infer<typeof createTaskResultValidator>> =>
+      ctx.runMutation(api.tasks.core.create, { projectId, clientId: crypto.randomUUID(), name: title, priority: "None", status: "To Do", apiKey, ...task })
+    );
   },
 });
+
+/**
+ * The import's tail, for Import as task and for an Automation: the issue's Task and its link, committed together, then
+ * the back-link. An issue the project tracks already comes back `tracked`.
+ */
+async function importIssueTask(
+  ctx: MutationCtx,
+  issue: { project: Doc<"projects">; repositoryId: Id<"integrationRepositories">; number: number; title: string; url: string; backLinkAfterMs: number },
+  create: () => Promise<Infer<typeof createTaskResultValidator>>
+): Promise<{ status: "imported" | "tracked" } & ImportResult> {
+  const { project, repositoryId, number, title, url } = issue;
+  const repository = await connectedForWrite(ctx, project._id, repositoryId);
+  const existing = await trackedResult(ctx, project.alias, project._id, repository, number);
+  if (existing) return { status: "tracked", ...existing };
+  const created = await create();
+  await trackIssue(ctx, repository, { projectId: project._id, number, title, url }, created);
+  await ctx.scheduler.runAfter(issue.backLinkAfterMs, internal.integrations.github.trackedIssues.backLink, { projectId: project._id, repositoryId, number, refId: created.refId });
+  return { status: "imported", repositoryId, number, taskId: created.taskId, refId: created.refId };
+}
+
+/** An imported issue's description: a link back to the issue, then its body. */
+function issueTaskDescription(repository: string, number: number, url: string, body: string): string {
+  return normalizeTaskDescription(`[${repository}#${number}](${url})\n\n${body}`);
+}
 
 /** Link existing task: reads the issue for the link's title and URL, then links it, unless the project tracks it already. */
 export const link = action({
@@ -257,6 +273,134 @@ export const linkTrackedTask = internalMutation({
     const refId = `${access.project.alias}-${task.refNumber}`;
     await ctx.scheduler.runAfter(0, internal.integrations.github.trackedIssues.backLink, { projectId: task.projectId, repositoryId, number, refId });
     return { status: "linked" as const, repositoryId, number, taskId, refId };
+  },
+});
+
+/**
+ * What an Automation's issue read reads with: the link's repository while the link is active, and the issue's number.
+ * Null once the Automation is gone, paused, on another Trigger, or excludes the issue on its stored fields, so a waiting
+ * read stops before GitHub. `needed`
+ * false: an edit since dropped what needed the body, so the run goes ahead without it.
+ */
+export const getAutomationReadTarget = internalQuery({
+  args: {
+    linkId: v.id("integrationRepositoryLinks"),
+    issueId: v.id("integrationIssues"),
+    label: v.optional(v.string()),
+    automationId: v.id("automations"),
+    triggerKind: automationTriggerValidator.fields.kind,
+  },
+  returns: v.union(
+    v.null(),
+    v.object({ needed: v.literal(false) }),
+    v.object({ needed: v.literal(true), context: syncContextValidator, number: v.number(), repositoryLinkId: v.id("integrationRepositoryLinks"), generation: v.number() })
+  ),
+  handler: async (ctx, { linkId, issueId, label, automationId, triggerKind }) => {
+    const automation = await getAutomationById(ctx, automationId);
+    if (!automation || automation.paused || automation.trigger.kind !== triggerKind) return null;
+    if (!needsIssueBody(automation)) return { needed: false as const };
+    const issue = await getIssueById(ctx, issueId);
+    // An edit since may exclude the issue on what Convoy stores: no read can change that.
+    if (!issue || !issuePassesStoredFields(automation, issue, label)) return null;
+    const link = await getRepositoryLinkById(ctx, linkId);
+    const repository = link?.status === "active" && issue?.repositoryId === link.repositoryId ? await getRepositoryById(ctx, link.repositoryId) : null;
+    return repository && link && issue
+      ? { needed: true as const, context: toSyncContext(link, repository), number: issue.number, repositoryLinkId: link._id, generation: link.generation }
+      : null;
+  },
+});
+
+/**
+ * Reads an issue's body for an Automation run, since Convoy stores none, then runs it with the body
+ * (docs/specs/automations.md#conditions). A failed read retries with the sync backoff, then runs with the error.
+ */
+export const readIssueForAutomation = internalAction({
+  args: {
+    automationId: v.id("automations"),
+    eventId: v.id("events"),
+    triggerKind: automationTriggerValidator.fields.kind,
+    subject: automationIssueSubjectValidator,
+    attempt: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { attempt = 1, ...run }) => {
+    const target = await ctx.runQuery(internal.integrations.github.trackedIssues.getAutomationReadTarget, {
+      linkId: run.subject.linkId,
+      issueId: run.subject.id,
+      ...(run.subject.label !== undefined ? { label: run.subject.label } : {}),
+      automationId: run.automationId,
+      triggerKind: run.triggerKind,
+    });
+    // Disconnected, or the rule stopped or changed since: the run would drop the event too.
+    if (!target) return null;
+    if (!target.needed) {
+      await ctx.runMutation(internal.automations.runs.run, run);
+      return null;
+    }
+    let read: AutomationIssueRead;
+    try {
+      const token = await mintRepositoryToken(requireConfig(), target.context.installationId, target.context.providerRepositoryId);
+      const raw = await githubFetch(`${repoPath(target.context)}/issues/${target.number}`, { token });
+      // A transferred issue answers as another number, and a PR is no issue: neither is this issue's body.
+      const issue = normalizeIssue(raw);
+      if (!issue || issue.number !== target.number) throw new GithubError(404, "The issue moved");
+      const body = record(raw).body;
+      read = { kind: "body", body: typeof body === "string" ? stripHiddenComments(body) : "" };
+    } catch (error) {
+      if (isAccessLoss(error)) {
+        await ctx.scheduler.runAfter(0, internal.integrations.github.sync.confirmRepositoryAccess, { repositoryLinkId: target.repositoryLinkId, expectedGeneration: target.generation });
+      } else if (attempt < MAX_SYNC_ATTEMPTS) {
+        const wait = Math.max(syncRetryDelayMs(attempt), error instanceof GithubError ? (error.retryAfterMs ?? 0) : 0);
+        await ctx.scheduler.runAfter(wait, internal.integrations.github.trackedIssues.readIssueForAutomation, { ...run, attempt: attempt + 1 });
+        return null;
+      }
+      read = { kind: "error", error: errors.AUTOMATION_ISSUE_UNREADABLE };
+    }
+    await ctx.runMutation(internal.automations.runs.run, { ...run, subject: { ...run.subject, read } });
+    return null;
+  },
+});
+
+/**
+ * Create a task's import for an Automation run: the issue's Task as the Acting user, with the body the run read,
+ * unless the project tracks the issue already, whose task the run then uses.
+ */
+export const trackForAutomation = internalMutation({
+  args: {
+    userId: v.id("users"),
+    projectId: v.id("projects"),
+    issueId: v.id("integrationIssues"),
+    body: v.string(),
+    listKey: v.string(),
+    taskTypeKey: v.optional(v.string()),
+    labelId: v.optional(v.id("projectLabels")),
+    attribution: automationAttributionValidator,
+    automationRounds: automationRoundsValidator,
+  },
+  // `created` false: the issue's tracked task, which the run reuses.
+  returns: v.object({ taskId: v.id("tasks"), refId: v.string(), created: v.boolean() }),
+  handler: async (ctx, { issueId, body, taskTypeKey, ...task }): Promise<{ taskId: Id<"tasks">; refId: string; created: boolean }> => {
+    const issue = await getIssueById(ctx, issueId);
+    const project = await getProjectById(ctx, task.projectId);
+    if (!issue || !project) throw new ConvexError(errors.ISSUE_NOT_FOUND);
+    const repository = await getRepositoryById(ctx, issue.repositoryId);
+    if (!repository) throw new ConvexError(errors.ISSUE_REPOSITORY_NOT_CONNECTED);
+    const name = `${repository.owner}/${repository.name}`;
+    const url = attachedIssueUrl({ ...repository, number: issue.number });
+    const fields = issueTaskFields(issue.labels, BUILT_IN_TASK_TYPES);
+    const type = taskTypeKey ?? fields.taskTypeKey;
+    const result = await importIssueTask(ctx, { project, repositoryId: repository._id, number: issue.number, title: issue.title, url, backLinkAfterMs: 0 }, (): Promise<Infer<typeof createTaskResultValidator>> =>
+      ctx.runMutation(internal.tasks.core.createForAutomation, {
+        ...task,
+        name: issue.title,
+        description: issueTaskDescription(name, issue.number, url, body),
+        tags: fields.tags,
+        ...(type ? { taskTypeKey: type } : {}),
+      })
+    );
+    // A tracked task in the trash is no task to start a thread on; the run says so (docs/specs/automations.md#create-a-task).
+    if (result.status === "tracked" && !(await getActiveTaskById(ctx, result.taskId))) throw new ConvexError(errors.AUTOMATION_TRACKED_TASK_TRASHED);
+    return { taskId: result.taskId, refId: result.refId, created: result.status === "imported" };
   },
 });
 

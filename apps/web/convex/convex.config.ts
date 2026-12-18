@@ -5,6 +5,7 @@ import authEmail from "@convex-dev/auth/components/email/convex.config.js";
 import authGoogle from "@convex-dev/auth/components/google/convex.config.js";
 import authPassword from "@convex-dev/auth/components/password/convex.config.js";
 import migrations from "@convex-dev/migrations/convex.config.js";
+import presence from "@convex-dev/presence/convex.config.js";
 import prosemirrorSync from "@convex-dev/prosemirror-sync/convex.config.js";
 import resend from "@convex-dev/resend/convex.config.js";
 
@@ -47,4 +48,6 @@ app.use(migrations);
 app.use(resend);
 // Live collaborative docs (convex/lib/collaboration/sync.ts).
 app.use(prosemirrorSync);
+// Who is in a live doc (convex/lib/collaboration/sync.ts).
+app.use(presence);
 export default app;

@@ -135,8 +135,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     id: "automations",
     icon: Zap,
     label: "Automations",
-    description: "Automate task status changes and archiving.",
-    devSettingId: "extraProjectSettings",
+    description: "Rules that start an agent thread when something happens, like a pull request opening.",
   },
   {
     id: "pull-requests",

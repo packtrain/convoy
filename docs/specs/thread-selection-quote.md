@@ -99,6 +99,30 @@ Markdown text, so nothing changes outside the web app.
 Why is the popover web-only?
 ```
 
+## In a sent message
+
+- A sent message shows each `>` blockquote as the composer's quote block: the
+  same left border and muted text, clamped to three lines, with the same lines
+  skipped in the preview. The blank line on each side of the quote is the
+  block's margin and adds no empty line. The message text is unchanged, so the
+  agent and "Copy" still get the whole quote.
+- Any run of lines starting with `>` counts, whoever wrote it: the composer, a
+  CLI user, or an agent.
+- This covers the transcript, steered messages, and the hover preview of a
+  queued message. The one-line queue row has no room for a block and keeps the
+  `>` text.
+- ponytail: the three-line clamp has no way to expand. Add one when someone
+  needs to read a long quote back from the transcript.
+
+## Editing a message
+
+Editing a queued message or the last sent message rebuilds the composer from
+the message text. `>` blockquotes and code citations come back as quote
+blocks, without the blank lines around them, and the message sends as the
+same text if nothing is changed. Any text the composer loads goes through the
+same step, so an artifact-comments handoff shows its quoted anchor text as a
+quote block too.
+
 ## Code lines
 
 Diffs render in a shadow DOM, so code is picked by line, not by text

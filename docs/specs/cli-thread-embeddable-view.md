@@ -57,14 +57,14 @@ detail page. It renders, as a fragment:
   shrinking. Every wrapper between the host and the content needs `min-w-0`
   (and `minmax(0,1fr)` on grid tracks); one `auto` track anywhere in the chain
   reintroduces the clipping (OS-1602).
-- The queued strip and interaction cards render between the message stream and
+- Active questions appear last in the transcript and scroll with the messages.
+  See [question layout](cli-ask-user-question-ui.md#tabbed-questions-os-1456).
+- The queued strip, tool approvals and MCP forms render between the message stream and
   the composer, in **auto-height rows outside the conversation scroller**.
   Nothing upstream bounds their height, so any content that can grow without
   limit must cap and scroll itself, or it pushes a fixed-height host (the mini
   preview's `h-[min(70vh,36rem)]`) past the viewport and clamps the composer.
-  `InteractionRequestCards` does this for question bodies (OS-1602; see
-  `cli-ask-user-question-ui.md` → Vertical overflow). Keep each strip's primary
-  action outside its own scroller so it stays reachable.
+  Keep each strip's primary action outside its own scroller so it stays reachable.
 - Everything page-specific is an optional prop; omitting it degrades
   gracefully:
   - `onOpenDiffFile` / `onRevertRun` / `onRevertFile` — run-card actions;

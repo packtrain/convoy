@@ -1,4 +1,4 @@
-import { Check, CircleCheck, CircleDashed, CircleX, X } from "lucide-react";
+import { ArrowUpRight, Check, CircleCheck, CircleDashed, CircleX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { GithubCheck } from "./types";
@@ -37,7 +37,7 @@ const ROW_ICONS: Record<CheckState, { icon: typeof X; className: string; label: 
   pending: { icon: CircleDashed, className: "text-muted-foreground", label: "pending" },
 };
 
-/** GitHub's checks list; Details opens the check's own page. */
+/** GitHub's checks list; the arrow opens the check's own page. */
 export function GithubCheckList({ checks, className }: { checks: GithubCheck[]; className?: string }) {
   return (
     <ul aria-label="Checks" className={cn("divide-y rounded-md border text-xs", className)}>
@@ -51,9 +51,9 @@ export function GithubCheckList({ checks, className }: { checks: GithubCheck[]; 
               {check.summary ? <span className="text-muted-foreground"> – {check.summary}</span> : null}
             </span>
             {check.url ? (
-              <Button variant="link" size="xs" className="shrink-0" asChild>
-                <a href={check.url} target="_blank" rel="noreferrer">
-                  Details
+              <Button variant="ghost" size="icon-xs" className="shrink-0" asChild>
+                <a href={check.url} target="_blank" rel="noreferrer" aria-label={`Open ${check.name} on GitHub`} title="Open on GitHub">
+                  <ArrowUpRight />
                 </a>
               </Button>
             ) : null}

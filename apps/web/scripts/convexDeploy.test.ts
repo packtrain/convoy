@@ -185,7 +185,7 @@ describe("convexDeploy", () => {
     expect(r.stderr).toContain("Could not check upgrade stops");
   });
 
-  test("a backend that skipped stops gets them one per line and a distinct exit code", () => {
+  test("a backend that skipped stops gets them one per line, with their commits, and a distinct exit code", () => {
     const manifest = [
       { id: "s1", commit: "1", migrations: ["m:a"] },
       { id: "s2", commit: "2", migrations: ["m:b"] },
@@ -193,7 +193,7 @@ describe("convexDeploy", () => {
     ];
     const r = deploy([], { spec: DEPLOYED, marker: "s1", manifest });
     expect(r.status).toBe(STOPS_PENDING_EXIT);
-    expect(r.stdout).toBe("s2\ns3\n");
+    expect(r.stdout).toBe("s2 2\ns3 3\n");
     expect(r.calls.some((call) => call.includes("deploy"))).toBe(false);
   });
 

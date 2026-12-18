@@ -48,9 +48,9 @@ export function WorkspaceNavigation({ className = "", destination = "threads", o
   </aside>;
 }
 
-export function ThreadNavigation({ selectedId, onSelect, className = "", project = "Northstar", rows = threadRows }: { selectedId: string; onSelect: (id: string) => void; className?: string; project?: string; rows?: ThreadRow[] }) {
+export function ThreadNavigation({ selectedId, onSelect, className = "", project = "Northstar", rows = threadRows, onOpenProject }: { onOpenProject?: () => void; selectedId: string; onSelect: (id: string) => void; className?: string; project?: string; rows?: ThreadRow[] }) {
   return <aside className={`${className} ${styles.threads}`} aria-label="Example threads">
-    <div className={styles.header}>{project}<ChevronRight /><BotMessageSquare /><Settings /></div>
+    <div className={styles.header}>{onOpenProject ? <button type="button" className={styles.projectLink} aria-label={`Open ${project} task list`} onClick={onOpenProject}>{project}</button> : project}<ChevronRight /><BotMessageSquare /><Settings /></div>
     <div className={styles.newThread}><Plus />New thread<kbd>N</kbd></div>
     <div className={styles.scroll}>
       <details open className={styles.group}><summary>Connected CLIs<ChevronDown /></summary><div className={styles.machine}><span className={styles.machineAvatar}>A<i /></span><div className={styles.machineText}><span>Local Dev <code>devcontainer</code></span><small>/workspace · northstar/app</small></div><div className={styles.machineMeta}><div>{(["claude-code", "opencode", "cursor", "codex"] as const).map((runtime) => <RuntimeIcon key={runtime} runtime={runtime} />)}</div><small>Just now</small></div></div></details>

@@ -66,7 +66,16 @@ export function normalizePullRequest(raw: unknown): NormalizedPullRequest {
     stack: parseStack(pr.stack),
     archived: pr.archived === true ? true : undefined,
     conflicts: typeof pr.mergeable === "boolean" ? !pr.mergeable : undefined,
+    authorAssociation: typeof pr.author_association === "string" ? pr.author_association : undefined,
+    authorIsBot: pr.user && record(pr.user).type === "Bot" ? true : undefined,
+    fromFork: isFork(head, base) ? true : undefined,
   };
+}
+
+/** GitHub sends a null head repository for a deleted fork; its branch is not on the remote either. */
+function isFork(head: Record<string, unknown>, base: Record<string, unknown>): boolean {
+  if (typeof base.repo !== "object" || base.repo === null || head.repo === undefined) return false;
+  return head.repo === null || record(head.repo).id !== record(base.repo).id;
 }
 
 /** One of GitHub's labels; `color` is hex without `#`. */
@@ -118,6 +127,8 @@ export function normalizeIssue(raw: unknown): NormalizedIssue | null {
     commentCount: typeof issue.comments === "number" ? issue.comments : 0,
     providerCreatedAt: Date.parse(str(issue.created_at)),
     providerUpdatedAt: Date.parse(str(issue.updated_at)),
+    ...(typeof issue.author_association === "string" ? { authorAssociation: issue.author_association } : {}),
+    ...(issue.user && record(issue.user).type === "Bot" ? { authorIsBot: true as const } : {}),
   };
 }
 

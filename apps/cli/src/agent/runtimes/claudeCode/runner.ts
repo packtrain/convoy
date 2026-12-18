@@ -14,6 +14,7 @@ import {
   type Options as ClaudeAgentOptions,
   type Query,
   type SDKMessage,
+  type SDKRateLimitInfo,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
@@ -22,7 +23,7 @@ import {
   claudeAuthEnv,
 } from "../../../lib/config/provider-keys.js";
 import type { ClaudeAuth } from "../../../lib/config/credentials/validators.js";
-import { extractClaudeCodeContinuationId } from "./continuation.js";
+import { extractClaudeCodeContinuationId, hasClaudeSession } from "./continuation.js";
 import { createClaudeCanUseTool, createClaudeOnElicitation, toClaudePermissionMode } from "./interactions.js";
 import { PLAN_MODE_SYSTEM_PROMPT } from "./prompts.js";
 import { isSilentThinkingFrame } from "./streaming.js";
@@ -37,6 +38,7 @@ import type {
   RunFailure,
 } from "../contracts.js";
 import { RunnerExecutionError } from "../contracts.js";
+import { redactSecrets } from "../../../lib/config/convex-client.js";
 import { getDebugLevel } from "../debug.js";
 import { agentInstructionsBlock, threadIdentityInstruction } from "../agent-instructions.js";
 import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
@@ -237,19 +239,36 @@ function getDebugMaxChars(): number {
   return parsed;
 }
 
-function appendStderrTail(
-  stderrTail: string[],
-  line: string,
-  maxLines = 12
-): void {
-  const normalized = normalizeLogLine(line);
-  if (!normalized) {
-    return;
+/**
+ * A run's raw stderr tail and the keys its child can see, redacted together on failure (OS-2840).
+ * `skipping` marks an overlong line dropped mid-way: the rest of it may hold a key's tail.
+ */
+type RunDiagnostics = { stderr: string; secrets: string[]; skipping?: boolean };
+
+const STDERR_TAIL_CHARS = 8192;
+
+/** Env vars of the Claude child that hold a credential. */
+const CLAUDE_SECRET_ENV_KEYS = [
+  "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+  "AWS_BEARER_TOKEN_BEDROCK", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+];
+
+/** Pipe reads split lines and keys anyway, so the tail stays raw and is cut only at a line start. */
+function appendStderr(diagnostics: RunDiagnostics, data: string): void {
+  if (diagnostics.skipping) {
+    const lineEnd = data.indexOf("\n");
+    if (lineEnd === -1) return;
+    data = data.slice(lineEnd + 1);
+    diagnostics.skipping = false;
   }
-  stderrTail.push(normalized);
-  if (stderrTail.length > maxLines) {
-    stderrTail.shift();
+  let text = diagnostics.stderr + data;
+  if (text.length > STDERR_TAIL_CHARS) {
+    // The newline just before the kept suffix is a valid cut too.
+    const lineStart = text.indexOf("\n", text.length - STDERR_TAIL_CHARS - 1);
+    diagnostics.skipping = lineStart === -1;
+    text = lineStart === -1 ? "" : text.slice(lineStart + 1);
   }
+  diagnostics.stderr = text;
 }
 
 function debugLog(kind: string, payload: string): void {
@@ -277,28 +296,48 @@ function debugQueryStart(details: {
   console.log(`[SDK:query_started] ${JSON.stringify(details)}`);
 }
 
-function formatRunFailure(params: {
-  reason: string;
-  detail?: string;
-  stderrTail: string[];
-}): string {
-  const parts = [`Claude run failed: reason=${params.reason}`];
-  if (params.detail) {
-    parts.push(`detail=${normalizeLogLine(params.detail, 400)}`);
-  }
+/** Card text when Claude gave no detail; unlisted `result_*` reasons fall back to `result`. */
+const RUN_FAILURE_FALLBACKS: Record<string, string> = {
+  result_error_max_turns: "Claude Code stopped at its turn limit. Continue to let it keep going.",
+  result_error_max_budget_usd: "Claude Code stopped at its spending limit for this run.",
+  result_error_max_structured_output_retries: "Claude Code could not produce the requested structured output.",
+  timeout_startup: `Claude Code did not respond within ${STARTUP_TIMEOUT_MS / 60_000} minutes of starting. ` +
+    "Check that it is logged in and configured on this machine, then retry.",
+  timeout_idle: `Claude Code stopped responding: no output for ${IDLE_TIMEOUT_MS / 60_000} minutes. Continue or retry the run.`,
+  result: "Claude Code ended the run with an error but gave no details.",
+  cancelled_by_user: "The run was cancelled.",
+  sdk_error: "Claude Code exited unexpectedly without an error message. Retry the run.",
+};
 
-  if (params.stderrTail.length > 0) {
-    const tail = params.stderrTail.slice(-3).join(" | ");
-    parts.push(`stderrTail=${tail}`);
+/** Masks an unfinished ending that starts a key: the run failed before the rest arrived. */
+function maskSecretStart(text: string, secrets: string[]): string {
+  for (const secret of secrets) {
+    // Shorter starts are public prefixes such as `sk-ant-`.
+    for (let length = Math.min(secret.length - 1, text.length); length >= 8; length -= 1) {
+      if (text.endsWith(secret.slice(0, length))) return `${text.slice(0, -length)}[redacted]`;
+    }
   }
+  return text;
+}
 
-  if (params.reason === "timeout_startup") {
-    parts.push(
-      "hint=no output before startup timeout; verify Claude auth/config in HOME/XDG paths"
-    );
-  }
-
-  return parts.join(" ");
+/** Plain card text, with the reason code and stderr tail kept apart as redacted diagnostics (OS-2840). */
+function runFailureError(
+  params: { reason: string; detail?: string; diagnostics: RunDiagnostics; claudeErrors?: string },
+  options: ConstructorParameters<typeof RunnerExecutionError>[1] = {}
+): RunnerExecutionError {
+  const redact = (text: string) => redactSecrets(text, params.diagnostics.secrets);
+  // Redact before truncating, so a cut cannot leave part of a key behind.
+  const detail = params.detail?.trim() ? normalizeLogLine(redact(params.detail), 400) : undefined;
+  const claudeErrors = params.claudeErrors ? normalizeLogLine(redact(params.claudeErrors), 400) : undefined;
+  const tail = maskSecretStart(redact(params.diagnostics.stderr), params.diagnostics.secrets).split("\n").map((line) => normalizeLogLine(line)).filter(Boolean).slice(-3).join("\n");
+  const fallback = RUN_FAILURE_FALLBACKS[params.reason] ??
+    (params.reason.startsWith("result_") ? RUN_FAILURE_FALLBACKS.result : RUN_FAILURE_FALLBACKS.sdk_error);
+  return new RunnerExecutionError(detail ?? fallback, {
+    ...options,
+    // One field per line; the card shows them pre-wrapped.
+    diagnostics: [`reason=${params.reason}`, detail && `detail=${detail}`, claudeErrors && `errors=${claudeErrors}`, tail && `stderr:\n${tail}`]
+      .filter(Boolean).join("\n"),
+  });
 }
 
 function buildClaudeSubprocessEnv(threadId: string, threadContext?: string): Record<string, string | undefined> {
@@ -504,7 +543,7 @@ function buildQueryOptions(params: {
   executablePath: string;
   options: RunnerExecutionOptions;
   abortController: AbortController;
-  stderrTail: string[];
+  diagnostics: RunDiagnostics;
   includePartialMessages: boolean;
   canUseTool: CanUseTool | null;
   onElicitation: ClaudeAgentOptions["onElicitation"];
@@ -601,24 +640,31 @@ function buildQueryOptions(params: {
     ...(settingsJson ? { extraArgs: { settings: settingsJson } } : {}),
     env: { ...buildClaudeSubprocessEnv(options.threadId, options.threadContext), ...params.providerEnv },
     stderr: (data: string) => {
-      appendStderrTail(params.stderrTail, data);
+      appendStderr(params.diagnostics, data);
       debugLog("stderr", data);
     },
   };
 }
 
+/** Claude Code's machine-only `errors[]` entries, e.g. `[ede_diagnostic] result_type=…`. */
+const CLAUDE_DIAGNOSTIC_ERROR = /^\s*\[(?:ede_diagnostic|session_crash)\]/;
+
 /** Result semantics match the CLI/web counterpart; see cli-sdk-integration.md. */
 function claudeResultOutcome(record: Record<string, unknown>): {
   status: "completed" | "failed" | "interrupted";
   errorText?: string;
+  diagnosticErrors?: string;
 } {
   const reason = record.terminal_reason;
-  const errors = Array.isArray(record.errors)
+  const rawErrors = Array.isArray(record.errors)
     ? record.errors.filter((value): value is string => typeof value === "string")
     : [];
-  if (reason === "aborted_tools" || reason === "aborted_streaming" || errors.some(
+  if (reason === "aborted_tools" || reason === "aborted_streaming" || rawErrors.some(
     (error) => error.includes("[ede_diagnostic]") && error.includes("stop_reason=tool_use")
   )) return { status: "interrupted" };
+  // Blank and Claude's own diagnostic entries name no cause; the latter go to the diagnostics (OS-2840).
+  const errors = rawErrors.filter((error) => error.trim() !== "" && !CLAUDE_DIAGNOSTIC_ERROR.test(error));
+  const diagnosticErrors = rawErrors.filter((error) => CLAUDE_DIAGNOSTIC_ERROR.test(error)).join("; ") || undefined;
   const terminalErrors: Record<string, string> = {
     blocking_limit: "Claude stopped: the conversation reached the context window limit.",
     rapid_refill_breaker: "Claude stopped: the context refilled too quickly after compaction.",
@@ -643,6 +689,7 @@ function claudeResultOutcome(record: Record<string, unknown>): {
     status: failed ? "failed" : "completed",
     // The terminal reason alone hides what the API said (e.g. 401, connection error).
     errorText: structuredError && cause ? `${structuredError} ${cause}` : structuredError ?? cause,
+    diagnosticErrors,
   };
 }
 
@@ -653,16 +700,21 @@ function claudeResultOutcome(record: Record<string, unknown>): {
 function usageLimitFailure(rateLimitInfo: Record<string, unknown> | undefined, lastAssistantError: unknown): RunFailure | undefined {
   if (lastAssistantError !== "rate_limit" || rateLimitInfo?.status !== "rejected" || rateLimitInfo.isUsingOverage === true) return undefined;
   const resetsAt = rateLimitInfo.resetsAt;
+  const scope = ACCOUNT_RATE_LIMIT_TYPES.has(rateLimitInfo.rateLimitType) ? "account" : "model";
   // Unix seconds on the wire.
   return typeof resetsAt === "number" && Number.isFinite(resetsAt) && resetsAt > 0
-    ? { reason: "usageLimit", resetsAt: resetsAt * 1000 }
-    : { reason: "usageLimit" };
+    ? { reason: "usageLimit", resetsAt: resetsAt * 1000, limitResetsAt: resetsAt * 1000, scope }
+    : { reason: "usageLimit", scope };
 }
+
+/** Windows that cover every model; per-model, overage and unknown ones count as model-only (OS-2974). */
+const ACCOUNT_RATE_LIMIT_TYPES = new Set<unknown>(["five_hour", "seven_day"] satisfies NonNullable<SDKRateLimitInfo["rateLimitType"]>[]);
 
 type SdkResultSummary = {
   subtype: string;
   isError: boolean;
   errorText?: string;
+  diagnosticErrors?: string;
   terminalReason?: unknown;
   apiErrorStatus?: unknown;
 };
@@ -700,6 +752,7 @@ function summarizeResultMessage(message: SDKMessage): SdkResultSummary | null {
     subtype,
     isError: outcome.status === "failed",
     errorText: outcome.errorText,
+    diagnosticErrors: outcome.diagnosticErrors,
     terminalReason: record.terminal_reason,
     apiErrorStatus: record.api_error_status,
   };
@@ -805,7 +858,7 @@ async function nextMessageWithTimeout(
   iterator: AsyncIterator<SDKMessage>,
   timeoutMs: number,
   reason: "timeout_startup" | "timeout_idle",
-  stderrTail: string[],
+  diagnostics: RunDiagnostics,
   onSilence?: () => SilenceVerdict,
   deadline?: () => number | null
 ): Promise<IteratorResult<SDKMessage> | typeof BACKGROUND_WAIT_EXPIRED> {
@@ -836,7 +889,7 @@ async function nextMessageWithTimeout(
       return BACKGROUND_WAIT_EXPIRED;
     }
     if (verdict === "fail") {
-      throw new RunnerExecutionError(formatRunFailure({ reason, stderrTail }));
+      throw runFailureError({ reason, diagnostics });
     }
   }
 }
@@ -919,6 +972,7 @@ export function createFileStreamRunner(
 export type CreateClaudeQuery = typeof query;
 
 export interface ClaudeCodeRunnerOptions {
+  hasSession?: (sessionId: string, directory: string) => Promise<boolean>;
   /** Test seam: replaces the Agent SDK `query` entry point. */
   createQuery?: CreateClaudeQuery;
   /** Emit `stream_event` partial messages for live token streaming. */
@@ -1014,6 +1068,7 @@ export function createClaudeCodeRunner(
   runnerOptions?: ClaudeCodeRunnerOptions
 ): CliRuntimeRunner {
   const createQuery = runnerOptions?.createQuery ?? query;
+  const hasSession = runnerOptions?.hasSession ?? hasClaudeSession;
   sweepStaleSettingsDirs();
   let runtimeExited: Promise<void> = Promise.resolve();
   /** Pending while a run prepares its settings folder, before anything is launched. */
@@ -1125,7 +1180,7 @@ export function createClaudeCodeRunner(
       const abortController = new AbortController();
       activeAbortController = abortController;
       abortRequested = false;
-      const stderrTail: string[] = [];
+      const diagnostics: RunDiagnostics = { stderr: "", secrets: [] };
       let continuationId: string | undefined = usageCommand ? options.continuationId : undefined;
       // Outside the try: a usage limit survives the iterator throwing after it (OS-2662).
       let latestRateLimitInfo: Record<string, unknown> | undefined;
@@ -1140,6 +1195,11 @@ export function createClaudeCodeRunner(
 
       try {
         const executable = await resolveClaudeExecutablePath();
+        for (const fallback of options.claudeResumeFallbacks ?? []) {
+          if (!options.continuationId || await hasSession(options.continuationId, workingDirectory)) break;
+          options = { ...options, continuationId: fallback ?? undefined };
+        }
+        if (usageCommand) continuationId = options.continuationId;
 
         const bootstrapMessages =
           options.inputFormat === "stream-json"
@@ -1182,12 +1242,17 @@ export function createClaudeCodeRunner(
           : undefined;
 
         const providerEnv = runKeyEnv(runnerOptions, options.cliModel, options.continuationId);
+        // The child inherits the machine's env under the provider overrides; either can hold its key.
+        const childEnv: Record<string, string | undefined> = { ...process.env, ...providerEnv };
+        // The Convoy MCP key reaches the child through its MCP config file, outside the env.
+        diagnostics.secrets = [...CLAUDE_SECRET_ENV_KEYS.map((key) => childEnv[key]), runnerOptions?.convoyMcp?.apiKey]
+          .filter((secret): secret is string => !!secret);
         const queryOptions = buildQueryOptions({
           workingDirectory,
           executablePath: executable.command,
           options,
           abortController,
-          stderrTail,
+          diagnostics,
           includePartialMessages: runnerOptions?.includePartialMessages ?? false,
           canUseTool,
           onElicitation,
@@ -1354,7 +1419,7 @@ export function createClaudeCodeRunner(
             iterator,
             sawFirstMessage ? IDLE_TIMEOUT_MS : STARTUP_TIMEOUT_MS,
             sawFirstMessage ? "timeout_idle" : "timeout_startup",
-            stderrTail,
+            diagnostics,
             // A background agent can work far longer than the idle timeout without
             // emitting anything the parent sees, so it re-arms the deadline the same
             // way a request parked on the user does (OS-1458, OS-1661).
@@ -1494,12 +1559,13 @@ export function createClaudeCodeRunner(
         // `error_during_execution` / `stop_reason=tool_use`. The run wound down as intended, and
         // surfacing it flashed a red "run failed" on a thread that is merely waiting (OS-1463).
         if (resultSummary?.isError && !abortRequested) {
-          throw new RunnerExecutionError(
-            formatRunFailure({
+          throw runFailureError(
+            {
               reason: `result_${resultSummary.subtype}`,
               detail: authenticationFailed ? loginHint(runnerOptions?.claudeKeyEnvs) : resultSummary.errorText ?? syntheticAssistantText,
-              stderrTail,
-            }),
+              diagnostics,
+              claudeErrors: resultSummary.diagnosticErrors,
+            },
             { continuationId, failure: runFailure(latestRateLimitInfo, lastAssistantError, resultSummary) }
           );
         }
@@ -1522,12 +1588,8 @@ export function createClaudeCodeRunner(
         const reason = abortController.signal.aborted
           ? "cancelled_by_user"
           : "sdk_error";
-        throw new RunnerExecutionError(
-          formatRunFailure({
-            reason,
-            detail: error instanceof Error ? error.message : String(error),
-            stderrTail,
-          }),
+        throw runFailureError(
+          { reason, detail: error instanceof Error ? error.message : String(error), diagnostics },
           { continuationId, launchFailed, failure: reason === "sdk_error" && !abortRequested ? runFailure(latestRateLimitInfo, lastAssistantError, resultSummary) : undefined }
         );
       } finally {

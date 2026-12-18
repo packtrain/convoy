@@ -20,15 +20,18 @@ in `docs/specs/task-attachments.md`.
 
 ## Canonical Data Model
 
-### Task Artifacts Table
+### Artifacts Table
+
+OS-2991 replaced `taskArtifacts` with `artifacts` and migrated the rows
+([project-artifacts.md](project-artifacts.md#artifacts)).
 
 ```typescript
-taskArtifacts: {
+artifacts: {
+  projectId: Id<"projects">; // the task's project
   taskId: Id<"tasks">;
   name: string;
   fileName: string; // generated, unique per task, extension follows contentType (.md / .html)
-  content: string; // markdown or html source
-  contentType?: "markdown" | "html"; // absent on legacy rows = markdown; immutable after create
+  contentType: "markdown" | "html"; // defaults to markdown on create; immutable after create
   source: "user" | "agent";
   runId?: string; // optional provenance from agent run
   createdBy: Id<"users">;
@@ -40,7 +43,12 @@ taskArtifacts: {
 
 Indexes:
 - `by_task_and_updatedAt` on `taskId`, `updatedAt`
-- `by_task_and_fileName` on `taskId`, `fileName`
+- `by_project_and_task_and_fileName` on `projectId`, `taskId`, `fileName`
+  (project artifacts have no `taskId`; see
+  [Project artifacts](project-artifacts.md#artifacts))
+
+The markdown or HTML source lives in `artifactContents { artifactId, content }`
+(index `by_artifact`), one row per artifact, so list reads don't load bodies.
 
 ## Naming Rules
 
@@ -58,17 +66,17 @@ Task artifacts use task permission parity:
 
 ## Convex API Namespace
 
-- Module: `apps/web/convex/tasks/artifacts.ts`
-- Namespace: `tasks.artifacts`
+- Module: `apps/web/convex/artifacts/artifacts.ts`
+- Namespace: `artifacts.artifacts`
 
 Endpoints:
-- `tasks.artifacts.listTaskArtifactsByTask`
-- `tasks.artifacts.getTaskArtifact`
-- `tasks.artifacts.getTaskArtifactSafe` (string-safe lookup for URL state)
-- `tasks.artifacts.createTaskArtifact`
-- `tasks.artifacts.updateTaskArtifact`
-- `tasks.artifacts.moveTaskArtifact`
-- `tasks.artifacts.deleteTaskArtifact`
+- `artifacts.artifacts.listTaskArtifactsByTask`
+- `artifacts.artifacts.getTaskArtifact`
+- `artifacts.artifacts.getTaskArtifactSafe` (string-safe lookup for URL state)
+- `artifacts.artifacts.createTaskArtifact`
+- `artifacts.artifacts.updateTaskArtifact`
+- `artifacts.artifacts.moveTaskArtifact`
+- `artifacts.artifacts.deleteTaskArtifact`
 
 ## Moving Artifacts Between Tasks
 
@@ -77,6 +85,8 @@ copy: the artifact leaves the source task.
 
 - `moveTaskArtifact({ artifactId, taskId })` requires `TASK_UPDATE`. That
   permission is project-scoped, so the source check also covers the target.
+  `taskId: null` moves it to the project
+  ([Project artifacts → Moving](project-artifacts.md#moving)).
 - A target task in another project is rejected (`Tasks must be in the same
   project`) — comments carry a task-scoped permission anchor.
 - The move is a no-op when the artifact already belongs to the target task.
@@ -84,7 +94,8 @@ copy: the artifact leaves the source task.
   filenames using the same collision suffixes as create (`plan.md` →
   `plan-2.md`). `name` never changes.
 - Every comment on the artifact has its denormalized `taskId` re-anchored to the
-  target task, so comment permissions resolve against the new owner.
+  target task. Comment permissions resolve through the artifact's `projectId`
+  ([Project artifacts → Permissions](project-artifacts.md#permissions)).
 - Both tasks' `artifactCount` are adjusted (source clamped at zero) without
   bumping `updatedAt`.
 - Activity: `artifact_removed` on the source task, `artifact_added` on the
@@ -113,12 +124,13 @@ copy: the artifact leaves the source task.
 - Desktop resize behavior is CSS-driven (not JS-throttled measurement in page render state) so browser window resizing remains smooth while preserving the same width constraints.
 - While an artifact is open there are two resize handles: the artifact panel's left edge resizes the artifact panel, and the artifact/details boundary resizes the task details panel. Drags show a guide line and apply on mouse up; see `docs/specs/task-sidebar-resizing.md`.
 - The artifact panel must not clip behind the app sidebar while selected.
-- Markdown artifacts open editor-first in the live Tiptap editor (`apps/web/components/blocks/tasks/artifact-editor/`, [Live editing](#live-editing)) on every surface: the side panel, the compact panel, the mobile drawer and the full page.
-- Markdown artifact content defaults to a narrow, centered readable measure (capped at 60rem). A header toggle button switches between narrow and full width; it applies to rich text only (source mode stays full width), persists in `localStorage` across artifacts and sessions, and is hidden for html artifacts, in source mode, and while the text column (the editor less a pinned outline) is too narrow for the cap to apply.
+- Markdown artifacts open editor-first in the live Tiptap editor (`apps/web/components/blocks/artifacts/artifact-editor/`, [Live editing](#live-editing)) on every surface: the side panel, the compact panel, the mobile drawer and the full page.
+- Markdown artifact content defaults to a narrow, centered readable measure (capped at 60rem). The header's `...` menu has a Full width / Narrow width item; it applies to rich text only (source mode stays full width), persists in `localStorage` across artifacts and sessions, and is hidden for html artifacts, in source mode, and while the text column (the editor less a pinned outline) is too narrow for the cap to apply.
 - Html artifacts are render-only in-app: the panel renders the content in a sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`, via `srcDoc`) instead of the editor. Content edits happen via MCP/CLI; the name remains renamable in the panel header.
-- All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactNameAutosave` hook), including the comments rail toggle and the "Download artifact" button. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
+- All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactNameAutosave` hook), including the comments rail toggle and the `...` menu. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
 - In full-page mode the header's "Open full page" and close buttons are replaced by a "Back to task" button (in the same header position) that navigates to the artifact opened over the task details sidebar on the project view — `/o/<orgSlug>/<projectAlias>?task=<taskRef>&artifact=<artifactId>` (plus `archived=true` for archived tasks). The button is hidden until the owning task has loaded. Once it has, the owning task's ref follows the artifact name (`Release plan ‹ ABC-42`) and links to the task page (`appRoute.task`). The full page never wraps in the mobile drawer; it is its own viewport.
-- All artifacts show a "Download artifact" menu in the panel header, including in compact, mobile, and read-only panels. Its first item ("Markdown" or "HTML") downloads the currently loaded source using the artifact's canonical filename (`.md` for Markdown, `.html` for HTML). Its "PDF" item opens the print dialog ([Download as PDF](#download-as-pdf)).
+- The panel header keeps the visibility menu, Open full page (or Back to task), pin, comments, and close as buttons. Everything else sits in its `...` menu (**More actions**): Markdown source / Rich text, Full width / Narrow width, Version history, a **Download** submenu, Copy link, and, for members on a project artifact, Delete….
+- All artifacts show the Download submenu, including in compact, mobile, and read-only panels. Its first item ("Markdown" or "HTML") downloads the currently loaded source using the artifact's canonical filename (`.md` for Markdown, `.html` for HTML). Its "PDF" item opens the print dialog ([Download as PDF](#download-as-pdf)).
 - On the full-page artifact route, the owning project stays highlighted as active in the app sidebar (the route resolves to the `artifacts` project section in sidebar route state, like `threads`).
 - Raw artifact html is never served on the app origin; rendering always goes through the sandboxed iframe.
 - There is no dedicated document upload control. Markdown and html files go through the normal Resources attach/drop flow: when an attached or dropped file matches `.md`, `.html`, or `.htm` (case-insensitive), it becomes an artifact instead of a binary attachment. The file is read client-side and created with the matching `contentType`; the artifact name derives from the file name. Other files in the same drop become attachments as usual. Agent-created and user-uploaded artifacts render identically.
@@ -139,6 +151,38 @@ copy: the artifact leaves the source task.
   hosts without project/task context render non-draggable pills. Moving is
   desktop-only — see [Resource Drops Into
   Rows](task-table-drag-and-drop.md#resource-drops-into-rows-os-1711).
+- Dropping an artifact pill on a thread composer attaches the artifact to the
+  draft by reference (OS-3036), the way a task is attached. Each dropped
+  artifact gets its own removable pill. A message carries up to 10, and
+  dropping one already attached does nothing. The composer accepts the drop
+  only for an artifact of its own project, and only while its attach controls
+  are enabled. Attachment pills are not accepted, so the composer doesn't
+  highlight for them. The drag tells the kinds apart by an
+  `application/x-convoy-resource-kind-<kind>` marker, because drag data can't
+  be read during dragover.
+- The message stores each artifact's ID and its name at send time
+  (`cliMessages.artifacts`), so the message list draws the pills without
+  reading the artifacts. A sent pill opens the artifact. The CLI adds one
+  `artifact(convoy): <artifactId> <name>` line per artifact before the message
+  body. The agent reads the current content with `convoy tasks artifacts get`
+  or `get_artifact`, so edits made after sending reach it. Sending
+  checks that each artifact belongs to the thread's project and that the
+  sender can view its tasks. The composer won't send artifacts to a CLI older
+  than 0.240.0, which would drop the lines; a warning icon's popover says
+  to update. A CLI with no known version (an offline one reports none) is
+  asked to connect a 0.240.0 or later CLI, or to remove the artifacts when
+  the pills can be removed (not in edit-resend). A message with artifacts is never
+  sent as a raw runtime command. The CLI folds line breaks in a name to
+  spaces, so a name can't forge another header line.
+- Edit and resend keeps the message's artifacts: the edit form shows them as
+  locked pills and takes no new artifact drops. A fork copies them. A queued
+  message's row names its artifacts, and its Edit puts them back as removable
+  pills. If they'd push the draft past 10, Edit refuses and leaves the message
+  queued. A steered message shows its artifact pills inline, where its other
+  content goes.
+- No CLI command or MCP argument sends artifacts: an agent already names an
+  artifact by its ID in the message text. The reference exists for the
+  composer drop and the `@` menu ([project artifacts](project-artifacts.md#threads)).
 
 ## Live Editing
 
@@ -162,8 +206,8 @@ highlights drawn as editor decorations
 ([Images](#images)). Tables are built from the toolbar and a cell menu, as in
 descriptions ([Tables](task-description-editor.md#tables), OS-2956).
 
-**The doc.** `convex/tasks/artifactSync.ts` calls `defineSyncApi` with
-`normalizeTaskArtifactId`. Its client API is `api.tasks.artifactSync.*`.
+**The doc.** `convex/artifacts/artifactSync.ts` calls `defineSyncApi` with
+`normalizeArtifactId`. Its client API is `api.artifacts.artifactSync.*`.
 
 - The doc is created the first time someone who can edit opens the artifact,
   from `content`. Artifacts nobody opened that way have no doc. There is no
@@ -191,14 +235,14 @@ or moving the caret first. Read-only artifacts ignore activation.
 through `editSyncedDocMarkdown`, and the mutation stores the resulting
 Markdown as `content`. Without a doc, writes store the string as before.
 
-- `updateTaskArtifact` with `content` (MCP `update_task_artifact`, CLI
+- `updateTaskArtifact` with `content` (MCP `update_artifact`, CLI
   `update`) is a whole rewrite merged per top-level block. A block someone
   changed after the writer read it goes back to the writer's copy. The tool
   help points at `replace` for part edits. The web panel never sends
   `content`.
-- `replaceInTaskArtifact` (MCP `replace_in_task_artifact`, CLI `replace`)
+- `replaceInTaskArtifact` (MCP `replace_in_artifact`, CLI `replace`)
   matches against the live doc's Markdown, with the same matching rules.
-- `getTaskArtifact` (MCP `get_task_artifact`, CLI `get`) returns the live doc
+- `getTaskArtifact` (MCP `get_artifact`, CLI `get`) returns the live doc
   as Markdown. `getTaskArtifactSafe`, the web panel's subscription, keeps
   returning the read copy, so it doesn't rerun on every step.
 - `create` on `artifactComments` derives an `anchorText` anchor from the same
@@ -238,7 +282,7 @@ creates a doc, `content` is parsed with the codec, and the first snapshot writes
 it back serialized. Whatever the codec can't hold changes at that point.
 
 `apps/web/scripts/auditArtifactRoundTrip.ts` measures this on a JSONL export of
-`taskArtifacts` (`npx convex data taskArtifacts --prod --limit 10000 --format jsonl`,
+`artifactContents` (`npx convex data artifactContents --prod --limit 10000 --format jsonl`,
 with `CONVEX_DEPLOY_KEY=` empty so `.env.local` doesn't override `--prod`). From
 `apps/web`, run `pnpm exec tsx scripts/auditArtifactRoundTrip.ts <export.jsonl>`;
 `--list <construct>` prints the IDs where that construct changes. It compares
@@ -284,7 +328,7 @@ A fenced block is the schema's `codeBlock`, and its `language` attribute is
 the fence's info string, both ways. An unlabeled fence
 has no language. The editor adds a node view and highlighting only, so its
 schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
-`components/blocks/tasks/artifact-editor/code-block-view.tsx`).
+`components/blocks/artifacts/artifact-editor/code-block-view.tsx`).
 
 - While the caret is in a block and focus is in the editor or on the picker, a
   language picker shows inside its top-right corner, over the code. Its menu opens beside it on the
@@ -366,7 +410,7 @@ MDXEditor's kit in OS-2894.
 
 ### Source Mode
 
-The live editor's header has a **Markdown source** toggle. It swaps the editor for a plain-text editor holding the
+The live editor's header `...` menu has a **Markdown source** item. It swaps the editor for a plain-text editor holding the
 doc as Markdown, and **Rich text** swaps back. The mode isn't saved; each panel
 opens in rich text. Source mode is full width, has no table of contents, and
 offers no Comment button. Picking a comment in the rail whose highlight is
@@ -583,8 +627,18 @@ produce image-only PDFs.
   The copy must come from `beforeprint`, not from the click: Chrome renders
   the preview again when a setting changes (picking Save as PDF, say), with a
   `beforeprint`/`afterprint` pair each time, so a one-off copy is gone by the
-  second render and the app prints instead. The PDF item calls
-  `window.print()`, so it and Cmd/Ctrl+P print the same thing.
+  second render and the app prints instead. That copy serves Cmd/Ctrl+P.
+  The PDF item prints from a hidden same-origin `<iframe>` instead
+  (`printArtifactDoc`, OS-3004): Chromium evaluates `prefers-color-scheme` as
+  light while the app's window prints, and next-themes (theme System) turns
+  the whole page light behind the dialog. The frame gets copies of the
+  page's stylesheets, the `<html>` class and style (theme, `next/font`
+  variables), the `<body>` class, a `data-print-clone` copy of the doc, and
+  the artifact's name as its title. It prints once the stylesheets and fonts
+  load and is removed on its `afterprint`. Only the frame enters print mode,
+  so the app keeps its theme. Cmd/Ctrl+P still prints the app's window and
+  still flips a System theme while the dialog is open; fixing that would mean
+  replacing next-themes' system listener.
   The artifact takes the print from an open thread pane: its copy replaces the
   pane's, and the pane skips its own while the flag is set. Dark mode prints in
   light colors. The page title is the artifact's name for the print, so Save as
@@ -623,13 +677,14 @@ The thread route has a second, **host-level** key for the same panel:
 ## MCP Tools
 
 Artifacts are exposed via MCP tools:
-- `list_task_artifacts`
-- `get_task_artifact`
-- `create_task_artifact`
-- `update_task_artifact` — Artifact rewrite and metadata updates
-- `replace_in_task_artifact` — Exact string replacement in artifact content
-- `move_task_artifact` — Move an artifact to another task in the same project (`taskId` accepts an ID or a ref)
-- `delete_task_artifact`
+- `list_artifacts`
+- `get_artifact` — with `versionId`, one of its versions
+- `list_artifact_versions` — the artifact's versions ([project-artifacts.md](project-artifacts.md#versions))
+- `create_artifact`
+- `update_artifact` — Artifact rewrite and metadata updates
+- `replace_in_artifact` — Exact string replacement in artifact content
+- `move_artifact` — Move an artifact to another task in the same project (`taskId` accepts an ID or a ref)
+- `delete_artifact`
 
 ## One-shot CLI
 

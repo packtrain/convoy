@@ -3,6 +3,7 @@ import { LexoRank } from "lexorank";
 import {
   calculateRankBetween,
   detectDuplicateRankRun,
+  planRankInsert,
   redistributeRanks,
   resolveInsertIndex,
 } from "./rank";
@@ -158,5 +159,46 @@ describe("rank", () => {
     for (let i = 1; i < ranks.length; i++) {
       expect(ranks[i].localeCompare(ranks[i - 1])).toBeGreaterThan(0);
     }
+  });
+
+  test("planRankInsert ranks moved tasks between their neighbors in the given order", () => {
+    const first = LexoRank.middle().toString();
+    const second = LexoRank.parse(first).genNext().toString();
+
+    const updates = planRankInsert(
+      [
+        { _id: "a", rank: first },
+        { _id: "b", rank: second },
+      ],
+      1,
+      ["moved-1", "moved-2"]
+    );
+
+    expect(updates.map((update) => update.id)).toEqual(["moved-1", "moved-2"]);
+    expect(updates[0].rank.localeCompare(first)).toBeGreaterThan(0);
+    expect(updates[1].rank.localeCompare(updates[0].rank)).toBeGreaterThan(0);
+    expect(updates[1].rank.localeCompare(second)).toBeLessThan(0);
+  });
+
+  test("planRankInsert heals the duplicate run plus inserted tasks in final order", () => {
+    const duplicateRank = LexoRank.middle().toString();
+    const prevRank = LexoRank.parse(duplicateRank).genPrev().toString();
+    const nextRank = LexoRank.parse(duplicateRank).genNext().toString();
+
+    const updates = planRankInsert(
+      [
+        { _id: "a", rank: prevRank },
+        { _id: "b", rank: duplicateRank },
+        { _id: "c", rank: duplicateRank },
+        { _id: "d", rank: nextRank },
+      ],
+      2,
+      ["moved-1", "moved-2"]
+    );
+
+    expect(updates.map((update) => update.id)).toEqual(["b", "moved-1", "moved-2", "c"]);
+    expect(new Set(updates.map((update) => update.rank)).size).toBe(4);
+    expect(updates[0].rank.localeCompare(prevRank)).toBeGreaterThan(0);
+    expect(updates.at(-1)!.rank.localeCompare(nextRank)).toBeLessThan(0);
   });
 });

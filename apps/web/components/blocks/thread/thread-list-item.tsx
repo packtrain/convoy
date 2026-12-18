@@ -2,6 +2,7 @@
 
 import {
   memo,
+  useState,
   type AnchorHTMLAttributes,
   type ComponentType,
   type MouseEventHandler,
@@ -765,11 +766,13 @@ export function ThreadItemContextMenu({
   onMoveOutRequest,
   onExportMarkdownRequest,
   onDeleteRequest,
+  onOpenChange,
 }: {
   chat: ThreadListItemData;
   isCurrentThread: boolean;
   children: ReactElement;
   triggerIsComposed?: boolean;
+  onOpenChange?: (open: boolean) => void;
   organizationSlug: string;
   projectAlias: string;
   onRenameRequest?: (chat: ThreadListItemData) => void;
@@ -781,7 +784,7 @@ export function ThreadItemContextMenu({
   onDeleteRequest?: (chat: ThreadListItemData) => void;
 }) {
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={onOpenChange}>
       {triggerIsComposed ? children : <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>}
       <ContextMenuContent className="w-60">
         <ThreadActionMenuItems
@@ -885,6 +888,8 @@ function ThreadListItemComponent({
   onToggleSelect,
 }: ThreadListItemProps) {
   const threadNavigation = useThreadNavigationState();
+  // A long-press never hovers, so the open menu marks its own row.
+  const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const threadTarget = appRoute.projectThreadDetail(organizationSlug, projectAlias, String(chat._id));
   const threadLabel = slashCommandDisplayText(chat.title || "New thread");
   const displayStatus = getThreadDisplayStatus(chat);
@@ -938,10 +943,11 @@ function ThreadListItemComponent({
   if (compactLayout) {
     const compactRow = (
       <div
+        data-context-menu-open={contextMenuOpen || undefined}
         className={cn(
-          "group relative border-border bg-card transition-colors hover:bg-muted",
+          "group relative border-border bg-card transition-colors hover:bg-muted data-context-menu-open:bg-muted",
           rowClassName,
-          isActive && "bg-primary/10 hover:bg-primary/10",
+          isActive && "bg-primary/10 hover:bg-primary/10 data-context-menu-open:bg-primary/20",
           selected && "bg-muted/50",
           showDoneState && chat.isDone && "opacity-60 hover:opacity-100"
         )}
@@ -1066,6 +1072,7 @@ function ThreadListItemComponent({
         onToggleDoneRequest={onToggleDoneRequest}
         onPinRequest={onPinRequest}
         onDeleteRequest={onDeleteRequest}
+        onOpenChange={setContextMenuOpen}
       >
         {compactContextMenuTrigger}
       </ThreadItemContextMenu>
@@ -1075,11 +1082,12 @@ function ThreadListItemComponent({
   const fullRowHighlight = getFullRowHighlight(displayStatus, chat.hasUnread);
   const fullRow = (
     <div
+      data-context-menu-open={contextMenuOpen || undefined}
       className={cn(
-        "group relative mx-2 my-1 overflow-hidden rounded-lg bg-muted/50 transition-colors hover:bg-muted",
+        "group relative mx-2 my-1 overflow-hidden rounded-lg bg-muted/50 transition-colors hover:bg-muted data-context-menu-open:bg-muted",
         rowClassName,
         isActive &&
-          "bg-primary/10 ring-1 ring-inset ring-primary/20 hover:bg-primary/10",
+          "bg-primary/10 ring-1 ring-inset ring-primary/20 hover:bg-primary/10 data-context-menu-open:bg-primary/20",
         selected && "bg-muted/70",
         showDoneState && chat.isDone && "opacity-60 hover:opacity-100"
       )}
@@ -1252,6 +1260,7 @@ function ThreadListItemComponent({
       onToggleDoneRequest={onToggleDoneRequest}
       onPinRequest={onPinRequest}
       onDeleteRequest={onDeleteRequest}
+      onOpenChange={setContextMenuOpen}
     >
       {fullRow}
     </ThreadItemContextMenu>

@@ -7,7 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AttachmentDropZone } from "@/components/blocks/attachment-drop-zone";
 import { TaskArtifactsSection } from "@/components/blocks/tasks/task-artifacts-section";
-import { TaskArtifactPanel } from "@/components/blocks/tasks/task-artifact-panel";
+import { TaskArtifactPanel } from "@/components/blocks/artifacts/task-artifact-panel";
 import { TaskChecksSection } from "@/components/blocks/checks";
 import type { TimelineComposerMode } from "@/components/blocks/tasks/task-timeline";
 import type { TimelineThreadContext } from "@/lib/tasks/timeline/rows";
@@ -22,7 +22,7 @@ import type { TaskAssigneeChange } from "@/lib/tasks/assignees";
 import type { Status as TaskStatus } from "@/lib/tasks/status";
 import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
 import { useTaskAttachments } from "@/lib/tasks/hooks/use-task-attachments";
-import { useTaskArtifacts } from "@/lib/tasks/hooks/use-task-artifacts";
+import { artifactNameFromFile, getArtifactFileContentType, useTaskArtifacts, type ArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { getClipboardImageFiles } from "@/lib/browser/clipboard";
 import { cn } from "@/lib/utils";
@@ -150,25 +150,6 @@ function scheduleIdleOrTimeout(
       clearTimeout(timeoutId);
     }
   };
-}
-
-type ArtifactFileContentType = "markdown" | "html";
-
-const ARTIFACT_FILE_EXTENSION_REGEX = /\.(md|html?)$/i;
-
-function getArtifactFileContentType(
-  file: File
-): ArtifactFileContentType | null {
-  const extension = file.name
-    .match(ARTIFACT_FILE_EXTENSION_REGEX)?.[1]
-    ?.toLowerCase();
-  if (extension === "md") {
-    return "markdown";
-  }
-  if (extension === "htm" || extension === "html") {
-    return "html";
-  }
-  return null;
 }
 
 export interface TaskOperations {
@@ -397,7 +378,7 @@ export function TaskDetailSidebar({
   const createArtifactFromFile = async (
     file: File,
     contentType: ArtifactFileContentType
-  ): Promise<Id<"taskArtifacts"> | null> => {
+  ): Promise<Id<"artifacts"> | null> => {
     let content: string;
     try {
       content = await file.text();
@@ -406,9 +387,7 @@ export function TaskDetailSidebar({
       return null;
     }
 
-    const name =
-      file.name.replace(ARTIFACT_FILE_EXTENSION_REGEX, "").trim() ||
-      "Untitled";
+    const name = artifactNameFromFile(file);
     try {
       return await createArtifact({ name, content, contentType });
     } catch (error) {
@@ -446,7 +425,7 @@ export function TaskDetailSidebar({
     }
 
     void (async () => {
-      let lastArtifactId: Id<"taskArtifacts"> | null = null;
+      let lastArtifactId: Id<"artifacts"> | null = null;
       for (const { file, contentType } of artifactFiles) {
         const artifactId = await createArtifactFromFile(file, contentType);
         if (artifactId) {
@@ -459,7 +438,7 @@ export function TaskDetailSidebar({
     })();
   };
 
-  const handleDeleteArtifact = async (artifactId: Id<"taskArtifacts">) => {
+  const handleDeleteArtifact = async (artifactId: Id<"artifacts">) => {
     if (selectedArtifactId === artifactId) {
       onClearArtifactSelection?.();
     }
@@ -580,6 +559,7 @@ export function TaskDetailSidebar({
       <TaskArtifactsSection
         projectId={projectId}
         taskId={task._id}
+        taskRefId={task.refId}
         attachments={attachments}
         uploading={uploading}
         onDeleteAttachment={deleteAttachment}

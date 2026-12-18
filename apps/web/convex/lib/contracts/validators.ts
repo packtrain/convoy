@@ -507,6 +507,27 @@ export type ImageDimensions = Infer<typeof imageDimensionsValidator>;
 export const attachmentDisplayValidator = v.literal("inline");
 export type AttachmentDisplay = Infer<typeof attachmentDisplayValidator>;
 
+const annotationPointValidator = v.object({ x: v.number(), y: v.number() });
+/** A drawn mark, in original-image pixels (docs/specs/cli-thread-image-annotations.md#stored-data). */
+export const imageAnnotationMarkValidator = v.union(
+  v.object({ kind: v.literal("note"), n: v.number(), x: v.number(), y: v.number(), comment: v.string() }),
+  v.object({ kind: v.literal("arrow"), from: annotationPointValidator, to: annotationPointValidator }),
+  v.object({ kind: v.literal("pen"), points: v.array(annotationPointValidator) })
+);
+export type ImageAnnotationMark = Infer<typeof imageAnnotationMarkValidator>;
+export const imageAnnotationBandValidator = v.object({ y0: v.number(), y1: v.number() });
+export type ImageAnnotationBand = Infer<typeof imageAnnotationBandValidator>;
+/** One crop of an annotated image; every crop of a `group` carries the group's full marks (OS-2773). */
+export const imageAnnotationValidator = v.object({
+  group: v.string(),
+  original: v.object({ storageId: v.id("_storage"), fileName: v.string(), width: v.number(), height: v.number() }),
+  crop: imageAnnotationBandValidator,
+  marks: v.array(imageAnnotationMarkValidator),
+  frames: v.optional(v.array(imageAnnotationBandValidator)),
+  whole: v.optional(v.boolean()),
+});
+export type ImageAnnotation = Infer<typeof imageAnnotationValidator>;
+
 /** `caption` (OS-2587): the agent's note on what to look at, shown under the file in the lightbox. */
 export const cliMessageAttachmentInputValidator = v.object({
   storageId: v.id("_storage"),
@@ -516,6 +537,7 @@ export const cliMessageAttachmentInputValidator = v.object({
   dimensions: v.optional(imageDimensionsValidator),
   display: v.optional(attachmentDisplayValidator),
   caption: v.optional(v.string()),
+  annotation: v.optional(imageAnnotationValidator),
 });
 export type CliMessageAttachmentInput = Infer<typeof cliMessageAttachmentInputValidator>;
 
@@ -528,8 +550,14 @@ export const cliMessageAttachmentValidator = v.object({
   dimensions: v.optional(imageDimensionsValidator),
   display: v.optional(attachmentDisplayValidator),
   caption: v.optional(v.string()),
+  annotation: v.optional(imageAnnotationValidator),
 });
 export type CliMessageAttachment = Infer<typeof cliMessageAttachmentValidator>;
+
+/** An artifact a message references, named as it was at send time (docs/specs/task-artifacts.md, OS-3036). */
+export const cliMessageArtifactValidator = v.object({ artifactId: v.id("artifacts"), name: v.string() });
+export type CliMessageArtifact = Infer<typeof cliMessageArtifactValidator>;
+export const MAX_MESSAGE_ARTIFACTS = 10;
 
 /** A Check result's status (docs/specs/task-checks.md → Statuses). */
 export const CHECK_RESULT_STATUSES = ["passed", "warning", "failed", "not_performed"] as const;
@@ -557,7 +585,10 @@ export const cliMessageAttachmentSummaryValidator = v.object({
   dimensions: v.optional(imageDimensionsValidator),
   display: v.optional(attachmentDisplayValidator),
   caption: v.optional(v.string()),
+  annotation: v.optional(imageAnnotationValidator),
   url: v.union(v.string(), v.null()),
+  /** The annotated image's original, so the viewer can reopen its marks. */
+  originalUrl: v.optional(v.union(v.string(), v.null())),
 });
 export type CliMessageAttachmentSummary = Infer<typeof cliMessageAttachmentSummaryValidator>;
 
@@ -576,6 +607,7 @@ export const cliMessageAttachmentMetadataValidator = v.object({
   dimensions: v.optional(imageDimensionsValidator),
   display: v.optional(attachmentDisplayValidator),
   caption: v.optional(v.string()),
+  annotation: v.optional(imageAnnotationValidator),
 });
 export type CliMessageAttachmentMetadata = Infer<typeof cliMessageAttachmentMetadataValidator>;
 
@@ -600,7 +632,9 @@ export const cliMessageSentByValidator = v.union(
   cliMessageThreadSenderValidator,
   v.object({ kind: v.literal("pullRequestWatch") }),
   cliMessageUsageLimitSenderValidator,
-  cliMessageApiErrorSenderValidator
+  cliMessageApiErrorSenderValidator,
+  // The first message of a thread an Automation started (docs/specs/automations.md#the-first-message).
+  v.object({ kind: v.literal("automation"), automationId: v.id("automations") })
 );
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
 /** Who scheduled a `cliScheduledMessages` row; absent means a person. */
@@ -615,8 +649,22 @@ export const cliRunFailureReasonValidator = v.union(v.literal("usageLimit"), v.l
 export const cliRunFailureValidator = v.object({
   reason: cliRunFailureReasonValidator,
   resetsAt: v.optional(v.number()),
+  /** Whether a usage limit covers every model of the credential; absent counts as `model` (OS-2974). */
+  scope: v.optional(v.union(v.literal("account"), v.literal("model"))),
+  /** When the limit `scope` names resets, for the key's warning; `resetsAt` stays the continuation's (OS-2974). */
+  limitResetsAt: v.optional(v.number()),
 });
 export type CliRunFailure = Infer<typeof cliRunFailureValidator>;
+
+/** A usage limit a run hit on a connection's key; `key` absent is Default, `model` set when model-only (OS-2974). */
+export const cliKeyUsageLimitValidator = v.object({
+  cliType: cliTypeValidator,
+  key: v.optional(v.string()),
+  model: v.optional(v.string()),
+  resetsAt: v.optional(v.number()),
+  recordedAt: v.number(),
+});
+export type CliKeyUsageLimit = Infer<typeof cliKeyUsageLimitValidator>;
 
 // Normalized event for CLI message chunks (provider-agnostic semantic event)
 export const cliPlanStepStatusValidator = v.union(
@@ -746,16 +794,33 @@ export const cliStopConfirmationValidator = v.object({
 });
 export type CliStopConfirmation = Infer<typeof cliStopConfirmationValidator>;
 
-export const cliThreadMetadataValidator = v.object({
+/** Thread state folded from the chunk stream; lives in `cliThreadStreamMetadata` (OS-2624). */
+export const cliThreadStreamMetadataValidator = v.object({
   stopConfirmation: v.optional(cliStopConfirmationValidator),
   backgroundTasks: v.optional(cliThreadBackgroundTasksValidator),
   proposedPlan: v.optional(cliThreadProposedPlanValidator),
   plan: v.optional(v.object({ steps: v.array(cliPlanStepValidator) })),
-  cli: v.optional(cliThreadLastUsedCliValidator),
   contextWindow: v.optional(cliThreadContextWindowValidator),
   // One entry per rate-limit window; bounded by the provider's window count.
   usageLimits: v.optional(v.array(cliThreadUsageLimitValidator)),
   goal: v.optional(cliThreadGoalValidator),
+});
+export type CliThreadStreamMetadata = Infer<typeof cliThreadStreamMetadataValidator>;
+
+/** The stream fields of a stream row or of legacy thread `metadata`, without `cli` or system fields. */
+export function toThreadStreamMetadata(source: CliThreadStreamMetadata | undefined): CliThreadStreamMetadata {
+  if (!source) return {};
+  const { stopConfirmation, backgroundTasks, proposedPlan, plan, contextWindow, usageLimits, goal } = source;
+  return Object.fromEntries(
+    Object.entries({ stopConfirmation, backgroundTasks, proposedPlan, plan, contextWindow, usageLimits, goal })
+      .filter(([, value]) => value !== undefined)
+  );
+}
+
+// Stream fields here are legacy, read until `moveThreadStreamMetadata` has run (OS-2624).
+export const cliThreadMetadataValidator = v.object({
+  ...cliThreadStreamMetadataValidator.fields,
+  cli: v.optional(cliThreadLastUsedCliValidator),
 });
 export type CliThreadMetadata = Infer<typeof cliThreadMetadataValidator>;
 
@@ -939,7 +1004,7 @@ export const cliNormalizedEventValidator = v.union(
     status: v.optional(v.string()),
     detailsJson: v.optional(v.string()),
   }),
-  // A runtime goal transition (`/goal`); folded into `metadata.goal`, silent
+  // A runtime goal transition (`/goal`); folded into the stream metadata `goal`, silent
   // inline. `run-completed` means met only while a goal is active (OS-2276).
   v.object({
     kind: v.literal("goal"),
@@ -989,7 +1054,7 @@ export const cliNormalizedEventValidator = v.union(
   }),
   // Provider-neutral full plan snapshot (Claude `TodoWrite` / `TaskList`,
   // Codex `todo_list` / `turn/plan/updated`). Replaces the thread's plan
-  // wholesale. Nothing renders inline; the fold feeds `metadata.plan`.
+  // wholesale. Nothing renders inline; the fold feeds the stream metadata `plan`.
   v.object({
     kind: v.literal("plan-progress"),
     steps: v.array(cliPlanStepValidator),
@@ -1292,3 +1357,14 @@ export function toCostModelUsage(entry: ExtractedCostModelUsage): CostModelUsage
     costUsd: entry.costUsd,
   };
 }
+
+/** An exact-string replace in an artifact or a task description: exactly one match unless replaceAll. */
+export const exactReplaceResultValidator = v.union(
+  v.object({ ok: v.literal(true) }),
+  v.object({
+    ok: v.literal(false),
+    code: v.union(v.literal("old_string_not_found"), v.literal("multiple_matches")),
+    message: v.string(),
+  })
+);
+export type ExactReplaceResult = Infer<typeof exactReplaceResultValidator>;

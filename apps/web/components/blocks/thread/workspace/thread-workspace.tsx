@@ -103,12 +103,12 @@ import { RepoSwitcher } from "@/components/blocks/cli/profiles/repo-switcher";
 import { emptyRunsMessage } from "@/components/blocks/thread/run-timeline-panel";
 import { useThreadRunReviewComments } from "@/lib/threads/hooks/use-thread-run-review-comments";
 import { composeReviewFeedbackMessage } from "@/lib/threads/run-review-comments";
-import { TaskArtifactPanel } from "@/components/blocks/tasks/task-artifact-panel";
+import { TaskArtifactPanel } from "@/components/blocks/artifacts/task-artifact-panel";
 import {
   useArtifactOwningTask,
   useTaskArtifact,
   useUpdateTaskArtifact,
-} from "@/lib/tasks/hooks/use-task-artifacts";
+} from "@/lib/artifacts/hooks/use-task-artifacts";
 import { TaskRefWithType, TaskType } from "@/components/blocks/tasks/task-ref-with-type";
 import {
   type CliRunDiffFile,
@@ -666,7 +666,7 @@ function ThreadWorkspaceBody({
   const {
     task: threadArtifactTask,
     isReadOnly: threadArtifactIsReadOnly,
-  } = useArtifactOwningTask(threadArtifact?.taskId);
+  } = useArtifactOwningTask(threadArtifact);
   // Self-correction, so it replaces rather than pushes: a push would put a
   // cleaned URL on top of the invalid entry, and Back would return to the
   // invalid one, re-correct, and push again — trapping Back (OS-1569).

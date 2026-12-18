@@ -80,9 +80,46 @@ describe("tasks artifacts list command", () => {
       ["task_1"]
     );
 
-    expect(query).toHaveBeenCalledWith(api.tasks.artifacts.listTaskArtifactsByTask, {
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifacts.listTaskArtifactsByTask, {
       taskId: "task_1",
     });
+  });
+
+  it("without a task lists the project's artifacts, every page", async () => {
+    query.mockReset();
+    query
+      .mockResolvedValueOnce(accessibleProjects)
+      .mockResolvedValueOnce({ page: [{ _id: "a1" }], isDone: false, continueCursor: "c1" })
+      .mockResolvedValueOnce({ page: [{ _id: "a2" }], isDone: true, continueCursor: "c2" });
+    listTaskArtifactsCommand.setOptionValue("json", true);
+    const log = vi.spyOn(console, "log");
+
+    await Reflect.get(listTaskArtifactsCommand, "_actionHandler").call(listTaskArtifactsCommand, [undefined]);
+
+    expect(query.mock.calls.slice(1).map((call) => call[1])).toEqual([
+      { projectId: "proj_default", paginationOpts: { numItems: 100, cursor: null } },
+      { projectId: "proj_default", paginationOpts: { numItems: 100, cursor: "c1" } },
+    ]);
+    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual([{ _id: "a1" }, { _id: "a2" }]);
+  });
+
+  it("--private and --team pick the project list's owner filter, and need no task", async () => {
+    const run = async (flag: "private" | "team", taskId?: string) => {
+      query.mockReset();
+      query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce({ page: [], isDone: true, continueCursor: "" });
+      listTaskArtifactsCommand.setOptionValue(flag, true);
+      try {
+        await Reflect.get(listTaskArtifactsCommand, "_actionHandler").call(listTaskArtifactsCommand, [taskId]);
+      } finally {
+        listTaskArtifactsCommand.setOptionValue(flag, undefined);
+      }
+      return query.mock.calls[1]?.[1];
+    };
+    listTaskArtifactsCommand.setOptionValue("json", true);
+
+    expect(await run("private")).toEqual({ projectId: "proj_default", owner: "private", paginationOpts: { numItems: 100, cursor: null } });
+    expect(await run("team")).toEqual({ projectId: "proj_default", owner: "team", paginationOpts: { numItems: 100, cursor: null } });
+    await expect(run("private", "task_1")).rejects.toThrow("--private and --team filter project artifacts");
   });
 
   it("resolves a bare task ref before listing", async () => {

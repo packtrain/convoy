@@ -16,6 +16,7 @@ import {
 import { createScriptRunner } from "./script-runner.js";
 import { prepareWorktree, unapprovedWorktreeSetupMessage, unapprovedWorktreeSetupNotice } from "./worktree-setup.js";
 import { projectFolderInstruction, repositoryContextInstruction, withPromptLine, withRunAttachmentInstructions } from "../runtimes/agent-instructions.js";
+import type { RuntimeResolvedAttachment } from "../runtimes/contracts.js";
 import type { InteractionRouter } from "./interaction-router.js";
 import { getDebugLevel } from "../runtimes/debug.js";
 import { getChunkStreamPolicy, isInlineImageAttachment, normalizeCliRuntimeModel, prepareRunExecution, signalsVcsStateChange } from "../runtimes/registry.js";
@@ -101,15 +102,7 @@ export function sliceRunMessagesAtSoloRunBoundary(messages: UnprocessedUserMessa
   return messages;
 }
 
-type ResolvedAttachment = {
-  storageId: string;
-  fileName: string;
-  contentType: string;
-  localPath: string;
-  inlineImage: boolean;
-};
-
-type ResolvedAttachmentMap = Map<string, ResolvedAttachment[]>;
+type ResolvedAttachmentMap = Map<string, RuntimeResolvedAttachment[]>;
 
 async function resolveAttachmentsForMessages(
   cliType: string,
@@ -117,10 +110,10 @@ async function resolveAttachmentsForMessages(
   messages: UnprocessedUserMessage[],
   cache: ReturnType<typeof createThreadAttachmentCache>
 ): Promise<ResolvedAttachmentMap> {
-  const resolved = new Map<string, ResolvedAttachment[]>();
+  const resolved = new Map<string, RuntimeResolvedAttachment[]>();
 
   for (const message of messages) {
-    const messageAttachments: ResolvedAttachment[] = [];
+    const messageAttachments: RuntimeResolvedAttachment[] = [];
 
     for (const attachment of message.attachments) {
       if (!attachment.url) {
@@ -150,6 +143,7 @@ async function resolveAttachmentsForMessages(
         contentType: attachment.contentType,
         localPath,
         inlineImage: isInlineImageAttachment(cliType, attachment.contentType),
+        ...(attachment.annotation ? { annotation: attachment.annotation } : {}),
       });
     }
 
@@ -467,6 +461,7 @@ export function createMessageHandler(
                 taskRef: message.task?.refId,
                 pullRequest: message.pullRequest,
                 issue: message.issue,
+                artifacts: message.artifacts,
                 contentText: extractMessageText(message),
                 runtimeCommand: !message.contextOnly && message.runtimeCommand === true,
                 attachments: resolvedAttachments.get(message._id as string) ?? [],
@@ -841,6 +836,7 @@ export function createMessageHandler(
               threadId: chat._id as string,
               threadContext: started.threadContext,
               continuationId: resume?.continuationId,
+              claudeResumeFallbacks: resume?.claudeResumeFallbacks,
               forkTurnId: resume?.forkTurnId,
               cliMode,
               cliModel,
@@ -895,6 +891,7 @@ export function createMessageHandler(
                   taskRef: message.task?.refId,
                   pullRequest: message.pullRequest,
                   issue: message.issue,
+                  artifacts: message.artifacts,
                   contentText: extractMessageText(message),
                   attachments: steerAttachments.get(message._id as string) ?? [],
                 })),
@@ -1088,7 +1085,8 @@ export function createMessageHandler(
             break;
           }
 
-          console.error(chalk.red(`[Failed] chat ${shortId}: ${errorMessage}`));
+          const diagnostics = error instanceof RunnerExecutionError ? error.diagnostics : undefined;
+          console.error(chalk.red(`[Failed] chat ${shortId}: ${errorMessage}${diagnostics ? ` (${diagnostics})` : ""}`));
           emitConnectEvent({ event: "thread", phase: "failed", threadId: chat._id as string, error: errorMessage });
           abortRun();
 
@@ -1102,13 +1100,27 @@ export function createMessageHandler(
                   ? { continuationId: error.continuationId, ...(error.turnId ? { turnId: error.turnId } : {}) }
                   : undefined,
               failure: error instanceof RunnerExecutionError ? error.failure : undefined,
+              diagnostics,
             };
-            await client.mutation(api.cli.messages.fail, failArgs).catch(async (failError: unknown) => {
-              // A backend older than CLI 0.193.0 rejects `failure`; the run still fails, without a continuation.
-              if (!failArgs.failure || !String(failError instanceof Error ? failError.message : failError).includes("ArgumentValidationError")) throw failError;
-              console.warn(chalk.yellow(`[Usage limit] chat ${shortId}: the server is older than this CLI and can't schedule a continuation`));
-              await client.mutation(api.cli.messages.fail, { ...failArgs, failure: undefined });
-            });
+            // An older backend lacks `failure` (before CLI 0.193.0), knows only its `usageLimit` (before 0.216.0),
+            // lacks `diagnostics` (before 0.237.0) or `failure.scope`/`limitResetsAt` (before 0.238.0): resend without the field it rejects.
+            const sendFail = async (args: typeof failArgs): Promise<void> => {
+              await client.mutation(api.cli.messages.fail, args).catch(async (failError: unknown) => {
+                const text = String(failError instanceof Error ? failError.message : failError);
+                if (!text.includes("ArgumentValidationError")) throw failError;
+                if (/extra field `(scope|limitResetsAt)`/.test(text) && args.failure?.reason === "usageLimit" && (args.failure.scope || args.failure.limitResetsAt)) {
+                  const { scope: _scope, limitResetsAt: _limitResetsAt, ...unscoped } = args.failure;
+                  await sendFail({ ...args, failure: unscoped });
+                  return;
+                }
+                const named = /extra field `(failure|diagnostics)`/.exec(text)?.[1] as "failure" | "diagnostics" | undefined;
+                const field = named ?? (args.failure ? "failure" : undefined);
+                if (!field || args[field] === undefined) throw failError;
+                if (field === "failure") console.warn(chalk.yellow(`[Usage limit] chat ${shortId}: the server is older than this CLI and can't schedule a continuation`));
+                await sendFail({ ...args, [field]: undefined });
+              });
+            };
+            await sendFail(failArgs);
           } catch (markFailedError) {
             if (markFailedError instanceof Error && markFailedError.message.includes("Message not claimed by this session")) {
               console.log(chalk.dim(`[Stopped] chat ${shortId} lost message claim before fail mutation`));

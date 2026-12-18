@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import type { Id } from "@/convex/_generated/dataModel";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
@@ -191,6 +192,44 @@ describe("ThreadDraftProvider", () => {
 
     const { loadProjectDrafts } = await import("@/lib/threads/draft-storage");
     expect(loadProjectDrafts(storageKey)["thread:test"]?.attachments?.uploaded).toEqual(uploaded);
+  });
+
+  test("persists annotation-only changes: adding, editing and removing marks (OS-2773)", async () => {
+    const storageKey = "convoy.thread-drafts.test";
+    const pill = (comment: string) => ({
+      key: "pill-1",
+      uploadBacked: false,
+      original: { storageId: "shot" as Id<"_storage">, fileName: "shot.png", url: "https://files.test/shot", width: 100, height: 100 },
+      marks: { shapes: [{ kind: "note" as const, id: "n1", at: { x: 1, y: 1 }, comment }] },
+    });
+    function AnnotationDraftProbe() {
+      const { setDraft } = useThreadDraft("thread:test");
+      return (
+        <div>
+          <button type="button" onClick={() => setDraft({ attachments: { pending: false } })}>None</button>
+          <button type="button" onClick={() => setDraft({ attachments: { pending: false, annotated: [pill("first")] } })}>Add</button>
+          <button type="button" onClick={() => setDraft({ attachments: { pending: false, annotated: [pill("second")] } })}>Edit</button>
+        </div>
+      );
+    }
+    const { loadProjectDrafts } = await import("@/lib/threads/draft-storage");
+    const saved = () => loadProjectDrafts(storageKey)["thread:test"]?.attachments?.annotated;
+    const run = (...names: string[]) => {
+      const { unmount } = render(
+        <ThreadDraftProvider storageKey={storageKey}>
+          <AnnotationDraftProbe />
+        </ThreadDraftProvider>
+      );
+      for (const name of names) fireEvent.click(screen.getByRole("button", { name }));
+      unmount();
+    };
+
+    run("None", "Add");
+    expect(saved()?.[0]?.marks.shapes[0]).toMatchObject({ comment: "first" });
+    run("Edit");
+    expect(saved()?.[0]?.marks.shapes[0]).toMatchObject({ comment: "second" });
+    run("None");
+    expect(saved()).toBeUndefined();
   });
 
   // The artifact-comments send-to-thread handoff writes drafts straight to

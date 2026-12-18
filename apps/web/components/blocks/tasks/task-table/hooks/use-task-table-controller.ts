@@ -185,6 +185,8 @@ interface UseTaskTableControllerOptions {
   transformRows?: (rows: FlattenedRow[]) => FlattenedRow[];
   resolveDraft?: (draft: InlineTaskDraftRow) => { defaults: Partial<Task>; options?: AddTaskOptions } | undefined;
   navigateGroups?: (rows: FlattenedRow[], currentId: string, direction: "prev" | "next") => string | undefined;
+  /** Group "Add task..." row id right after a task, reused by Enter instead of a draft. */
+  groupAddRowAfter?: (rows: FlattenedRow[], clientId: string) => string | undefined;
   /** Expands the collapsed group holding a deep-linked task. */
   revealGroupRow?: (clientId: string) => void;
   /** Receives "# Name" from the top-level add row; omitted = plain task. */
@@ -234,6 +236,7 @@ export function useTaskTableController({
   transformRows,
   resolveDraft,
   navigateGroups,
+  groupAddRowAfter,
   revealGroupRow,
   onCreateSection,
   allowedStatuses,
@@ -935,6 +938,13 @@ export function useTaskTableController({
           focusAddTaskInput(ADD_ROOT_INPUT_ID);
           return;
         }
+
+        const groupAddRowId = groupAddRowAfter?.(baseFlattenedTasks, options.afterClientId);
+        if (groupAddRowId) {
+          setInlineDraft(null);
+          focusAddTaskInput(groupAddRowId);
+          return;
+        }
       }
 
       const beforeTask = options.beforeClientId ? taskByClientId.get(options.beforeClientId) : undefined;
@@ -951,7 +961,7 @@ export function useTaskTableController({
         ...(options.afterClientId ? { afterClientId: options.afterClientId } : {}),
       });
     },
-    [allowAddTask, allowRootAddTask, baseFlattenedTasks, focusAddTaskInput, resolveInlineDraftDepth, taskByClientId]
+    [allowAddTask, allowRootAddTask, baseFlattenedTasks, focusAddTaskInput, groupAddRowAfter, resolveInlineDraftDepth, taskByClientId]
   );
 
   const beginInlineTaskDraftAtTop = useCallback(() => {

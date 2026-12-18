@@ -230,3 +230,29 @@ test.each([
   expect(container.textContent).not.toContain("```");
   expect(container.textContent).toContain("Why");
 });
+
+// Closest: the code-citation chip test above. A `>` quote is a block with its own text, not a chip.
+test.each([
+  ["a plain message", {}],
+  ["a message with attachments", { messageId: "message-1", attachments: [attachment] }],
+])("renders a `>` quote as the composer's quote block in %s (docs/specs/thread-selection-quote.md#in-a-sent-message)", (_label, props) => {
+  const { container } = render(<UserMessageText {...props} text={"Before\n\n> **first**\n>\n> second\n\nWhy 5 > 3?"} />);
+  expect(container.querySelector("[data-quote-block] [data-quote-preview]")?.textContent).toBe("**first**\nsecond");
+  // The blank line on each side of the quote is the block's margin, not text.
+  container.querySelector("[data-quote-block]")?.remove();
+  expect(container.textContent).toBe("BeforeWhy 5 > 3?");
+});
+
+test("a one-line row keeps a quote as text", () => {
+  const { container } = render(<UserMessageText oneLine text={"> first\n\nWhy?"} />);
+  expect(container.querySelector("[data-quote-block]")).toBeNull();
+  expect(container.textContent).toBe("> first\n\nWhy?");
+});
+
+test("a reference to an image you annotated still resolves: to its first crop (OS-2773)", () => {
+  const annotation = { group: "g", original: { storageId: "orig" as Id<"_storage">, fileName: "shot.png", width: 100, height: 300 }, crop: { y0: 0, y1: 150 }, marks: [] };
+  const crop = (n: number) => ({ storageId: `crop-${n}`, fileName: `shot-annotated-${n}.png`, contentType: "image/png", fileSize: 100, uploadedAt: 1, annotation });
+  render(<UserMessageText messageId="message-1" attachments={[crop(1), crop(2)]} text="Fix #shot.png please" />);
+
+  expect(screen.getByRole("button", { name: "Preview shot-annotated-1.png" }).textContent).toBe("shot.png");
+});

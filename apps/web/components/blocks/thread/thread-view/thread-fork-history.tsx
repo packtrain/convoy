@@ -117,7 +117,7 @@ export function ThreadForkHistory({ forkedFrom, organizationSlug, projectAlias, 
           userTextById={prefix.userTextById}
           userMessageResponseMap={prefix.userMessageResponseMap}
           askUserQuestionResponses={prefix.askUserQuestionResponses}
-          getUserMessageAttachments={prefix.getUserMessageAttachments}
+          getSteeredUserMessage={prefix.getSteeredUserMessage}
           renderStateByMessageId={prefix.renderStateByMessageId}
           organizationSlug={organizationSlug}
           projectAlias={projectAlias}

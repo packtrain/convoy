@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveProfile } from "./profile.js";
-const profiles = vi.hoisted(() => new Map<string, { url: string; api_key: string; paths: string[] }>());
+import { Command } from "commander";
+import { resolveConfigFromProfileCommand, resolveProfile } from "./profile.js";
+const profiles = vi.hoisted(() => new Map<string, { url: string; api_key: string; paths: string[]; project_id?: string }>());
 vi.mock("./toml.js", () => ({
   getProfileByKey: (key: string) => profiles.get(key),
   listAllProfiles: () => [...profiles].map(([key, profile]) => ({ key, profile })),
@@ -34,5 +35,27 @@ describe("devcontainer profile resolution", () => {
   it("reports a missing explicit profile without switching backends", () => {
     vi.stubEnv("CONVOY_PROFILE", "missing");
     expect(() => resolveProfile("/workspace")).toThrow('Convoy profile "missing" was not found');
+  });
+});
+
+// `artifacts create --project` (docs/specs/project-artifacts.md#cli): a bare flag parses as true and names no project.
+describe("resolveConfigFromProfileCommand", () => {
+  it("keeps the nearest named project for a bare --project, and takes a named one", async () => {
+    profiles.set("work", { url: "https://example.convex.cloud", api_key: "test", paths: [], project_id: "proj_profile" });
+    const resolve = async (argv: string[]) => {
+      let config: ReturnType<typeof resolveConfigFromProfileCommand> | undefined;
+      const create = new Command("create").action((_options, cmd: Command) => {
+        config = resolveConfigFromProfileCommand(cmd, "/tmp");
+      });
+      create.option("--project [id]");
+      // As bin/convoy.ts: root options parse only before the subcommand.
+      const root = new Command().enablePositionalOptions().option("--profile <name>").option("--project <id>");
+      await root.addCommand(create).parseAsync(argv, { from: "user" });
+      return config?.projectId;
+    };
+    expect(await resolve(["--profile", "work", "create", "--project"])).toBe("proj_profile");
+    expect(await resolve(["--profile", "work", "create", "--project", "proj_named"])).toBe("proj_named");
+    // A bare target never erases a project named earlier.
+    expect(await resolve(["--profile", "work", "--project", "proj_root", "create", "--project"])).toBe("proj_root");
   });
 });

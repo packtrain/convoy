@@ -12,13 +12,14 @@ import { SlashCommandDisplayText, splitSlashCommandDisplayLinks } from "@/lib/sl
 import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
-import { CodeCitationChip, splitCodeCitations } from "@/components/blocks/thread/thread-quotes";
+import { CodeCitationChip, SentQuote, splitCodeCitations, splitQuotes, type QuotePart } from "@/components/blocks/thread/thread-quotes";
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
 import { downloadFile, getFileIcon, isPreviewableImageAttachment } from "@/lib/tasks/files";
 
 type DisplayPart =
   | Extract<ReturnType<typeof splitCodeCitations>[number], { type: "citation" }>
+  | Extract<QuotePart, { type: "quote" }>
   | ReturnType<typeof splitSlashCommandDisplayLinks>[number]
   | ReturnType<typeof splitAttachmentReferences>[number]
   | ReturnType<typeof splitModelMentions>[number]
@@ -48,6 +49,14 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
       })),
     [attachments, resolved]
   );
+  // A name typed before annotating still means that image: its first crop (OS-2773).
+  const fileFor = (name: string) =>
+    files.find((file) => file.filename === name) ?? files[attachments.findIndex((attachment) => attachment.annotation?.original.fileName === name)];
+  // Duplicate file names stay ambiguous on purpose; an original adds its name once per annotated image.
+  const names = useMemo(() => {
+    const groups = new Map(attachments.flatMap((file) => (file.annotation ? [[file.annotation.group, file.annotation.original.fileName] as const] : [])));
+    return [...attachments.map((file) => file.fileName), ...groups.values()];
+  }, [attachments]);
   const images = files.filter((file) => file.url && isPreviewableImageAttachment(file.mediaType, file.url));
   const index = images.findIndex((file) => file.id === previewId);
   const parts = useMemo(
@@ -55,18 +64,22 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
       splitCodeCitations(text).flatMap<DisplayPart>((chunk) =>
         chunk.type === "citation"
           ? [chunk]
-          : splitSlashCommandDisplayLinks(chunk.value).flatMap<DisplayPart>((part) => {
-              if (part.type === "slash-command") return [part];
-              return splitModelMentions(part.value).flatMap<DisplayPart>((segment) =>
-                segment.type === "model"
-                  ? [segment]
-                  : splitPullRequestMentions(segment.value, repos).flatMap<DisplayPart>((piece) =>
-                      piece.type === "pullRequest" ? [piece] : splitAttachmentReferences(piece.value, attachments.map((file) => file.fileName))
-                    )
-              );
-            })
+          : splitQuotes(chunk.value).flatMap<DisplayPart>((quote) =>
+              quote.type === "quote"
+                ? [quote]
+                : splitSlashCommandDisplayLinks(quote.value).flatMap<DisplayPart>((part) => {
+                    if (part.type === "slash-command") return [part];
+                    return splitModelMentions(part.value).flatMap<DisplayPart>((segment) =>
+                      segment.type === "model"
+                        ? [segment]
+                        : splitPullRequestMentions(segment.value, repos).flatMap<DisplayPart>((piece) =>
+                            piece.type === "pullRequest" ? [piece] : splitAttachmentReferences(piece.value, names)
+                          )
+                    );
+                  })
+            )
       ),
-    [text, attachments, repos]
+    [text, names, repos]
   );
 
   return (
@@ -79,17 +92,18 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
             return <SlashCommandDisplayText key={partIndex} text={`[${part.label}](convoy://${scheme}/${key})`} />;
           }
           if (part.type === "citation") return <CodeCitationChip key={partIndex} citation={part.citation} />;
+          if (part.type === "quote") return <SentQuote key={partIndex} text={part.text} first={partIndex === 0} last={partIndex === parts.length - 1} />;
           if (part.type === "text") return part.value;
           if (part.type === "model") return <ModelMentionPill key={partIndex} mention={part.mention} />;
           if (part.type === "pullRequest") return <PullRequestReferenceChip key={partIndex} pullRequest={part.mention} projectId={projectId} />;
-          const file = files.find((file) => file.filename === part.filename)!;
+          const file = fileFor(part.filename)!;
           const className = "inline rounded bg-muted px-1 py-0.5 font-medium text-info break-all";
           // A file icon, not `#`, which reads as a PR reference now.
           const Icon = getFileIcon(file.mediaType);
           const label = (
             <>
               <Icon className="mr-0.5 inline-block size-3.5 align-[-0.125em]" aria-hidden />
-              {file.filename}
+              {part.filename}
             </>
           );
           if (!file.mediaType.startsWith("image/")) {

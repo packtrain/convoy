@@ -10,7 +10,7 @@ export function Screenshot({ src, alt, width, height }: { src: string; alt: stri
   return (
     <>
       <button type="button" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()} className="mt-8 block w-full cursor-zoom-in">
-        {/* 2x PNG, served as is: re-encoding blurs UI text. */}
+        {/* 2x PNG or GIF, served as is: re-encoding blurs UI text. */}
         <Image src={src} alt={alt} width={width} height={height} unoptimized className="h-auto w-full border border-white/10" />
       </button>
       <dialog

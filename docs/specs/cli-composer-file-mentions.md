@@ -29,14 +29,22 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 - The list searches the **selected working directory** of the composer
   (threads page, task sidebar, and existing-thread
   composers). No file rows when no profile/path is resolved or the agent is
-  **offline**; with no attachment or model rows either, `@` stays plain text.
+  **offline**. The Artifacts section still applies offline: for a searchable
+  or empty query it shows "Searching artifacts…" or "No artifacts found" and
+  keeps the menu open. Only when no section applies (no attachment or model
+  rows, and a query with nothing to search, like `@./`) does `@` stay plain
+  text.
 - Arrow keys navigate, Enter/Tab select, Escape dismisses — identical to the
   slash-command menu. Losing editor focus dismisses it too, on the same terms
   (`docs/specs/slash-commands.md` → Composer Behavior). While a newer query is
   loading, the previous results stay rendered. With the agent online, the
   Files section shows from the first keystroke: until rows arrive it holds a
   "Searching files…" row with a spinner, or "No files found", so arriving
-  files don't shift the attachments and models around them.
+  files don't shift the attachments, artifacts and models around them.
+  Enter and Tab wait while the open menu has nothing to pick, or while a
+  section above the highlighted row is still searching; Shift+Enter (Enter on
+  touch) still adds a line. The rules are in
+  [project-artifacts.md](project-artifacts.md#threads).
 - Selection replaces the `@query` token with a blue pill (same accent as
   slash-command pills) displaying `@path`, plus a trailing space. The pill is
   atomic (deleted as a unit).
@@ -111,16 +119,19 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
 - `@` in a new-thread composer with a connected agent lists repo files;
   typing narrows with basename matches first.
 - Enter inserts a blue `@path` pill; the sent message contains plain `@path`.
-- `@` with the agent offline lists only attachments and models; with neither,
-  it stays plain text.
+- `@` with the agent offline lists only attachments, artifacts and models.
+  `@zzz` shows "No artifacts found" and Enter does nothing until Escape;
+  `@./` with no attachment or model rows stays plain text.
 - Slash commands still work; `/` and `@` menus never show simultaneously.
 - Backspace deletes a pill atomically.
 
 ## Attachment mentions
 
 `@` also selects a current attachment locally (OS-2767). Matching attachments
-come first, under an Attachments heading, then repository paths under Files,
-then models under Models. A heading shows only when its section has rows.
+come first, under an Attachments heading, then artifacts under Artifacts
+([project artifacts](project-artifacts.md#threads), OS-2865), then repository
+paths under Files, then models under Models. A heading shows only when its
+section has rows, except Files while the agent is online.
 Pasting files inserts references immediately, while picker and drop only attach.
 See [attachment references](cli-message-attachments.md#attachment-references-in-the-composer)
 for identity, upload states, naming, and restoration rules.
@@ -137,7 +148,8 @@ command is needed; the CLI already accepts the slug.
 
 - Same trigger, same token rule, same keyboard handling as file mentions.
   Models are listed **after** the file results; typing narrows both. A bare
-  `@` therefore shows attachments first, then files, and models at the bottom.
+  `@` therefore shows attachments first, then artifacts, then files, and models
+  at the bottom.
 - Models are matched by case-insensitive substring on the label and on the
   runtime name, so `@claude` and `@opus` both find Claude Opus 5.5.
 - Sources, read with `getCliModelOptions(runtime, availableClis)` for the
@@ -149,7 +161,7 @@ command is needed; the CLI already accepts the slug.
   - The `default` slot and legacy slots the selector no longer offers are left
     out. OpenCode and Cursor are out of scope.
 - Models need no online agent. With the agent offline or no working directory
-  resolved, the menu shows attachments and models only.
+  resolved, the menu shows attachments, artifacts and models only.
 - Each row: runtime icon, model label, muted runtime name.
 
 ### Pill and wire format

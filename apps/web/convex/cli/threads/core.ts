@@ -6,12 +6,18 @@ import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedU
 import { getUserById } from "../../users/lib/usersRepo";
 import { resolveTaskSummaries } from "../../lib/contracts/taskSummaries";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
-import { getViewableThread, requireAccessibleCliTask, requireThreadOwnership } from "../lib/permissions";
+import { getViewableThread, getViewableThreadAccess, requireAccessibleCliTask, requireThreadOwnership } from "../lib/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { cliScriptRequestValidator, cliThreadKindValidator, cliThreadMetadataValidator } from "../../lib/contracts/validators";
+import {
+  cliScriptRequestValidator,
+  cliThreadKindValidator,
+  cliThreadLastUsedCliValidator,
+  cliThreadStreamMetadataValidator,
+} from "../../lib/contracts/validators";
 import { workflowLaneTypeValidator } from "../../lib/contracts/workflowDefinition";
+import { automationRoundsValidator } from "../../lib/contracts/automations";
 import { STREAM_THREAD_DELETED_REASON } from "../lib/constants";
 import { resolvePathInfo } from "../lib/paths";
 import { getCliProfileById } from "../lib/cliProfilesRepo";
@@ -28,6 +34,7 @@ import { failStreamingChat, requeueClaimedNonStreamingChat } from "./runControl"
 import { resolveCliThreadAgents } from "./lib/threadAgents";
 import {
   getThreadById,
+  getThreadStreamMetadataById,
   listGroupRows,
   markThreadDone,
   markThreadNotDone,
@@ -51,7 +58,8 @@ import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "../../../lib/navigation/routes";
 import { href } from "../../../lib/navigation/target";
-import { createEmptyThreadCore, createThreadCore, forkThreadCore } from "./lib/lifecycle";
+import { createEmptyThreadCore, createThreadCore, forkThreadCore, spawnedAutomationRounds } from "./lib/lifecycle";
+import { attributionTokenArgs } from "../../lib/access/threadContext";
 import { normalizeChatTitle } from "./lib/naming";
 import { assertChecklistInProject } from "../../checks/lib/checklistsRepo";
 
@@ -65,12 +73,15 @@ import { assertChecklistInProject } from "../../checks/lib/checklistsRepo";
 export const create = mutation({
   args: {
     ...createThreadArgs,
+    ...attributionTokenArgs,
     apiKey: v.optional(v.string()),
   },
   returns: v.id("cliThreads"),
   handler: async (ctx, args) => {
+    const { attributionToken, ...threadArgs } = args;
     const access = await getAuthenticatedAccess(ctx, args.apiKey);
-    const { threadId } = await createThreadCore(ctx, access, args);
+    const automationRounds = await spawnedAutomationRounds(ctx, access.user._id, attributionToken);
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automationRounds });
     return threadId;
   },
 });
@@ -123,14 +134,36 @@ export const createForWorkflowLane = internalMutation({
 
 /** A Recurrence's thread on a new Occurrence, as its stored Acting user (docs/specs/recurring-tasks.md#starting-the-thread). Same checks as `create`. */
 export const createForRecurrence = internalMutation({
-  args: { ...createThreadArgs, userId: v.id("users") },
+  args: { ...createThreadArgs, userId: v.id("users"), recurrenceId: v.id("taskRecurrences"), background: v.boolean() },
   returns: v.id("cliThreads"),
   handler: async (ctx, args) => {
-    const { userId, ...threadArgs } = args;
+    const { userId, recurrenceId, background, ...threadArgs } = args;
     // The spawn checked the Acting user before it got here.
     const user = await getUserById(ctx, userId);
     if (!user) throw new Error(`Acting user ${userId} not found`);
-    const { threadId } = await createThreadCore(ctx, { user, principal: { userId: user._id, apiKeyScope: null } }, threadArgs);
+    const access = { user, principal: { userId: user._id, apiKeyScope: null } };
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, { recurrence: { recurrenceId, background } });
+    return threadId;
+  },
+});
+
+/** An Automation run's thread, as its Acting user (docs/specs/automations.md#the-thread). Same checks as `create`. */
+export const createForAutomation = internalMutation({
+  args: {
+    ...createThreadArgs,
+    userId: v.id("users"),
+    automationId: v.id("automations"),
+    background: v.boolean(),
+    automationRounds: automationRoundsValidator,
+  },
+  returns: v.id("cliThreads"),
+  handler: async (ctx, args) => {
+    const { userId, automationId, background, automationRounds, ...threadArgs } = args;
+    // The run checked the Acting user before it got here.
+    const user = await getUserById(ctx, userId);
+    if (!user) throw new Error(`Acting user ${userId} not found`);
+    const access = { user, principal: { userId: user._id, apiKeyScope: null } };
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automation: { automationId, background }, automationRounds });
     return threadId;
   },
 });
@@ -164,11 +197,11 @@ export const createEmptyForWorkflowLane = internalMutation({
   },
 });
 
-// Thread detail only. `metadata` stays off the shared item validator so plan updates
-// during a run don't invalidate list queries or ship plan text in every row.
+// Thread detail only. `metadata` stays off the shared item validator so it isn't shipped in
+// every list row. Stream-folded state comes from `getStreamMetadata` (OS-2624).
 const cliThreadDetailValidator = v.object({
   ...cliThreadItemValidator.fields,
-  metadata: v.optional(cliThreadMetadataValidator),
+  metadata: v.optional(v.object({ cli: v.optional(cliThreadLastUsedCliValidator) })),
   /** Sizes a child's tab placeholders before the container loads. Spec: docs/specs/thread-groups.md. */
   containerChildCount: v.optional(v.number()),
   /** Drives group sharing badges and menus. Spec: docs/specs/cli-thread-sharing.md. */
@@ -237,13 +270,31 @@ export const get = query({
         associatedTask: taskSummaries.get(threadDisplayTaskId(chat)),
         agent: threadAgents.get(chat.projectAgentId),
       }),
-      metadata: chat.metadata,
+      ...(chat.metadata ? { metadata: { cli: chat.metadata.cli } } : {}),
       ...(container?.childCount !== undefined ? { containerChildCount: container.childCount } : {}),
       ...(container?.sharedAt !== undefined ? { containerSharedAt: container.sharedAt } : {}),
       ...(container?.kind !== undefined ? { containerKind: container.kind } : {}),
       ...(container?.workflowRunId !== undefined ? { containerWorkflowRunId: container.workflowRunId } : {}),
       isOwner,
     };
+  },
+});
+
+/**
+ * A thread's stream-folded state (plan, context window, usage limits, background tasks, goal,
+ * proposed plan, stop confirmation), or null when the caller cannot view it. Gated on the cold
+ * access row, so run lifecycle writes don't re-run it (OS-2624).
+ */
+export const getStreamMetadata = query({
+  args: { threadId: v.string() },
+  returns: v.union(v.null(), cliThreadStreamMetadataValidator),
+  handler: async (ctx, args) => {
+    const user = await getOptionalAuthenticatedUser(ctx);
+    const threadId = user ? normalizeThreadId(ctx, args.threadId) : null;
+    if (!user || !threadId || !(await getViewableThreadAccess(ctx, user._id, threadId))) {
+      return null;
+    }
+    return getThreadStreamMetadataById(ctx, threadId);
   },
 });
 

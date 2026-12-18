@@ -99,6 +99,60 @@ describe("tasks.sync", () => {
       viewer.mutation(api.tasks.sync.submitSteps, { id: task._id, version: 1, clientId: "v", steps: [JSON.stringify(insertText(1, "x").toJSON())] })
     ).rejects.toThrow("Permission denied");
     await expect(viewer.mutation(api.tasks.sync.open, { id: task._id })).rejects.toThrow("Permission denied");
+
+    // Presence needs only read access.
+    const beat = { id: task._id, sessionId: "s" };
+    await expect(outsider.mutation(api.tasks.sync.heartbeat, beat)).rejects.toThrow();
+    await expect(outsider.query(api.tasks.sync.listPresence, { id: task._id })).rejects.toThrow();
+    await expect(viewer.mutation(api.tasks.sync.heartbeat, beat)).resolves.toEqual({ sessionToken: expect.any(String) });
+  });
+
+  test("presence lists who is in the doc under their own account, and drops them on disconnect", async () => {
+    const { ctx, asUser, user, task, org, project } = await setup();
+    const { user: other, asUser: asOther } = await ctx.setupUser({ name: "Ola", avatarUrl: "https://example.com/ola.png" });
+    await ctx.orgMember(org._id, other._id, "member");
+    await ctx.projectMember(project._id, other._id, "member");
+
+    await asUser.mutation(api.tasks.sync.heartbeat, { id: task._id, sessionId: "a" });
+    const { sessionToken } = await asOther.mutation(api.tasks.sync.heartbeat, { id: task._id, sessionId: "b" });
+
+    const present = await asOther.query(api.tasks.sync.listPresence, { id: task._id });
+    expect(present.map(({ userId, name, image }) => ({ userId, name, image })).sort((a, b) => a.name!.localeCompare(b.name!))).toEqual(
+      [
+        { userId: other._id, name: "Ola", image: "https://example.com/ola.png" },
+        { userId: user._id, name: user.name, image: user.avatarUrl },
+      ].sort((a, b) => a.name.localeCompare(b.name))
+    );
+
+    await asOther.mutation(api.tasks.sync.disconnect, { sessionToken });
+    expect((await asUser.query(api.tasks.sync.listPresence, { id: task._id })).map((person) => person.userId)).toEqual([user._id]);
+  });
+
+  test("losing access ends the presence feed, though the room is unchanged", async () => {
+    const { ctx, asUser, task, org, project, t } = await setup();
+    const { user: other, asUser: asOther } = await ctx.setupUser();
+    await ctx.orgMember(org._id, other._id, "member");
+    const membership = await ctx.projectMember(project._id, other._id, "viewer");
+    await asUser.mutation(api.tasks.sync.heartbeat, { id: task._id, sessionId: "a" });
+    expect(await asOther.query(api.tasks.sync.listPresence, { id: task._id })).toHaveLength(1);
+
+    await t.run((runCtx) => runCtx.db.delete("projectMembers", membership._id));
+
+    await expect(asOther.query(api.tasks.sync.listPresence, { id: task._id })).rejects.toThrow("Not a member of this project");
+  });
+
+  test("submitSteps refuses a client ID that names another user", async () => {
+    const { ctx, asUser, user, task } = await setup();
+    await asUser.mutation(api.tasks.sync.open, { id: task._id });
+    const { user: other } = await ctx.setupUser();
+    const steps = [JSON.stringify(insertText(1, "x").toJSON())];
+
+    await expect(asUser.mutation(api.tasks.sync.submitSteps, { id: task._id, version: 1, clientId: `${other._id}:tab`, steps })).rejects.toThrow(
+      "Invalid client"
+    );
+    await expect(asUser.mutation(api.tasks.sync.submitSteps, { id: task._id, version: 1, clientId: `${user._id}:tab`, steps })).resolves.toEqual({
+      status: "synced",
+    });
   });
 
   test("rejects a doc ID that is no task", async () => {
@@ -199,10 +253,11 @@ describe("tasks.sync", () => {
     expect(results[0].task!.description).toBe("hello live");
   });
 
-  test("permanently deleting a task deletes its doc", async () => {
+  test("permanently deleting a task deletes its doc and its presence room", async () => {
     const { asUser, task, t } = await setup(paragraphs("hello"));
     await asUser.mutation(api.tasks.sync.open, { id: task._id });
     await submitTyping(asUser, task._id, 1, insertText(6, "!"));
+    await asUser.mutation(api.tasks.sync.heartbeat, { id: task._id, sessionId: "a" });
 
     vi.useFakeTimers();
     try {
@@ -214,6 +269,8 @@ describe("tasks.sync", () => {
 
     const remaining = await t.run((runCtx) => runCtx.runQuery(components.prosemirrorSync.lib.latestVersion, { id: task._id }));
     expect(remaining).toBeNull();
+    const room = await t.run((runCtx) => runCtx.runQuery(components.presence.public.listRoom, { roomId: task._id }));
+    expect(room).toEqual([]);
   });
 
   test("a replace that matches nothing leaves the live doc alone, even where Markdown would merge two lists", async () => {

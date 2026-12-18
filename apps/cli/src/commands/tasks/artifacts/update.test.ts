@@ -73,8 +73,20 @@ describe("tasks artifacts update command", () => {
     updateTaskArtifactCommand.setOptionValue("clearContent", false);
     updateTaskArtifactCommand.setOptionValue("runId", undefined);
     updateTaskArtifactCommand.setOptionValue("clearRunId", false);
+    updateTaskArtifactCommand.setOptionValue("preview", undefined);
+    updateTaskArtifactCommand.setOptionValue("private", undefined);
+    updateTaskArtifactCommand.setOptionValue("team", undefined);
     updateTaskArtifactCommand.setOptionValue("json", false);
     updateTaskArtifactCommand.setOptionValue("output", "text");
+  });
+
+  it("takes --private or --team, not both", async () => {
+    updateTaskArtifactCommand.setOptionValue("private", true);
+    updateTaskArtifactCommand.setOptionValue("team", true);
+    await expect(Reflect.get(updateTaskArtifactCommand, "_actionHandler").call(updateTaskArtifactCommand, ["artifact_1"])).rejects.toThrow(
+      "Pass --private or --team, not both"
+    );
+    expect(mutation).not.toHaveBeenCalled();
   });
 
   it("updates an artifact and refetches it", async () => {
@@ -85,6 +97,8 @@ describe("tasks artifacts update command", () => {
     updateTaskArtifactCommand.setOptionValue("clearContent", false);
     updateTaskArtifactCommand.setOptionValue("runId", undefined);
     updateTaskArtifactCommand.setOptionValue("clearRunId", true);
+    updateTaskArtifactCommand.setOptionValue("preview", "New summary");
+    updateTaskArtifactCommand.setOptionValue("private", true);
     updateTaskArtifactCommand.setOptionValue("json", true);
 
     await Reflect.get(updateTaskArtifactCommand, "_actionHandler").call(
@@ -93,14 +107,16 @@ describe("tasks artifacts update command", () => {
     );
 
     expect(readFileSyncMock).toHaveBeenCalledWith("/tmp/plan.md", "utf-8");
-    expect(mutation).toHaveBeenCalledWith(api.tasks.artifacts.updateTaskArtifact, {
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.updateTaskArtifact, {
       artifactId: "artifact_1",
       name: "Updated Plan",
       content: "# File plan",
+      preview: "New summary",
+      visibility: "private",
       runId: null,
       attributionToken: "signed.context",
     });
-    expect(query).toHaveBeenCalledWith(api.tasks.artifacts.getTaskArtifact, {
+    expect(query).toHaveBeenCalledWith(api.artifacts.artifacts.getTaskArtifact, {
       artifactId: "artifact_1",
     });
   });

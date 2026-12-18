@@ -238,13 +238,12 @@ Response contracts (`responseJson`):
   compact single-line items (description via tooltip); `agent` remains the
   default. `dontAsk` stays a valid backend/CLI mode value but is not offered
   in the selector.
-- Pending tool-approval and question requests render as cards between the
-  conversation and the composer: tool approval (Allow / Always allow when
-  suggestions exist / Deny), question (option buttons per question, send once
-  all answered).
+- Tool approvals and MCP forms sit between the conversation and composer.
+  An active question [scrolls with the conversation](cli-ask-user-question-ui.md#tabbed-questions-os-1456) after its last message.
+  Send unlocks once every question has an answer.
 - Multiple pending requests share an overlapping card deck. One request is
   open; up to three waiting cards peek out behind it. Hover or keyboard focus
-  on a preview spreads the cards upward without moving the composer. Selecting
+  on a preview spreads the cards without moving the composer. Selecting
   a preview brings that request forward. Spring transitions respect reduced
   motion. Labels use the first question's header/text or the request
   title/server/tool name; long labels truncate.

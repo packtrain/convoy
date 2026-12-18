@@ -3,9 +3,10 @@
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { ComponentProps, ReactNode } from "react";
+import { createRef, type ComponentProps, type ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
-import { ThreadComposer } from "./thread-composer";
+import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { ThreadComposer, type ThreadComposerControllerApi } from "./thread-composer";
 
 test("shows live background tasks beside the composer meters", () => {
   render(<ThreadComposer
@@ -58,6 +59,25 @@ test.each([
   if (compact) fireEvent.click(compact);
   expect(onCompact).toHaveBeenCalledTimes(offered ? 1 : 0);
   cleanup();
+});
+
+// The catalog path (an organizationId) subscribes to Convex; these tests only read what the `@` artifacts hook gets.
+vi.mock("convex/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("convex/react")>()),
+  useQuery: () => undefined,
+  useAction: () => vi.fn(),
+  useMutation: () => vi.fn(),
+}));
+const artifactMentionsArgs = vi.hoisted(() => [] as Array<{ taskId?: string }>);
+vi.mock("./artifact-mentions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./artifact-mentions")>();
+  return {
+    ...actual,
+    useArtifactMentions: (args: Parameters<typeof actual.useArtifactMentions>[0]) => {
+      artifactMentionsArgs.push(args);
+      return actual.useArtifactMentions(args);
+    },
+  };
 });
 
 vi.mock("@tanstack/react-hotkeys", () => ({
@@ -195,6 +215,7 @@ vi.mock("@/components/blocks/thread/thread-task-selector-dialog", () => ({
 }));
 
 vi.mock("@/components/blocks/integrations", () => ({
+  usePullRequestSearch: () => ({ active: false, loading: false, results: [], failures: [], error: null }),
   AttachedPullRequestPill: ({ pullRequest, onRemove }: { pullRequest: { ref: string }; onRemove?: () => void }) => (
     <button type="button" onClick={onRemove}>Remove {pullRequest.ref}</button>
   ),
@@ -229,6 +250,26 @@ vi.mock("@/components/ui/tooltip", async (importOriginal) => ({
   TooltipTrigger: ({ children }: { children: ReactNode }) => children,
   TooltipContent: () => null,
 }));
+
+const ARTIFACT_MIN_CLI = "0.240.0";
+
+/** Drops an artifact pill from a task's Resources on the composer. */
+function dropArtifact(artifactId: string, name: string) {
+  const store = new Map<string, string>();
+  const dataTransfer = {
+    dropEffect: "none",
+    get types() {
+      return [...store.keys()];
+    },
+    setData: (type: string, value: string) => store.set(type, value),
+    getData: (type: string) => store.get(type) ?? "",
+  } as unknown as DataTransfer;
+  setResourceDragPayload(dataTransfer, { kind: "artifact", projectId: "project_1", resourceId: artifactId, taskId: "task_1", name });
+  const zone = screen.getByRole("textbox").closest("div.relative");
+  if (!zone) throw new Error("drop zone is missing");
+  fireEvent.dragOver(zone, { dataTransfer });
+  fireEvent.drop(zone, { dataTransfer });
+}
 
 const selectorsWithCli = (appVersion: string | undefined) => ({
   profiles: [{ _id: "profile_1" as Id<"cliProfiles">, name: "Laptop", isOnline: true, appVersion, paths: [] }],
@@ -329,6 +370,26 @@ describe("ThreadComposer", () => {
 
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  // The draft test above seeds text; a drop lands without focus, so the tray holding its pill must open (OS-3036).
+  test("a collapsible composer opens when an artifact is dropped on it", async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <ThreadComposer
+        collapsible
+        onOpenChange={onOpenChange}
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)}
+      />
+    );
+    await screen.findByRole("textbox", { name: "Message" });
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+
+    dropArtifact("artifact_1", "Spec");
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
   });
 
   // A relative `?task=` on a thread page points at the thread (OS-2326).
@@ -530,7 +591,77 @@ describe("ThreadComposer", () => {
       />
     );
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText("Update the Convoy CLI to 0.228.0 to send an issue.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
     expect(screen.getByText("Update the Convoy CLI to 0.228.0 to send an issue.")).toBeTruthy();
+  });
+
+  // OS-3036 (docs/specs/task-artifacts.md). Not in the issue tests above: artifacts arrive by drop, not a prop.
+  test("dropped artifacts get one pill each, go out by ID, and keep a known runtime command a message", async () => {
+    submitTextMock.text = "/review";
+    const onSubmit = vi.fn();
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={onSubmit}
+        textareaPlaceholder="Ask"
+        runtimeSlashCommands={[{ name: "review" }]}
+        selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)}
+      />
+    );
+    try {
+      dropArtifact("artifact_1", "Spec");
+      dropArtifact("artifact_2", "Notes");
+      dropArtifact("artifact_1", "Spec");
+      expect(screen.getAllByRole("button", { name: /^Remove artifact / }).map((button) => button.getAttribute("aria-label")))
+        .toEqual(["Remove artifact Spec", "Remove artifact Notes"]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      expect(onSubmit.mock.calls[0]![0]).toMatchObject({ artifactIds: ["artifact_1", "artifact_2"] });
+      expect(onSubmit.mock.calls[0]![0].runtimeCommand).toBeUndefined();
+      await vi.waitFor(() => expect(screen.queryByRole("button", { name: /^Remove artifact / })).toBeNull());
+    } finally {
+      submitTextMock.text = "";
+    }
+  });
+
+  // An older CLI drops `artifact(convoy):`, so an artifact-only message would reach the agent empty.
+  test("dropped artifacts can't be sent to a CLI older than 0.240.0, and say why", () => {
+    render(
+      <ThreadComposer projectId={"project_1" as Id<"projects">} onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={selectorsWithCli("0.239.0")} />
+    );
+    dropArtifact("artifact_1", "Spec");
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText("Update the Convoy CLI to 0.240.0 to send artifacts.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
+    expect(screen.getByText("Update the Convoy CLI to 0.240.0 to send artifacts.")).toBeTruthy();
+  });
+
+  // UX round 1. Closest: the test above; an offline CLI reports no version, so "Update" would be wrong.
+  test("artifacts on a CLI with no known version ask for a connected CLI, or removing them", () => {
+    render(
+      <ThreadComposer projectId={"project_1" as Id<"projects">} onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={selectorsWithCli(undefined)} />
+    );
+    dropArtifact("artifact_1", "Spec");
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
+    expect(screen.getByText("Connect a Convoy CLI 0.240.0 or later to send artifacts, or remove them to send now.")).toBeTruthy();
+  });
+
+  // CR round 1. Closest: the test above; edit-resend locks the pills, so "remove them" would be wrong.
+  test("locked artifacts on a CLI with no known version only ask for a connected CLI", () => {
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        initialAttachedArtifacts={[{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }]}
+        isAttachedArtifactsRemovable={false}
+        selectorsProps={selectorsWithCli(undefined)}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
+    expect(screen.getByText("Connect a Convoy CLI 0.240.0 or later to send artifacts.")).toBeTruthy();
   });
 
   test("a removed pull request is not sent", async () => {
@@ -552,7 +683,7 @@ describe("ThreadComposer", () => {
     expect(onSubmit.mock.calls[0]![0].pullRequestUrl).toBeUndefined();
   });
 
-  test("a picked pull request survives a task attachment that remounts the composer (OS-2193)", () => {
+  test("a picked pull request and dropped artifacts survive a task attachment that remounts the composer (OS-2193, OS-3036)", () => {
     const props = {
       projectId: "project_1" as Id<"projects">,
       onSubmit: vi.fn(),
@@ -561,6 +692,7 @@ describe("ThreadComposer", () => {
     };
     const { rerender } = render(<ThreadComposer {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "Pick PR" }));
+    dropArtifact("artifact_1", "Spec");
 
     rerender(
       <ThreadComposer
@@ -570,6 +702,69 @@ describe("ThreadComposer", () => {
     );
 
     expect(screen.getByRole("button", { name: "Remove contoso/convoy#482" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove artifact Spec" })).toBeTruthy();
+  });
+
+  // Closest: the drop test above, which goes through the drop zone, not the controller.
+  test("the controller restores artifacts, each once, beside dropped ones (OS-3036)", () => {
+    const controllerRef = createRef<ThreadComposerControllerApi | null>();
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        controllerRef={controllerRef}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)}
+      />
+    );
+    dropArtifact("artifact_1", "Spec");
+    act(() => controllerRef.current?.addArtifacts([
+      { artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" },
+      { artifactId: "artifact_2" as Id<"artifacts">, name: "Notes" },
+    ]));
+    expect(controllerRef.current?.getArtifacts().map((artifact) => artifact.name)).toEqual(["Spec", "Notes"]);
+    expect(screen.getAllByRole("button", { name: /^Remove artifact / })).toHaveLength(2);
+  });
+
+  // Closest: the locked PR test below, which has no drop or Send state to check.
+  // OS-2865. Closest: the drop tests above, which never reach the `@` hook: it needs an organization.
+  test("the `@` artifacts lead with the draft's task, else the thread's task", () => {
+    const props = {
+      projectId: "project_1" as Id<"projects">,
+      organizationId: "org_1" as Id<"organizations">,
+      onSubmit: vi.fn(),
+      textareaPlaceholder: "Ask",
+      threadTaskId: "task_thread" as Id<"tasks">,
+      selectorsProps: selectorsWithCli(ARTIFACT_MIN_CLI),
+    };
+    const { rerender } = render(<ThreadComposer {...props} />);
+    expect(artifactMentionsArgs.at(-1)?.taskId).toBe("task_thread");
+    rerender(
+      <ThreadComposer
+        {...props}
+        key="draft"
+        initialAttachedTask={{ _id: "task_draft" as Id<"tasks">, refId: "OS-2", name: "Draft", taskType: { key: "task", name: "Task", color: "#888" } } as never}
+      />
+    );
+    expect(artifactMentionsArgs.at(-1)?.taskId).toBe("task_draft");
+  });
+
+  test("locked artifacts have no remove action, refuse drops, and alone enable Send (OS-3036)", () => {
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        initialAttachedArtifacts={[{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }]}
+        isAttachedArtifactsRemovable={false}
+        selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)}
+      />
+    );
+    expect(screen.queryByRole("button", { name: /^Remove artifact / })).toBeNull();
+    dropArtifact("artifact_2", "Notes");
+    expect(screen.queryByText("Notes")).toBeNull();
+    expect(screen.getByText("Spec")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   test("a locked pull request has no remove action (OS-2193)", () => {
@@ -865,6 +1060,14 @@ describe("ThreadComposer", () => {
       expect(screen.queryByTestId("working-directory-selector")).toBeNull();
       expect(screen.getByText("Selectors")).toBeDefined();
       expect(screen.getByRole("button", { name: "Send" })).toBeDefined();
+    });
+
+    // Extends this group: its props select a repo path with no live worktree picker, as config composers do.
+    test("a stored workspace picker takes the summary's place in the context bar", () => {
+      render(<ThreadComposer {...props} workspaceSelector={<button type="button">New worktree</button>} />);
+      expect(screen.queryByLabelText("Worktree: Work locally")).toBeNull();
+      // Right after the working directory, as the live picker sits.
+      expect(screen.getByTestId("working-directory-selector").nextElementSibling).toBe(screen.getByRole("button", { name: "New worktree" }));
     });
 
     test("collapses the workspace summary to its icon in a narrow bar (OS-2144)", () => {

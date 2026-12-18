@@ -101,10 +101,7 @@ describe("model pricing resolution", () => {
     });
     expect(options.length).toBeGreaterThan(0);
     for (const option of options) {
-      // LiteLLM ed0f2fe has no Mantle row for GPT-6.3 Astra yet; flip this when a refresh adds one.
-      const unpriced = provider === "mantle" && option.value === "gpt-6.3-astra";
-      const expected = unpriced ? { status: "unpriced" } : { status: "resolved", match, modelKey: key(option.value) };
-      expect(resolveModelPricing(option.runModel!)).toMatchObject(expected);
+      expect(resolveModelPricing(option.runModel!)).toMatchObject({ status: "resolved", match, modelKey: key(option.value) });
     }
   });
 

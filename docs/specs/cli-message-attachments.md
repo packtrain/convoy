@@ -31,7 +31,9 @@ This document defines how thread message attachments are uploaded, persisted, re
   - `storageId`, `fileName`, `fileSize`, `contentType`, optional `dimensions`
     (`{ width, height }` in pixels, images only), optional `display: "inline"`
     (`text/html` only; see [Inline HTML](#inline-html-os-2220)), optional
-    `caption` (at most 500 characters; see [Captions](#captions-os-2587))
+    `caption` (at most 500 characters; see [Captions](#captions-os-2587)),
+    optional `annotation` (an annotated crop's original, crop and marks; see
+    [cli-thread-image-annotations.md](cli-thread-image-annotations.md#stored-data))
 - `cliThreads.create` accepts optional initial `attachments` with the same shape.
 
 ### Stored message data
@@ -430,6 +432,9 @@ the prompt — both threads run on the same machine.
 - Non-image attachments are always included as local-path context in prompt text.
 - Supported image attachments (`image/jpeg`, `image/png`, `image/gif`, `image/webp`) are also passed via `stream-json` bootstrap input blocks with `source.type = "base64"` (`media_type` + base64 `data`).
 - Unsupported image MIME types fall back to prompt path context.
+- An annotated crop's text block also gives its position in the original and
+  its numbered notes. See
+  [cli-thread-image-annotations.md](cli-thread-image-annotations.md#cli-delivery).
 
 ## Other Runtime Execution Rules
 

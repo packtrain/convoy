@@ -220,7 +220,7 @@ The required mode model resolves from the explicit run selection, then the opene
 
 Native `plan` items render in the shared plan panel. With partial streaming enabled, `item/plan/delta` appends to a draft keyed by turn and item id. Completion replaces the draft with authoritative text; later deltas cannot change the completed plan. These events are separate from the execution checklist and steps pill.
 
-The chunk-insert path stores a bounded pointer in `cliThreads.metadata.proposedPlan`: assistant message id, provider turn/item ids, completed chunk id, and readiness. Markdown stays in the chunk. A matching successful `turn/completed` makes the pointer ready; message completion then sets `waiting_input`. Empty plans, interrupted/failed turns, and queued user messages do not become actionable. A new send clears the pointer. Historical plan panels remain in the transcript.
+The chunk-insert path stores a bounded pointer in `cliThreadStreamMetadata.proposedPlan` (OS-2624): assistant message id, provider turn/item ids, completed chunk id, and readiness. Markdown stays in the chunk. A matching successful `turn/completed` makes the pointer ready; message completion then sets `waiting_input`. Empty plans, interrupted/failed turns, and queued user messages do not become actionable. A new send clears the pointer. Historical plan panels remain in the transcript.
 
 The plan footer offers Sandboxed as the primary action, Act in its joined dropdown, and Ask to approve beside it. Approval calls the ordinary send mutation with the proposal identity. The server checks ownership, project permission, thread idle/waiting state, absence of queued input or pending interactions, and the source message/chunk identity. It loads the stored markdown and sends "Implement the approved plan." followed by that text. Accepted approval modes are `auto`, `default`, and `agent`. The transaction consumes the pointer, so a duplicate or stale approval fails. The next run resumes the existing continuation with explicit default collaboration mode and the chosen execution permissions.
 
@@ -396,7 +396,7 @@ Each report retains its account and refresh timestamp in the stored snapshot.
 The UI puts the email in an info-icon popover and omits the timestamp footer.
 Previous messages remain history after an account
 switch; they are never presented as the current account's state. Do not merge
-these results into `metadata.usageLimits`, whose account-less per-window keys
+these results into the stream metadata `usageLimits`, whose account-less per-window keys
 cannot safely represent multiple Codex accounts or buckets. Claude's automatic
 warning behavior is unchanged.
 

@@ -1,0 +1,91 @@
+"use client";
+
+import { usePaginatedQuery } from "convex/react";
+import { AlertTriangle, CircleCheck, CircleSlash } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/convex/_generated/api";
+import type { AutomationRunReturn } from "@/convex/automations/lib/validators";
+import { formatRelativeTime } from "@/lib/format-relative-time";
+import { AppLink, appRoute } from "@/lib/navigation";
+import { missingText } from "./automation-catalog";
+
+const PAGE_SIZE = 10;
+
+/** What a run did, or why it was skipped (docs/specs/automations.md#automation-runs). It names who the run ran as. */
+function outcomeText(run: AutomationRunReturn): string {
+  if (run.outcome === "ran") return "Ran";
+  if (run.reason === "unavailable") return run.missing ? `Skipped: ${missingText(run.missing, run.actingUserName)}` : "Skipped";
+  if (run.reason === "run_limit") return "Skipped, Runs per hour reached; the automation paused";
+  if (run.reason === "round_limit") return "Skipped, round limit reached";
+  return `Failed: ${run.error ?? "the run did not finish"}`;
+}
+
+/** The Automation's runs, newest first, a page at a time, with the task a run made. A thread link shows only for the viewer's own threads. */
+export function AutomationRuns({
+  automationId,
+  organizationSlug,
+  projectAlias,
+}: {
+  automationId: string;
+  organizationSlug: string;
+  projectAlias: string;
+}) {
+  const { results, status, loadMore } = usePaginatedQuery(api.automations.core.runs, { automationId }, { initialNumItems: PAGE_SIZE });
+  if (status === "LoadingFirstPage") return <AutomationRunsSkeleton />;
+  if (results.length === 0) return <p className="text-sm text-muted-foreground">No runs yet. A run shows here each time the trigger fires.</p>;
+  return (
+    <div className="space-y-2">
+      <ul className="divide-y rounded-md border text-sm">
+        {results.map((run) => {
+          const Icon = run.outcome === "ran" ? CircleCheck : run.reason === "failed" || run.reason === "unavailable" ? AlertTriangle : CircleSlash;
+          return (
+            <li key={run._id} className="flex items-start gap-3 px-3 py-2.5">
+              <Icon className={run.outcome === "ran" ? "mt-0.5 size-4 shrink-0 text-muted-foreground" : "mt-0.5 size-4 shrink-0 text-warning"} aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate">{run.aboutLabel}</div>
+                <div className="text-xs text-muted-foreground">{outcomeText(run)}</div>
+              </div>
+              <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
+                {run.taskRef ? (
+                  <AppLink href={appRoute.task(organizationSlug, run.taskRef)} className="underline underline-offset-4 hover:text-foreground">
+                    {run.taskRef}
+                  </AppLink>
+                ) : null}
+                {run.threadId ? (
+                  <AppLink href={appRoute.projectThreadDetail(organizationSlug, projectAlias, run.threadId)} className="underline underline-offset-4 hover:text-foreground">
+                    Open thread
+                  </AppLink>
+                ) : null}
+                <span>{formatRelativeTime(run.at)}</span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {status === "CanLoadMore" || status === "LoadingMore" ? (
+        <Button type="button" variant="outline" size="sm" disabled={status === "LoadingMore"} onClick={() => loadMore(PAGE_SIZE)}>
+          Load more
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The list's shape: two-line rows with the icon and the time, at their real padding (AGENTS.md rule 18). */
+export function AutomationRunsSkeleton() {
+  return (
+    <ul className="divide-y rounded-md border" aria-label="Loading runs">
+      {Array.from({ length: 3 }).map((_, index) => (
+        <li key={index} className="flex items-start gap-3 px-3 py-2.5">
+          <Skeleton className="mt-0.5 size-4 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Skeleton className="h-4 w-64 max-w-full rounded-sm" />
+            <Skeleton className="h-3 w-24 rounded-sm" />
+          </div>
+          <Skeleton className="h-3 w-12 rounded-sm" />
+        </li>
+      ))}
+    </ul>
+  );
+}

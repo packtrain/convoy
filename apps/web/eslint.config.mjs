@@ -79,6 +79,10 @@ const eslintConfig = defineConfig([
               message: "Import the checks module through @/components/blocks/checks.",
             },
             {
+              group: ["@/components/blocks/automations/*"],
+              message: "Import the automations module through @/components/blocks/automations.",
+            },
+            {
               group: ["@/components/blocks/worktree-setups/*"],
               message: "Import the worktree setups module through @/components/blocks/worktree-setups.",
             },
@@ -97,6 +101,10 @@ const eslintConfig = defineConfig([
             {
               group: ["@/components/blocks/onboarding/*"],
               message: "Import first-run setup through @/components/blocks/onboarding.",
+            },
+            {
+              group: ["@/components/blocks/backend-version-gate/*"],
+              message: "Import the backend version gate through @/components/blocks/backend-version-gate.",
             },
             {
               group: ["@/components/blocks/background-tasks/*"],

@@ -19,16 +19,14 @@ async function requireTask(ctx: QueryCtx | MutationCtx, id: Id<"tasks">, permiss
 }
 
 // The task description (docs/specs/task-description-editor.md#live-editing).
-export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps, open } = defineSyncApi({
+export const { getSnapshot, submitSnapshot, latestVersion, getSteps, submitSteps, open, heartbeat, disconnect, listPresence } = defineSyncApi({
   normalizeId: normalizeTaskId,
-  checkRead: async (ctx, id) => {
-    await requireTask(ctx, id, ProjectPermission.TASK_VIEW);
-  },
+  checkRead: (ctx, id) => requireTask(ctx, id, ProjectPermission.TASK_VIEW),
   checkWrite: (ctx, id) => requireTask(ctx, id, ProjectPermission.TASK_UPDATE),
   codec: taskDescriptionCodec,
   initialContent: async (_ctx, _id, { task }) => parseStoredTaskDescription(task.description),
   onSnapshot: async (ctx, _id, doc, { edited, access: { user, task } }) => {
-    // Steps carry no author, so the snapshot's sender is logged as the editor.
+    // A snapshot can cover several people's steps, and agents' too; its sender is logged as the editor.
     await writeTaskDescription(ctx, task, storedTaskDescription(doc), edited ? { userId: user._id, attribution: undefined } : null);
   },
 });

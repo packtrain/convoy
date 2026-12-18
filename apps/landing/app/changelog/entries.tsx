@@ -52,10 +52,11 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-// CSS size of a 2x PNG, from its IHDR header, so a focused shot keeps its own aspect ratio.
+// CSS size from the file header, so a shot keeps its own aspect ratio: a 1x GIF, or a 2x PNG's IHDR.
 function cssSize(src: string) {
-  const png = readFileSync(join(process.cwd(), "public", src));
-  return { width: png.readUInt32BE(16) / 2, height: png.readUInt32BE(20) / 2 };
+  const bytes = readFileSync(join(process.cwd(), "public", src));
+  if (src.endsWith(".gif")) return { width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
+  return { width: bytes.readUInt32BE(16) / 2, height: bytes.readUInt32BE(20) / 2 };
 }
 
 function Entry({ entry, standalone = false }: { entry: ChangelogEntry; standalone?: boolean }) {

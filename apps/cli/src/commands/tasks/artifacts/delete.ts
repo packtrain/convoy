@@ -24,7 +24,7 @@ export const deleteTaskArtifactCommand = addGlobalOptions(
   await runOneShotCommand(cmd, async ({ client }) => {
     const outputMode = resolveOutputMode(options);
     const parsedArtifactId = parseId(artifactId, "artifactId");
-    await client.mutation(api.tasks.artifacts.deleteTaskArtifact, {
+    await client.mutation(api.artifacts.artifacts.deleteTaskArtifact, {
       artifactId: parsedArtifactId,
       ...threadAttributionArgs(),
     });

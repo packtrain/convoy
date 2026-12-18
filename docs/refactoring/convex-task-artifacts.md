@@ -3,12 +3,12 @@
 Moves the `taskArtifacts` leaf callable module into the `tasks` domain folder per
 `docs/guidelines/convex/backend-development.md`. Item #11.2 in
 `docs/refactoring/convex-backend.md`. `taskArtifacts` owns its own table, so it
-forms a sub-entity module of the `tasks` domain (`api.tasks.artifacts.*`), not its
+forms a sub-entity module of the `tasks` domain (`api.artifacts.artifacts.*`), not its
 own domain.
 
 ## Summary
 
-- `convex/taskArtifacts.ts` → `convex/tasks/artifacts.ts` (`api.tasks.artifacts.*`).
+- `convex/taskArtifacts.ts` → `convex/artifacts/artifacts.ts` (`api.artifacts.artifacts.*`).
 - The callable module was **already** refactored onto repos, `ensure`, and the
   `tasks/errors.ts` catalog in earlier work (the `tasks/lib/taskArtifactsRepo.ts`
   flat repo and the `tasks/lib/artifacts/` helper folder — `normalize.ts`,
@@ -26,13 +26,13 @@ All public functions keep their names; only the namespace changes.
 
 | Old path | New path |
 |---|---|
-| `api.taskArtifacts.listTaskArtifactsByTask` | `api.tasks.artifacts.listTaskArtifactsByTask` |
-| `api.taskArtifacts.getTaskArtifact` | `api.tasks.artifacts.getTaskArtifact` |
-| `api.taskArtifacts.getTaskArtifactSafe` | `api.tasks.artifacts.getTaskArtifactSafe` |
-| `api.taskArtifacts.createTaskArtifact` | `api.tasks.artifacts.createTaskArtifact` |
-| `api.taskArtifacts.updateTaskArtifact` | `api.tasks.artifacts.updateTaskArtifact` |
-| `api.taskArtifacts.replaceInTaskArtifact` | `api.tasks.artifacts.replaceInTaskArtifact` |
-| `api.taskArtifacts.deleteTaskArtifact` | `api.tasks.artifacts.deleteTaskArtifact` |
+| `api.taskArtifacts.listTaskArtifactsByTask` | `api.artifacts.artifacts.listTaskArtifactsByTask` |
+| `api.taskArtifacts.getTaskArtifact` | `api.artifacts.artifacts.getTaskArtifact` |
+| `api.taskArtifacts.getTaskArtifactSafe` | `api.artifacts.artifacts.getTaskArtifactSafe` |
+| `api.taskArtifacts.createTaskArtifact` | `api.artifacts.artifacts.createTaskArtifact` |
+| `api.taskArtifacts.updateTaskArtifact` | `api.artifacts.artifacts.updateTaskArtifact` |
+| `api.taskArtifacts.replaceInTaskArtifact` | `api.artifacts.artifacts.replaceInTaskArtifact` |
+| `api.taskArtifacts.deleteTaskArtifact` | `api.artifacts.artifacts.deleteTaskArtifact` |
 
 ## Scheduler / indexes
 
@@ -49,17 +49,17 @@ All public functions keep their names; only the namespace changes.
 - `convex/taskArtifacts.ts` was initially retained as a re-export shim to
   `./tasks/artifacts`, with the legacy path exercised in
   `convex/tasks/shims.test.ts`; both were removed on 2026-07-19.
-- Tests moved: `convex/taskArtifacts.test.ts` → `convex/tasks/artifacts.test.ts`
+- Tests moved: `convex/taskArtifacts.test.ts` → `convex/artifacts/artifacts.test.ts`
   (`git mv`); imports (`./_generated` → `../_generated`, `../convex-testing` →
-  `../../convex-testing`) and `api.tasks.artifacts.*` refs updated.
-- Call sites updated to `api.tasks.artifacts.*`: MCP artifact handler
+  `../../convex-testing`) and `api.artifacts.artifacts.*` refs updated.
+- Call sites updated to `api.artifacts.artifacts.*`: MCP artifact handler
   (`convex/mcp/handlers/tasks/artifacts.ts`), MCP task resources
   (`convex/mcp/lib/tasks/resources.ts`), the frontend
   (`lib/tasks/hooks/use-task-artifacts.ts`), and the CLI artifact commands
   (`apps/cli/src/commands/tasks/artifacts/*` and `commands/tasks/shared.ts`).
 - Function-name string literals (mock branches keyed on `getFunctionName`)
   updated `"taskArtifacts:listTaskArtifactsByTask"` →
-  `"tasks/artifacts:listTaskArtifactsByTask"` in `convex/mcp/handler.test.ts`
+  `"artifacts/artifacts:listTaskArtifactsByTask"` in `convex/mcp/handler.test.ts`
   (note the `/`, not `.`). The `api.*` grep gate does **not** catch these — they
   are plain strings.
 - Specs updated: `docs/specs/task-artifacts.md` (namespace block + transitional

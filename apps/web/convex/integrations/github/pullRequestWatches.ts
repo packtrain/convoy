@@ -9,6 +9,7 @@ import {
   attachedPullRequestName,
   attachedPullRequestUrl,
   attachedPullRequestValidator,
+  isTrustedAuthor,
   parseAttachedPullRequest,
   pullRequestStateValidator,
   toAttachedPullRequest,
@@ -117,11 +118,12 @@ async function unlessFailed<T>(read: () => Promise<T>): Promise<T | null> {
 }
 
 /** Who can wake the agent: anyone can comment on a public repository, so only its people and its installed Apps. */
-const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-
 function trusted(item: unknown): boolean {
   const { author_association: association, user } = record(item);
-  return TRUSTED_ASSOCIATIONS.has(String(association)) || (typeof user === "object" && user !== null && (user as { type?: unknown }).type === "Bot");
+  return isTrustedAuthor({
+    association: typeof association === "string" ? association : undefined,
+    isBot: typeof user === "object" && user !== null && (user as { type?: unknown }).type === "Bot",
+  });
 }
 
 const REVIEW_VERBS = { approved: "approved", changes_requested: "requested changes", commented: "reviewed", dismissed: null } as const;

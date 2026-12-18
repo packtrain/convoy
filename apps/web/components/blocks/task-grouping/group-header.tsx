@@ -68,10 +68,12 @@ export function GroupAddRow({
   mobile = false,
   onNavigate,
   onFocusPrevious,
+  registerInput,
   style,
 }: {
   group: BoardTaskColumn;
   style?: CSSProperties;
+  registerInput?: (id: string, el: HTMLInputElement | null) => void;
   create: (value: string) => boolean;
   mobile?: boolean;
   onNavigate?: (direction: "prev" | "next") => void;
@@ -96,6 +98,7 @@ export function GroupAddRow({
       <AddTaskRow
         contentInset={mobile ? 12 : undefined}
         clientId={`group-add:${group.id}`}
+        registerInput={registerInput}
         value={value}
         onChange={change}
         onBlur={commit}

@@ -1,9 +1,9 @@
 {
-  "snapshotVersion": "litellm-v4-ed0f2fefce9a948341d1ddd634dfdc6378e0c19f",
-  "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/ed0f2fefce9a948341d1ddd634dfdc6378e0c19f/model_prices_and_context_window.json",
-  "sourceRevision": "ed0f2fefce9a948341d1ddd634dfdc6378e0c19f",
-  "sourceSha256": "ae1b20c0f6f22861ee7e70c33f6ddcd5e3d8bf2ad2548a639e08637ced93fe1a",
-  "retrievedOn": "2026-12-12",
+  "snapshotVersion": "litellm-v4-94c4f2dae04762e4c00330b7a2fa254fc8038f6d",
+  "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/94c4f2dae04762e4c00330b7a2fa254fc8038f6d/model_prices_and_context_window.json",
+  "sourceRevision": "94c4f2dae04762e4c00330b7a2fa254fc8038f6d",
+  "sourceSha256": "2551c3da2a994582ff0b81acd65f9eaeed47e7c0f239a1e134a08af25d2c3633",
+  "retrievedOn": "2026-12-16",
   "units": "USD/token",
   "tariffBasis": "standard-short-context-api-equivalent",
   "models": {
@@ -331,6 +331,12 @@
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,
       "output": 0.000011
+    },
+    "bedrock_mantle/openai.gpt-6.3-astra": {
+      "input": 0.0000088,
+      "cacheRead": 4.4e-7,
+      "cacheWrite": 0.000011,
+      "output": 0.000044
     },
     "claude-fable-5": {
       "input": 0.00001,
@@ -1268,6 +1274,12 @@
       "cacheWrite": 1.25e-7,
       "output": 5e-7
     },
+    "gpt-6-luna-healthcare": {
+      "input": 1e-7,
+      "cacheRead": 1e-8,
+      "cacheWrite": 1.25e-7,
+      "output": 5e-7
+    },
     "gpt-6-rosalind": {
       "input": 0.00001,
       "cacheRead": 0.000001,
@@ -1292,6 +1304,12 @@
       "output": 0.00001
     },
     "gpt-6.1-terra": {
+      "input": 0.000001,
+      "cacheRead": 5e-8,
+      "cacheWrite": 0.00000125,
+      "output": 0.000005
+    },
+    "gpt-6.1-terra-healthcare": {
       "input": 0.000001,
       "cacheRead": 5e-8,
       "cacheWrite": 0.00000125,
@@ -1328,6 +1346,12 @@
       "output": 0.00001
     },
     "gpt-6.3-astra": {
+      "input": 0.000008,
+      "cacheRead": 4e-7,
+      "cacheWrite": 0.00001,
+      "output": 0.00004
+    },
+    "gpt-6.3-astra-healthcare": {
       "input": 0.000008,
       "cacheRead": 4e-7,
       "cacheWrite": 0.00001,

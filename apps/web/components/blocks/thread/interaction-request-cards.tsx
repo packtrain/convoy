@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   Check,
   ChevronRight,
+  Copy,
   MessageCircleQuestion,
   ShieldQuestion,
   X,
@@ -26,7 +27,6 @@ import { McpElicitationCard } from "./mcp-elicitation-card";
 import { ToolSurface } from "./message-parts/components/tool-surface";
 import { InteractionRequestStack } from "./interaction-request-stack";
 import { cn } from "@/lib/utils";
-import { scrollEdgeFadeClass, useScrollEdges } from "@/hooks/browser/use-scroll-edges";
 
 type InteractionRequest = FunctionReturnType<
   typeof api.cli.interactionRequests.listPendingByThread
@@ -91,39 +91,66 @@ function toolInputPreview(payload: Record<string, unknown>): string | undefined 
   return JSON.stringify(input, null, 2).slice(0, 600);
 }
 
+function questionsToMarkdown(questions: Question[]): string {
+  return questions
+    .map((question) =>
+      [
+        ...(question.header ? [`## ${question.header}`] : []),
+        question.question,
+        question.options
+          .map((option) =>
+            option.description
+              ? `- **${option.label}**: ${option.description}`
+              : `- **${option.label}**`
+          )
+          .join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    )
+    .join("\n\n");
+}
+
+/** Takes the header counter's place while the card is hovered or the button has keyboard focus. */
+function CopyQuestionsToolbar({ questions, counter }: { questions: Question[]; counter?: React.ReactNode }) {
+  const copy = async () => {
+    // Throws where `navigator.clipboard` is absent (plain-HTTP self-hosting) or denied.
+    try {
+      await navigator.clipboard.writeText(questionsToMarkdown(questions));
+      toast.success("Questions copied");
+    } catch {
+      toast.error("Failed to copy the questions");
+    }
+  };
+
+  return (
+    <div className="group/copy grid shrink-0 items-center justify-items-end *:[grid-area:1/1]">
+      {counter ? (
+        <span className="text-xs whitespace-nowrap text-muted-foreground group-hover/card:opacity-0 group-focus-within/copy:opacity-0">
+          {counter}
+        </span>
+      ) : null}
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        className="-my-1 cursor-pointer text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100"
+        aria-label="Copy questions as Markdown"
+        title="Copy questions as Markdown"
+        onClick={copy}
+      >
+        <Copy /> Copy
+      </Button>
+    </div>
+  );
+}
+
 function safeJsonParse(value: string): unknown {
   try {
     return JSON.parse(value) as unknown;
   } catch {
     return null;
   }
-}
-
-/**
-* Caps the scrollable body of a question card.
-*
-* These cards sit in an auto-height row *outside* the scrolling conversation, so nothing
-* upstream bounds them and a tall question set grows the thread column past its host — in the
-* mini preview that clamped the composer (OS-1602). Only the option list scrolls: a question
-* whose `Send answers` button is offscreen is unanswerable.
-*
-* The rem term is 3.5 option rows, not 4, on purpose — a half-row cap always leaves a row
-* visibly cut, which is the affordance that more options exist (`frontend-development.md`).
-*/
-const QUESTION_BODY_SCROLL = "max-h-[min(32vh,13.125rem)] overflow-y-auto";
-
-/** One question's option list, capped and faded toward whichever edge has more. */
-function QuestionBodyScrollArea({ children }: { children: React.ReactNode }) {
-  const [ref, { atTop, atBottom }] = useScrollEdges();
-
-  return (
-    <div
-      ref={ref}
-      className={cn(QUESTION_BODY_SCROLL, scrollEdgeFadeClass(atTop, atBottom))}
-    >
-      {children}
-    </div>
-  );
 }
 
 function CardShell({
@@ -138,7 +165,7 @@ function CardShell({
   toolbar?: React.ReactNode;
 }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-card p-3">
+    <div className="group/card min-w-0 rounded-lg border border-border bg-card p-3">
       <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
           {icon}
@@ -424,9 +451,9 @@ function QuestionCard({
       <CardShell
         icon={<MessageCircleQuestion className="size-4 shrink-0" />}
         title={title}
+        toolbar={<CopyQuestionsToolbar questions={questions} />}
       >
-        {/* Body scrolls, Send stays pinned below it. */}
-        <QuestionBodyScrollArea>
+        <div>
           {questions.map((question, index) => (
             <QuestionFields
               key={index}
@@ -437,7 +464,7 @@ function QuestionCard({
               disabled={disabled}
             />
           ))}
-        </QuestionBodyScrollArea>
+        </div>
         <div className="mt-3">{sendButton}</div>
       </CardShell>
     );
@@ -450,13 +477,14 @@ function QuestionCard({
       icon={<MessageCircleQuestion className="size-4 shrink-0" />}
       title={title}
       toolbar={
-        <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-          {answers.answeredCount} of {questions.length} answered
-        </span>
+        <CopyQuestionsToolbar
+          questions={questions}
+          counter={`${answers.answeredCount} of ${questions.length} answered`}
+        />
       }
     >
       <Tabs
-        className="gap-0"
+        className="min-w-0 gap-0"
         value={String(activeIndex)}
         onValueChange={(value) => setActiveIndex(Number(value))}
       >
@@ -492,15 +520,13 @@ function QuestionCard({
 
         {questions.map((question, index) => (
           <TabsContent key={index} value={String(index)} className="pt-3">
-            <QuestionBodyScrollArea>
-              <QuestionFields
-                question={question}
-                index={index}
-                questionKey={buildQuestionKey(request.requestId, index)}
-                answers={answers}
-                disabled={disabled}
-              />
-            </QuestionBodyScrollArea>
+            <QuestionFields
+              question={question}
+              index={index}
+              questionKey={buildQuestionKey(request.requestId, index)}
+              answers={answers}
+              disabled={disabled}
+            />
           </TabsContent>
         ))}
       </Tabs>
@@ -554,11 +580,13 @@ function requestLabel(request: InteractionRequest, index: number): string {
  * excluded: their decision belongs to the plan panel in the thread (OS-1458).
  */
 export function InteractionRequestCards({
+  questionHost,
   threadId,
   className,
   runtimeLabel = "Claude",
 }: {
   threadId: Id<"cliThreads">;
+  questionHost?: React.RefObject<HTMLElement | null>;
   className?: string;
   /** The thread runtime's display name, e.g. "Antigravity". */
   runtimeLabel?: string;
@@ -595,10 +623,12 @@ export function InteractionRequestCards({
 
   return (
     <InteractionRequestStack
+      questionHost={questionHost}
       className={className}
       noun={cards.every(request => request.kind === "question" && parsePayload(request).elicitation !== true) ? "questions" : "requests"}
       items={cards.map((request, index) => ({
         id: request.requestId,
+        isQuestion: request.kind === "question" && parsePayload(request).elicitation !== true,
         label: requestLabel(request, index),
         render: (inactive) => {
           const disabled = inactive || respondingIds.has(request.requestId);

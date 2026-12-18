@@ -374,11 +374,16 @@ describe("grouped draft and boundary navigation", () => {
     const first = task("first", "0|100000:");
     const last = task("last", "0|200000:");
     const next = task("next", "0|300000:", { assignee: alice });
-    const { result } = setup([first, last, next]);
-    const rows = [first, last, next].map((t) => ({
+    const child = task("child", "0|400000:", { parentId: next._id });
+    const { result } = setup([first, last, next, child]);
+    const rows = [first, last, next, child].map((t) => ({
       ...t,
-      depth: 0,
+      depth: t === child ? 1 : 0,
     })) as TaskTreeNode[];
+    // Enter after a group's last task reuses its "Add task..." row (OS-3037).
+    expect(result.current.addRowAfter(rows, "first")).toBeUndefined();
+    expect(result.current.addRowAfter(rows, "last")).toBe("group-add:owner:unassigned");
+    expect(result.current.addRowAfter(rows, "next")).toBe("group-add:owner:alice");
     act(() => result.current.collapseAll());
     let target: string | undefined;
     act(() => {
@@ -501,16 +506,21 @@ test("keyboard group footer and header navigation reaches tasks", () => {
 test("group header and creation input dispatch arrow navigation", () => {
   const { result } = setup([]);
   const onNavigate = vi.fn();
+  const registerInput = vi.fn();
   render(
     result.current.renderHeader(
       { rowType: "section", clientId: "group-add:owner:alice" },
-      { onNavigate },
+      { onNavigate, registerInput },
     ),
   );
   fireEvent.keyDown(screen.getByPlaceholderText("Add task..."), {
     key: "ArrowUp",
   });
   expect(onNavigate).toHaveBeenCalledWith("group-add:owner:alice", "prev");
+  expect(registerInput).toHaveBeenCalledWith(
+    "group-add:owner:alice",
+    screen.getByPlaceholderText("Add task..."),
+  );
 });
 
 test("backspace in an empty group creation input focuses the previous task", () => {

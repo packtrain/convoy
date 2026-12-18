@@ -226,7 +226,8 @@ export function resolveConfigFromProfileCommand(
     url: opts.url,
     apiKey: opts.apiKey,
     profile: opts.profile,
-    projectId: opts.project,
+    // A bare --project parses as true: it names no project (docs/specs/project-artifacts.md#cli).
+    projectId: typeof opts.project === "string" ? opts.project : undefined,
   });
 }
 

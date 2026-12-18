@@ -94,6 +94,8 @@ describe("useResourceTaskDrop", () => {
       result.current.hasResourceDrag(dragging({ projectId: "project_2" }))
     ).toBe(false);
     expect(result.current.hasResourceDrag(createDataTransfer())).toBe(false);
+    // A project artifact moves into a task through its Resources dialog, not a row.
+    expect(result.current.hasResourceDrag(dragging({ taskId: undefined }))).toBe(false);
   });
 
   test("accepts nothing without a project", () => {
@@ -107,9 +109,11 @@ describe("useResourceTaskDrop", () => {
     const { result } = renderHook(() => useResourceTaskDrop("project_1"));
 
     result.current.dropResource(dragging(), "task_target");
-    expect(moveMock).toHaveBeenCalledWith("tasks/artifacts:moveTaskArtifact", {
+    // The source it was dragged from: if it moved to the project since, the server rejects it.
+    expect(moveMock).toHaveBeenCalledWith("artifacts/artifacts:moveTaskArtifact", {
       artifactId: "resource_1",
       taskId: "task_target",
+      expectedTaskId: "task_source",
     });
 
     result.current.dropResource(
@@ -136,7 +140,7 @@ describe("useResourceTaskDrop", () => {
     renderHook(() => useResourceTaskDrop("project_1"));
 
     const setQuery = applyOptimisticUpdate(
-      "tasks/artifacts:moveTaskArtifact",
+      "artifacts/artifacts:moveTaskArtifact",
       { artifactId: "resource_1", taskId: "task_target" },
       [
         {
@@ -169,7 +173,7 @@ describe("useResourceTaskDrop", () => {
     renderHook(() => useResourceTaskDrop("project_1"));
 
     const setQuery = applyOptimisticUpdate(
-      "tasks/artifacts:moveTaskArtifact",
+      "artifacts/artifacts:moveTaskArtifact",
       { artifactId: "resource_1", taskId: "task_target" },
       [
         { args: { taskId: "task_other" }, value: [{ _id: "resource_9" }] },

@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { canonicalPath } from "../paths.js";
 import { GitCommandError, runGit } from "./exec.js";
 import { branchExists, getCheckoutIdentity, getGitDirectoryIdentity, getCurrentBranch, getDefaultBranch, getGitRemoteUrl, isWorkingTreeDirty, nativeGitPath } from "./repo.js";
+import { toRepoKey } from "../../commands/worktree-setups/normalize.js";
 
 export interface ExecutionWorktree {
   parentPath?: string;
@@ -23,6 +24,12 @@ export async function workingDirectoryExists(path: string): Promise<boolean> {
 async function repositoryIdentity(path: string): Promise<string> {
   const common = await runGit(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   return getGitDirectoryIdentity(nativeGitPath(common.stdout));
+}
+
+/** Host aliases and `insteadOf` rewrites change the URL, not the repo. Spec: cli-worktrees.md#repo-key. */
+function sameRepoRemote(current: string | null, recorded: string): boolean {
+  const key = toRepoKey(recorded);
+  return current === recorded || (key !== null && toRepoKey(current ?? undefined) === key);
 }
 
 /** Resolve deleted/moved worktrees without changing working files or branches. Spec: cli-worktrees.md. */
@@ -47,7 +54,7 @@ export async function resolveExecutionWorkspace(path: string, worktree?: Executi
   if (worktree.repositoryId && repositoryId !== worktree.repositoryId) {
     throw new Error("The parent checkout no longer matches this thread's repository.");
   }
-  if (!worktree.repositoryId && worktree.parentGitRemoteUrl && await getGitRemoteUrl(parent) !== worktree.parentGitRemoteUrl) {
+  if (!worktree.repositoryId && worktree.parentGitRemoteUrl && !sameRepoRemote(await getGitRemoteUrl(parent), worktree.parentGitRemoteUrl)) {
     throw new Error("The parent checkout's Git remote no longer matches this thread's repository.");
   }
   // A removed worktree's folder can be recreated by a process still running in it; treat it as gone.

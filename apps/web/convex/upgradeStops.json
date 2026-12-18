@@ -8,5 +8,15 @@
       "migrations:moveThreadClaimLeases",
       "migrations:backfillThreadAccess"
     ]
+  },
+  {
+    "id": "upgrade-stop-2026-12-15",
+    "commit": "7e7c4292cb9858848b7a21e0ba773255c96c597b",
+    "migrations": [
+      "migrations:backfillThreadAccess",
+      "migrations:moveThreadStreamMetadata",
+      "migrations:moveTaskArtifacts",
+      "migrations:repointCheckResultArtifacts"
+    ]
   }
 ]

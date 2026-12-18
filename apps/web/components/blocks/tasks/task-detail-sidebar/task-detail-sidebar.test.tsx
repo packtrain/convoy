@@ -145,7 +145,7 @@ vi.mock("@/components/blocks/checks", () => ({
   ),
 }));
 
-vi.mock("@/components/blocks/tasks/task-artifact-panel", () => ({
+vi.mock("@/components/blocks/artifacts/task-artifact-panel", () => ({
   TaskArtifactPanel: (props: unknown) => {
     taskArtifactPanelMock(props);
     return <div>Artifact panel</div>;
@@ -194,7 +194,8 @@ vi.mock("@/lib/tasks/hooks/use-task-attachments", () => ({
   }),
 }));
 
-vi.mock("@/lib/tasks/hooks/use-task-artifacts", () => ({
+vi.mock("@/lib/artifacts/hooks/use-task-artifacts", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/artifacts/hooks/use-task-artifacts")>()),
   useTaskArtifacts: () => ({
     artifacts: [],
     createArtifact: createArtifactMock,
@@ -474,7 +475,7 @@ describe("TaskDetailSidebar", () => {
       refNumber: 13,
       refId: "ABC-13",
     });
-    const artifactId = "artifact_markdown_1" as Id<"taskArtifacts">;
+    const artifactId = "artifact_markdown_1" as Id<"artifacts">;
     const onSelectArtifact = vi.fn();
     const markdown = new File(["# Notes"], "notes.md", {
       type: "text/markdown",
@@ -519,8 +520,8 @@ describe("TaskDetailSidebar", () => {
       refNumber: 14,
       refId: "ABC-14",
     });
-    const markdownId = "artifact_markdown_2" as Id<"taskArtifacts">;
-    const htmlId = "artifact_html_1" as Id<"taskArtifacts">;
+    const markdownId = "artifact_markdown_2" as Id<"artifacts">;
+    const htmlId = "artifact_html_1" as Id<"artifacts">;
     const onSelectArtifact = vi.fn();
     const markdown = new File(["# Uppercase"], "UPPER.MD");
     const html = new File(["<h1>Report</h1>"], "report.HTM", {

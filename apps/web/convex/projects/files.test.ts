@@ -31,17 +31,32 @@ describe("project files", () => {
     expect(await t.query(api.projects.files.getProjectFileUrl, { fileId: result.fileId })).toBe(await t.run((run) => run.storage.getUrl(storageId)));
   });
 
+  // A project artifact has no task, so its editor uploads against the project (docs/specs/project-artifacts.md).
+  test("a project anchor works like a task's; exactly one is required", async () => {
+    const { t, asUser, task, project, store } = await setup();
+    expect(await asUser.mutation(api.projects.files.generateUploadUrl, { projectId: project._id })).toEqual(expect.any(String));
+    const storageId = await store(new Blob(["png bytes"], { type: "image/png" }));
+    const result = await asUser.mutation(api.projects.files.createProjectFile, { projectId: project._id, storageId, fileName: "p.png" });
+    if (!result.ok) throw new Error(result.error);
+    expect((await t.run((run) => run.db.get("projectFiles", result.fileId)))?.projectId).toBe(project._id);
+
+    await expect(asUser.mutation(api.projects.files.generateUploadUrl, {})).rejects.toThrow(errors.PROJECT_FILE_TARGET_REQUIRED);
+    await expect(asUser.mutation(api.projects.files.generateUploadUrl, { taskId: task._id, projectId: project._id })).rejects.toThrow(
+      errors.PROJECT_FILE_TARGET_REQUIRED
+    );
+  });
+
   test("the link survives moving the artifact to another task", async () => {
     const { t, asUser, task, project, user, ctx, store } = await setup();
     const other = await ctx.task(project._id, user._id);
     const storageId = await store(new Blob(["x"], { type: "image/png" }));
     const file = await asUser.mutation(api.projects.files.createProjectFile, { taskId: task._id, storageId, fileName: "a.png" });
     if (!file.ok) throw new Error(file.error);
-    const artifactId = await asUser.mutation(api.tasks.artifacts.createTaskArtifact, { taskId: task._id, name: "Shots", content: `![a](${file.url})` });
+    const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Shots", content: `![a](${file.url})` });
 
-    await asUser.mutation(api.tasks.artifacts.moveTaskArtifact, { artifactId, taskId: other._id });
+    await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: other._id });
 
-    expect((await asUser.query(api.tasks.artifacts.getTaskArtifact, { artifactId }))?.content).toBe(`![a](${file.url})`);
+    expect((await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId }))?.content).toBe(`![a](${file.url})`);
     expect(await t.query(api.projects.files.getProjectFileUrl, { fileId: file.fileId })).toEqual(expect.stringContaining("http"));
   });
 
@@ -130,6 +145,7 @@ describe("project files", () => {
     const asViewer = ctx.asUser(viewer);
     const storageId = await store(new Blob(["x"], { type: "image/png" }));
     await expect(asViewer.mutation(api.projects.files.generateUploadUrl, { taskId: task._id })).rejects.toThrow("Permission denied");
+    await expect(asViewer.mutation(api.projects.files.generateUploadUrl, { projectId: project._id })).rejects.toThrow("Permission denied");
     await expect(asViewer.mutation(api.projects.files.createProjectFile, { taskId: task._id, storageId, fileName: "a.png" })).rejects.toThrow(
       "Permission denied"
     );

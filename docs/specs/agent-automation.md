@@ -101,8 +101,9 @@ non-submitting controls,
 `selectorsProps.hideWorkingDirectory` hides the profile-bound
 working-directory/base-ref selectors (model options fall back to the runtime
 registry), `onComposerDocumentChange` streams the slash-command refs out
-continuously, and `extraSelectorTools` injects the profile-agnostic workspace
-preference pill ("Work locally" / "New worktree"). The CLI, model, effort, and
+continuously, and `workspaceSelector` puts the profile-agnostic workspace
+preference pill ("Work locally" / "New worktree") in the context bar, where
+the new-thread composer has its live picker, with the same icons. The CLI, model, effort, and
 mode pills are the composer's own. An (i) tooltip on the section label notes
 that automation only runs for delegations made in the web UI — delegations
 via MCP or the CLI never trigger it.

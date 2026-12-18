@@ -25,6 +25,7 @@ import {
   cliMessageStatusValidator,
   cliMessageContextValidator,
   cliMessageAttachmentValidator,
+  cliMessageArtifactValidator,
   checkResultStatusValidator,
   cliMessageRoleValidator,
   cliMessageSentByValidator,
@@ -42,6 +43,7 @@ import {
   cliThreadRepoBranchValidator,
   cliThreadRepoPullRequestValidator,
   cliThreadMetadataValidator,
+  cliThreadStreamMetadataValidator,
   cliWorktreeOpKindValidator,
   cliHistoryScopeValidator,
   cliWorktreeOpStatusValidator,
@@ -60,6 +62,7 @@ import {
   cliProfilePathKindValidator,
   cliWorktreeLastCommitValidator,
   cliRunFailureReasonValidator,
+  cliKeyUsageLimitValidator,
 } from "./lib/contracts/validators";
 import { attributionValidator } from "./lib/contracts/attribution";
 import { threadAgentFilesValidator } from "./lib/contracts/agentFiles";
@@ -86,6 +89,18 @@ import {
   changeDetailsValidator,
 } from "./lib/contracts/taskActivity";
 import { appEventValidator, eventSubjectValidator } from "./lib/contracts/appEvents";
+import {
+  automationActionValidator,
+  automationLastRunValidator,
+  automationMissingValidator,
+  automationRunAboutValidator,
+  automationRoundsValidator,
+  automationRunAsValidator,
+  automationRunOutcomeValidator,
+  automationRunWindowValidator,
+  automationSkipReasonValidator,
+  automationTriggerValidator,
+} from "./lib/contracts/automations";
 import { integrationProviderValidator, integrationSetupStatusValidator } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
@@ -313,6 +328,8 @@ export default defineSchema({
     pinnedSystemLists: v.optional(v.array(pinnedSystemTaskListValidator)),
     // When a member last opened it in the web app, at most once a day (docs/specs/recurring-tasks.md#inactive-project).
     lastOpenedAt: v.optional(v.number()),
+    // Runs per hour for each Automation; absent means 100 (docs/specs/automations.md#the-run-limit).
+    automations: v.optional(v.object({ runsPerHour: v.number() })),
     isArchived: v.boolean(),
     createdBy: v.id("users"),
     createdAt: v.number(),
@@ -600,7 +617,7 @@ export default defineSchema({
     note: v.optional(v.string()),
     value: v.optional(v.string()), // the answer, e.g. "High" or "+3" (OS-2385)
     files: v.array(cliMessageAttachmentValidator),
-    artifactId: v.optional(v.id("taskArtifacts")), // any task in the project; never updated
+    artifactId: v.optional(v.id("artifacts")), // any task in the project; never updated
     artifactName: v.optional(v.string()), // snapshot at report time
     threadTitle: v.string(), // snapshot at report time
     threadOwnerId: v.id("users"),
@@ -662,7 +679,7 @@ export default defineSchema({
     // A deleted checklist reads as unset (docs/specs/task-checks.md).
     checklistId: v.optional(v.union(v.id("checklists"), v.null())),
     externalLinks: v.optional(v.array(taskExternalLinkValidator)),
-    // Denormalized counts of taskAttachments/taskArtifacts rows (OS-882),
+    // Denormalized counts of taskAttachments/artifacts rows (OS-882),
     // maintained by the attachment/artifact mutations. Absent on legacy rows;
     // readers treat them as 0.
     attachmentCount: v.optional(v.number()),
@@ -733,6 +750,8 @@ export default defineSchema({
     thread: v.optional(recurrenceThreadValidator),
     // Prefix each Occurrence's name with its slot time; unset means on.
     datePrefix: v.optional(v.boolean()),
+    // Start each Occurrence's thread as a background thread; unset means off. A Workflow run ignores it.
+    backgroundThread: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -761,14 +780,19 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_storageId", ["storageId"]),
 
-  // Task Artifacts
-  taskArtifacts: defineTable({
-    taskId: v.id("tasks"),
+  // Artifacts (docs/specs/project-artifacts.md#data-model). The body lives in artifactContents.
+  artifacts: defineTable({
+    projectId: v.id("projects"),
+    taskId: v.optional(v.id("tasks")), // absent = a project artifact
+    // Project artifacts always store it; task artifacts leave it absent, which means team.
+    visibility: v.optional(v.union(v.literal("private"), v.literal("team"))),
     name: v.string(),
     fileName: v.string(),
-    content: v.string(),
-    // Absent on legacy rows; treated as "markdown".
-    contentType: v.optional(v.union(v.literal("markdown"), v.literal("html"))),
+    contentType: v.union(v.literal("markdown"), v.literal("html")),
+    // Plain text, at most 500 characters; derived for Markdown, writer-supplied otherwise.
+    preview: v.optional(v.string()),
+    // The lowercased name, so the Name sort ignores case. Every project artifact has it.
+    nameSortKey: v.optional(v.string()),
     source: v.union(v.literal("user"), v.literal("agent")),
     runId: v.optional(v.string()),
     createdBy: v.id("users"),
@@ -780,7 +804,52 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_task_and_updatedAt", ["taskId", "updatedAt"])
-    .index("by_task_and_fileName", ["taskId", "fileName"]),
+    .index("by_project_and_task_and_fileName", ["projectId", "taskId", "fileName"])
+    // The project list, one per sort key (docs/specs/project-artifacts.md#artifacts).
+    .index("by_project_and_visibility_and_updatedAt", ["projectId", "visibility", "updatedAt"])
+    .index("by_project_and_visibility_and_createdAt", ["projectId", "visibility", "createdAt"])
+    .index("by_project_and_visibility_and_nameSortKey", ["projectId", "visibility", "nameSortKey"])
+    // An owner's artifacts of one visibility: Private, Shared by you, and the owner halves of the merged lists.
+    .index("by_project_and_createdBy_and_visibility_and_updatedAt", ["projectId", "createdBy", "visibility", "updatedAt"])
+    .index("by_project_and_createdBy_and_visibility_and_createdAt", ["projectId", "createdBy", "visibility", "createdAt"])
+    .index("by_project_and_createdBy_and_visibility_and_nameSortKey", ["projectId", "createdBy", "visibility", "nameSortKey"])
+    .searchIndex("search_name", { searchField: "name", filterFields: ["projectId", "visibility", "createdBy", "contentType"] }),
+
+  // A team-wide sidebar pin of a project Team artifact (docs/specs/project-artifacts.md#pins).
+  // Its own table, with the name copied, so edits to a pinned artifact don't rerun the sidebar.
+  artifactPins: defineTable({
+    projectId: v.id("projects"),
+    artifactId: v.id("artifacts"),
+    name: v.string(),
+    contentType: v.union(v.literal("markdown"), v.literal("html")),
+    pinnedAt: v.number(),
+    pinnedBy: v.id("users"),
+  })
+    .index("by_project_and_pinnedAt", ["projectId", "pinnedAt"])
+    .index("by_artifact", ["artifactId"]),
+
+  // One row per artifact, so list reads don't load bodies.
+  artifactContents: defineTable({
+    artifactId: v.id("artifacts"),
+    content: v.string(),
+  }).index("by_artifact", ["artifactId"]),
+
+  // A saved state of an artifact's content (docs/specs/project-artifacts.md#versions). The newest is the current
+  // content and has no body; a later version closes it by storing one in artifactVersionContents.
+  artifactVersions: defineTable({
+    artifactId: v.id("artifacts"),
+    name: v.string(),
+    createdBy: v.id("users"),
+    attribution: v.optional(attributionValidator),
+    reason: v.union(v.literal("edit"), v.literal("agent"), v.literal("restore")),
+    createdAt: v.number(),
+  }).index("by_artifact_and_createdAt", ["artifactId", "createdAt"]),
+
+  // A closed version's body, apart so the version rail reads no content.
+  artifactVersionContents: defineTable({
+    versionId: v.id("artifactVersions"),
+    content: v.string(),
+  }).index("by_version", ["versionId"]),
 
   // Task Attachments
   // One row per task-linked thread (OS-1094, OS-2579); see lib/contracts/agentThreadWork.ts.
@@ -807,8 +876,48 @@ export default defineSchema({
     .index("by_storageId", ["storageId"]),
 
   // Transient internal event bus (OS-1123). NOT history — that's taskActivityLogs.
-  // Rows are janitor-deleted after EVENT_TTL_MS; no indexes until a consumer queries.
-  events: defineTable(appEventValidator),
+  // Rows are janitor-deleted after EVENT_TTL_MS. Ingest reads `key` to drop a repeat (docs/specs/internal-event-bus.md#event-keys).
+  events: defineTable(appEventValidator).index("by_key", ["key"]),
+
+  // One row per Automation (docs/specs/automations.md#tables-and-fields).
+  automations: defineTable({
+    projectId: v.id("projects"),
+    name: v.string(),
+    paused: v.boolean(),
+    pauseReason: v.optional(v.literal("run_limit")),
+    // The member who last saved its Trigger or Actions; its threads run as them.
+    actingUserId: v.id("users"),
+    runAs: automationRunAsValidator,
+    trigger: automationTriggerValidator,
+    actions: v.array(automationActionValidator),
+    // How many `automationRuns` rows are kept, so the oldest goes past the cap.
+    runCount: v.optional(v.number()),
+    // The run limit's current hour (docs/specs/automations.md#the-run-limit).
+    runWindow: v.optional(automationRunWindowValidator),
+    // For the settings list's last result and warning.
+    lastRun: v.optional(automationLastRunValidator),
+  })
+    // An event reads by all three; the settings list by project.
+    .index("by_projectId_and_triggerKind_and_paused", ["projectId", "trigger.kind", "paused"]),
+
+  // One row per run of an Automation, skipped ones included; the newest 100 are kept.
+  automationRuns: defineTable({
+    automationId: v.id("automations"),
+    projectId: v.id("projects"),
+    about: automationRunAboutValidator,
+    // "acme/web#482 Fix the login redirect", so the row reads after the pull request is gone.
+    aboutLabel: v.string(),
+    outcome: automationRunOutcomeValidator,
+    reason: v.optional(automationSkipReasonValidator),
+    missing: v.optional(automationMissingValidator),
+    error: v.optional(v.string()), // a `failed` skip's error
+    threadId: v.optional(v.id("cliThreads")),
+    // The task Create a task made, or the one already tracking the issue, with its ref as of the run.
+    taskId: v.optional(v.id("tasks")),
+    taskRef: v.optional(v.string()),
+    // Who it ran as, so the runs list links a thread only for its owner without reading the thread.
+    actingUserId: v.optional(v.id("users")),
+  }).index("by_automationId", ["automationId"]),
 
   // Per-recipient notifications (OS-1354) — the hub every delivery channel consumes.
   // Written by the bus fan-out handler; `snapshot` is frozen render data so the inbox needs
@@ -894,8 +1003,9 @@ export default defineSchema({
   // Anchors live here, never inside the artifact markdown (ADR 0005); see
   // docs/specs/artifact-comments.md.
   artifactComments: defineTable({
-    artifactId: v.id("taskArtifacts"),
-    taskId: v.id("tasks"), // denormalized for permission resolution
+    artifactId: v.id("artifacts"),
+    projectId: v.optional(v.id("projects")), // backfilled by migrations:backfillArtifactCommentProjects
+    taskId: v.optional(v.id("tasks")), // the task artifact's task; absent on project artifacts
     parentId: v.optional(v.id("artifactComments")), // absent = root; present = reply to a root (flat)
     authorId: v.id("users"),
     // Set when an agent wrote it for `authorId` (docs/specs/agent-attribution.md).
@@ -1015,6 +1125,8 @@ export default defineSchema({
     // composers can offer runtime/model options while the CLI is offline.
     // A live session's availableClis always wins over this snapshot.
     lastKnownClis: v.optional(v.array(availableCliValidator)),
+    // Usage limits runs hit on this connection's keys; a reconnect clears them (OS-2974).
+    keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
     // Set when the profile registered on an environment key (cli-user-environments.md).
     environmentId: v.optional(v.id("environments")),
     isDeleted: v.boolean(),
@@ -1109,6 +1221,14 @@ export default defineSchema({
     attachedPullRequest: v.optional(attachedPullRequestValidator),
     pullRequestChecks: v.optional(pullRequestChecksRunValidator),
     checklistId: v.optional(v.id("checklists")),
+  }).index("by_threadId", ["threadId"]),
+
+  // Thread state folded from the chunk stream: plan, context window, usage limits, background
+  // tasks, goal, proposed plan, stop confirmation (OS-2624). Folds write this row, so they re-run
+  // no thread list. Spec: docs/architecture/cli-bridge.md#thread-stream-metadata-row.
+  cliThreadStreamMetadata: defineTable({
+    threadId: v.id("cliThreads"),
+    ...cliThreadStreamMetadataValidator.fields,
   }).index("by_threadId", ["threadId"]),
 
   // A thread's Agent files at creation, never changed (docs/specs/agent-files.md#snapshot). Own table so thread lists never load it.
@@ -1210,6 +1330,12 @@ export default defineSchema({
     pullRequestGuide: v.optional(v.object({ headSha: v.string() })),
     // A thread Convoy starts for a feature, kept out of the thread list (OS-2513). Set at creation, never changed. Spec: cli-thread-list.md.
     isBackground: v.optional(v.literal(true)),
+    // The Automation that started the thread (docs/specs/automations.md#the-thread). Set at creation.
+    automationId: v.optional(v.id("automations")),
+    // The Automations behind the thread and how often each ran on the way to it, at most 20; set at creation (docs/specs/automations.md#the-round-limit).
+    automationRounds: v.optional(automationRoundsValidator),
+    // The Recurrence that started the thread (docs/specs/recurring-tasks.md#starting-the-thread). Set at creation.
+    recurrenceId: v.optional(v.id("taskRecurrences")),
     // A task-less thread's own Checklist (OS-2293); unset means no Checks, since a thread has no type.
     checklistId: v.optional(v.id("checklists")),
     // Immutable Project agent binding (OS-1138): set only at thread creation,
@@ -1254,8 +1380,8 @@ export default defineSchema({
     // Denormalized thread-level state derived from the chunk stream (OS-1442) or the message
     // stream (OS-1454). Lives here because both lists are paginated: anything computed by
     // scanning what the client loaded is wrong once the source scrolls out of the window.
-    // Holds the agent's plan, the last-used CLI selection, and the latest context-window
-    // and usage-limit snapshots (OS-1889), each absent until produced.
+    // Holds the last-used CLI selection. The stream fields moved to `cliThreadStreamMetadata`
+    // (OS-2624) and are legacy here until `moveThreadStreamMetadata` has run.
     metadata: v.optional(cliThreadMetadataValidator),
     readAt: v.optional(v.number()), // When user last read this chat (null = unread)
     attentionAcknowledgedAt: v.optional(v.number()),
@@ -1315,6 +1441,8 @@ export default defineSchema({
     .index("by_user_project_task_deleted_lastActivity", ["userId", "projectId", "associatedTaskId", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedPullRequestRef_deleted_lastActivity", ["projectId", "attachedPullRequest.ref", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedIssueRef_deleted_lastActivity", ["projectId", "attachedIssue.ref", "isDeleted", "lastActivityAt"])
+    // A pull request event's thread: the newest working on its branch (docs/specs/automations.md#the-round-limit).
+    .index("by_project_executionBranch_deleted", ["projectId", "git.executionBranch", "isDeleted"])
     .index("by_profile_pending_deleted_lastActivityAt", ["profileId", "hasPendingUserMessages", "isDeleted", "lastActivityAt"])
     .index("by_user_project_deleted_parent_background_createdAt", ["userId", "projectId", "isDeleted", "parentThreadId", "isBackground", "createdAt"])
     // Thread-list sections (OS-1451): the two above × the isDone filter.
@@ -1360,6 +1488,7 @@ export default defineSchema({
     pullRequest: v.optional(attachedPullRequestValidator),
     issue: v.optional(attachedIssueValidator),
     attachments: v.optional(v.array(cliMessageAttachmentValidator)),
+    artifacts: v.optional(v.array(cliMessageArtifactValidator)),
     nextChunkOrder: v.optional(v.number()),
     content: v.array(
       v.object({
@@ -1415,6 +1544,8 @@ export default defineSchema({
     errorMessage: v.optional(v.string()), // Error details if failed
     // Why `fail` stopped the run, when the CLI could tell; fills the "Continue on" menu (OS-2837).
     failureReason: v.optional(cliRunFailureReasonValidator),
+    // Redacted reason code and stderr tail behind the card's collapsed Diagnostics (OS-2840).
+    errorDiagnostics: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -1453,6 +1584,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_storageId", ["storageId"])
+    // An annotated image's original must already be in the thread (OS-2773).
+    .index("by_storageId_and_threadId", ["storageId", "threadId"])
     .index("by_messageId", ["messageId"])
     // Evidence tab: the thread's agent files, newest first (OS-2289).
     .index("by_threadId_and_role", ["threadId", "role"]),
@@ -1810,6 +1943,9 @@ export default defineSchema({
     trackedTasks: v.optional(v.array(trackedTaskValidator)),
     // PRs an agent linked, mirrored from integrationIssuePullRequests (docs/specs/github-issues.md#linked-pull-requests).
     linkedPullRequests: v.optional(v.array(linkedPullRequestValidator)),
+    // The label names as the sync last read them; Convoy's label writes leave them, so the sync alone sees a label added
+    // (docs/specs/automations.md#github-transitions). Absent on rows synced before: `labels` stands in.
+    syncedLabels: v.optional(v.array(v.string())),
   })
     .index("by_repositoryId_and_number", ["repositoryId", "number"])
     .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"])

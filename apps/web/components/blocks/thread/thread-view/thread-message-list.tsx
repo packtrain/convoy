@@ -1,5 +1,6 @@
 "use client";
 
+import type { SteeredUserMessage } from "@/components/blocks/thread/message-parts/steered-message-part";
 import {
   Fragment,
   memo,
@@ -34,7 +35,7 @@ import { UserAskUserQuestionResponse } from "@/components/blocks/thread/message-
 import { UserMessageFooter } from "@/components/blocks/thread/message-parts/components/user-message-footer";
 import {
   AutomatedSenderBadge,
-  automatedSenderKind,
+  automatedSender as toAutomatedSender,
   MessageScheduledBySelfBadge,
   MessageSentByBadge,
   StoppedByThreadLink,
@@ -42,8 +43,10 @@ import {
 import { UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
 import { QuoteSelectionButton } from "@/components/blocks/thread/thread-quotes";
 import { ResponseAttachments } from "@/components/blocks/thread/response-attachments";
+import { AnnotationNotes } from "@/components/blocks/thread/image-annotations";
 import { ThreadTaskPillLink } from "@/components/blocks/thread/thread-task-link";
 import { AttachedIssuePill, AttachedPullRequestPill } from "@/components/blocks/integrations";
+import { ThreadArtifactPill } from "@/components/blocks/thread/thread-artifact-pill";
 import { WorktreeSetupBlockedCallout } from "@/components/blocks/worktree-setups";
 import { BASH_ICON_CLASS, BASH_TITLE_CLASS } from "@/components/blocks/workflows/workflow-wait-card";
 import {
@@ -75,9 +78,14 @@ import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages"
 import { unapprovedWorktreeSetupRepoKey } from "@/lib/cli-stream-ui/runtime-notices";
 import { isInlineSteeredMessage } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
-import { CLI_TYPE_MAP } from "@/lib/threads/types";
+import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
-import { getCliKeyType, getOtherKeyModels, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
+import { getCliKeyType, getCliTriggerLabel, getOtherKeyModels, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
+import { formatKeyUsageLimit } from "@/lib/cli-stream-ui";
+import { useMinuteClock } from "@/lib/threads/hooks/use-minute-clock";
+import { findKeyUsageLimit } from "@/convex/cli/lib/keyUsageLimits";
+import type { CliKeyUsageLimit } from "@/convex/lib/contracts/validators";
+import { ToolSurface } from "../message-parts/components/tool-surface";
 import type { ContinueOnKey } from "./use-thread-detail-message-actions";
 
 type ThreadDetailMessage = UseCliMessagesResult["envelopes"][number];
@@ -125,6 +133,7 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
       const clone = document.createElement("div");
       clone.dataset.printClone = "";
       clone.append(source.cloneNode(true));
+      clone.querySelector("[data-question-host]")?.remove();
       document.body.append(clone);
       cloneRef.current = clone;
       document.documentElement.dataset.printing = "thread";
@@ -315,10 +324,8 @@ interface ThreadMessageListProps {
   checkoutLabel?: string;
   /** Asks to revert one file to its pre-run state (OS-1156). */
   onRevertFile?: (file: CliRunDiffFile, diffSummary: CliRunDiffSummaryPreview) => void;
-  /** Resolves a user message's attachments (steered-message inline bubbles). */
-  getUserMessageAttachments?: (
-    messageId: string
-  ) => ThreadDetailMessage["attachments"] | undefined;
+  /** Resolves a steered user message's attachments and artifacts (inline bubbles). */
+  getSteeredUserMessage?: (messageId: string) => SteeredUserMessage | undefined;
   /** Pagination, not a write — required even for a read-only viewer. */
   onShowOlderMessages: () => void;
   /**
@@ -342,6 +349,8 @@ interface ThreadMessageListProps {
   ) => Promise<void> | void;
   /** The thread's connection; its other keys fill the "Continue on" menu (OS-2837). */
   availableClis?: readonly AvailableCliInfo[];
+  /** The connection's known usage limits, shown on the "Continue on" rows (OS-2974). */
+  keyUsageLimits?: readonly CliKeyUsageLimit[];
   onRetry?: (messageId: Id<"cliMessages">) => void;
   /** Retries with no confirm, for "Approve and retry" on a run blocked by a setup script (OS-2584). */
   onRetryWithoutConfirm?: (messageId: Id<"cliMessages">) => Promise<void>;
@@ -355,6 +364,7 @@ interface ThreadMessageListProps {
   onHandoffToNewTab?: (messageId: Id<"cliMessages">) => void;
   /** Rendered above the transcript; the fork history (OS-1397). */
   transcriptHeader?: ReactNode;
+  questionHost?: Ref<HTMLDivElement>;
   /** A line after one row (fork divider); nothing when its row is gone. */
   transcriptDivider?: { afterMessageId: Id<"cliMessages"> | null; node: ReactNode };
   taskLinkHref: (task: ThreadDetailTaskLink) => string;
@@ -407,7 +417,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onQuoteSelection,
   checkoutLabel,
   onRevertFile,
-  getUserMessageAttachments,
+  getSteeredUserMessage,
   onShowOlderMessages,
   onSubmitAskUserQuestion,
   onPlanDecision,
@@ -416,6 +426,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   pendingProposedPlan,
   onContinueFailedSession,
   availableClis,
+  keyUsageLimits,
   onRetry,
   onRetryWithoutConfirm,
   onBranchFromHere,
@@ -423,6 +434,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onHandoffToNewThread,
   onHandoffToNewTab,
   transcriptHeader,
+  questionHost,
   transcriptDivider,
   taskLinkHref,
   embedded = false,
@@ -520,7 +532,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           message.role === "user" && message.sentBy?.kind === "thread"
             ? message.sentBy.threadId
             : undefined;
-        const automatedSender = message.role === "user" ? automatedSenderKind(message.sentBy) : undefined;
+        const automatedSender = message.role === "user" ? toAutomatedSender(message.sentBy) : undefined;
         const isStreaming = message.status === "streaming";
         const isFailed = message.status === "failed";
         const isPending = message.status === "pending";
@@ -568,38 +580,15 @@ export const ThreadMessageList = memo(function ThreadMessageList({
         const failedKeyLabel = failedKey ?? ["Default", getCliKeyType(message.cliType, availableClis)?.title].filter(Boolean).join(" · ");
         // One menu of the other keys, headed by the failed one, beside Continue and Retry.
         const continueOnMenu = otherKeys.length > 0 ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" disabled={isSubmitting}>
-                <ArrowRight className="mr-1.5 size-3" />
-                Continue on
-                <ChevronDown className="ml-1 size-3" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-max max-w-80">
-              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
-                Failed on {failedKeyLabel}
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {otherKeys.map(({ key, cliModel }) => {
-                const keyType = getCliKeyType(message.cliType, availableClis, key);
-                return (
-                  <DropdownMenuItem
-                    key={key ?? ""}
-                    aria-label={key ?? "Default"}
-                    onSelect={() => void onContinueFailedSession?.(message._id, { cliModel, cliEffort: message.cliEffort })}
-                  >
-                    {keyType && (
-                      <span title={keyType.title} className="flex shrink-0">
-                        <keyType.icon className="size-4" />
-                      </span>
-                    )}
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{key ?? "Default"}</span>
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ContinueOnMenu
+            message={message}
+            otherKeys={otherKeys}
+            failedKeyLabel={failedKeyLabel}
+            availableClis={availableClis}
+            keyUsageLimits={keyUsageLimits}
+            disabled={isSubmitting}
+            onContinue={(onKey) => void onContinueFailedSession?.(message._id, onKey)}
+          />
         ) : null;
         // An agent's stop keeps the user-stop errorMessage, so the callout names the agent (OS-2875).
         const stoppedByThreadId = message.stoppedBy?.threadId;
@@ -658,7 +647,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           orphanedParkedQuestion &&
                           message._id === latestAssistantMessageId
                         }
-                        getUserMessageAttachments={getUserMessageAttachments}
+                        getSteeredUserMessage={getSteeredUserMessage}
                         projectId={projectId}
                         onOpenArtifact={onOpenArtifact}
                         onOpenTaskRef={onOpenTaskRef}
@@ -720,9 +709,18 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                               organizationSlug={organizationSlug}
                               projectAlias={projectAlias}
                             />
-                          ) : (
-                            failure.detail || undefined
-                          )
+                          ) : failure.detail || undefined
+                        }
+                        details={
+                          // Raw reason and stderr, for troubleshooting only (OS-2840).
+                          message.errorDiagnostics ? (
+                            <details className="text-xs">
+                              <summary className="-mx-1 w-fit cursor-pointer rounded-sm px-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">Diagnostics</summary>
+                              <ToolSurface className="mt-1 max-h-48 overflow-auto p-2">
+                                <pre className="font-mono whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{message.errorDiagnostics}</pre>
+                              </ToolSurface>
+                            </details>
+                          ) : undefined
                         }
                         actions={
                           <>
@@ -773,7 +771,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         </MessageContent>
                       ) : (
                         <>
-                          {(linkedTask || message.pullRequest || message.issue) && !isEditingThis ? (
+                          {(linkedTask || message.pullRequest || message.issue || message.artifacts?.length) && !isEditingThis ? (
                             <div className="flex flex-wrap justify-end gap-2">
                               {linkedTask ? (
                                 <ThreadTaskPillLink
@@ -790,14 +788,18 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                                 <AttachedPullRequestPill pullRequest={message.pullRequest} projectId={projectId} />
                               ) : null}
                               {message.issue ? <AttachedIssuePill issue={message.issue} projectId={projectId} /> : null}
+                              {message.artifacts?.map((artifact) => <ThreadArtifactPill key={artifact.artifactId} artifact={artifact} />)}
                             </div>
                           ) : null}
                           {!isEditingThis && message.attachments.length > 0 && (
-                            <ResponseAttachments
-                              messageId={message._id}
-                              attachments={message.attachments}
-                              className="items-end"
-                            />
+                            <>
+                              <ResponseAttachments
+                                messageId={message._id}
+                                attachments={message.attachments}
+                                className="items-end"
+                              />
+                              <AnnotationNotes attachments={message.attachments} className="max-w-sm self-end" />
+                            </>
                           )}
                           {isEditingThis && editComposerProps ? (
                             <EditLastMessage
@@ -868,7 +870,9 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           />
                           {/* Rightmost: the arrow points back down-left into its
                               own bubble, so it reads as a terminal accent. */}
-                          {automatedSender && <AutomatedSenderBadge kind={automatedSender} />}
+                          {automatedSender && (
+                            <AutomatedSenderBadge sentBy={automatedSender} />
+                          )}
                           {sentByThreadId === message.threadId && <MessageScheduledBySelfBadge />}
                           {sentByThreadId && sentByThreadId !== message.threadId && organizationSlug && projectAlias && (
                             <MessageSentByBadge
@@ -924,6 +928,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           className="mx-auto max-w-3xl px-4 py-6"
         >
           {body}
+          {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
         </ConversationContent>
         <ConversationScrollButton />
         <KeepViewOnShowMore />
@@ -932,3 +937,69 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     </div>
   );
 });
+
+/** One menu of the other keys, headed by the failed one; owns the clock so only an open menu ticks (OS-2837, OS-2974). */
+function ContinueOnMenu({
+  message,
+  otherKeys,
+  failedKeyLabel,
+  availableClis,
+  keyUsageLimits,
+  disabled,
+  onContinue,
+}: {
+  message: { _id: Id<"cliMessages">; cliType: CliTypeSlug; cliEffort?: string };
+  otherKeys: Array<{ key?: string; cliModel: CliModel }>;
+  failedKeyLabel: string;
+  availableClis?: readonly AvailableCliInfo[];
+  keyUsageLimits?: readonly CliKeyUsageLimit[];
+  disabled: boolean;
+  onContinue: (onKey: ContinueOnKey) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const now = useMinuteClock(open && Boolean(keyUsageLimits?.length));
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" disabled={disabled}>
+          <ArrowRight className="mr-1.5 size-3" />
+          Continue on
+          <ChevronDown className="ml-1 size-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" collisionPadding={8} className="w-max max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">
+          Failed on {failedKeyLabel}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {otherKeys.map(({ key, cliModel }) => {
+          const keyType = getCliKeyType(message.cliType, availableClis, key);
+          const limit = findKeyUsageLimit(keyUsageLimits, { cliType: message.cliType, key, model: splitCliModelKey(message.cliType, cliModel).model }, now);
+          const limitText = limit && formatKeyUsageLimit(limit, now, limit.model && getCliTriggerLabel(message.cliType, limit.model, availableClis));
+          // Described like the picker's Key rows: key type, then the limit.
+          const description = [keyType?.title, limitText].filter(Boolean).join(". ");
+          const descriptionId = `${message._id}-continue-on-${key ?? ""}-description`;
+          return (
+            <DropdownMenuItem
+              key={key ?? ""}
+              aria-label={key ?? "Default"}
+              aria-describedby={description ? descriptionId : undefined}
+              onSelect={() => onContinue({ cliModel, cliEffort: message.cliEffort })}
+            >
+              {keyType && (
+                <span title={keyType.title} className="mt-0.5 flex shrink-0 self-start">
+                  <keyType.icon className="size-4" />
+                </span>
+              )}
+              <span className="flex min-w-0 flex-col">
+                <span className="[overflow-wrap:anywhere]">{key ?? "Default"}</span>
+                {limitText && <span aria-hidden className="text-xs text-warning-foreground! dark:text-warning!">{limitText}</span>}
+              </span>
+              {description && <span id={descriptionId} className="sr-only">{description}</span>}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

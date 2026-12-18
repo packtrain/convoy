@@ -26,11 +26,11 @@ Table `notifications` (`convex/schema.ts`):
   organization the user is currently in. Optional in the schema for rows
   predating the field. A one-time backfill (since removed) stamped them and
   deleted rows whose project was gone.
-- `projectId`, `subject` (same subject union as bus events: task or thread).
+- `projectId`, `subject` (same subject union as bus events: task, thread, automation, or artifact).
 - `read` / `readAt` — unread flag.
 - `snapshot` — denormalized render data copied at fan-out time so the inbox
-  renders without joins. One shape for both subject kinds, all fields
-  optional: task events fill `taskRef` ("ABC-12"), `taskTitle`, `taskTypeKey`,
+  renders without joins. One shape for every subject kind, all fields
+  optional, each kind filling its own (see its fan-out section): task events fill `taskRef` ("ABC-12"), `taskTitle`, `taskTypeKey`,
   `newStatus` (status events only); thread events fill `threadTitle`,
   `threadCliType` (drives the runtime icon) and `threadMessage` (a short
   excerpt of the run's last assistant text, or of the prompt being waited on;
@@ -39,6 +39,8 @@ Table `notifications` (`convex/schema.ts`):
   label for thread events. When the acting user's agent made the change, a
   task event's `actorName` reads "Reviewer for Alice" and the row copies the
   event's `attribution` ([agent-attribution.md](agent-attribution.md#notifications)).
+  Artifact comment rows fill `artifactName` and `artifactCommentId` (see
+  Artifact comments below).
   The client picks by `subject.kind`. Snapshots are
   frozen at fan-out; a later task/thread rename does not rewrite them.
 - Indexes: `by_user_and_org` (inbox list, `_creationTime` ordering),
@@ -140,6 +142,52 @@ in the ingest mutation; failures are isolated per handler by the bus.
    `thread.waiting_input` — the request's creation already emitted it, and a
    coalesced reinsert would mint a fresh row id and toast the owner twice.
 
+### Automation paused
+
+`automation.paused`, with the `automation` subject kind: the run limit paused
+an Automation ([Automations → The run limit](automations.md#the-run-limit)).
+
+1. **Recipient**: the Automation's Acting user. The event has no actor.
+2. **Snapshot**: `actorName` is the Automation's name, `automationRuns` the
+   runs it had in that hour, which can be more than a limit lowered since. The row reads "Review PRs was paused after 100
+   runs in an hour" and links to the Automation's page. It needs
+   `PROJECT_VIEW`, as the page does.
+3. **Defaults**: toast and in-app on, in its own "Automations" group.
+4. **Older tabs**: `list` and `recent` take `renders`, the types the client
+   draws. A tab opened before it existed sends none and gets only the types
+   it could draw, a frozen list in `notifications/core.ts`. Every type added
+   since (`automation.paused`, `artifact.commented`) would throw in its
+   renderer. Its unread badge still counts the row until it reloads.
+
+### Artifact comments
+
+`artifact.commented`, with the `artifact` subject kind: a comment or a reply
+on a Team project artifact ([project-artifacts.md](project-artifacts.md#notifications)).
+`artifactComments.create` and `reply` emit it, so the web app, the CLI, and
+MCP all notify. Comments on task artifacts emit nothing yet, and neither do
+comments on a private artifact: only its owner can write there.
+
+1. **Recipients**: the artifact's owner plus every author in that comment
+   thread (the root and its replies) who commented before this comment,
+   minus the actor. A reply joins its author in with that reply, never with
+   comments written before it. An agent's comment is
+   its user's, as on task events. Visibility counts twice: a comment written
+   on a private artifact never emits, even if the artifact is shared before
+   dispatch. A Team comment whose artifact turns private before dispatch
+   reaches only those who can still see it, its owner.
+2. **Rules**: the same preferences and coalescing as task events.
+   Coalescing is per recipient and artifact, so a burst of comments on one
+   artifact leaves one unread row pointing at the newest comment, even when
+   they are in different comment threads: the row then opens only the newest.
+   Separate comments ingest in separate jobs, so two landing together can
+   leave the row on the older one (OS-3089).
+3. **Snapshot**: `artifactName`, `artifactCommentId` (the comment that
+   fired, root or reply), and `actorName` (agent label for an agent's write).
+   Deleting the comment before dispatch skips the event.
+4. **Defaults**: toast and in-app on, in its own "Artifacts" group.
+5. **Older tabs**: reaches only tabs that list it in `renders` (see
+   Automation paused).
+
 ## Inbox API (`convex/notifications/core.ts`)
 
 Every read is **scoped to one organization**: `list`, `unreadCount`, `recent`
@@ -157,8 +205,12 @@ caller's own rows, so it can only narrow their own feed. `markRead` /
   `actorAvatarUrl` (the snapshot stays frozen; the avatar is live).
 - **No rows are hidden.** Accessibility is resolved per subject kind, matching
   what the link's destination enforces: task rows require `TASK_VIEW`, thread
-  rows require `CLI_THREAD` (a project viewer keeps task links but gets
-  "No access" thread rows). If the recipient lacks that permission on the
+  rows require `CLI_THREAD`, automation rows `PROJECT_VIEW`, artifact rows
+  `TASK_VIEW` (a project viewer keeps task and artifact links but gets
+  "No access" thread rows). An artifact row checks the project only, not the
+  artifact's visibility: reading each artifact would add a read per row to
+  every inbox page. A row whose artifact went private since lands on "Artifact
+  not found", as a deleted task's link does. If the recipient lacks that permission on the
   project (membership lost or downgraded, project or org deleted), the feed
   item just comes back without `orgSlug`/`projectAlias` and the client renders
   it as a "No access" row — no link, snapshot content replaced by the
@@ -253,7 +305,22 @@ settings sub-sidebar pattern (`docs/specs/app-sidebar.md`):
   routine), and a subject block with the thread title
   plus the snapshot's `threadMessage` excerpt clamped to two lines, linking
   to the thread detail
-  (`/o/{orgSlug}/{projectAlias}/threads/{threadId}`). Rows whose feed
+  (`/o/{orgSlug}/{projectAlias}/threads/{threadId}`). Artifact rows read
+  "{actor} commented on" over a file icon and the artifact name, and open
+  `/o/{orgSlug}/{projectAlias}/artifacts/{artifactId}?comment={commentId}`.
+  The page opens the comments rail on that comment's thread, shows it even
+  when resolved, and leaves a viewed older version. Once the thread shows,
+  the current doc shows, and the rail's placement matches the editor's own
+  (so the rail's order is final), it scrolls the thread's card into view,
+  moves keyboard focus to it (once per link), and then scrolls the highlight,
+  going back to rich text first from Markdown source. A second link into the
+  same thread scrolls the card again, and so does the live editor replacing
+  a read copy. Both the open
+  rail and the resolved filter are for that visit only: the saved
+  preferences stay. Back to a URL without `comment`, then Forward, applies it
+  again. A link to a deleted comment opens the rail with no thread active and
+  shows the toast "This comment was deleted." On mobile the page ends above the floating nav,
+  so the target card isn't under it. Rows whose feed
   item lacks `orgSlug`/`projectAlias` (recipient lost project access) keep
   the actor/verb/time line but replace the task ref + title with an italic
   "No access" placeholder and are not clickable; their mark-read toolbar
@@ -322,7 +389,9 @@ and keeps a client-side creation-time cursor:
   — a Project agent's own name still renders, since the icon only stands in
   for the runtime. The verb and the excerpt are muted; the thread title is the
   one emphasized line. Runtimes with no registered icon keep the plain text
-  form. A thread notification is
+  form. Artifact rows read "{actor} commented on an artifact" with the
+  artifact name as description, and View opens it on the comment.
+  A thread notification is
   **not toasted while its thread detail page is open** — the reply is already
   on screen (the row still lands in the inbox unread). When that page's tab is
   *visible*, the suppression also **claims** the row for both purposes: the
@@ -412,7 +481,7 @@ API (`convex/notifications/preferences.ts`):
 UI — two surfaces, both driven by
 `lib/notifications/hooks/use-notification-preferences.ts` (list subscription
 + optimistic `set`, so toggles flip instantly) and the shared group catalog
-`lib/notifications/preference-groups.ts` ("Tasks" and "Agent runs" groups
+`lib/notifications/preference-groups.ts` ("Tasks", "Artifacts", "Agent runs", and "Automations" groups
 with per-type labels):
 
 - **Settings section** (`components/blocks/user/settings/notifications-section.tsx`,

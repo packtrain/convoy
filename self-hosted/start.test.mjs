@@ -26,7 +26,7 @@ exit 0
     else execFileSync("rm", ["-f", join(dir, "docker.fail")]);
     writeFileSync(join(dir, "docker.log"), "");
     const r = spawnSync("bash", [join(dir, "start.sh")], {
-      input, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      input, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CONVOY_UPGRADE_DIR: join(dir, "upgrade") },
     });
     return { ...r, out: r.stdout + r.stderr, docker: readFileSync(join(dir, "docker.log"), "utf8") };
   };
@@ -103,17 +103,19 @@ test("a failed deploy asks for a report of the missing stop", () => {
   assert.match(r.out, /manifest is missing a stop/);
 });
 
-test("checks upgrade stops before changing the backend's environment", () => {
+test("checks upgrade stops in the upgrade image, before the web build and the backend's environment", () => {
   const r = install(convexEnv).run("");
   assert.equal(r.status, 0, r.stderr);
   const calls = r.docker.split("\n");
-  const gate = calls.findIndex((c) => c.includes("convexDeploy.mjs --check-upgrade-stops"));
+  const tools = calls.findIndex((c) => c === "compose --profile upgrade build upgrade");
+  const gate = calls.findIndex((c) => c.includes("upgrade sh -c node scripts/convexDeploy.mjs --check-upgrade-stops"));
+  const web = calls.findIndex((c) => c.startsWith("compose build --build-arg"));
   const envSet = calls.findIndex((c) => c.includes("npx convex env set"));
-  assert.ok(gate >= 0 && envSet > gate, r.docker);
+  assert.ok(tools >= 0 && gate > tools && web > gate && envSet > web, r.docker);
 });
 
-test("skipped upgrade stops print the plan in a box and deploy nothing", () => {
-  const r = install(convexEnv).run("", { gate: { status: 10, out: "upgrade-stop-a\nupgrade-stop-b\n" } });
+test("skipped upgrade stops outside a git checkout print the manual steps in a box and deploy nothing", () => {
+  const r = install(convexEnv).run("", { gate: { status: 10, out: "upgrade-stop-a 1111\nupgrade-stop-b 2222\n" } });
   assert.equal(r.status, 10);
   assert.match(r.out, /│ {3}git checkout upgrade-stop-a && \.\/self-hosted\/start\.sh +│\n│ {3}git checkout upgrade-stop-b && /);
   assert.doesNotMatch(r.docker, /convexDeploy\.mjs -y|env set/);
@@ -145,12 +147,12 @@ function gitInstall(setup) {
 
 test("the plan returns to the branch, quoted for the shell", () => {
   const { run } = gitInstall((git) => git("checkout", "-q", "-b", "feature/a;id"));
-  const r = run("", { gate: { status: 10, out: "upgrade-stop-a\n" } });
+  const r = run("", { gate: { status: 10, out: "upgrade-stop-a 1111\n" } });
   assert.match(r.out, /git checkout feature\/a\\;id && \.\/self-hosted\/start\.sh/);
 });
 
 test("a detached checkout's plan returns to its commit", () => {
   const { run, git } = gitInstall((g) => g("checkout", "-q", "--detach"));
-  const r = run("", { gate: { status: 10, out: "upgrade-stop-a\n" } });
+  const r = run("", { gate: { status: 10, out: "upgrade-stop-a 1111\n" } });
   assert.match(r.out, new RegExp(`git checkout ${git("rev-parse", "HEAD")} && `));
 });

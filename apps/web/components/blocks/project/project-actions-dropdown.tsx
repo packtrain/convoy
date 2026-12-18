@@ -2,15 +2,18 @@
 
 import {
   Bot,
+  Coins,
   FileText,
   List,
+  ListChecks,
   MoreHorizontal,
   Plug,
   Settings,
   Sparkles,
+  Tag,
   Trash2,
   UserPlus,
-  Workflow,
+  Zap,
   Archive,
   type LucideIcon,
 } from "lucide-react";
@@ -57,9 +60,12 @@ const SECTION_ACTIONS: readonly {
   { section: "agents", icon: Bot, label: "Agents" },
   { section: "prompts", icon: FileText, label: "Prompts" },
   { section: "skills", icon: Sparkles, label: "Skills" },
-  { section: "workflows", icon: Workflow, label: "Workflows" },
+  { section: "automations", icon: Zap, label: "Automations", permission: ProjectPermission.CLI_THREAD },
   { section: "integrations", icon: Plug, label: "Integrations", permission: ProjectPermission.PROJECT_UPDATE },
   { section: "lists", icon: List, label: "Lists" },
+  { section: "labels", icon: Tag, label: "Labels", permission: ProjectPermission.PROJECT_UPDATE },
+  { section: "checks", icon: ListChecks, label: "Checks", permission: ProjectPermission.PROJECT_UPDATE },
+  { section: "usage", icon: Coins, label: "Usage", permission: ProjectPermission.CLI_THREAD },
 ];
 
 interface ProjectActionsDropdownProps {

@@ -67,6 +67,18 @@ export async function findRepositoryLinkForProjectAndRepository(
   return null;
 }
 
+/** The repository's active links, one per project that connected it, a page at a time. */
+export async function paginateActiveRepositoryLinksForRepository(
+  ctx: Ctx,
+  repositoryId: Id<"integrationRepositories">,
+  paginationOpts: PaginationOptions
+): Promise<PaginationResult<Doc<"integrationRepositoryLinks">>> {
+  return ctx.db
+    .query("integrationRepositoryLinks")
+    .withIndex("by_repositoryId_and_status", (q) => q.eq("repositoryId", repositoryId).eq("status", "active"))
+    .paginate(paginationOpts);
+}
+
 export async function getActiveRepositoryLinkForRepository(
   ctx: Ctx,
   repositoryId: Id<"integrationRepositories">

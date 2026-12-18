@@ -184,13 +184,15 @@ export const CLI_RUNTIME_LABELS: Record<CliRuntimeSlug, string> =
 /** Who wrote a row besides its member: the Project agent, else the model, else the runtime (docs/specs/agent-attribution.md#display). */
 export function getAttributionActorLabel(attribution: Attribution): string {
   if (attribution.kind === "mcpClient") return attribution.clientName ?? "MCP client";
+  if (attribution.kind === "automation") return `the automation ${attribution.name}`;
   if (attribution.agent) return attribution.agent.name;
   if (attribution.model) return getCliModelOption({ cliType: attribution.cliType, value: attribution.model })?.label ?? attribution.model;
   return CLI_RUNTIME_LABELS[attribution.cliType];
 }
 
-/** "Reviewer for Alice" when the member's agent wrote it, else the member's name. */
+/** "Reviewer for Alice" when the member's agent wrote it, "Alice, by the automation Triage bugs" for an Automation, else the member's name. */
 export function getAuthorLabel(memberName: string, attribution: Attribution | undefined): string {
+  if (attribution?.kind === "automation") return `${memberName}, by ${getAttributionActorLabel(attribution)}`;
   return attribution ? `${getAttributionActorLabel(attribution)} for ${memberName}` : memberName;
 }
 

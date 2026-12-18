@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { CliThreadDetailItem } from "@/lib/threads/thread-query-patches";
 
 /** Quiet window a thread must hold before auto mark-read writes to it. */
 const AUTO_READ_SETTLE_MS = 1_000;
@@ -21,6 +22,18 @@ export function useCliThread(
     threadId ? { threadId } : "skip"
   );
 
+  // Stream-folded state lives on its own row so folds don't re-run `get` (OS-2624).
+  // Subscribed in the same render, and held as loading until it arrives, so nothing pops in.
+  const streamMetadata = useQuery(
+    api.cli.threads.core.getStreamMetadata,
+    threadId ? { threadId } : "skip"
+  );
+  const withStreamMetadata = useMemo(
+    (): CliThreadDetailItem | null | undefined => thread && { ...thread, metadata: { ...thread.metadata, ...streamMetadata } },
+    [thread, streamMetadata]
+  );
+
+  const isLoading = thread === undefined || streamMetadata === undefined;
   const markReadMutation = useMutation(api.cli.threads.core.markRead);
 
   // Auto mark-read while the thread is open and unread. Self-stabilizing: markRead sets
@@ -31,11 +44,12 @@ export function useCliThread(
   // own writes to the same doc and force OCC retries of releaseClaim. Any doc change re-runs
   // the effect and cancels the timer, so the write happens once the burst is over.
   //
-  // Viewers of a shared thread are skipped: markRead is owner-only, and the read-only path is
+  // Not while loading: the user hasn't seen the thread yet. Viewers of a shared thread are skipped: markRead is owner-only, and the read-only path is
   // specified to perform zero writes so N watchers add no contention
   // (`docs/specs/cli-thread-sharing.md`).
   useEffect(() => {
     if (
+      isLoading ||
       !thread ||
       !thread.hasUnread ||
       thread.isOwner === false ||
@@ -51,10 +65,10 @@ export function useCliThread(
     }, AUTO_READ_SETTLE_MS);
 
     return () => clearTimeout(timer);
-  }, [thread, markReadMutation, options?.suppressAutoReadThreadId]);
+  }, [isLoading, thread, markReadMutation, options?.suppressAutoReadThreadId]);
 
   return {
-    thread: thread ?? null,
-    isLoading: thread === undefined,
+    thread: isLoading ? null : withStreamMetadata ?? null,
+    isLoading,
   };
 }

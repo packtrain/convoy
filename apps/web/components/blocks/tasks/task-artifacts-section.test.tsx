@@ -7,7 +7,10 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { TaskAttachment } from "@/lib/tasks/types";
 import { TaskArtifactsSection } from "./task-artifacts-section";
 import { downloadFile } from "@/lib/tasks/files";
-import { RESOURCE_DRAG_MIME } from "@/lib/tasks/resource-drag";
+import { RESOURCE_DRAG_MIME, setResourceDragPayload } from "@/lib/tasks/resource-drag";
+
+const { moveMock } = vi.hoisted(() => ({ moveMock: vi.fn() }));
+vi.mock("convex/react", () => ({ useMutation: () => moveMock }));
 
 const navigationMocks = vi.hoisted(() => ({
   params: { organizationSlug: "acme", projectAlias: "OS" } as Record<
@@ -65,8 +68,8 @@ vi.mock("@/lib/tasks/files", async () => {
   };
 });
 
-function artifactId(value: string): Id<"taskArtifacts"> {
-  return value as Id<"taskArtifacts">;
+function artifactId(value: string): Id<"artifacts"> {
+  return value as Id<"artifacts">;
 }
 
 const baseAttachment: TaskAttachment = {
@@ -542,6 +545,7 @@ describe("TaskArtifactsSection", () => {
         <TaskArtifactsSection
           projectId={"project_1" as Id<"projects">}
           taskId={"task_1" as Id<"tasks">}
+          taskRefId="OS-1"
           attachments={[baseAttachment]}
           uploading={[]}
           onDeleteAttachment={vi.fn()}
@@ -580,6 +584,7 @@ describe("TaskArtifactsSection", () => {
         projectId: "project_1",
         resourceId: "artifact_1",
         taskId: "task_1",
+        taskRef: "OS-1",
         name: "Plan",
       });
       expect(store.has("application/x-convoy-resource-project-project_1")).toBe(true);
@@ -595,8 +600,36 @@ describe("TaskArtifactsSection", () => {
         projectId: "project_1",
         resourceId: "attachment_1",
         taskId: "task_1",
+        taskRef: "OS-1",
         name: "notes.pdf",
       });
+    });
+
+    // docs/specs/project-artifacts.md#moving. The tests around it cover the pills as sources; this is the section as a target.
+    test("takes a project artifact dropped on Resources after a confirm; an archived task takes none", () => {
+      const dropProjectArtifact = () => {
+        const store = new Map<string, string>();
+        const dataTransfer = {
+          setData: (type: string, value: string) => store.set(type, value),
+          getData: (type: string) => store.get(type) ?? "",
+          get types() {
+            return [...store.keys()];
+          },
+        } as unknown as DataTransfer;
+        setResourceDragPayload(dataTransfer, { kind: "artifact", projectId: "project_1", resourceId: "artifact_9", name: "Runbook" });
+        const section = screen.getByRole("heading", { name: "Resources" }).parentElement?.parentElement as HTMLElement;
+        fireEvent.dragOver(section, { dataTransfer });
+        fireEvent.drop(section, { dataTransfer });
+      };
+
+      renderWithDragContext({ disabled: true });
+      dropProjectArtifact();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      cleanup();
+
+      renderWithDragContext();
+      dropProjectArtifact();
+      expect(screen.getByRole("dialog").textContent).toContain('Move "Runbook" to OS-1?');
     });
 
     test("archived tasks render non-draggable pills and write nothing", () => {

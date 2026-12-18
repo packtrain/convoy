@@ -36,13 +36,13 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
     initialInput,
     onInputChange,
     selectorsProps,
-    extraSelectorTools,
+    workspaceSelector,
     workflowSelector,
   }: {
     initialInput: string;
     onInputChange: (text: string) => void;
     selectorsProps: { onPathChange: (profileId: string, pathId: string) => void; projectAgentId?: string; onProjectAgentChange: (id: string | undefined) => void };
-    extraSelectorTools: React.ReactNode;
+    workspaceSelector: React.ReactNode;
     workflowSelector: React.ReactNode;
   }) => (
     <div>
@@ -52,7 +52,7 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
       <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "path_1")}>Pick path</button>
       <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "folder_1")}>Pick folder</button>
       <button type="button" onClick={() => selectorsProps.onProjectAgentChange("agent_b")}>Pick Builder</button>
-      {extraSelectorTools}
+      {workspaceSelector}
       {workflowSelector}
     </div>
   ),
@@ -94,7 +94,7 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
 });
 
 import { RecurrenceChip, RecurrenceFields, RecurrenceMenuItems, RecurrenceOccurrences, RecurringTaskRow, RemoveRepeatDialog } from "./index";
-import { threadDraftKey } from "./recurrence-thread-composer";
+import { threadDraftKey } from "@/components/blocks/thread/stored-thread-composer";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 const taskId = "task_1" as Id<"tasks">;
@@ -109,6 +109,7 @@ const stored = {
   skippedSinceSpawn: 0,
   startThread: false,
   datePrefix: true,
+  backgroundThread: false,
   thread: null as null | Record<string, unknown>,
   agentGone: false,
 };
@@ -238,6 +239,18 @@ describe("RecurrenceFields", () => {
     useQueryMock.mockReturnValue({ ...stored, targetList: null, startThread: true, thread });
     const { rerender } = render(<RecurrenceFields task={recurringTask} projectId={projectId} />);
     expect(screen.getByText("laptop · /code, as Alice")).toBeTruthy();
+
+    // Background thread is off by default; turning it on is saved.
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    const background = screen.getByRole("switch", { name: "Run in a background thread" });
+    expect(background.getAttribute("aria-checked")).toBe("false");
+    // The description waits behind the info button beside the label.
+    expect(screen.queryByText(/Keeps the thread out of the thread list/)).toBeNull();
+    await click(screen.getByRole("button", { name: "About background threads" }));
+    expect(screen.getByText(/Keeps the thread out of the thread list/)).toBeTruthy();
+    await click(background);
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock).toHaveBeenLastCalledWith({ taskId, rule, timezone: "Asia/Tokyo", backgroundThread: true });
 
     // Off: no composer, and only the switch is sent.
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
@@ -379,6 +392,8 @@ describe("RecurrenceFields", () => {
     await click(screen.getByRole("button", { name: "Pick Release" }));
     expect(screen.getByText("Prompt: plan it")).toBeTruthy();
     expect(screen.getByText("Workflow: Release")).toBeTruthy();
+    // A Workflow run is not a thread, so the background switch goes.
+    expect(screen.queryByRole("switch", { name: "Run in a background thread" })).toBeNull();
     await click(screen.getByRole("button", { name: "Save" }));
     expect(setMock.mock.lastCall?.[0].thread).toEqual({
       prompt: { displayContent: "plan it" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree",

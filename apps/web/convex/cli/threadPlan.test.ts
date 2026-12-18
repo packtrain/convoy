@@ -1,6 +1,6 @@
 import { expect, test, describe } from "vitest";
 import { api } from "../_generated/api";
-import { createTestContext } from "../../convex-testing";
+import { createTestContext, readThreadStreamMetadata } from "../../convex-testing";
 
 /**
  * The plan is denormalized onto the thread at chunk-insert time (OS-1442)
@@ -108,9 +108,9 @@ async function setupClaimedRun(cliType?: "claude-code" | "codex") {
 
   const readPlan = async () =>
     t.run(async (runCtx) => {
-      const thread = await runCtx.db.get("cliThreads", chat._id);
+      const metadata = await readThreadStreamMetadata(runCtx.db, chat._id);
       // `t.run` serializes undefined to null across the boundary.
-      return thread?.metadata?.plan?.steps ?? null;
+      return metadata.plan?.steps ?? null;
     });
 
   return { append, readPlan, chat, t };
@@ -190,21 +190,17 @@ describe("thread plan metadata", () => {
     ]);
   });
 
-  test("the plan reaches the client through the thread query", async () => {
+  test("the plan reaches the client through getStreamMetadata, and get carries only cli (OS-2624)", async () => {
     const ctx = createTestContext();
-    const { user, project, asUser, t } = await ctx.setupProject();
+    const { user, project, asUser } = await ctx.setupProject();
     const profile = await ctx.cliProfile(user._id, project._id);
-    const chat = await ctx.cliThread(user._id, project._id, profile._id);
-
-    await t.run(async (runCtx) => {
-      await runCtx.db.patch("cliThreads", chat._id, {
-        metadata: { plan: { steps: [{ id: "1", text: "Alpha", status: "in-progress" }] } },
-      });
+    const chat = await ctx.cliThread(user._id, project._id, profile._id, {
+      metadata: { cli: { lastUsedModel: "opus" }, plan: { steps: [{ id: "1", text: "Alpha", status: "in-progress" }] } },
     });
 
+    const stream = await asUser.query(api.cli.threads.core.getStreamMetadata, { threadId: chat._id });
+    expect(stream?.plan?.steps).toEqual([{ id: "1", text: "Alpha", status: "in-progress" }]);
     const thread = await asUser.query(api.cli.threads.core.get, { threadId: chat._id });
-    expect(thread?.metadata?.plan?.steps).toEqual([
-      { id: "1", text: "Alpha", status: "in-progress" },
-    ]);
+    expect(thread?.metadata).toEqual({ cli: { lastUsedModel: "opus" } });
   });
 });

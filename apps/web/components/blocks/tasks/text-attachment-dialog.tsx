@@ -3,7 +3,7 @@
 import { Code, Download as DownloadIcon, Eye } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MessageResponse } from "@/components/ai-elements/message";
-import { HtmlArtifactFrame, useHostHeadHtml } from "@/components/blocks/tasks/html-artifact-frame";
+import { HtmlArtifactFrame, useHostHeadHtml } from "@/components/blocks/artifacts/html-artifact-frame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";

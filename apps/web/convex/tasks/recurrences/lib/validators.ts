@@ -60,6 +60,8 @@ export const recurrenceReturnValidator = v.object({
   startThread: v.boolean(),
   // Occurrence names start with their slot time, e.g. "[2026-12-31 23:59] Weekly review".
   datePrefix: v.boolean(),
+  // Each Occurrence's thread stays out of the thread list.
+  backgroundThread: v.boolean(),
   // The stored composer, kept while the switch is off. `available` is false once its CLI profile or path is gone.
   thread: v.union(
     v.object({
@@ -96,5 +98,6 @@ export function toRecurrence(
     skippedSinceSpawn: row.skippedSinceSpawn,
     startThread: row.startThread ?? false,
     datePrefix: row.datePrefix ?? true,
+    backgroundThread: row.backgroundThread ?? false,
   };
 }

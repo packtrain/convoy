@@ -16,7 +16,7 @@ import {
 } from "../lib/validators";
 import { getCliProfileById } from "../lib/cliProfilesRepo";
 import { getOnlineSessionForProfile } from "../lib/cliSessionsRepo";
-import { listGroupRows, normalizeThreadId, paginateProjectThreads } from "./lib/cliThreadsRepo";
+import { getThreadStreamMetadata, listGroupRows, normalizeThreadId, paginateProjectThreads } from "./lib/cliThreadsRepo";
 import { isContainerThread, isThreadDone } from "../lib/watchStatus";
 
 /**
@@ -26,7 +26,7 @@ import { isContainerThread, isThreadDone } from "../lib/watchStatus";
 *
 * Reuses `getViewableThread` so a shared thread reads the same as on the web, and passes the
 * whole `principal` so a scoped key's project boundary is enforced. Cost: one get, plus — for
-* ordinary threads only — a profile get and an indexed session lookup.
+* ordinary threads only — a profile get, an indexed session lookup and a stream metadata read.
 */
 export const getSummary = query({
   args: {
@@ -60,9 +60,12 @@ export const getSummary = query({
       return toContainerSummary(thread);
     }
 
-    const profile = await getCliProfileById(ctx, thread.profileId);
-    const session = await getOnlineSessionForProfile(ctx, thread.profileId);
-    return toThreadSummary(thread, profile, session);
+    const [profile, session, { contextWindow }] = await Promise.all([
+      getCliProfileById(ctx, thread.profileId),
+      getOnlineSessionForProfile(ctx, thread.profileId),
+      getThreadStreamMetadata(ctx, thread),
+    ]);
+    return toThreadSummary(thread, profile, session, contextWindow);
   },
 });
 
@@ -73,7 +76,8 @@ export const getSummary = query({
 * **A container is one row, not its members.** Group children are excluded, so a 20-row page is
 * 20 distinct units of work rather than five members of one group, and `kind` tells the caller
 * which ids are drillable. Cost per page: one index scan, plus (ordinary rows only) a batched
-* profile load and a session lookup per *distinct profile*.
+* profile load and a session lookup per *distinct profile*; `includeContext` adds a stream
+* metadata read per ordinary row.
 */
 export const listSummaries = query({
   args: {
@@ -83,6 +87,8 @@ export const listSummaries = query({
     includeDone: v.optional(v.boolean()),
     // Background threads (OS-2513) instead of the normal list.
     background: v.optional(v.boolean()),
+    // Off by default: each row's context window costs one read (OS-2624).
+    includeContext: v.optional(v.boolean()),
     paginationOpts: paginationOptsValidator,
     apiKey: v.optional(v.string()),
   },
@@ -109,7 +115,7 @@ export const listSummaries = query({
       paginationOpts: args.paginationOpts,
     });
 
-    return { ...rows, page: await enrichThreadSummaries(ctx, rows.page) };
+    return { ...rows, page: await enrichThreadSummaries(ctx, rows.page, { includeContext: args.includeContext }) };
   },
 });
 
@@ -133,6 +139,7 @@ export const listGroupSummaries = query({
     // an agent holding a `projectId` is a likely caller.
     parentThreadId: v.string(),
     includeDone: v.optional(v.boolean()),
+    includeContext: v.optional(v.boolean()),
     apiKey: v.optional(v.string()),
   },
   returns: v.array(cliThreadSummaryValidator),
@@ -154,7 +161,9 @@ export const listGroupSummaries = query({
 
     const owner = viewable.thread.userId;
     const rows = (await listGroupRows(ctx, parentThreadId)).filter((row) => row.userId === owner);
-    return enrichThreadSummaries(ctx, args.includeDone === true ? rows : rows.filter((row) => !isThreadDone(row)));
+    return enrichThreadSummaries(ctx, args.includeDone === true ? rows : rows.filter((row) => !isThreadDone(row)), {
+      includeContext: args.includeContext,
+    });
   },
 });
 

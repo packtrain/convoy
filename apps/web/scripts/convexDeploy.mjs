@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const RUN_ALL = "migrations:runAll";
 const MARKER = "CONVOY_UPGRADE_STOP";
-/** Exit code when the backend must deploy upgrade stops first; stdout lists them, one per line. */
+/** Exit code when the backend must deploy upgrade stops first; stdout lists them as `<id> <commit>` lines. */
 export const STOPS_PENDING_EXIT = 10;
 const ONLY_GATE = "--check-upgrade-stops";
 /** Copied from the script's environment onto the deployment after a push; `appVersion/core:get` reads them. */
@@ -106,7 +106,7 @@ function checkUpgradeStops(flags) {
     }
     if (result.pending.length > 0) {
       console.error("This backend skipped upgrade stops. Deploy each one, in order, before this commit:");
-      console.log(result.pending.join("\n"));
+      console.log(result.pending.map((id) => `${id} ${manifest.find((stop) => stop.id === id).commit}`).join("\n"));
       process.exit(STOPS_PENDING_EXIT);
     }
     return latest === marker ? null : latest;

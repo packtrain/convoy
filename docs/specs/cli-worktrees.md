@@ -404,7 +404,8 @@ worktrees removed through a shell command.
   copies changes, creates a replacement directory, or infers that work was merged.
 - Legacy threads with a creation spec can recover through its recorded parent
   path id. The CLI verifies the parent is inside a Git working tree and checks
-  the recorded Git remote when available, then records its local Git identity. This
+  the recorded Git remote when available, by [repo key](#repo-key) so an SSH host
+  alias or `insteadOf` rewrite still matches, then records its local Git identity. This
   cannot retrospectively distinguish a replacement clone with the same remote.
   Legacy existing-worktree threads can acquire this metadata while their profile
   entry survives. If both the entry and the recorded relationship are absent,
@@ -592,10 +593,11 @@ context bar **above** the input, right after the working-directory selector.
     hides the environment label, and two branch icons side by side read as
     one control.
     Dropdown (no search input): "Work locally" (badge shows the current
-    branch when known), the parent's worktrees (folder-git icon, each with the inline
-    two-step-confirm remove action), "New worktree" (selecting it commits a
+    branch when known), "New worktree" (selecting it commits a
     bare `{ type: "branch" }` selection — new worktree from the repo's
-    default branch with an auto-derived name), then below a separator a
+    default branch with an auto-derived name), the parent's worktrees
+    (folder-git icon, each with the inline two-step-confirm remove action),
+    then below a separator a
     **disabled "Cloud" row with a "Soon" badge** — a preview of the cloud
     execution environment, not selectable until that runtime exists. The
     row and its separator only render under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items).

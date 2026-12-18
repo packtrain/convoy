@@ -9,12 +9,121 @@ export type ChangelogEntry = {
   title: string;
   summary: string;
   sections: ChangelogSection[];
-  /** Screenshot of the headline change, at public/images/changelog/<date>-<slug>.png. */
+  /** Screenshot of the headline change, at public/images/changelog/<date>-<slug>.png, or a .gif recording. */
   image?: { src: string; alt: string };
 };
 
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
+  {
+    date: "2026-12-17",
+    title: "Artifacts for the whole project",
+    summary:
+      "Plans, runbooks and PRDs no longer need a task. Each project has an Artifacts page, with pins, private drafts and version history.",
+    image: {
+      src: "/images/changelog/2026-12-17-project-artifacts.png",
+      alt: "The Lumen Web Artifacts page as a grid of document cards, with two pinned documents listed under Artifacts in the sidebar and a lock on a private one",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Open Artifacts under a project's Threads to search and filter its documents as cards or a list.",
+          "Pick Private document from the New document menu to keep a draft to yourself. The Team/Private menu in its header switches it later.",
+          "Pin an artifact to list it in the sidebar. Drag a task's artifact onto Artifacts to move it to the project.",
+          "Version history in the artifact header shows earlier versions, and you can restore any of them.",
+          "Agents get the same with `convoy artifacts` and the MCP artifact tools.",
+          "Automations can start a thread when a pull request merges or closes. Conditions narrow it by branch, labels, author or title.",
+          "An Automation's page lists its recent runs. Runs per hour pauses one that fires too often.",
+          "A recurring task can run each occurrence in a background thread. Turn on Run in a background thread under Start a thread.",
+          "`convoy tasks move` takes `--after`, `--before` or `--first` to place tasks in their list. The MCP `move_task` tool can too.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Clicking a thread image opens the annotator. Arrows and the left and right keys move between the message's images.",
+          "When Send is blocked, a warning icon in the composer says why, such as a Convoy CLI that needs updating.",
+          "Automation and recurring task composers have the Work locally / New worktree picker, and show model and mode names.",
+          "On mobile, Automation pickers open as bottom drawers.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-16",
+    title: "Mark up images for the agent",
+    summary:
+      "Draw on any image in a thread and send it back. The agent gets the marked-up picture and each note as text.",
+    image: {
+      src: "/images/changelog/2026-12-16-image-annotations.gif",
+      alt: "Recording: notes added to two crops of a tall settings page screenshot, sent with Add to message, and the agent's reply fixing both rows",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Open a thread image and click the pencil to add numbered notes, arrows and freehand marks. Save adds it to your message.",
+          "On a tall screenshot, the agent gets crops around your marks instead of the whole page.",
+          "Project settings have an Automations section. The first one starts a background thread when a pull request opens, and `convoy automations` manages them.",
+          "Live task descriptions and Markdown artifacts show who else has them open, with avatars in the toolbar and a named caret at each person's last edit.",
+          "Drag a table column's border to resize it. The selected cell gets Row options and Column options buttons.",
+          "Hover an agent's question card and click Copy to get its questions and options as Markdown.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "New worktree now sits right after Work locally in the Start in menu.",
+          "The pull request list sidebar uses compact rows by default.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed the browser warning about unsaved changes when you reloaded a page with a task description or artifact open.",
+          "Fixed Enter after a group's last task opening an empty draft instead of the group's Add task row.",
+          "Fixed a long-press on a thread row on mobile not showing which thread the menu was for.",
+          "Fixed oversized headings in the slash-command preview card.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-15",
+    title: "Usage limit warnings on keys",
+    summary:
+      "When a run stops at a usage limit, Convoy remembers which key hit it. The model picker warns you before you pick that key again.",
+    image: {
+      src: "/images/changelog/2026-12-15-key-usage-limits.png",
+      alt: "A thread with its model picker open on the Key section, where the claude-max key has a second amber line reading Usage limit, resets in 2h 14m",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "A key that hit a usage limit gets a second line in the model picker's Key section and the Continue on menu, with the time until it resets.",
+          "The warning shows in your other threads and new composers on the same connection. A successful run on the key clears it.",
+          "On a self-hosted install, `./self-hosted/start.sh` offers to walk the upgrade stops you skipped. It backs up the backend, deploys each stop and waits for its migrations.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "A failed Claude Code run says what went wrong in plain words. The raw detail sits under Diagnostics on the card.",
+          "`convoy threads list` and the MCP `list_threads` tool leave out context window usage. Pass `--include-context` or `includeContext` to get it.",
+          "A self-hosted app whose backend is behind its upgrade stops shows a screen with the fix, such as running `./start.sh`, instead of loading.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Download as PDF switching the app to the light theme behind the print dialog.",
+          "Fixed worktree runs failing when the repository's remote used an SSH host alias or an `insteadOf` rewrite.",
+        ],
+      },
+    ],
+  },
   {
     date: "2026-12-14",
     title: "Quote diff lines into chat",
@@ -35,6 +144,7 @@ export const changelog: ChangelogEntry[] = [
           "`convoy threads send` takes `--cli-model`, `--cli-effort` and `--cli-mode`. The MCP `send_thread_message` tool takes the same three.",
           "The MCP tools `watch_pull_request` and `unwatch_pull_request` let an agent without a shell watch its thread's pull request.",
           "Press Cmd/Ctrl+Shift+comma or period in the composer to lower or raise the reasoning effort.",
+          "The artifact panel's Download button is a menu. Pick the source file, or PDF to open the browser's print dialog.",
         ],
       },
       {
@@ -44,6 +154,7 @@ export const changelog: ChangelogEntry[] = [
           "A full-page artifact shows its task after the artifact name, linked to the task page.",
           "`convoy remote list` labels Tailscale hosts. An unreachable one gets a hint that Tailscale may be off.",
           "A CLI older than 0.183.0 now gets an upgrade message when it connects.",
+          "A self-hosted deploy that skipped an upgrade stop now stops before it pushes and lists the stops you missed.",
         ],
       },
       {
@@ -54,6 +165,7 @@ export const changelog: ChangelogEntry[] = [
           "Fixed checkboxes in an artifact ignoring clicks.",
           "Fixed slash-command links showing as raw Markdown in run labels, scheduled messages and thread titles.",
           "Fixed `convoy connect` in a devcontainer dropping folders outside the workspace mapping without a word. It now warns, and refuses when no folder maps.",
+          "Fixed self-hosted installs from the first release failing to deploy the latest `main`.",
         ],
       },
     ],

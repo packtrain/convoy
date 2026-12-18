@@ -341,7 +341,7 @@ allows them:
 - Skills on `SKILLS_MANAGE`: `components/blocks/organization/settings/skills/skills-section.tsx`.
 - Workflow definitions on `TASK_UPDATE`: `components/blocks/workflows/workflow-editor-page.tsx`.
 - Per-comment edit and delete from server-computed `canEdit`/`canDelete`
-  (`convex/tasks/lib/comments/hydrate.ts`, `convex/tasks/artifactComments.ts`).
+  (`convex/tasks/lib/comments/hydrate.ts`, `convex/artifacts/artifactComments.ts`).
 
 ## Server contract
 

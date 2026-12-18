@@ -79,7 +79,7 @@ internal `logActivity` mutation keeps its `returns: v.id("taskActivityLogs")`.
   `internal.taskActivityLogs.logActivity` was scheduled via
   `ctx.scheduler.runAfter(0, ...)` from ~20 sites. All were repointed to
   `internal.tasks.activity.logActivity` in the same change:
-  `convex/lib/tasks/activityLogger.ts` (13), `convex/tasks/artifacts.ts` (4,
+  `convex/lib/tasks/activityLogger.ts` (13), `convex/artifacts/artifacts.ts` (4,
   via `ctx.runMutation`), `convex/tasks/attachments.ts` (2, via
   `ctx.runMutation`), and `convex/tasks/comments.ts` (1, via
   `ctx.scheduler.runAfter`). The legacy `internal.taskActivityLogs.logActivity`
@@ -103,7 +103,7 @@ internal `logActivity` mutation keeps its `returns: v.id("taskActivityLogs")`.
   and `api.tasks.activity.*` / `internal.tasks.activity.*` refs updated.
 - Call sites updated to `api.tasks.activity.listByTask`: the frontend hook
   (`lib/tasks/hooks/use-task-activity.ts`) and the cross-domain test references
-  in `convex/tasks.test.ts` and `convex/tasks/artifacts.test.ts`.
+  in `convex/tasks.test.ts` and `convex/artifacts/artifacts.test.ts`.
 - No `getFunctionName` string-literal mock branches exist for this module
   (repo-wide `"taskActivityLogs:` grep is empty), so §6.5 of the handoff did not
   apply here.

@@ -51,6 +51,15 @@ export function parseWorktreeChangesTarget(search: string): WorktreeChangesTarge
   return { profileId, pathId, view, commit: view === "history" ? query.get("commit") : null, repo: query.get("repo") };
 }
 
+const THREAD_SIDEBAR_VIEW_KINDS = ["shared", "background"] as const;
+export type ThreadSidebarView = (typeof THREAD_SIDEBAR_VIEW_KINDS)[number];
+
+/** `?sidebar=shared|background` opens that thread list view (docs/specs/cli-thread-list.md); null otherwise. */
+export function parseThreadSidebarView(search: string): ThreadSidebarView | null {
+  const view = new URLSearchParams(search).get("sidebar");
+  return THREAD_SIDEBAR_VIEW_KINDS.find((known) => known === view) ?? null;
+}
+
 /** `?new=1`, or an agent preselection that is not the changes view: on mobile both open the composer full-screen. */
 export function isNewThreadComposerTarget(search: string): boolean {
   const query = new URLSearchParams(search);
@@ -223,6 +232,10 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/skills/new`),
   projectSkillDetail: (organizationSlug: string, projectAlias: string, skillId: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/skills/${skillId}`),
+  projectAutomationNew: (organizationSlug: string, projectAlias: string) =>
+    routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/automations/new`),
+  projectAutomationDetail: (organizationSlug: string, projectAlias: string, automationId: string) =>
+    routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/automations/${automationId}`),
   projectWorkflowNew: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/new`),
   projectWorkflowDetail: (organizationSlug: string, projectAlias: string, workflowId: string) =>
@@ -257,6 +270,8 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/watch-tower`),
   projectThreads: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/threads`),
+  projectThreadsView: (organizationSlug: string, projectAlias: string, view: ThreadSidebarView) =>
+    withQuery(`/o/${organizationSlug}/${projectAlias}/threads`, { sidebar: view }),
   projectThreadsWithPreselection: (
     organizationSlug: string,
     projectAlias: string,
@@ -278,11 +293,15 @@ export const appRoute = {
     projectAlias: string,
     threadId: string
   ) => routeTarget(`/o/${organizationSlug}/${projectAlias}/threads/${threadId}`),
+  projectArtifacts: (organizationSlug: string, projectAlias: string) =>
+    routeTarget(`/o/${organizationSlug}/${projectAlias}/artifacts`),
+  /** `commentId` opens the comments rail on that comment's thread. */
   projectArtifact: (
     organizationSlug: string,
     projectAlias: string,
-    artifactId: string
-  ) => routeTarget(`/o/${organizationSlug}/${projectAlias}/artifacts/${artifactId}`),
+    artifactId: string,
+    commentId?: string | null
+  ) => withQuery(`/o/${organizationSlug}/${projectAlias}/artifacts/${artifactId}`, { comment: commentId }),
   /** A project file's stable public link; it redirects to the stored blob (docs/specs/project-files.md). */
   projectFile: (fileId: string) => routeTarget(`/files/${fileId}`),
   authSignIn: (redirectUrl?: string | null) =>
@@ -298,4 +317,5 @@ export const appRoute = {
   onboarding: () => routeTarget("/onboarding"),
   playgroundOnboarding: () => routeTarget("/playground/onboarding"),
   playground: () => routeTarget("/playground"),
+  playgroundDemo: (slug: string) => routeTarget(`/playground/${slug}`),
 } as const;

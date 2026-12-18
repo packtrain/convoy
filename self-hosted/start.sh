@@ -15,14 +15,15 @@ if [ ! -f .env ]; then
   cp .env.example .env
 fi
 
-env_get() { sed -n "s/^$1=//p" .env | head -1; }
+kv_get() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | head -1 || true; }
 # Values may contain any character (the admin key has "|"), so replace by
 # filtering the old line out and appending instead of sed substitution.
-env_set() {
-  grep -v "^$1=" .env > .env.tmp || true
-  printf '%s=%s\n' "$1" "$2" >> .env.tmp
-  mv .env.tmp .env
+kv_set() {
+  { grep -v "^$2=" "$1" 2>/dev/null || true; printf '%s=%s\n' "$2" "$3"; } > "$1.tmp"
+  mv "$1.tmp" "$1"
 }
+env_get() { kv_get .env "$1"; }
+env_set() { kv_set .env "$1" "$2"; }
 
 if [ -z "$(env_get INSTANCE_SECRET)" ]; then
   env_set INSTANCE_SECRET "$(openssl rand -hex 32)"
@@ -147,11 +148,17 @@ if [ -z "$(env_get CONVEX_SELF_HOSTED_ADMIN_KEY)" ]; then
 fi
 ADMIN_KEY="$(env_get CONVEX_SELF_HOSTED_ADMIN_KEY)"
 
-# --- Build web image, deploy functions from inside it ---------------------
-say "Building the web app image (first run takes a few minutes)..."
-# .git stays out of the image, so the build ID comes in as an argument.
-BUILD_ID="$(git rev-parse HEAD 2>/dev/null || echo development)"
-docker compose build --build-arg NEXT_PUBLIC_APP_BUILD_ID="$BUILD_ID" web
+# --- Upgrade check, then the web image -------------------------------------
+# The upgrade image is the web image's install stage: it can check and deploy without the Next build.
+say "Building the upgrade tools image..."
+docker compose --profile upgrade build upgrade
+
+# Runs a shell command in apps/web of the upgrade image, against the backend.
+# Arguments before the command are `docker compose run` flags. CONVOY_UPGRADE_IMAGE picks a stop's build.
+in_upgrade() {
+  local n=$#
+  docker compose run --rm --no-deps -T "${@:1:n-1}" upgrade sh -c "${!n}"
+}
 
 # Prints its lines in a box.
 box() {
@@ -166,23 +173,242 @@ box() {
 # Before anything changes on the backend (docs/specs/automatic-migrations.md#the-gate).
 say "Checking upgrade stops..."
 GATE=0
-PENDING="$(docker compose run --rm --no-deps -T \
-  -e CONVEX_SELF_HOSTED_URL=http://backend:3210 \
-  -e CONVEX_SELF_HOSTED_ADMIN_KEY="$ADMIN_KEY" \
-  web sh -c 'cd apps/web && node scripts/convexDeploy.mjs --check-upgrade-stops')" || GATE=$?
-if [ "$GATE" -eq 10 ]; then
-  # The branch, or the commit of a detached checkout, quoted so the line pastes safely.
-  BACK="$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse HEAD 2>/dev/null || true)"
-  lines=("This install skipped upgrade stops. Nothing was deployed." "" "From the repository root, deploy each stop in order, then this version:" "" "  git fetch --tags origin")
-  for stop in $PENDING; do lines+=("  git checkout $(printf %q "$stop") && ./self-hosted/start.sh"); done
-  [ -z "$BACK" ] || lines+=("  git checkout $(printf %q "$BACK") && ./self-hosted/start.sh")
-  lines+=("" "See https://docs.convoy.build/docs/operations/upgrading#upgrade-stops")
-  box "${lines[@]}"
-  exit "$GATE"
-elif [ "$GATE" -ne 0 ]; then
+PENDING="$(in_upgrade 'node scripts/convexDeploy.mjs --check-upgrade-stops')" || GATE=$?
+if [ "$GATE" -ne 0 ] && [ "$GATE" -ne 10 ]; then
   echo "The upgrade check failed, so nothing was deployed. Fix the cause above and run this again."
   exit 1
 fi
+# `<id> <commit>` lines from the gate.
+STOP_IDS=() STOP_SHAS=()
+while read -r id sha; do
+  [ -z "$id" ] || { STOP_IDS+=("$id"); STOP_SHAS+=("$sha"); }
+done <<< "$PENDING"
+
+# The commands that deploy the stops by hand, from the repository root.
+manual_steps() {
+  # The branch, or the commit of a detached checkout, quoted so the line pastes safely.
+  local back id lines
+  back="$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse HEAD 2>/dev/null || true)"
+  lines=("This install skipped upgrade stops. Nothing was deployed." "" "From the repository root, deploy each stop in order, then this version:" "" "  git fetch --tags origin")
+  for id in "${STOP_IDS[@]}"; do lines+=("  git checkout $(printf %q "$id") && ./self-hosted/start.sh"); done
+  [ -z "$back" ] || lines+=("  git checkout $(printf %q "$back") && ./self-hosted/start.sh")
+  lines+=("" "See https://docs.convoy.build/docs/operations/upgrading#upgrade-stops")
+  box "${lines[@]}"
+}
+
+# --- The walk: deploy each pending stop from here (docs/specs/automatic-migrations.md#the-walk) ---
+# State outside the checkout, one directory per deployment: lock, progress, backups.
+STATE_DIR="${CONVOY_UPGRADE_DIR:-$HOME/.convoy/upgrade}/${COMPOSE_PROJECT_NAME:-convoy}"
+WALK_FILE="$STATE_DIR/walk"
+MAINTENANCE="${COMPOSE_PROJECT_NAME:-convoy}-upgrading"
+LOCKED="" WEB_STOPPED="" MAINTENANCE_UP="" TMP_ROOT=""
+
+cleanup() {
+  local status=$?
+  [ -z "$MAINTENANCE_UP" ] || docker rm -f "$MAINTENANCE" >/dev/null 2>&1 || true
+  [ -z "$TMP_ROOT" ] || rm -rf "$TMP_ROOT"
+  if [ -n "$WEB_STOPPED" ]; then
+    echo "Starting the previous web app again. Run ./start.sh to resume the upgrade."
+    docker compose start web || true
+  fi
+  [ -z "$LOCKED" ] || rm -rf "$STATE_DIR/lock"
+  exit "$status"
+}
+
+take_lock() {
+  local pid
+  (umask 077; mkdir -p "$STATE_DIR")
+  if ! mkdir "$STATE_DIR/lock" 2>/dev/null; then
+    pid="$(cat "$STATE_DIR/lock/pid" 2>/dev/null || true)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      echo "Another start.sh (pid $pid) is upgrading this install. Wait for it to finish."
+      exit 1
+    fi
+    # The run that held it is gone; take it over.
+  fi
+  echo $$ > "$STATE_DIR/lock/pid"
+  LOCKED=1
+}
+
+# Checks what the walk needs and asks for consent. Exits 10 with the manual steps when it can't or may not walk.
+plan_walk() {
+  local i id sha missing=() warnings=() vars yes=""
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    echo "This install is not a git checkout, so start.sh can't deploy the stops itself."
+    manual_steps; exit 10
+  fi
+  for i in "${!STOP_IDS[@]}"; do
+    sha="${STOP_SHAS[$i]}"
+    git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet origin "$sha" 2>/dev/null || missing+=("${STOP_IDS[$i]}")
+    git merge-base --is-ancestor "$sha" HEAD 2>/dev/null ||
+      warnings+=("This checkout doesn't contain ${STOP_IDS[$i]}. It deploys that stop as published, without" "your changes. To keep them, merge each stop's commit and deploy it by hand.")
+  done
+  if [ "${#missing[@]}" -gt 0 ]; then
+    echo "Neither this checkout nor origin has the commit of ${missing[*]}."
+    manual_steps; exit 10
+  fi
+  [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" != true ] ||
+    warnings+=("This is a shallow clone: the check that a stop never replaces newer code may miss.")
+  [ -z "$(git status --porcelain -- ../apps/web/convex 2>/dev/null)" ] ||
+    warnings+=("apps/web/convex has uncommitted changes. The stops deploy without them, this version with them.")
+
+  take_lock
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if [ -n "$(kv_get "$WALK_FILE" backup)" ]; then
+    echo "Resuming the upgrade that stopped at: $(kv_get "$WALK_FILE" phase)"
+  else
+    # What the backend ran before the walk, for the restore steps and the ancestry check.
+    vars="$(in_upgrade 'npx convex env list')"
+    rm -f "$WALK_FILE"
+    kv_set "$WALK_FILE" old_sha "$(printf '%s\n' "$vars" | sed -n 's/^CONVOY_BACKEND_BUILD_ID=//p')"
+    kv_set "$WALK_FILE" old_marker "$(printf '%s\n' "$vars" | sed -n 's/^CONVOY_UPGRADE_STOP=//p')"
+    kv_set "$WALK_FILE" deployed "$(kv_get "$WALK_FILE" old_sha)"
+  fi
+
+  local lines=("This install skipped upgrade stops. start.sh can deploy them now:" ""
+    "  1. Back up the backend to $STATE_DIR." "  2. Deploy each stop and wait for its data migrations:")
+  for i in "${!STOP_IDS[@]}"; do lines+=("       ${STOP_IDS[$i]}  ${STOP_SHAS[$i]:0:12}"); done
+  lines+=("  3. Deploy this version." "" "The web UI is offline until it finishes. CLI workers keep running.")
+  [ "${#warnings[@]}" -eq 0 ] || lines+=("" "${warnings[@]}")
+  box "${lines[@]}"
+
+  if [ "${CONVOY_UPGRADE:-}" = yes ]; then
+    yes=1
+  elif [ -t 0 ]; then
+    read -r -p "Upgrade now? [y/N] " yes
+    case "$yes" in y | Y | yes) yes=1 ;; *) yes="" ;; esac
+  else
+    echo "No terminal to ask. Run with CONVOY_UPGRADE=yes to upgrade, or deploy the stops by hand:"
+  fi
+  [ -n "$yes" ] || { manual_steps; exit 10; }
+}
+
+# Builds each stop's upgrade image from `git archive`, before the downtime. The checkout never moves.
+build_stops() {
+  local i
+  TMP_ROOT="$(mktemp -d)"
+  for i in "${!STOP_IDS[@]}"; do
+    say "Building upgrade stop ${STOP_IDS[$i]}..."
+    mkdir "$TMP_ROOT/$i"
+    # From the root: run in self-hosted/, git archive would pack only that directory.
+    git -C "$(git rev-parse --show-toplevel)" archive "${STOP_SHAS[$i]}" | tar -x -C "$TMP_ROOT/$i"
+    DOCKER_BUILDKIT=1 docker build --target deps -f "$PWD/web.Dockerfile" -t "convoy-upgrade:${STOP_IDS[$i]}" "$TMP_ROOT/$i"
+  done
+}
+
+# Backs up the backend once per walk; a resumed walk keeps the first backup.
+backup() {
+  local dir
+  dir="$(kv_get "$WALK_FILE" backup)"
+  if [ -n "$dir" ]; then
+    echo "Keeping the backup from the first try: $dir"
+    return
+  fi
+  dir="$STATE_DIR/backup-$(date -u +%Y%m%dT%H%M%SZ)"
+  (umask 077; mkdir -p "$dir")
+  if [ -z "$(env_get DATABASE_URL)" ]; then
+    say "Backing up the backend's data volume to $dir..."
+    docker compose stop backend
+    if ! docker compose run --rm --no-deps -T -v "$dir:/backup" --entrypoint sh backend -c \
+      'tar -czf /backup/convex_data.tar.gz -C /convex/data . && tar -tzf /backup/convex_data.tar.gz >/dev/null'; then
+      docker compose up -d --wait backend
+      echo "The backup failed, so nothing was deployed."
+      return 1
+    fi
+    docker compose up -d --wait backend
+  else
+    say "Exporting the backend's data and files to $dir..."
+    in_upgrade -v "$dir:/backup" 'npx convex export --include-file-storage --path /backup/convex-export.zip && unzip -l /backup/convex-export.zip >/dev/null' ||
+      { echo "The backup failed, so nothing was deployed."; return 1; }
+  fi
+  write_restore_steps "$dir"
+  kv_set "$WALK_FILE" backup "$dir"
+}
+
+write_restore_steps() {
+  local dir="$1" old_sha old_marker checkout marker_step
+  old_sha="$(kv_get "$WALK_FILE" old_sha)"
+  old_marker="$(kv_get "$WALK_FILE" old_marker)"
+  checkout="git -C .. checkout ${old_sha:-<the commit you ran before>} && ./start.sh"
+  {
+    echo "Backup taken $(date -u) before upgrade stops ${STOP_IDS[*]}."
+    echo "The backend ran commit ${old_sha:-unknown}, CONVOY_UPGRADE_STOP=${old_marker:-unset}."
+    echo
+    echo "To restore it, from $PWD:"
+    echo
+    if [ -z "$(env_get DATABASE_URL)" ]; then
+      echo "# The archive is the whole data volume: data, files, functions, schema and"
+      echo "# environment variables, so CONVOY_UPGRADE_STOP comes back as it was."
+      echo "docker compose stop web backend"
+      echo "docker compose run --rm --no-deps -v \"$dir:/backup\" --entrypoint sh backend -c 'find /convex/data -mindepth 1 -delete && tar -xzf /backup/convex_data.tar.gz -C /convex/data'"
+      echo "docker compose up -d --wait backend"
+    else
+      # An export carries no environment variables: put the marker back to match the data.
+      marker_step="npx convex env remove CONVOY_UPGRADE_STOP"
+      [ -z "$old_marker" ] || marker_step="npx convex env set CONVOY_UPGRADE_STOP $old_marker"
+      echo "docker compose stop web"
+      echo "docker compose run --rm --no-deps -v \"$dir:/backup\" upgrade sh -c 'npx convex import --replace-all -y /backup/convex-export.zip'"
+      echo "docker compose run --rm --no-deps upgrade sh -c '$marker_step'"
+    fi
+    echo "$checkout"
+  } > "$dir/RESTORE.txt"
+  echo "Backup: $dir. Restore steps: $dir/RESTORE.txt"
+  echo "The backend ran commit ${old_sha:-unknown}."
+}
+
+# Deploys each pending stop, or finishes it in place, and moves the marker past it.
+walk_stops() {
+  local i id sha deployed rc
+  say "Stopping the web app for the upgrade. CLI workers keep running."
+  WEB_STOPPED=1
+  docker compose stop web
+  docker rm -f "$MAINTENANCE" >/dev/null 2>&1 || true
+  MAINTENANCE_UP=1
+  docker compose run -d --rm --no-deps --service-ports --name "$MAINTENANCE" web node -e \
+    'require("http").createServer((q, s) => { s.writeHead(503, { "Retry-After": "120", "Content-Type": "text/plain" }); s.end("Convoy is upgrading. The web UI is back when it finishes.\n"); }).listen(3000)' >/dev/null
+  backup
+  for i in "${!STOP_IDS[@]}"; do
+    id="${STOP_IDS[$i]}" sha="${STOP_SHAS[$i]}"
+    say "Upgrade stop $id..."
+    # Reconcile first: code that already lists the stop's migrations only needs them run.
+    kv_set "$WALK_FILE" phase "$id: migrations in place"
+    rc=0; in_upgrade "node scripts/waitForMigrations.mjs --stop $id" || rc=$?
+    if [ "$rc" -eq 3 ]; then
+      deployed="$(kv_get "$WALK_FILE" deployed)"
+      if [ -n "$deployed" ] && [ "$deployed" != "$sha" ] && git cat-file -e "$deployed^{commit}" 2>/dev/null &&
+        git merge-base --is-ancestor "$sha" "$deployed"; then
+        echo "The backend runs $deployed, newer than $id, but its code doesn't list that stop's migrations."
+        echo "Deploying $id would replace newer code with older, so the upgrade stops here. Please report it:"
+        echo "https://github.com/packtrain/convoy/issues"
+        return 1
+      fi
+      kv_set "$WALK_FILE" phase "$id: deploying $sha"
+      CONVOY_UPGRADE_IMAGE="convoy-upgrade:$id" in_upgrade -e CONVOY_BACKEND_BUILD_ID="$sha" 'node scripts/convexDeploy.mjs -y' ||
+        { echo "Deploying $id failed."; return 1; }
+      kv_set "$WALK_FILE" deployed "$sha"
+      kv_set "$WALK_FILE" phase "$id: migrations"
+      rc=0; in_upgrade "node scripts/waitForMigrations.mjs --stop $id" || rc=$?
+    fi
+    [ "$rc" -eq 0 ] || { echo "The data migrations of $id did not finish. Fix the cause above, then run ./start.sh to resume."; return 1; }
+    in_upgrade "npx convex env set CONVOY_UPGRADE_STOP $id"
+  done
+  kv_set "$WALK_FILE" phase "this version: deploying"
+}
+
+if [ "$GATE" -eq 10 ]; then
+  plan_walk
+  build_stops
+fi
+
+say "Building the web app image (first run takes a few minutes)..."
+# .git stays out of the image, so the build ID comes in as an argument.
+BUILD_ID="$(git rev-parse HEAD 2>/dev/null || echo development)"
+docker compose build --build-arg NEXT_PUBLIC_APP_BUILD_ID="$BUILD_ID" web
+
+# Not `|| walk_stops`: set -e doesn't apply inside a function called from a list.
+if [ "$GATE" -eq 10 ]; then walk_stops; fi
 
 say "Deploying Convoy functions and schema to your backend, then starting data migrations..."
 # Convex mode sets a placeholder issuer: auth.config.ts always lists Clerk,
@@ -220,13 +446,18 @@ if [ -n "$CLAIM_EMAIL" ]; then
 fi
 
 say "Starting the web app..."
+if [ -n "$MAINTENANCE_UP" ]; then docker rm -f "$MAINTENANCE" >/dev/null; MAINTENANCE_UP=""; fi
 docker compose up -d web
+WEB_STOPPED=""
 
 say "Waiting for data migrations to finish..."
 docker compose run --rm --no-deps \
   -e CONVEX_SELF_HOSTED_URL=http://backend:3210 \
   -e CONVEX_SELF_HOSTED_ADMIN_KEY="$ADMIN_KEY" \
   web sh -c 'cd apps/web && node scripts/waitForMigrations.mjs'
+# The upgrade is complete; its backup stays in $STATE_DIR.
+rm -f "$WALK_FILE"
+for id in ${STOP_IDS[@]+"${STOP_IDS[@]}"}; do docker image rm "convoy-upgrade:$id" >/dev/null 2>&1 || true; done
 
 APP_URL="$(env_get APP_URL)"
 say "Convoy is running."

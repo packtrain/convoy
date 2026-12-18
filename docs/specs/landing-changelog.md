@@ -31,6 +31,9 @@ Each has:
   text. Clicking it opens it at its CSS size in a lightbox, a native
   `<dialog>` (`app/changelog/screenshot.tsx`). Escape, the close button or a
   click anywhere closes it.
+- An entry can use a GIF recording instead (`<date>-<slug>.gif`), when motion
+  shows the change better than a still. It is recorded at 1x, 800 to 1440
+  pixels wide and at most 900 tall, and shows at its own pixel size.
 
 Items are plain text. Text between backticks renders as code. There are no
 links or other markup.
@@ -129,8 +132,9 @@ arrive. See [landing-seo.md](landing-seo.md).
 
 `node --test lib/changelog.test.mjs` checks the page split, the page-link
 window, that entry dates are unique and newest first, and that each entry
-image is named `<date>-<slug>.png`, exists, has even sides between 1600 and
-2880 pixels wide and at most 1800 tall, and has alt text.
+image is named `<date>-<slug>.png` or `.gif` and exists, that a PNG has
+even sides between 1600 and 2880 pixels wide and at most 1800 tall, that a GIF
+is 800 to 1440 wide and at most 900 tall, and that each image has alt text.
 `pnpm --filter @convoy/landing test:seo` checks the list page's canonical,
 title, one `h1` and one `main`, entries linking to their pages, each entry
 page's canonical, title, `h1` and back link, the page 1 redirect, the homepage

@@ -232,6 +232,91 @@ say developers "may not collect, store, or intermediate Claude.ai
 credentials or session tokens". Anthropic API keys are allowed: see
 `anthropic-api` above (OS-2807).
 
+### Known usage limits (OS-2974)
+
+When a Claude Code or Codex run stops at a confirmed usage limit
+([scheduled-thread-messages.md](scheduled-thread-messages.md#usage-limit-continuation)),
+the connection remembers it, so other threads and new composers warn before
+the user picks that key again (decided 2026-12-14). Only the warning changes:
+nothing polls a provider, disables a key, or switches keys.
+
+- **Storage.** `cliProfiles.keyUsageLimits`, at most 16 entries of
+  `{ cliType, key?, model?, resetsAt?, recordedAt }`. The profile is the
+  connection and has one owner. `key` is absent for Default. It rides the
+  existing `profiles.get` and `profiles.listByProject` subscriptions, and only
+  the owner gets it: a teammate viewing a shared thread sees none.
+- **Recorded** by `fail` when `failure.reason` is `usageLimit`. The key and
+  slot come from the failed message's `cliModel`, the value the run used, not
+  the composer's current selection. A missing value records nothing, since a
+  batch's newest message may lack one while the CLI ran an older message's
+  key. So does a value that does not parse. A newer entry replaces the one
+  with the same runtime, key and model. It keeps that one's live reset when
+  the new failure has none or an earlier one, since reports from two threads
+  can arrive out of order. The entry's reset is `failure.limitResetsAt`, the
+  reset of the window `scope` names. `resetsAt` stays the continuation's
+  latest reset across windows and is never used here, as it may be another
+  window's. A reset already past records nothing, since
+  that limit is over. One beyond the one-year horizon counts as none.
+  Expired entries are pruned on each write.
+- **Model scope.** `failure.scope` is `account` when the limit covers every
+  model of the credential, else `model`, which records the run's slot.
+  Claude: `account` for `rateLimitType` `five_hour` and `seven_day`, else
+  `model` (`seven_day_opus`, `seven_day_sonnet`, the overage windows, and
+  any new value); `limitResetsAt` is that window's reset. Codex: `account`
+  when the general `codex` bucket is exhausted, with that bucket's reset.
+  Else `model`, without a reset: no bucket can be tied to the run's model.
+  A failed quota read sends `model` without a reset too. A missing scope (CLI before
+  0.238.0) counts as `model`.
+- **Unknown model.** A model-only limit needs the model that ran. A Codex
+  run that reported `model/rerouted` (`codexModelState.source` is
+  `runtime`) and the `default` slot have none, so they record no model-only
+  entry and clear none. Their account-wide entries work as usual.
+- **Shown** while `resetsAt` is in the future, or for 1 hour after
+  `recordedAt` without one (the continuation's no-reset delay). It shows
+  only on that runtime and key. A model-scoped entry also needs the row's
+  model: the selected model in the picker, the failed run's model in
+  Continue on. When an account-wide and a model entry both apply, the one
+  that lasts longer shows. The countdown updates each minute while the menu
+  is open.
+- **Cleared** when a run on the same runtime and key completes, recorded
+  usage (`costRecordedAt`, so `/usage` and script runs don't count), and was
+  claimed after the entry's `recordedAt`. An older run that finishes late
+  leaves newer evidence alone. A success on another model clears only
+  account-wide entries and that model's own.
+- **Known gaps** (accepted 2026-12-14). Each entry lasts until a qualifying
+  success, a reconnect or its reported reset, and an hour without one. A
+  rejection seen just before its reset whose quota read then times out
+  records a 1-hour entry, even if a run claimed after the reset already
+  succeeded. A run claimed before a shared worker's sign-in change can
+  record a Default entry for the new account. Two batch messages with the
+  same `createdAt` and different keys can be attributed to the first, while
+  the CLI runs the last. A Codex reroute still in the CLI's stream buffer
+  when the run fails is lost, so a model-only limit lands on the requested
+  model.
+- **Reconnect clears all of them.** Keys are snapshotted at connect, so a
+  replaced credential always arrives with a reconnect. Convoy can't tell that
+  from a plain restart, so both forget (decided 2026-12-14). A shared
+  worker's login change (`updateRuntimeLoginByKey`) forgets that runtime's
+  Default entries too. Any other sign-in switched while connected is not
+  detected. The next successful run on Default clears its entry.
+- **Display.** In the picker's Key section and the Continue on menu, an
+  affected row gets a second amber line (`text-warning-foreground` in light,
+  `text-warning` in dark, so it keeps 4.5:1 on a highlighted row): `Usage limit · resets
+  in 42m`, or `Recent usage limit` without a reset time. A model-only limit
+  names its model: `Opus 5.5 limit · resets in 2d 23h`. The countdown never
+  wraps inside itself, and the line keeps its color on a highlighted row. It
+  joins the row's accessible description, after the key type in both menus.
+  Other rows are unchanged, and the row stays enabled.
+- **Cost.** `fail` and `complete` read the profile once. Writes happen only
+  when an entry is added or removed.
+- **Contract.** `fail`'s `failure` takes optional `scope` and
+  `limitResetsAt`. A backend that rejects either gets `fail` again without
+  both, so the continuation still schedules.
+- No CLI command or MCP tool yet: the warning is for a person choosing in
+  the picker, and an agent's own run reports the limit. An agent that picks
+  keys with `cliModel` would benefit from it in `list_cli_profiles`; that is
+  a follow-up.
+
 ## Provider detection (no key assigned)
 
 Detection follows `docs/specs/cli-thread-model-selection.md`: explicit

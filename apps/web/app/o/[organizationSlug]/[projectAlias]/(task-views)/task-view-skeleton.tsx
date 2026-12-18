@@ -3,8 +3,6 @@ import { TaskViewTableSkeleton } from "@/components/blocks/tasks/task-view-table
 import type { ProjectViewMode } from "@/lib/navigation";
 import { BoardSkeleton } from "@/components/blocks/board/board-skeleton";
 
-export { TaskViewTableSkeleton };
-
 // Full-screen shell skeleton: header placeholder + view body. Shared by the shell's own loading
 // gate and the route-level `loading.tsx`, so route entry and first paint look identical.
 // `viewMode` is optional because `loading.tsx` runs on the server before client view state is

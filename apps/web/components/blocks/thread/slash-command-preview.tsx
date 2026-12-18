@@ -84,7 +84,10 @@ export function SlashCommandPreview({
           {item.description ? <p className="mt-1 text-xs text-muted-foreground">{item.description}</p> : null}
         </div>
         <div className="-mx-3 max-h-80 overflow-y-auto border-t border-border px-3 pt-2">
-          <MessageResponse className="text-sm">{item.content}</MessageResponse>
+          {/* Streamdown's heading sizes are for full-width messages; this card is text-sm. */}
+          <MessageResponse className="text-sm [&_:is(h1,h2,h3,h4,h5,h6)]:mt-3 [&_:is(h1,h2,h3,h4,h5,h6)]:mb-1 [&_:is(h1,h2)]:text-base [&_:is(h3,h4,h5,h6)]:text-sm">
+            {item.content}
+          </MessageResponse>
         </div>
       </PopoverContent>
     </Popover>

@@ -494,8 +494,8 @@ guide in the corner menu.
   Reading PR data through Convoy-proxied tools instead of `gh` is a later
   version, as is running Guides automatically in a shared remote environment
   when a PR lands.
-  A [Trigger](triggers.md#generating-a-guide) is planned to start Guide runs
-  for each PR commit on its Acting user's machine.
+  An [Automation](automations.md#generate-a-pr-guide) is planned to start a
+  Guide run when a PR opens, on its Acting user's machine.
 
 The agent hands the Guide back with `convoy threads submit-guide <threadId>
 <file|->`, a JSON file of `{ headSha, steps }`, or with the MCP tool
@@ -1288,7 +1288,7 @@ compact), and the reader's header, tab row, and Overview.
   layout draws them like compact thread rows instead: one flat line of
   `#number`, title, conflicts icon, stack badge, and a short time ("4d"),
   with the branch in the row's tooltip. The choice is the server-stored user
-  preference `pullRequestCompactLayout`, off by default and separate from
+  preference `pullRequestCompactLayout`, on by default and separate from
   the thread list's. There is no state icon, since the group already names
   it. The open PR gets the thread list's active highlight. The pane is
   resizable (256–560px, default 320) by dragging its right edge or with the

@@ -204,3 +204,30 @@
 /* The owner's thread menu, under the header's more button. */
 .shareMenu { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
 .shareMenu .header { width:100%; height:48px; border:1px solid var(--border); border-radius:8px; background:var(--background); }
+
+/* Image annotations: the annotator's black overlay, the comment box and the edit-mode toolbar. */
+/* Beats the crops' 14px icon rule for svg. */
+.stage svg.shot, .fragment svg.shot { display:block; width:100%; height:auto; }
+.label code + code { margin-top:0; }
+.annotator { height:auto; align-items:center; gap:16px; padding:16px 24px 20px; background:#000; }
+.annotatorTitle { padding:6px 14px; border:1px solid var(--border); border-radius:999px; background:oklch(.2 0 0 / .9); font-size:13px; }
+.annotatorImage { position:relative; width:min(100%, 600px); }
+.note { position:absolute; display:flex; align-items:center; gap:8px; width:260px; margin:0; padding:8px 8px 8px 12px; border:1px solid var(--border); border-radius:12px; background:var(--popover); box-shadow:0 10px 15px -3px #0000004d; transform:translate(-50%, calc(-100% - 16px)); font-size:13px; }
+.note > span:first-child { flex:1; min-width:0; }
+.noteSend { display:grid; place-items:center; width:26px; height:26px; flex-shrink:0; border-radius:999px; background:var(--foreground); }
+.annotator .noteSend svg { color:var(--background); }
+.toolbar { display:flex; align-items:center; gap:4px; max-width:100%; overflow:hidden; padding:4px 4px 4px 6px; border:1px solid var(--border); border-radius:999px; background:oklch(.2 0 0 / .9); font-size:12px; white-space:nowrap; }
+.toolbar > span { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:999px; color:var(--muted); }
+.toolbar > span[data-selected] { background:var(--accent); color:var(--foreground); }
+.toolbar > svg { margin:0 6px; }
+.toolbar i { width:1px; height:18px; margin:0 4px; background:var(--border); }
+.toolbar b { padding:5px 12px; border-radius:999px; background:oklch(.92 0 0); color:oklch(.205 0 0); font-weight:500; }
+@container (max-width:560px) {
+  .toolbar > span:not([data-selected]), .toolbar i, .toolbar > svg { display:none; }
+  .note { width:200px; }
+}
+.sentAnnotation { display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
+.sentAnnotation svg.shot { width:320px; max-width:100%; border:1px solid var(--border); border-radius:6px; }
+.sentAnnotation ol { display:flex; flex-direction:column; gap:4px; width:320px; max-width:100%; margin:0; padding:0; list-style:none; font-size:13px; }
+.sentAnnotation li { display:flex; gap:8px; }
+.sentAnnotation li b { display:grid; place-items:center; width:16px; height:16px; margin-top:2px; flex-shrink:0; border-radius:999px; background:#e11d48; color:#fff; font-size:10px; }

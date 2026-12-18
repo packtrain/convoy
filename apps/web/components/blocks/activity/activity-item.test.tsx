@@ -192,6 +192,8 @@ describe("describeActivity", () => {
 
     expect(container.textContent).toContain("added pull request");
     expect(screen.getByRole("link", { name: "Fix flaky test" })).toBeTruthy();
+    // The label truncates, so hover has to show it in full.
+    expect(screen.getByTitle("Fix flaky test")).toBeTruthy();
   });
 
   test("renders a removed external link as plain text", () => {
@@ -223,6 +225,7 @@ describe("describeActivity", () => {
     );
 
     expect(container.textContent).toBe("attached thread Spike");
+    expect(screen.getByTitle("Spike")).toBeTruthy();
   });
 
   test("renders a skipped slot with its time", () => {
