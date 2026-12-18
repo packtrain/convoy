@@ -88,6 +88,7 @@ import { isRecord } from "@/lib/type-guards";
 import { AppLink, appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
+import { useArtifactMentions, type ArtifactMentions } from "./artifact-mentions";
 import { ComposerTray, TOP_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
 /**
@@ -280,6 +281,8 @@ interface ThreadComposerProps {
   costThreadId?: Id<"cliThreads"> | null;
   /** Thread's associated task; shows the task cost indicator when set (OS-1132). */
   costTaskId?: Id<"tasks"> | null;
+  /** The thread's associated task: its artifacts lead `@` when the draft attaches no task (OS-2865). */
+  threadTaskId?: Id<"tasks"> | null;
   usageLimits?: UsageLimitUsage[];
   goal?: CliThreadGoal;
   /** Sends `/goal clear`; offered only when the runtime advertises `/goal`. */
@@ -376,6 +379,10 @@ interface ThreadComposerTiptapInputProps {
   onComposerContentChange?: (content: ThreadComposerSerializedContent) => void;
   onComposerDocumentChange: (document: ThreadComposerDocument) => void;
   onAutoSubmit?: () => void;
+  /** The attached task, whose artifacts lead the `@` menu's Artifacts section. */
+  attachedTaskId?: Id<"tasks">;
+  /** Attaches an artifact picked from `@`; absent where the composer takes no artifacts (OS-2865). */
+  onSelectArtifact?: (artifact: CliMessageArtifact) => void;
 }
 
 interface AttachmentDisplayItem {
@@ -405,17 +412,27 @@ function getAttachmentPresentation({ file, pending }: AttachmentDisplayItem) {
   };
 }
 
-function ThreadComposerTiptapInput({ projectId, organizationId, ...props }: ThreadComposerTiptapInputProps) {
+function ThreadComposerTiptapInput({ projectId, organizationId, attachedTaskId, onSelectArtifact, ...props }: ThreadComposerTiptapInputProps) {
   if (!organizationId) {
     return <ThreadComposerTiptapInputBase {...props} slashCommands={[]} />;
   }
 
-  return <ThreadComposerTiptapInputWithCatalog {...props} organizationId={organizationId} projectId={projectId} />;
+  return (
+    <ThreadComposerTiptapInputWithCatalog
+      {...props}
+      organizationId={organizationId}
+      projectId={projectId}
+      attachedTaskId={attachedTaskId}
+      onSelectArtifact={onSelectArtifact}
+    />
+  );
 }
 
 function ThreadComposerTiptapInputWithCatalog({
   projectId,
   organizationId,
+  attachedTaskId,
+  onSelectArtifact,
   ...props
 }: Omit<ThreadComposerTiptapInputProps, "organizationId"> & {
   organizationId: Id<"organizations">;
@@ -448,9 +465,16 @@ function ThreadComposerTiptapInputWithCatalog({
   };
 
   const pullRequestMentions = usePullRequestMentions(projectId, organizationId);
+  const artifactMentions = useArtifactMentions({ projectId, organizationId, taskId: attachedTaskId, onSelect: onSelectArtifact });
 
   return (
-    <ThreadComposerTiptapInputBase {...props} slashCommands={catalog} getPromptEditHref={getPromptEditHref} pullRequestMentions={pullRequestMentions} />
+    <ThreadComposerTiptapInputBase
+      {...props}
+      slashCommands={catalog}
+      getPromptEditHref={getPromptEditHref}
+      pullRequestMentions={pullRequestMentions}
+      artifactMentions={artifactMentions}
+    />
   );
 }
 
@@ -474,10 +498,12 @@ function ThreadComposerTiptapInputBase({
   slashCommands,
   getPromptEditHref,
   pullRequestMentions,
-}: Omit<ThreadComposerTiptapInputProps, "organizationId" | "projectId"> & {
+  artifactMentions,
+}: Omit<ThreadComposerTiptapInputProps, "organizationId" | "projectId" | "attachedTaskId" | "onSelectArtifact"> & {
   slashCommands: ComponentProps<typeof PromptInputTiptapTextarea>["slashCommands"];
   getPromptEditHref?: ComponentProps<typeof PromptInputTiptapTextarea>["getPromptEditHref"];
   pullRequestMentions?: PullRequestMentions;
+  artifactMentions?: ArtifactMentions | null;
 }) {
   const initialEditorContent = isTiptapDocJsonContent(initialComposerContent) ? initialComposerContent : initialInput;
   const mergedSlashCommands = useMemo(
@@ -498,6 +524,7 @@ function ThreadComposerTiptapInputBase({
       fileMention={fileMention}
       modelMentions={modelMentions}
       pullRequestMentions={pullRequestMentions}
+      artifactMentions={artifactMentions}
       mentionApiRef={mentionApiRef}
       onChange={onInputChange}
       onComposerDocumentChange={onComposerDocumentChange}
@@ -1183,6 +1210,7 @@ function ThreadComposerContent({
   showContextWindowMeter = false,
   costThreadId = null,
   costTaskId = null,
+  threadTaskId = null,
   usageLimits = [],
   goal,
   onClearGoal,
@@ -1260,7 +1288,7 @@ function ThreadComposerContent({
     [onAttachedTaskChange]
   );
 
-  const handleArtifactDrop = useCallback(
+  const attachArtifact = useCallback(
     (dropped: { artifactId: string; name: string }) => {
       if (attachedArtifacts.some((attached) => attached.artifactId === dropped.artifactId)) return;
       if (attachedArtifacts.length >= MAX_MESSAGE_ARTIFACTS) {
@@ -1271,6 +1299,8 @@ function ThreadComposerContent({
     },
     [attachedArtifacts, setAttachedArtifacts]
   );
+  // Dropping and picking from `@` attach artifacts under the same conditions.
+  const acceptsArtifacts = !hideAttachmentTools && !attachmentActionsDisabled && isAttachedArtifactsRemovable;
   const removeArtifact = useCallback(
     (artifactId: Id<"artifacts">) => setAttachedArtifacts(attachedArtifacts.filter((artifact) => artifact.artifactId !== artifactId)),
     [attachedArtifacts, setAttachedArtifacts]
@@ -1574,7 +1604,7 @@ function ThreadComposerContent({
               projectId={projectId ?? null}
               taskDropDisabled={!isAttachedTaskRemovable}
               onDropTask={handleTaskDrop}
-              onDropArtifact={hideAttachmentTools || attachmentActionsDisabled || !isAttachedArtifactsRemovable ? undefined : handleArtifactDrop}
+              onDropArtifact={acceptsArtifacts ? attachArtifact : undefined}
             >
               {droppedTaskId ? (
                 <DroppedTaskResolver taskId={droppedTaskId} onResolved={handleDroppedTaskResolved} />
@@ -1602,6 +1632,8 @@ function ThreadComposerContent({
                   runtimeSlashCommands={runtimeSlashCommands}
                   fileMention={fileMentionContext}
                   modelMentions={modelMentions}
+                  attachedTaskId={attachedTask?._id ?? threadTaskId ?? undefined}
+                  onSelectArtifact={acceptsArtifacts ? attachArtifact : undefined}
                   mentionApiRef={mentionApiRef}
                   textareaPlaceholder={textareaPlaceholder}
                   textareaDisabled={textareaDisabled}

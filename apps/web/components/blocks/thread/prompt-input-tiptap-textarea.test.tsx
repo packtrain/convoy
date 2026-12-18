@@ -14,6 +14,7 @@ import { routeTarget } from "@/lib/navigation";
 import { getModelMentions } from "@/lib/threads/model-mentions";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions } from "./pull-request-mentions";
+import type { ArtifactMentionItem } from "./artifact-mentions";
 
 const fileSearch = vi.hoisted(() => ({ files: [] as string[], isLoading: false }));
 vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({
@@ -48,6 +49,11 @@ function connectRepository() {
     { _id: "pr1", repositoryId: "r1", number: 123, title: "Fix login redirect", state: "open", draft: false },
     { _id: "pr2", repositoryId: "r1", number: 45, title: "Add 123 retries", state: "open", draft: true },
   ];
+}
+
+const opusArtifact = { artifactId: "a1" as Id<"artifacts">, name: "Opus plan", contentType: "markdown" as const, isPrivate: false };
+function artifactMentions(items: ArtifactMentionItem[]) {
+  return { items, setQuery: vi.fn(), select: vi.fn() };
 }
 
 const routerPush = vi.fn();
@@ -320,26 +326,28 @@ describe("PromptInputTiptapTextarea", () => {
   });
 
   // OS-2739: models sit after the files, and need no online agent.
-  test("lists models after files and inserts a model pill that serializes to a model link", async () => {
+  test("lists artifacts before files, models after files, and inserts a model pill that serializes to a model link", async () => {
     fileSearch.isLoading = true;
     const onChange = vi.fn();
     const { editor } = await renderComposer({
       fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: true },
       modelMentions: getModelMentions(),
+      artifactMentions: artifactMentions([{ ...opusArtifact, source: "pinned" }]),
       onChange,
     });
 
     // The first search holds the Files section open so the rows don't jump on arrival.
     editor.commands.insertContent("ask @opu");
     expect((await screen.findByText("Searching files…")).closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files");
-    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
+    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["Opus planPinned", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
     fileSearch.files = ["docs/opus-notes.md"];
     fileSearch.isLoading = false;
     editor.commands.insertContent("s");
     await vi.waitFor(() => expect(screen.queryByText("Searching files…")).toBeNull());
     const rows = await screen.findAllByRole("button");
-    expect(rows.map((row) => row.textContent)).toEqual(["opus-notes.mddocs/", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
-    fireEvent.click(rows[1]);
+    expect(rows.map((row) => row.textContent)).toEqual(["Opus planPinned", "opus-notes.mddocs/", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
+    expect(document.querySelector("[data-artifact-suggestions]")?.firstElementChild?.textContent).toBe("Artifacts");
+    fireEvent.click(rows[2]);
 
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("ask @[Claude Opus 5.5](model:claude-code/opus-5-5) "));
     expect(document.querySelector("[data-model-mention] > span")?.textContent).toBe("Claude Opus 5.5");
@@ -507,6 +515,81 @@ describe("PromptInputTiptapTextarea", () => {
     });
 
     expect(editor.getJSON().content?.[0].content?.[0]).toEqual({ type: "pullRequestMention", attrs: { owner: "true", name: "123", number: 7 } });
+  });
+
+  // OS-2865. Closest: the offline models test, which checks a pill lands in the text; an artifact lands outside it.
+  test("attaches an artifact picked from @ and removes the @query, with the agent offline", async () => {
+    const mentions = artifactMentions([{ ...opusArtifact, source: "task", isPrivate: true }]);
+    const onChange = vi.fn();
+    const { textbox, editor } = await renderComposer({
+      fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: false },
+      artifactMentions: mentions,
+      onChange,
+    });
+
+    editor.commands.insertContent("read @opus");
+    await vi.waitFor(() => expect(mentions.setQuery).toHaveBeenLastCalledWith("opus"));
+    const row = await screen.findByRole("button", { name: /Opus plan/ });
+    expect(row.textContent).toBe("Opus planTask");
+    expect(within(row).getByLabelText("Private")).toBeDefined();
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    expect(mentions.select).toHaveBeenCalledWith({ artifactId: "a1", name: "Opus plan" });
+    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("read "));
+  });
+
+  // OS-2865 round 2. Closest: the test above, which has its artifact rows before any key is pressed.
+  test("keeps a model the user moved to when artifact rows arrive above it", async () => {
+    const props = { placeholder: "Ask", modelMentions: getModelMentions() };
+    const pending = artifactMentions([]);
+    const { rerender } = render(<PromptInputTiptapTextarea {...props} artifactMentions={pending} />);
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+    act(() => {
+      textbox.editor?.commands.insertContent("ask @opus");
+    });
+    await screen.findByRole("button", { name: /Claude Opus 5Claude Code/ });
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+
+    const arrived = { ...pending, items: [{ ...opusArtifact, source: "project" as const }, { ...opusArtifact, artifactId: "a2" as Id<"artifacts">, name: "Opus notes", source: "project" as const }] };
+    rerender(<PromptInputTiptapTextarea {...props} artifactMentions={arrived} />);
+    await screen.findByRole("button", { name: /Opus notes/ });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    expect(arrived.select).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(textbox.editor?.getText()).toContain("Claude Opus 5"));
+    expect(textbox.editor?.getText()).not.toContain("Claude Opus 5.5");
+  });
+
+  // Round 3: a choice is a row, not a position. Moving back to the first row is a choice too.
+  test.each([
+    ["a model the user moved back to", ["ArrowDown", "ArrowUp"], "model"],
+    ["an artifact a search reorders", ["ArrowDown"], "a2"],
+    ["the first row, when the user never moved", [], "a1"],
+  ] as const)("Tab picks %s after the artifact rows change", async (_label, keys, expected) => {
+    const props = { placeholder: "Ask", modelMentions: getModelMentions() };
+    const spec = { ...opusArtifact, source: "project" as const };
+    const notes = { ...spec, artifactId: "a2" as Id<"artifacts">, name: "Opus notes" };
+    // A model case starts with no artifacts; the artifact case with the recent page's order.
+    const before = artifactMentions(expected === "model" || expected === "a1" ? [] : [spec, notes]);
+    const { rerender } = render(<PromptInputTiptapTextarea {...props} artifactMentions={before} />);
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+    act(() => {
+      textbox.editor?.commands.insertContent("ask @opus");
+    });
+    await screen.findByRole("button", { name: /Claude Opus 5Claude Code/ });
+    for (const key of keys) fireEvent.keyDown(textbox, { key });
+
+    const after = { ...before, items: expected === "model" || expected === "a1" ? [spec] : [notes, spec] };
+    rerender(<PromptInputTiptapTextarea {...props} artifactMentions={after} />);
+    await screen.findByRole("button", { name: /Opus plan/ });
+    fireEvent.keyDown(textbox, { key: "Tab" });
+
+    if (expected === "model") {
+      expect(after.select).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(textbox.editor?.getText()).toContain("Claude Opus 5.5"));
+    } else {
+      expect(after.select).toHaveBeenCalledWith(expect.objectContaining({ artifactId: expected }));
+    }
   });
 
   test("lists models when the agent is offline", async () => {

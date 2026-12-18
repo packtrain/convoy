@@ -136,18 +136,24 @@ describe("ThreadComposerTaskDropZone", () => {
     expect(stopPropagation).toHaveBeenCalled();
     expect(screen.queryByTestId("thread-composer-task-drop-overlay")).toBeNull();
 
-    // A project artifact waits for the Threads slice's mention rules (docs/specs/project-artifacts.md#threads).
+    // A project artifact attaches too, the same as picking it from `@` (docs/specs/project-artifacts.md#threads).
     const projectArtifact = createDataTransfer();
     setResourceDragPayload(projectArtifact, { kind: "artifact", projectId: "project_1", resourceId: "artifact_2", name: "Notes", isPrivate: true });
+    fireEvent.dragOver(zone, { dataTransfer: projectArtifact });
+    expect(screen.getByText("Drop to attach artifact")).toBeDefined();
+    fireEvent.drop(zone, { dataTransfer: projectArtifact });
+    expect(onDropArtifact).toHaveBeenLastCalledWith({ artifactId: "artifact_2", name: "Notes" });
+
     // Refused Convoy drags are still swallowed: a card is a link, and the editor would insert its text.
-    projectArtifact.setData("text/plain", "Notes Updated just now");
+    const foreignArtifact = resourceDataTransfer("artifact", "project_2");
+    foreignArtifact.setData("text/plain", "Notes Updated just now");
     const editor = screen.getByTestId("composer");
-    for (const ignored of [resourceDataTransfer("attachment"), resourceDataTransfer("artifact", "project_2"), projectArtifact]) {
+    for (const ignored of [resourceDataTransfer("attachment"), foreignArtifact]) {
       fireEvent.dragOver(editor, { dataTransfer: ignored });
       expect(screen.queryByTestId("thread-composer-task-drop-overlay")).toBeNull();
       expect(fireEvent.drop(editor, { dataTransfer: ignored })).toBe(false);
     }
-    expect(onDropArtifact).toHaveBeenCalledTimes(1);
+    expect(onDropArtifact).toHaveBeenCalledTimes(2);
     expect(editorDrop).not.toHaveBeenCalled();
   });
 

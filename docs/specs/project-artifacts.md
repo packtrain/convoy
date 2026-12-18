@@ -282,8 +282,8 @@ Rules:
   (task-to-task).
 - The dialog names the artifact and the task it leaves or joins. Moving a
   private artifact into a task says it becomes Team.
-- The thread composer takes task artifacts only, until the Threads slice
-  defines project artifact mentions ([Threads](#threads)).
+- The thread composer takes task and project artifacts of its own project
+  ([Threads](#threads)).
 - OS-2862 shipped moving, the CLI `move --to-project`, and MCP `taskId: null`.
 - **Known gap:** the Artifacts page never shows a task's Resources. Dragging a
   project artifact into a task, or a task artifact onto the page, takes a
@@ -433,7 +433,7 @@ sidebar's **Artifacts** sub-item sits under Threads.
   document" (members); a filter or search with no match offers "Clear
   filters", which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
-- **The `...` menu:** Send to thread, Pin/Unpin, Copy link, Copy ID,
+- **The `...` menu:** Pin/Unpin, Copy link, Copy ID,
   Delete…. Delete is for members. It asks first, since there is no undo, and
   says the artifact's version history and comments go with it.
 - **Opening an artifact** uses the existing full-page route. A project
@@ -459,35 +459,58 @@ sidebar's **Artifacts** sub-item sits under Threads.
   Upload; OS-2861 the owner filter, Private document, the lock, and the
   header's Private/Team menu. Viewers see no create actions. OS-2863 added
   pins and the `...` menu with Pin/Unpin and Copy ID. Delete… followed the
-  epic's first PR; Send to thread joins with OS-2865.
+  epic's first PR.
 - **The header** shows the Private/Team menu (owner only) as the first
   control of its right-hand group, then pin, comments, and the `...` menu
-  ([task artifacts](task-artifacts.md#task-sidebar-behavior)), then Send to thread. Members
+  ([task artifacts](task-artifacts.md#task-sidebar-behavior)). Members
   get Delete… at the bottom of that menu; everyone gets Copy link.
   Deleting from the full page goes to the Artifacts page before the delete
   is sent, so the page never shows "Artifact not found".
 
 ## Threads
 
-- **`@` in the thread composer** offers artifacts alongside files, in this order:
-  1. artifacts the attached task owns;
-  2. pinned artifacts;
-  3. project artifacts.
+A message references artifacts by ID (`cliMessages.artifacts`, OS-3036): the
+runtime prompt gets one `artifact(convoy): <id> <name>` line per artifact,
+never its content, and the agent reads it with `convoy artifacts get <id>`.
+Storage, the prompt line, pills, and the drop are in
+[task artifacts](task-artifacts.md#task-sidebar-behavior).
 
-  Private artifacts appear only when the sender owns them and the thread runs
-  on the sender's CLI profile, since the agent must be able to read them.
-- **A mention** is stored as `cliMessages.artifactIds`. Like attached task refs
-  ([cli-thread-task-attachments.md](cli-thread-task-attachments.md#cli-prompt-injection)),
-  the runtime prompt gets each artifact's name and ID, never its content. The
-  agent reads it with `convoy artifacts get <id>`.
-- **Send to thread** (artifact menu and header) offers:
-  - recent threads that mention the artifact;
-  - New thread, seeded with the mention;
-  - Search threads….
+- **`@` in the thread composer** lists an Artifacts section after
+  Attachments and before Files and Models (OS-2865), in this order:
+  1. artifacts of the task attached to the draft, else of the thread's task
+     (`associatedTaskId`), so a reply finds them without re-attaching it;
+  2. the project's pinned artifacts;
+  3. the other project artifacts: the most recently updated with no query,
+     the server's name search with one.
 
-  It reuses the comments handoff's thread picker
-  ([artifact-comments.md](artifact-comments.md#send-open-comments-to-a-thread)),
-  minus the task-threads section when there's no task.
+  A row shows only if its name contains every word of the query. That holds
+  for project rows too: the last search's page stays up until the next one
+  arrives, and its rows must not answer the new query. The arrow keys pick a
+  row, not a position: when rows arrive late or a search reorders them, the
+  row you moved to stays highlighted for that query and Enter still picks it.
+  Until you move, the first row is highlighted. The section shows at most 8 rows. Picking one removes the `@query` text and attaches the
+  artifact as a pill, the same as dropping a task or project artifact on the
+  composer: a repeat does nothing, an eleventh shows the 10-artifact toast,
+  and an older CLI gets the existing warning. The section is absent wherever
+  the composer takes no artifact drops (edit-resend, disabled attach
+  controls).
+- **Private artifacts** appear only to their owner: the queries hide other
+  members' private artifacts, and `requireMessageArtifacts` rejects them on
+  send. Shared threads are read-only
+  ([cli-thread-sharing.md](cli-thread-sharing.md)), so the sender is always the
+  thread owner and the agent can read what they attach.
+- **Reads:** the three queries subscribe only while an `@` query is open. The
+  pinned list is the sidebar's own subscription, so it costs nothing extra.
+  The project search waits 200 ms after the last keystroke. It is skipped
+  when task and pinned matches already fill the 8 rows, since a search reads
+  up to 100 matches per visibility, and for a query with no letter or digit
+  (`@./`), which has nothing to search.
+- Picking from `@` has no CLI command: an agent names an artifact by its ID
+  in the message text.
+- Dropped from this slice: Send to thread from the artifact menu, and sending
+  a project artifact's open comments to a thread. The artifact sidebar with
+  its own thread composer and past threads is
+  [OS-3074](/o/opensana/OS?task=OS-3074).
 
 ## Agent defaults
 

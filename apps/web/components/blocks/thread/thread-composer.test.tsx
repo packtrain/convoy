@@ -61,6 +61,25 @@ test.each([
   cleanup();
 });
 
+// The catalog path (an organizationId) subscribes to Convex; these tests only read what the `@` artifacts hook gets.
+vi.mock("convex/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("convex/react")>()),
+  useQuery: () => undefined,
+  useAction: () => vi.fn(),
+  useMutation: () => vi.fn(),
+}));
+const artifactMentionsArgs = vi.hoisted(() => [] as Array<{ taskId?: string }>);
+vi.mock("./artifact-mentions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./artifact-mentions")>();
+  return {
+    ...actual,
+    useArtifactMentions: (args: Parameters<typeof actual.useArtifactMentions>[0]) => {
+      artifactMentionsArgs.push(args);
+      return actual.useArtifactMentions(args);
+    },
+  };
+});
+
 vi.mock("@tanstack/react-hotkeys", () => ({
   useHotkey: () => {},
 }));
@@ -196,6 +215,7 @@ vi.mock("@/components/blocks/thread/thread-task-selector-dialog", () => ({
 }));
 
 vi.mock("@/components/blocks/integrations", () => ({
+  usePullRequestSearch: () => ({ active: false, loading: false, results: [], failures: [], error: null }),
   AttachedPullRequestPill: ({ pullRequest, onRemove }: { pullRequest: { ref: string }; onRemove?: () => void }) => (
     <button type="button" onClick={onRemove}>Remove {pullRequest.ref}</button>
   ),
@@ -681,6 +701,28 @@ describe("ThreadComposer", () => {
   });
 
   // Closest: the locked PR test below, which has no drop or Send state to check.
+  // OS-2865. Closest: the drop tests above, which never reach the `@` hook: it needs an organization.
+  test("the `@` artifacts lead with the draft's task, else the thread's task", () => {
+    const props = {
+      projectId: "project_1" as Id<"projects">,
+      organizationId: "org_1" as Id<"organizations">,
+      onSubmit: vi.fn(),
+      textareaPlaceholder: "Ask",
+      threadTaskId: "task_thread" as Id<"tasks">,
+      selectorsProps: selectorsWithCli(ARTIFACT_MIN_CLI),
+    };
+    const { rerender } = render(<ThreadComposer {...props} />);
+    expect(artifactMentionsArgs.at(-1)?.taskId).toBe("task_thread");
+    rerender(
+      <ThreadComposer
+        {...props}
+        key="draft"
+        initialAttachedTask={{ _id: "task_draft" as Id<"tasks">, refId: "OS-2", name: "Draft", taskType: { key: "task", name: "Task", color: "#888" } } as never}
+      />
+    );
+    expect(artifactMentionsArgs.at(-1)?.taskId).toBe("task_draft");
+  });
+
   test("locked artifacts have no remove action, refuse drops, and alone enable Send (OS-3036)", () => {
     render(
       <ThreadComposer

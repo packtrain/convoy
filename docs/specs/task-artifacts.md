@@ -180,7 +180,7 @@ copy: the artifact leaves the source task.
   content goes.
 - No CLI command or MCP argument sends artifacts: an agent already names an
   artifact by its ID in the message text. The reference exists for the
-  composer drop.
+  composer drop and the `@` menu ([project artifacts](project-artifacts.md#threads)).
 
 ## Live Editing
 
