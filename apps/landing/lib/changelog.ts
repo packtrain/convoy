@@ -16,6 +16,50 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-18",
+    title: "Automations for tasks and issues",
+    summary:
+      "Automations can now start from tasks, GitHub issues and failed checks. New Actions create a task or write a PR Guide.",
+    image: {
+      src: "/images/changelog/2026-12-18-automation-triggers.png",
+      alt: "The New automation form in Lumen Web's project settings, with the Trigger picker open on Task, GitHub Issues and Checks triggers",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Task created and Task status changed set off an Automation. Conditions narrow it by List, type, label or status.",
+          "Issue opened, Issue closed and Label added to an issue react to GitHub issues. Create a task turns the issue into a task, with a thread if you want one.",
+          "Checks failed on a branch runs when a check fails on a branch's newest commit.",
+          "Generate a PR Guide writes a Guide for each pull request, from the project's Guide prompt or your own.",
+          "The Convoy CLI runs on native Windows, without WSL. Codex and Claude Code threads, worktrees and setup scripts work there.",
+          "Type @ in the composer to attach an artifact to your message.",
+          "Every Fix button on a pull request page has a menu that sends the draft to one of your threads on it.",
+          "The image annotator has Rectangle and Filled rectangle tools. A filled rectangle hides what's under it from the agent.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "An Automation runs at most 3 times in a row on work it started, so Automations can't keep setting each other off.",
+          "An agent's questions now fill the thread pane instead of a short box above the composer.",
+          "Comments on a project artifact send you a notification.",
+          "The Artifacts toolbar puts layout, type, owner and sort in one filter menu.",
+          "A Markdown project artifact shows its name as a large title above the document.",
+          "The MCP artifact tools drop `task` from their names, as in `create_artifact`. The old names still work.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a Claude Code thread losing its conversation when you sent a message after Stop.",
+          "Fixed worktree threads failing to start when an agent asked to branch from `origin/main`.",
+          "Fixed clicks outside the image annotator not closing it.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-17",
     title: "Artifacts for the whole project",
     summary:
@@ -37,6 +81,7 @@ export const changelog: ChangelogEntry[] = [
           "An Automation's page lists its recent runs. Runs per hour pauses one that fires too often.",
           "A recurring task can run each occurrence in a background thread. Turn on Run in a background thread under Start a thread.",
           "`convoy tasks move` takes `--after`, `--before` or `--first` to place tasks in their list. The MCP `move_task` tool can too.",
+          "Delete a project artifact from the actions menu in its header, which also has Copy link.",
         ],
       },
       {
@@ -46,6 +91,7 @@ export const changelog: ChangelogEntry[] = [
           "When Send is blocked, a warning icon in the composer says why, such as a Convoy CLI that needs updating.",
           "Automation and recurring task composers have the Work locally / New worktree picker, and show model and mode names.",
           "On mobile, Automation pickers open as bottom drawers.",
+          "The image annotator closes from an X in its corner. Save stays dimmed until you mark something, and closing asks before discarding marks.",
         ],
       },
     ],
