@@ -30,7 +30,7 @@ import {
   type CreateTaskAction,
   type ThreadAction,
 } from "../../lib/contracts/automations";
-import { attachedIssueUrl, attachedPullRequestUrl, toAttachedPullRequest } from "../../lib/contracts/github";
+import { GUIDE_PROMPT_MAX, attachedIssueUrl, attachedPullRequestUrl, toAttachedPullRequest } from "../../lib/contracts/github";
 import type { Status } from "@/lib/tasks/status";
 import { parsePersistedTaskListKey } from "../../lib/contracts/taskListKeys";
 import { taskDescriptionToMarkdown } from "../../lib/contracts/taskDescription";
@@ -82,8 +82,13 @@ export function requireValidRule(trigger: AutomationTrigger, actions: Automation
       ensure(action.taskTypeKey === undefined || getBuiltInTaskTypeKeys().includes(action.taskTypeKey)).isTrue(errors.automationTaskTypeUnknown(action.taskTypeKey ?? ""));
       return;
     }
-    // Its prompt is the Guide run's, built when it runs.
-    if (action.kind === "generate_pr_guide") return;
+    // Its prompt is the Guide run's, built when it runs; a custom Guide prompt replaces only the project's part.
+    if (action.kind === "generate_pr_guide") {
+      if (action.guidePrompt === undefined) return;
+      ensure(action.guidePrompt.trim()).notEq("", errors.AUTOMATION_GUIDE_PROMPT_REQUIRED);
+      ensure(action.guidePrompt.trim().length <= GUIDE_PROMPT_MAX).isTrue(errors.automationPromptTooLong(GUIDE_PROMPT_MAX));
+      return;
+    }
     const { prompt } = action.composer;
     ensure(prompt.displayContent.trim()).notEq("", errors.AUTOMATION_PROMPT_REQUIRED);
     // The document repeats the text in JSON with its refs, so it gets four times the room.
@@ -163,7 +168,8 @@ export async function requireOwnThreadAction<A extends ThreadAction>(
     ensure(agent !== null && !agent.isDeleted && agent.projectId === target.projectId).isTrue(errors.AUTOMATION_AGENT_NOT_FOUND);
   }
   const prompt = action.kind === "generate_pr_guide" ? { displayContent: "" } : composer.prompt;
-  return { ...action, composer: { ...composer, prompt, cliType: composer.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } };
+  const custom = action.kind === "generate_pr_guide" && action.guidePrompt !== undefined ? { guidePrompt: action.guidePrompt.trim() } : {};
+  return { ...action, ...custom, composer: { ...composer, prompt, cliType: composer.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } };
 }
 
 /** Create a task's List is one of the project's active Lists or Backlog, and its label the project's. */
@@ -260,8 +266,8 @@ export type AutomationSubject = {
   describeThread: (created: CreatedTask | null) => Promise<AutomationThreadSpec>;
   /** Create a task, as a subtransaction; absent where the fit rule allows none. */
   createTask?: (action: CreateTaskAction, rounds: AutomationRounds) => Promise<CreatedTask>;
-  /** Generate a PR Guide's run: its prompt and revision; absent where the fit rule allows none. */
-  describeGuide?: () => Promise<AutomationGuideSpec>;
+  /** Generate a PR Guide's run: its prompt and revision; `custom` is the Action's Guide prompt, in place of the project's. */
+  describeGuide?: (custom?: string) => Promise<AutomationGuideSpec>;
 };
 
 /** A Guide run's prompt, the head it writes for, and the project's Guide prompt it was built with (null: the default). */
@@ -381,9 +387,9 @@ export async function loadPullRequestSubject(
       });
       return { taskId: created.taskId, refId: created.refId, created: true };
     },
-    // The prompt the Generate guide button seeds, with the project's Guide prompt and the review threads the run read.
-    describeGuide: async () => {
-      const instructions = await getGuidePrompt(ctx, automation.projectId);
+    // The prompt the Generate guide button seeds, with the Action's or the project's Guide prompt and the review threads the run read.
+    describeGuide: async (custom) => {
+      const instructions = custom ?? (await getGuidePrompt(ctx, automation.projectId));
       const layers = pullRequest.stack ? (await listStackPullRequests(ctx, pullRequest.repositoryId, pullRequest.stack.id)).map(({ number, title }) => ({ number, title })) : [];
       const prompt = guidePrompt({
         pullRequest: toAttachedPullRequest({ owner: repository.owner, name: repository.name, number: pullRequest.number }),

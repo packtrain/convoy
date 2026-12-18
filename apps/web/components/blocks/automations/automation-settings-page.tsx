@@ -31,7 +31,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import { InputGroupTextarea } from "@/components/ui/input-group";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
@@ -49,6 +50,8 @@ import {
   type StartThreadAction,
 } from "@/convex/lib/contracts/automations";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
+import { GUIDE_PROMPT_MAX } from "@/convex/lib/contracts/github";
+import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
 import { AutomationTaskFields, type CreateTaskDraft } from "./automation-task-fields";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -164,6 +167,8 @@ function AutomationForm({
       draft: thread ? toThreadDraft(thread.composer) : guide ? { ...toThreadDraft(guide.composer), text: TRIGGER_CATALOG[trigger].prompt } : newDraft(trigger),
       agentId: thread?.projectAgentId as string | undefined,
       background: thread?.background ?? true,
+      // Null runs the Guide on the project's Guide prompt.
+      guidePrompt: guide?.guidePrompt ?? null,
       task: { listKey: task?.listKey ?? "", taskTypeKey: task?.taskTypeKey, labelId: task?.labelId } as CreateTaskDraft,
       // Create a task starts no thread until the checkbox asks for one.
       startThread: task ? thread !== undefined : false,
@@ -192,6 +197,9 @@ function AutomationForm({
   const [draft, setDraft] = useState<ThreadDraft>(initial.draft);
   const [agentId, setAgentId] = useState<string | undefined>(initial.agentId);
   const [background, setBackground] = useState(initial.background);
+  const [customGuidePrompt, setCustomGuidePrompt] = useState<string | null>(initial.guidePrompt);
+  // Custom starts from the project's Guide prompt; null there is the built-in one.
+  const projectGuidePrompt = useQuery(api.integrations.github.guides.getPrompt, guides ? { projectId } : "skip");
   // Bumped when an agent seeds the prompt: the editor reads its content only on mount.
   const [composerKey, setComposerKey] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -219,7 +227,9 @@ function AutomationForm({
   // Swapping an unedited default prompt is the server's on a Trigger change too, so the swap alone is no edit.
   const initialDraft = isDefaultPrompt(toStoredComposer(initial.draft).prompt, initial.triggerKind) ? { ...initial.draft, text: TRIGGER_CATALOG[triggerKind].prompt } : initial.draft;
   const storedKey = (value: ThreadDraft) => threadDraftKey(guides ? asGuide(value) : value);
-  const threadChanged = storedKey(draft) !== storedKey(initialDraft) || (!guides && (agentId !== initial.agentId || background !== initial.background));
+  const threadChanged =
+    storedKey(draft) !== storedKey(initialDraft) ||
+    (guides ? customGuidePrompt !== initial.guidePrompt : agentId !== initial.agentId || background !== initial.background);
   const taskChanged = JSON.stringify(task) !== JSON.stringify(initial.task) || startThread !== initial.startThread;
   const actionChanged = isNew || actionKind !== initial.actionKind || (actionKind === "create_task" && taskChanged) || (usesComposer && threadChanged);
   const keptOutsideAuthors = about === "issue" && outsideAuthors;
@@ -230,7 +240,13 @@ function AutomationForm({
   // Saving the thread makes the saver the Acting user, so it needs their own profile and path.
   const profileProblem =
     usesComposer && (actionChanged || triggerChanged) && !profilesLoading && !isOwnTarget(draft, profiles) ? "Pick your CLI profile and path in the composer" : null;
-  const promptProblem = startsThread && actionChanged && !draft.text.trim() ? "Write a prompt for the thread" : null;
+  const promptProblem = !actionChanged
+    ? null
+    : startsThread && !draft.text.trim()
+      ? "Write a prompt for the thread"
+      : guides && customGuidePrompt?.trim() === ""
+        ? "Write a Guide prompt, or use the project's"
+        : null;
   // A stored worktree path a rescan turned into a folder: an edit must not quietly switch to Work locally.
   const worktreeProblem =
     startsThread && actionChanged && initial.hadThread && initial.draft.workspace === "worktree" && draft.workspace === "worktree" && draftToStore.workspace !== "worktree"
@@ -263,7 +279,11 @@ function AutomationForm({
   const actions = (): AutomationAction[] => {
     if (actionKind === "start_thread") return [threadAction()];
     if (guides) {
-      const guide: GeneratePrGuideAction = { kind: "generate_pr_guide", composer: toStoredComposer(asGuide(draftToStore)) };
+      const guide: GeneratePrGuideAction = {
+        kind: "generate_pr_guide",
+        composer: toStoredComposer(asGuide(draftToStore)),
+        ...(customGuidePrompt !== null ? { guidePrompt: customGuidePrompt } : {}),
+      };
       return [guide];
     }
     const created: CreateTaskAction = {
@@ -409,15 +429,9 @@ function AutomationForm({
             {conditionProblem && canEditRule ? <p className="text-xs text-destructive">{conditionProblem}</p> : null}
           </div>
           {about === "issue" ? (
-            <div className="col-span-full flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <Label htmlFor="automation-outside-authors">Also run for issues from people outside the repository</Label>
-                <p className="text-sm text-muted-foreground">
-                  Anyone can open an issue in a public repository. A thread started from one reads what a stranger wrote, and a task created from one can set off other automations.
-                </p>
-              </div>
-              <Switch id="automation-outside-authors" className="shrink-0" checked={outsideAuthors} disabled={!canEditRule} onCheckedChange={setOutsideAuthors} />
-            </div>
+            <CheckboxRow label="Also run for issues from people outside the repository" checked={outsideAuthors} onCheckedChange={setOutsideAuthors} disabled={!canEditRule}>
+              Anyone can open an issue in a public repository. A thread started from one reads what a stranger wrote, and a task created from one can set off other automations.
+            </CheckboxRow>
           ) : null}
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
@@ -434,6 +448,29 @@ function AutomationForm({
               disabled={!canEditRule}
             />
           </div>
+          {guides ? (
+            <div className="space-y-2 sm:col-span-4">
+              <Label htmlFor="automation-guide-prompt">Guide prompt</Label>
+              <SheetSelect
+                value={customGuidePrompt === null ? "project" : "custom"}
+                // The mobile drawer reports a tap on the checked row too, so a draft is kept.
+                onValueChange={(next) => setCustomGuidePrompt(next === "custom" ? (customGuidePrompt ?? projectGuidePrompt ?? DEFAULT_GUIDE_INSTRUCTIONS) : null)}
+                disabled={!canEditRule}
+                title="Guide prompt"
+                triggerId="automation-guide-prompt"
+                triggerClassName="w-full"
+                items={[
+                  { value: "project", label: "The project's Guide prompt" },
+                  { value: "custom", label: "Custom", disabled: projectGuidePrompt === undefined },
+                ]}
+              />
+              {customGuidePrompt !== null ? (
+                <p className="text-xs text-muted-foreground">
+                  Replaces the project&apos;s Guide prompt for this automation. Convoy still adds the pull request, its settled review threads, and how to submit the Guide.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {actionKind === "create_task" ? (
             <AutomationTaskFields
               about={about}
@@ -464,7 +501,16 @@ function AutomationForm({
                   placeholder="Prompt for every thread. Type / to insert a saved prompt."
                   worktreeOnly={guides}
                   promptReplacement={
-                    guides ? (
+                    guides && customGuidePrompt !== null ? (
+                      <InputGroupTextarea
+                        aria-label="Custom Guide prompt"
+                        value={customGuidePrompt}
+                        onChange={(event) => setCustomGuidePrompt(event.target.value)}
+                        maxLength={GUIDE_PROMPT_MAX}
+                        rows={10}
+                        className="max-h-96 px-3 py-3"
+                      />
+                    ) : guides ? (
                       <p className="px-3 py-3 text-sm text-muted-foreground">
                         Each Guide runs in a new worktree, with a prompt Convoy writes from the project&apos;s Guide prompt.{" "}
                         <AppLink href={pullRequestSettingsHref} className="underline underline-offset-4 hover:text-foreground">
@@ -500,23 +546,17 @@ function AutomationForm({
             </div>
           ) : null}
           {startsThread ? (
-            <div className="col-span-full flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <Label htmlFor="automation-background">Background thread</Label>
-                <p className="text-sm text-muted-foreground">
-                  Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
-                  <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
-                    Watch Tower
-                  </AppLink>{" "}
-                  and in{" "}
-                  <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
-                    Background threads
-                  </AppLink>
-                  .
-                </p>
-              </div>
-              <Switch id="automation-background" className="shrink-0" checked={background} disabled={!canEditRule} onCheckedChange={setBackground} />
-            </div>
+            <CheckboxRow label="Background thread" checked={background} onCheckedChange={setBackground} disabled={!canEditRule}>
+              Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
+              <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
+                Watch Tower
+              </AppLink>{" "}
+              and in{" "}
+              <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
+                Background threads
+              </AppLink>
+              .
+            </CheckboxRow>
           ) : null}
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
@@ -676,6 +716,31 @@ function TriggerPicker({
           {matches.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">No triggers found.</div>}
         </SearchablePicker>
     </SheetPopover>
+  );
+}
+
+/** A checkbox row, as the form saves explicitly (docs/guidelines/frontend-development.md#checkboxes-and-switches). */
+function CheckboxRow({
+  label,
+  checked,
+  onCheckedChange,
+  disabled,
+  children,
+}: {
+  label: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <label className="col-span-full flex cursor-pointer items-start gap-3">
+      <Checkbox aria-label={label} checked={checked} disabled={disabled} onCheckedChange={(next) => onCheckedChange(next === true)} />
+      <span className="grid gap-1">
+        <span className="text-sm font-medium leading-none">{label}</span>
+        <span className="text-sm leading-6 text-muted-foreground">{children}</span>
+      </span>
+    </label>
   );
 }
 

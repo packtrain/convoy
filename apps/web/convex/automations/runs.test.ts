@@ -1448,6 +1448,19 @@ describe("Generate a PR Guide", () => {
     const prompt = await setup.t.run((run) => run.db.query("integrationPullRequestGuidePrompts").first());
     expect(prompt).toMatchObject({ guideId: guide._id, prompt: "Write three steps at most." });
     expect(await runsOf(setup)).toMatchObject([{ outcome: "ran", threadId: thread._id }]);
+
+    // A custom Guide prompt on the Action replaces the project's; Convoy's own text stays.
+    const [storedGuide] = (await setup.asUser.query(api.automations.core.get, { automationId: setup.automationId }))!.actions;
+    await setup.asUser.mutation(api.automations.core.update, { automationId: setup.automationId, actions: [{ ...storedGuide, guidePrompt: "Only check the tests." } as AutomationAction] });
+    openPull(setup.github, 5, { headSha: "5e5e5e5e5e" });
+    await signedWebhook(setup.t, "pull_request", pullRequestWebhook(5));
+    await drain(setup.t, 20_000);
+    const custom = (await messageText(setup)).slice(text.length);
+    expect(custom).toContain("Write a review guide for pull request acme/repo-1#5 at commit 5e5e5e5e5e.");
+    expect(custom).toContain("Only check the tests.");
+    expect(custom).not.toContain("Write three steps at most.");
+    const customGuide = (await guides(setup)).find((row) => row.number === 5)!;
+    expect(await setup.t.run((run) => run.db.query("integrationPullRequestGuidePrompts").filter((q) => q.eq(q.field("guideId"), customGuide._id)).first())).toMatchObject({ prompt: "Only check the tests." });
   });
 
   test("a commit with a Guide ready or being written, whoever asked for it, gets none; after a failed one it gets one", async () => {

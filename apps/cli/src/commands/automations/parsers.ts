@@ -28,8 +28,8 @@ export type StartThreadAction = {
   background: boolean;
 };
 export type CreateTaskAction = { kind: "create_task"; listKey: string; taskTypeKey?: string; labelId?: Id<"projectLabels"> };
-/** Its prompt is the Guide run's, built when it runs, so the stored one is empty. */
-export type GeneratePrGuideAction = { kind: "generate_pr_guide"; composer: StartThreadAction["composer"] };
+/** Its prompt is the Guide run's, built when it runs, so the stored one is empty; `guidePrompt` replaces the project's Guide prompt. */
+export type GeneratePrGuideAction = { kind: "generate_pr_guide"; composer: StartThreadAction["composer"]; guidePrompt?: string };
 type Action = StartThreadAction | CreateTaskAction | GeneratePrGuideAction;
 export type Automation = {
   _id: Id<"automations">;
@@ -220,7 +220,9 @@ export function parseActionKind(value: string): Action["kind"] {
   return parseFlag(ACTION_FLAGS, "--do", value);
 }
 
-export interface AutomationFlags extends ThreadComposerFlags {
+export interface AutomationFlags extends Omit<ThreadComposerFlags, "prompt"> {
+  // false for --no-prompt: a Guide goes back to the project's Guide prompt.
+  prompt?: string | false;
   name?: string;
   on?: string;
   do?: string;
@@ -259,8 +261,6 @@ export async function resolveTaskTargets(
 /** The flags that change a thread: on a Create a task automation they need `--start-thread` or a stored thread. */
 const THREAD_FLAGS = ["prompt", "promptFile", "profileId", "pathId", "cliType", "cliModel", "cliEffort", "cliMode", "workspace", "agent", "foreground"] as const;
 const TASK_FLAGS = ["list", "taskType", "label", "startThread"] as const;
-/** The thread flags a Guide run has no use for: Convoy writes its prompt, and it runs in the background without an agent. */
-const NOT_GUIDE_FLAGS = ["prompt", "promptFile"] as const;
 const anySet = (flags: AutomationFlags, names: readonly (keyof AutomationFlags)[]) => names.some((name) => flags[name] !== undefined);
 
 /** JSON with object keys sorted, since Convex returns fields in its own order. */
@@ -284,20 +284,27 @@ export function buildActions(
   const storedTask = stored?.find((action): action is CreateTaskAction => action.kind === "create_task");
   const storedGuide = stored?.find((action): action is GeneratePrGuideAction => action.kind === "generate_pr_guide");
   const kind = flags.do ? parseActionKind(flags.do) : (stored?.[0]?.kind ?? "start_thread");
+  if (flags.prompt === false && flags.promptFile !== undefined) throw new Error("Cannot use --no-prompt and --prompt-file together.");
   if (kind === "generate_pr_guide") {
     if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");
     // --no-agent and --no-foreground ask for what a Guide already is.
-    if (anySet(flags, NOT_GUIDE_FLAGS) || typeof flags.agent === "string" || flags.foreground === true) {
-      throw new Error("--prompt, --prompt-file, --agent, and --foreground are not for --do guide: Convoy writes the Guide's prompt.");
+    if (typeof flags.agent === "string" || flags.foreground === true) {
+      throw new Error("--agent and --foreground are not for --do guide: a Guide runs in the background, without an agent.");
     }
     if (flags.workspace !== undefined && flags.workspace !== "worktree") throw new Error("A Guide runs in a new worktree, since its agent checks out the pull request.");
     if (stored && !flags.do && !anySet(flags, THREAD_FLAGS)) return undefined;
     // A thread's profile and runtime carry over to a Guide.
     const from = (storedGuide ?? storedThread)?.composer;
-    const composer = buildThreadComposer(flags, from ?? null).thread ?? from;
+    const composer = buildThreadComposer({ ...flags, prompt: undefined }, from ?? null).thread ?? from;
     if (!composer) throw new Error("--profile-id and --path-id are required.");
-    return unlessUnchanged([{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" }, workspace: "worktree" } }], stored);
+    // --prompt replaces only the project's Guide prompt; left out, a stored one stays (docs/specs/automations.md#generate-a-pr-guide).
+    const guidePrompt = flags.prompt === false ? undefined : (readPrompt(flags) ?? storedGuide?.guidePrompt);
+    return unlessUnchanged(
+      [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" }, workspace: "worktree" }, ...(guidePrompt !== undefined ? { guidePrompt } : {}) }],
+      stored
+    );
   }
+  if (flags.prompt === false) throw new Error("--no-prompt is for --do guide: a thread needs its prompt.");
   // A Guide's profile, workspace, and runtime carry over to a thread; the server gives it the Trigger's prompt.
   const fromGuide: StartThreadAction | undefined = storedGuide && { kind: "start_thread", composer: storedGuide.composer, background: true };
   const seed = storedThread ?? fromGuide;
@@ -340,6 +347,13 @@ export async function resolveProjectAgentId(client: ConvoyClient, projectId: Id<
   throw new Error(named.length > 1 ? `Several agents are named "${value}". Pass its ID.` : `Agent "${value}" not found (see \`project-agents list\`).`);
 }
 
+/** `--prompt` or `--prompt-file`, undefined when neither is given. */
+function readPrompt(flags: AutomationFlags): string | undefined {
+  const inlineValue = typeof flags.prompt === "string" ? flags.prompt : undefined;
+  if (inlineValue === undefined && flags.promptFile === undefined) return undefined;
+  return resolveOptionalStringInput({ inlineValue, filePath: flags.promptFile, inlineLabel: "--prompt", fileLabel: "--prompt-file", displayName: "prompt" });
+}
+
 /**
  * The Start a thread Action from the flags over the stored one, or undefined when no flag changes it.
  * `projectAgentId` is the resolved `--agent`, null for `--no-agent`.
@@ -349,14 +363,7 @@ export function buildStartThreadAction(
   stored: StartThreadAction | undefined,
   projectAgentId: Id<"projectAgents"> | null | undefined
 ): StartThreadAction | undefined {
-  const prompt = resolveOptionalStringInput({
-    inlineValue: flags.prompt,
-    filePath: flags.promptFile,
-    inlineLabel: "--prompt",
-    fileLabel: "--prompt-file",
-    displayName: "prompt",
-  });
-  const composerFlags = { ...flags, prompt: flags.prompt === undefined && flags.promptFile === undefined ? undefined : prompt };
+  const composerFlags = { ...flags, prompt: readPrompt(flags) };
   // An Automation's composer has no workflow, so none comes back.
   const composer = buildThreadComposer(composerFlags, stored?.composer ?? null).thread ?? stored?.composer;
   if (!composer) throw new Error("--profile-id and --path-id are required.");

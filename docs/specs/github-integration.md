@@ -622,7 +622,9 @@ the row, and so does saving empty text or the built-in text unchanged.
 access); `guides.setPrompt` takes `string | null`. Generate guide reads the
 prompt live and stays disabled until it loads, and on a Stack until its
 Layers load. The Guide prompt cannot change the format or the rules, since
-the run facts carry them.
+the run facts carry them. A Generate a PR Guide Automation may use its own
+Guide prompt in place of the project's
+([Automations → Generate a PR Guide](automations.md#generate-a-pr-guide)).
 
 Each Guide stores the Guide prompt it was written with. The composer freezes
 the instructions it seeded and sends them as `pullRequestGuide.guidePrompt`

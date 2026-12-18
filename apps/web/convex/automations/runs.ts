@@ -154,7 +154,7 @@ async function runActions(
         created = await subject.createTask(action, run.rounds);
       } else {
         if (action.kind === "generate_pr_guide" && !subject.describeGuide) return { result: { outcome: "skipped", reason: "failed", error: "This event has no pull request to guide" } };
-        const guide = action.kind === "generate_pr_guide" ? await subject.describeGuide?.() : undefined;
+        const guide = action.kind === "generate_pr_guide" ? await subject.describeGuide?.(action.guidePrompt) : undefined;
         threadId = await startAutomationThread(ctx, automation, action, { pathId: checkouts.get(action)!, thread: await subject.describeThread(created), ...(guide ? { guide } : {}), ...run });
       }
     } catch (error) {

@@ -162,7 +162,7 @@ describe("automations commands", () => {
   });
 
   // Closest: "--do task sends Create a task…", the other Action that is not Start a thread; a Guide keeps the composer and stores no prompt.
-  it("--do guide sends Generate a PR Guide with the composer and no prompt, refuses the prompt, agent, foreground, and task flags, and update turns a thread into one", async () => {
+  it("--do guide sends Generate a PR Guide with the composer and no prompt, takes --prompt as a custom Guide prompt, refuses the agent, foreground, and task flags, and update turns a thread into one", async () => {
     const guide = { kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" }, workspace: "worktree" } };
     let current: unknown = { ...stored, actions: [guide] };
     query.mockImplementation(async (fn: FunctionReference<"query">) => {
@@ -171,9 +171,9 @@ describe("automations commands", () => {
       if (name === getFunctionName(api.agents.projectAgents.listByProject)) return [{ _id: "agent_1", name: "Reviewer" }];
       return projects;
     });
-    for (const flag of [{ prompt: "Look" }, { agent: "Reviewer" }, { foreground: true }]) {
+    for (const flag of [{ agent: "Reviewer" }, { foreground: true }]) {
       await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", profileId: "profile_1", pathId: "path_1", ...flag })).rejects.toThrow(
-        "--prompt, --prompt-file, --agent, and --foreground are not for --do guide"
+        "--agent and --foreground are not for --do guide"
       );
     }
     await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", taskType: "bug" })).rejects.toThrow("are for --do task");
@@ -191,6 +191,26 @@ describe("automations commands", () => {
     expect(output()).toContain("Rule: When a pull request opens, generate a PR Guide");
     expect(output()).toContain("Prompt: the project's Guide prompt");
     expect(output()).not.toContain("Background thread:");
+    // --prompt replaces only the project's Guide prompt.
+    mutation.mockResolvedValueOnce("auto_1");
+    current = { ...stored, actions: [{ ...guide, guidePrompt: "Only check the tests." }] };
+    await invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", profileId: "profile_1", pathId: "path_1", prompt: "Only check the tests." });
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([
+      { kind: "generate_pr_guide", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree" }, guidePrompt: "Only check the tests." },
+    ]);
+    expect(output()).toContain("Guide prompt:\n    Only check the tests.");
+    // Update keeps a stored custom prompt, and --no-prompt goes back to the project's.
+    await invoke(updateAutomationCommand, { cliModel: "gpt-6" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([{ ...guide, composer: { ...guide.composer, cliModel: "gpt-6" }, guidePrompt: "Only check the tests." }]);
+    // A reset beside a prompt file is a conflict, not a silent reset.
+    const calls = mutation.mock.calls.length;
+    await expect(invoke(updateAutomationCommand, { prompt: false, promptFile: "rules.md" }, ["auto_1"])).rejects.toThrow("Cannot use --no-prompt and --prompt-file together");
+    expect(mutation.mock.calls).toHaveLength(calls);
+    await invoke(updateAutomationCommand, { prompt: false }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([guide]);
+    current = stored;
+    await expect(invoke(updateAutomationCommand, { prompt: false }, ["auto_1"])).rejects.toThrow("--no-prompt is for --do guide");
+    current = { ...stored, actions: [guide] };
 
     // A runtime flag changes the stored Guide; a thread's composer carries over to a Guide, its prompt dropped.
     await invoke(updateAutomationCommand, { cliModel: "gpt-6" }, ["auto_1"]);

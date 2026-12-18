@@ -5,6 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { createTestContext, buildPathEntry } from "../../convex-testing";
 import { TRIGGER_CATALOG, type AutomationAction, type AutomationCondition, type StartThreadAction } from "../lib/contracts/automations";
 import { errors } from "./errors";
+import { GUIDE_PROMPT_MAX } from "../lib/contracts/github";
 import { getDocumentSize } from "convex/values";
 import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_AUTOMATIONS_PER_PROJECT, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./lib/constants";
 
@@ -105,6 +106,11 @@ describe("automations CRUD", () => {
     expect((await asUser.query(api.automations.core.get, { automationId: guideId }))?.actions).toEqual([
       { kind: "generate_pr_guide", composer: { ...action.composer, prompt: { displayContent: "" }, workspace: "worktree", cliType: "claude-code" } },
     ]);
+    // A custom Guide prompt replaces the project's, so it needs text and fits the project's limit.
+    await expect(on("pull_request.opened", [{ ...guide, guidePrompt: "  " }])).rejects.toThrow(errors.AUTOMATION_GUIDE_PROMPT_REQUIRED);
+    await expect(on("pull_request.opened", [{ ...guide, guidePrompt: "x".repeat(GUIDE_PROMPT_MAX + 1) }])).rejects.toThrow(errors.automationPromptTooLong(GUIDE_PROMPT_MAX));
+    const customId = await on("pull_request.opened", [{ ...guide, guidePrompt: "  Two steps at most.  " }]);
+    expect((await asUser.query(api.automations.core.get, { automationId: customId }))?.actions[0]).toMatchObject({ kind: "generate_pr_guide", guidePrompt: "Two steps at most." });
 
     // A thread added to a task-only rule starts from the Trigger's default prompt, as a new one does.
     const taskOnly = await on("issue.opened", [task]);

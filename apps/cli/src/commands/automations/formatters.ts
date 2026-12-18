@@ -91,7 +91,7 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
     const runtime = [composer.cliType, composer.cliModel, composer.cliEffort, composer.mode].filter(Boolean).join(" ");
     console.log(`  Thread: profile ${composer.profileId} · path ${composer.pathId} · ${composer.workspace === "worktree" ? "new worktree" : "local"} · ${runtime}`);
     if (action.kind === "generate_pr_guide") {
-      console.log("  Prompt: the project's Guide prompt (Settings → Pull requests)");
+      console.log(action.guidePrompt === undefined ? "  Prompt: the project's Guide prompt (Settings → Pull requests)" : `  Guide prompt:\n${action.guidePrompt.replace(/^/gm, "    ")}`);
       continue;
     }
     console.log(`  Background thread: ${action.background ? "on" : "off"}`);

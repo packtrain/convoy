@@ -224,6 +224,8 @@ export type CreateTaskAction = Infer<typeof createTaskActionValidator>;
 export const generatePrGuideActionValidator = v.object({
   kind: v.literal("generate_pr_guide"),
   composer: storedComposerValidator,
+  // Replaces the project's Guide prompt; unset uses it.
+  guidePrompt: v.optional(v.string()),
 });
 export type GeneratePrGuideAction = Infer<typeof generatePrGuideActionValidator>;
 

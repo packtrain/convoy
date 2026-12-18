@@ -37,13 +37,14 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
     args === "skip"
       ? undefined
-      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
+      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
   useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "setPaused" ? setPausedMock : vi.fn()),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     projects: { core: { getByAlias: "project" } },
     users: { core: { current: "viewer" } },
+    integrations: { github: { guides: { getPrompt: "guidePrompt" } } },
     agents: { projectAgents: { listByProject: "agents" } },
     automations: {
       core: {
@@ -227,7 +228,8 @@ describe("AutomationSettingsPage", () => {
   test("an issue Trigger offers Create a task and the outside authors switch; Create a task with the checkbox saves both Actions; a task Trigger falls back to Start a thread", async () => {
     live.automation = { ...stored, trigger: { kind: "issue.labeled", conditions: [] } };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
-    fireEvent.click(screen.getByLabelText("Also run for issues from people outside the repository"));
+    // A form saved with Save uses checkboxes, not switches (docs/guidelines/frontend-development.md#checkboxes-and-switches).
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also run for issues from people outside the repository" }));
     const action = screen.getByRole("combobox", { name: "Action" });
     fireEvent.keyDown(action, { key: "Enter" });
     // A Guide needs a pull request, so it is not offered.
@@ -241,7 +243,7 @@ describe("AutomationSettingsPage", () => {
     fireEvent.keyDown(list, { key: "Enter" });
     fireEvent.click(await screen.findByRole("option", { name: "Now" }));
     fireEvent.click(screen.getByLabelText("Start a thread on the new task"));
-    expect(screen.getByLabelText("Background thread")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Background thread" })).toBeTruthy();
     expect(screen.getByText("When a label is added to an issue, create a task and start a thread on it.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenCalledWith({
@@ -351,6 +353,48 @@ describe("AutomationSettingsPage", () => {
       automationId: "auto_1",
       actions: [{ kind: "start_thread", composer: { ...composer, prompt: { displayContent: TRIGGER_CATALOG["pull_request.opened"].prompt } }, background: true }],
     });
+  });
+
+  // Closest: "Generate a PR Guide keeps the composer's selectors…", which keeps the project's prompt; Custom stores its own.
+  test("a Guide's Custom prompt starts from the project's Guide prompt, saves on the Action, and switches back to the project's", async () => {
+    const guide = { kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } };
+    live.automation = { ...stored, actions: [guide] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByRole("combobox", { name: "Guide prompt" }).textContent).toContain("The project's Guide prompt");
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Guide prompt" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Custom" }));
+    const field = screen.getByRole("textbox", { name: "Custom Guide prompt" }) as HTMLTextAreaElement;
+    expect(field.value).toBe("Project rules.");
+    expect(screen.getByText(/Convoy still adds the pull request, its settled review threads, and how to submit the Guide/)).toBeTruthy();
+    fireEvent.change(field, { target: { value: "  " } });
+    expect(screen.getByText("Write a Guide prompt, or use the project's")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "Only check the tests." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", actions: [{ ...guide, guidePrompt: "Only check the tests." }] });
+    cleanup();
+
+    // A stored custom prompt opens as Custom; the project's again saves the Action without it.
+    live.automation = { ...stored, actions: [{ ...guide, guidePrompt: "Mine." }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect((screen.getByRole("textbox", { name: "Custom Guide prompt" }) as HTMLTextAreaElement).value).toBe("Mine.");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Guide prompt" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "The project's Guide prompt" }));
+    expect(screen.queryByRole("textbox", { name: "Custom Guide prompt" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", actions: [guide] });
+    cleanup();
+
+    // The mobile drawer reports a tap on the checked row too, which keeps the draft.
+    mobile.on = true;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Custom Guide prompt" }), { target: { value: "Keep my changes." } });
+    fireEvent.click(screen.getByRole("combobox", { name: "Guide prompt" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
+    await waitFor(() => expect(document.querySelector('[data-slot="drawer-content"]')?.getAttribute("data-state")).not.toBe("open"));
+    restoreAriaHidden();
+    expect((screen.getByRole("textbox", { name: "Custom Guide prompt" }) as HTMLTextAreaElement).value).toBe("Keep my changes.");
   });
 
   test("a failed List read names no List deleted and says the Lists did not load", async () => {

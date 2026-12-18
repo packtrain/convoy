@@ -18,6 +18,7 @@ export const errors = {
   AUTOMATION_GUIDE_WORKTREE: "A Guide runs in a new worktree, since its agent checks out the pull request. Pick New worktree on a repository path",
   AUTOMATION_AGENT_NOT_FOUND: "Project agent not found",
   AUTOMATION_PROMPT_REQUIRED: "Write a prompt for the thread",
+  AUTOMATION_GUIDE_PROMPT_REQUIRED: "Write a Guide prompt, or leave it out to use the project's",
   automationPromptTooLong: (max: number) => `The prompt must be at most ${max.toLocaleString("en-US")} characters`,
   automationNameTooLong: (max: number) => `Automation name must be at most ${max} characters`,
   automationLimitReached: (max: number) => `A project can have up to ${max} automations`,

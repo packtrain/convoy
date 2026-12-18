@@ -127,7 +127,7 @@ so nothing needs a migration.
 | `actingUserId` | The member who last saved it |
 | `runAs` | `member` or `project` |
 | `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`, `starts_with`, `ends_with`), and `values`, and for an issue Trigger `outsideAuthors` |
-| `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt |
+| `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt, and an optional custom `guidePrompt` |
 | `runWindow` | When the current hour started and how many runs it has had |
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
 | `lastRun` | When, the outcome, and the skip reason, for the row in the list |
@@ -353,7 +353,7 @@ A run checks these in order and stops at the first that fails.
 | 1 | The Automation is not paused. Archiving a project pauses its Automations | Nothing, silently |
 | 2 | The event is fresh. The sync checks this one, before it emits | Nothing, silently |
 | 3 | Every condition passes | Nothing, silently |
-| 4 | The author is one of the repository's people, unless an issue Automation has its outside authors switch on | Nothing, silently |
+| 4 | The author is one of the repository's people, unless an issue Automation has its outside authors checkbox checked | Nothing, silently |
 | 5 | "Opened" runs once for each pull request or issue. The bus checks this one, before the event reaches the run | Nothing, silently |
 | 6 | The round limit | A skipped run, `round_limit` |
 | 7 | The run limit | The Automation is paused and its Acting user is notified |
@@ -378,15 +378,15 @@ member's machine that reads it. For a pull request this is a security rule,
 not a setting. A Pull request watch has the same rule for comments, and both
 call `isTrustedAuthor` in `convex/lib/contracts/github.ts`.
 
-An issue has the same rule, with a switch on the Automation, off by default:
+An issue has the same rule, with a checkbox on the Automation, off by default:
 **Also run for issues from people outside the repository**. Most
 bug reports in a public repository come from outside it, and an Automation
-that only creates a task from them starts no agent. The switch is offered
+that only creates a task from them starts no agent. The checkbox is offered
 for every Action of an issue Trigger, and the form warns under it: "Anyone
 can open an issue in a public repository. A thread started from one reads
 what a stranger wrote, and a task created from one can set off other
 Automations." Whoever turns it on takes that risk. It is stored on the
-Trigger as `outsideAuthors: true`, and saving off stores nothing. Save
+Trigger as `outsideAuthors: true`, and saving it unchecked stores nothing. Save
 refuses it on any other Trigger.
 
 **Opened once.** Reopening is not opening. A pull request that is marked
@@ -898,9 +898,18 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
   Acting user: a background thread with the pull request attached, and a
   Guide in the writing state for the pull request's commit. The Acting user
   is the Guide's requester.
-- The prompt is the Guide run's prompt with the project's Guide prompt. The
-  Action stores no prompt. In the form, a line that links to Settings → Pull
-  requests takes the text field's place, and the rest of the composer stays.
+- The prompt is the Guide run's prompt: Convoy's own text (the pull request,
+  its Stack, the settled review threads, the rules and the submit step)
+  around a Guide prompt. That is the project's Guide prompt by default. Custom
+  stores the Action's own as `guidePrompt`, which replaces only the project's
+  Guide prompt, never Convoy's text; it needs text and fits
+  `GUIDE_PROMPT_MAX`. The composer's own prompt stays empty, and the Guide
+  records the Guide prompt it ran with, as the button's run does.
+- In the form, a **Guide prompt** select offers "The project's Guide prompt"
+  and Custom. With the project's, a line that links to Settings → Pull
+  requests takes the text field's place. Custom puts a text field there,
+  filled with the project's Guide prompt (or the built-in one) to edit. The
+  rest of the composer stays.
 - No run starts for a commit that already has a Guide, ready or being
   written, whoever requested it. The event is dropped with no run row, as a
   condition that fails drops it, and before the GitHub read. A Failed guide
@@ -996,8 +1005,11 @@ convoy automations limit [<runsPerHour>]
   `task-status-changed`, `issue-opened`, `issue-closed`, `issue-labeled`, or
   `checks-failed`. Each arrives in its Trigger's slice.
 - `--do` takes `thread`, `task`, or `guide`. A pair that does not fit is
-  refused with the server's message. `--do guide` refuses `--prompt`,
-  `--prompt-file`, `--agent`, `--foreground`, and `--workspace local`. On
+  refused with the server's message. `--do guide` refuses `--agent`,
+  `--foreground`, and `--workspace local`. Its `--prompt` or `--prompt-file`
+  is a custom Guide prompt; with neither, `create` uses the project's, and
+  `update` keeps the stored one. `--no-prompt` on `update` goes back to the
+  project's; it is refused for a thread and beside `--prompt-file`. On
   `update`, a thread's profile and runtime carry over to a Guide, and a
   Guide's to a thread, which gets its Trigger's default prompt.
 - `--where` is one condition and repeats. On `update` the `--where` flags
@@ -1015,12 +1027,13 @@ convoy automations limit [<runsPerHour>]
   read with `automations.core.taskConditionOptions` only when either is
   given. A thread flag on a Create a task Automation with no thread is
   refused until `--start-thread` adds one. On `update`, `--no-start-thread`,
-  `--no-task-type`, and `--no-label` drop them, and `--no-outside-authors` turns the switch off. A new issue
-  Trigger from `--on` keeps the stored switch; any other drops it.
+  `--no-task-type`, and `--no-label` drop them, and `--no-outside-authors` turns the setting off. A new issue
+  Trigger from `--on` keeps the stored setting; any other drops it.
 - The issue fields of `--where` are `repository`, `labels`, `author`,
   `title`, and `description`. `issue-labeled` takes `added-label` in place
   of `labels` and `author`.
-- `create` without a prompt stores the Trigger's default prompt, and without
+- `create` of a thread without `--prompt` or `--prompt-file` stores the
+  Trigger's default prompt, and without
   `--workspace` a new worktree per run, as the form does. `--workspace local`
   stores the path as is. `update` keeps the stored workspace.
 - Without `--cli-type`, the server stores its default runtime.
@@ -1113,18 +1126,21 @@ the other conditions ("and 2 more conditions pass").
   "Add condition" menu is as wide as its longest field, not its button. On
   mobile, every dropdown and select on the page opens as a bottom drawer
   instead. An issue Trigger has the outside authors
-  switch under its conditions, with its warning
+  checkbox under its conditions, with its warning
   ([Rules every event passes](#rules-every-event-passes)).
 - **Do:** the Action, from the ones that fit the Trigger, and its settings:
   for Start a thread, the real thread composer in config mode with its agent
   and model selectors labeled, the **Runs in** list under it
-  ([Which checkout](#which-checkout)) for a pull request Trigger, and the Background thread switch,
+  ([Which checkout](#which-checkout)) for a pull request Trigger, and the Background thread checkbox,
   whose description links to Watch Tower and the Background threads view;
   for Create a task, a List select, a Task type select ("From the issue's
   labels" or Default when none is picked), a Label select ("No label"), a line
   that says where the task comes from, and the "Start a thread on the new
   task" checkbox, which shows the composer and Background thread under it;
-  and the composer's selectors without a prompt for Generate a PR Guide.
+  and for Generate a PR Guide, a Guide prompt select (the project's Guide
+  prompt or Custom) and the composer's selectors without a prompt. The
+  form's toggles are checkboxes, since it saves with Save
+  ([frontend guidelines](../guidelines/frontend-development.md#checkboxes-and-switches)).
   Save stays off until a List is picked.
   Changing the Trigger drops the conditions it does not have and falls back
   to Start a thread when the Action no longer fits.
