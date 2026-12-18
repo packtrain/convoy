@@ -27,6 +27,10 @@ export type ToolName =
   | "create_task_label"
   | "update_task_label"
   | "delete_task_label"
+  | "list_task_sections"
+  | "create_task_section"
+  | "update_task_section"
+  | "delete_task_section"
   | "list_checks"
   | "get_checks"
   | "create_check"
@@ -145,6 +149,10 @@ export function getToolDefinitions(
     description:
       "Project label identifier: raw label ID or exact label name (case-insensitive). " +
       "Use list_task_labels for discovery.",
+  };
+  const sectionIdentifierSchema = {
+    type: "string",
+    description: "Section ID or exact name (case-insensitive) in the List. Use list_task_sections for discovery.",
   };
   const checkIdSchema = {
     type: "string",
@@ -612,6 +620,70 @@ export function getToolDefinitions(
           },
         },
         required: ["labelId"],
+      },
+    },
+    {
+      name: "list_task_sections",
+      description:
+        "List a List's sections (id, name, color) in board order, empty ones included. A root task's `section` in list_tasks and get_task names one of these.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
+        },
+      },
+    },
+    {
+      name: "create_task_section",
+      description: "Create a section at the end of a List. Requires List manage permission. Max 100 sections per project.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
+          name: { type: "string", description: "Section name (max 100 chars)" },
+          color: { type: "string", enum: [...EXTENDED_COLOR_PALETTE], description: "Section color from the supported palette (default: none)" },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      name: "update_task_section",
+      description:
+        "Rename, recolor or move a section within its List. Tasks keep the section. Requires List manage permission.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default List.` },
+          section: sectionIdentifierSchema,
+          name: { type: "string", description: "New section name" },
+          color: {
+            type: ["string", "null"],
+            enum: [...EXTENDED_COLOR_PALETTE, null],
+            description: "New section color from the supported palette, or null to clear it",
+          },
+          afterSection: {
+            type: ["string", "null"],
+            description: "Move after this section (ID or exact name in the same List); null moves it first. Not with beforeSection.",
+          },
+          beforeSection: { type: "string", description: "Move before this section (ID or exact name in the same List)" },
+        },
+        required: ["section"],
+      },
+    },
+    {
+      name: "delete_task_section",
+      description: "Delete a section. Its tasks move to No section. Requires List manage permission.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default List.` },
+          section: sectionIdentifierSchema,
+        },
+        required: ["section"],
       },
     },
     {
@@ -1328,6 +1400,10 @@ export function getToolDefinitions(
             ...labelIdSchema,
             description: `${labelIdSchema.description} Optional.`,
           },
+          section: {
+            type: "string",
+            description: "Section ID or exact name (case-insensitive) in the task's List; the task goes to its end. Not with parentId.",
+          },
           recurrence: {
             type: "object",
             description: "Make the task repeat. Needs every and timezone; not with parentId.",
@@ -1543,7 +1619,7 @@ export function getToolDefinitions(
     {
       name: "move_task",
       description:
-        "Move tasks to a new parent or to top-level, or place them after or before a task, or first in their group. Accepts task IDs or refs (e.g. 'ABC-5'). Stays in the tasks' List; use move_tasks_to_list to change List.",
+        "Move tasks to a new parent or to top-level, or place them after or before a task, first in their group, or into a section. Accepts task IDs or refs (e.g. 'ABC-5'). Stays in the tasks' List; use move_tasks_to_list to change List.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1569,6 +1645,11 @@ export function getToolDefinitions(
           beforeTaskId: {
             type: "string",
             description: "Place right before this task, as its siblings.",
+          },
+          section: {
+            type: ["string", "null"],
+            description:
+              "Section ID or exact name (case-insensitive) in the tasks' List, or null for No section. Makes the tasks top-level at the section's end; with afterTaskId null, at its top. Not with parentId or a task in afterTaskId or beforeTaskId.",
           },
           projectId: {
             type: "string",

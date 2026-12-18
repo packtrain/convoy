@@ -402,6 +402,10 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `create_task_label` | Create a project label | Yes* |
 | `update_task_label` | Rename/recolor a project label | Yes* |
 | `delete_task_label` | Delete a label, resolving referencing tasks | Yes* |
+| `list_task_sections` | List a List's sections (id, name, color) in board order | Yes* |
+| `create_task_section` | Add a section at the end of a List | Yes* |
+| `update_task_section` | Rename, recolor or move a section | Yes* |
+| `delete_task_section` | Delete a section; its tasks move to No section | Yes* |
 | `list_checks` | List the project's check catalog | Yes* |
 | `get_checks` | The Checks that apply to a task or a thread, with status | Yes* |
 | `create_check` | Add a Check to the catalog | Yes* |
@@ -438,7 +442,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `update_task` | Update task fields | Sometimes** |
 | `update_task_link` | Upsert or delete one external link (commit/branch/PR/URL) on a task | Sometimes** |
 | `replace_in_task_description` | Replace an exact string in a task description's Markdown, merged into the live document | Sometimes** |
-| `move_task` | Move a task to a new parent or to top-level | Sometimes** |
+| `move_task` | Move tasks to a new parent or to top-level, next to a task, or into a section | Sometimes** |
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
 | `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
@@ -652,6 +656,25 @@ Returns `{ labels: [{ _id, name, color }] }` in rank (board-column) order.
 Requires `task:view`. Label identifiers accepted by other tools are raw label
 IDs or exact label names, matched case- and whitespace-insensitively.
 
+#### list_task_sections
+
+| Param | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| `projectId` | string | No* | — | Project ID |
+| `listId` | string | No | default List | Raw List ID, bare List ref, or `BACKLOG` |
+
+Returns `{ sections: [{ _id, name, color }] }` in rank order, empty sections
+included; `color` is `null` when unset. Requires `task:view`. See
+[task-sections.md](task-sections.md#cli-and-mcp).
+
+#### create_task_section, update_task_section, delete_task_section
+
+Need `list:manage`. `section`, `afterSection` and `beforeSection` take a
+section ID or exact name in `listId` (default List). `update_task_section`
+takes `name`, `color` (`null` clears), and at most one of `afterSection`
+(`null` moves it first) and `beforeSection`. Each returns `{ sectionId }`.
+See [task-sections.md](task-sections.md#managing-sections).
+
 #### create_task_label
 
 | Param | Type | Required | Default | Description |
@@ -735,6 +758,7 @@ Each task row is an MCP summary with only:
 - `assignee` (hydrated human owner) and `delegatedToAgent` (hydrated executing agent) — see the split assignment model under `create_task`
 - `tags`
 - `labelId` (resolve names/colors via `list_task_labels`)
+- `section: { id, name } | null` on every row; subtasks get `null` ([task-sections.md](task-sections.md#cli-and-mcp))
 - `closedAt` when set ([task-closed-at.md](task-closed-at.md))
 - `taskType: { key, name }`
 - `externalLinks` only when `includeLinks: true`
@@ -973,8 +997,8 @@ with a better `oldString`. Failures come back as an MCP error result carrying:
 | `since` | string | No | — | Inclusive ISO-8601 lower bound on `closedAt` |
 | `until` | string | No | — | Exclusive ISO-8601 upper bound on `closedAt` |
 
-Calls `tasks.core.listClosed` and returns the `list_tasks` summary shape, newest
-`closedAt` first. Covers every List, archived tasks and subtasks. Tasks closed
+Calls `tasks.core.listClosed` and returns the `list_tasks` summary shape,
+without `section`, newest `closedAt` first. Covers every List, archived tasks and subtasks. Tasks closed
 before `closedAt` tracking shipped are not returned. Unparseable dates, open
 statuses and out-of-range limits return `-32602 Invalid params`. Full rules:
 [task-closed-at.md](task-closed-at.md).
@@ -1007,6 +1031,7 @@ Returns the task plus:
 - `commentsHasMore`: boolean indicating whether older comments exist beyond the returned 50
 - `subtasks`: direct child tasks with basic fields (`_id`, `refId`, `name`, `status`, `priority`, `assignee`, `delegatedToAgent`, `dueDate`, `subtaskCount`). Use `get_task` on a subtask's `_id` to retrieve its full details and nested subtasks.
 - resolved `taskType: { key, name }`
+- `section: { id, name } | null` in place of the raw `sectionId`; subtasks get `null`
 - `checklist` and `checks`, when the project has Checklists or the task
   has Check results: the Checklist in effect as `{ _id, name }` (`null` for
   no checks) and the derived rows as `[{ key, label, status, note?,
@@ -1074,6 +1099,7 @@ The task detail shape matches `get_task`, except `isArchived` is retained so cal
 | `delegatedToAgentId` | string \| null | No | — | Project agent ID executing the task; `null` clears delegation |
 | `tags` | string[] | No | `[]` | Tag strings |
 | `label` | string | No | — | Label ID or exact label name |
+| `section` | string | No | — | Section ID or exact name in the task's List; the task goes to its end. Not with `parentId` ([task-sections.md](task-sections.md#cli-and-mcp)) |
 | `recurrence` | object | No | — | Makes the task a Recurring task; fields below. Needs `every` and `timezone`, and cannot go with `parentId` |
 
 `recurrence` holds the flags of `convoy tasks recurrence set` as JSON
@@ -1246,10 +1272,13 @@ Semantics:
 | `parentId` | string \| null | No | Target parent document ID/ref, or `null` for top-level |
 | `afterTaskId` | string \| null | No | Place after this task; `null` places first in the group |
 | `beforeTaskId` | string | No | Place before this task |
+| `section` | string \| null | No | Section ID or exact name in the tasks' List, or `null` for No section; top-level at its end, or its top with `afterTaskId: null` |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
-Pass at least one of `parentId`, `afterTaskId` or `beforeTaskId`, and at most
-one of `afterTaskId` / `beforeTaskId`. A task ID in `afterTaskId` or
+Pass at least one of `parentId`, `afterTaskId`, `beforeTaskId` or `section`, and at most
+one of `afterTaskId` / `beforeTaskId`. `section` rejects `parentId` and a task
+in `afterTaskId` / `beforeTaskId`
+([task-sections.md](task-sections.md#cli-and-mcp)). A task ID in `afterTaskId` or
 `beforeTaskId` rejects `parentId`, because the anchor task sets the group.
 `afterTaskId: null` matches the CLI's `--first`. Archived tasks are rejected.
 Refs resolve in one `getByRefs` call per 25. Placement rules:

@@ -334,6 +334,8 @@ tasks to another List stays with `move-to-list`.
   used, and the move is rejected when they come from different groups.
 - Only a group, no position: the tasks go to the end of that group, as a
   single-task parent move always has.
+- A section: the tasks go top-level to the end of that section, or its top
+  with first ([task-sections.md](task-sections.md#assigning-a-section)).
 - A placement relative to X can't also name a parent; X already decides it.
 - The moved tasks must share one List, and the group is that List's: roots of
   other Lists are neither read nor rewritten.

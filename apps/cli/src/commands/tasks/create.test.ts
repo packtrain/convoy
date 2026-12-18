@@ -196,6 +196,27 @@ describe("tasks create command", () => {
     );
   });
 
+  it("resolves --section by name in the --list List, and rejects it on a subtask", async () => {
+    query.mockResolvedValueOnce([{ _id: "sec_launch", name: "Launch", color: null, rank: "0|a" }]);
+    createTaskCommand.setOptionValue("name", "Sectioned task");
+    createTaskCommand.setOptionValue("list", "NOW");
+    createTaskCommand.setOptionValue("section", "LAUNCH");
+    Reflect.set(createTaskCommand, "optsWithGlobals", () => ({ project: "WEB" }));
+
+    await Reflect.get(createTaskCommand, "_actionHandler").call(createTaskCommand, []);
+
+    expect(query).toHaveBeenCalledWith(api.tasks.sections.list, { projectId: "proj_web_1", listRef: "NOW" });
+    expect(mutation).toHaveBeenCalledWith(api.tasks.core.create, expect.objectContaining({ listId: "NOW", sectionId: "sec_launch" }));
+
+    mutation.mockClear();
+    query.mockResolvedValueOnce(accessibleProjects);
+    createTaskCommand.setOptionValue("parentId", "parent_task_1");
+    await expect(Reflect.get(createTaskCommand, "_actionHandler").call(createTaskCommand, [])).rejects.toThrow(
+      /Subtasks follow their parent's section/
+    );
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
   it("rejects scoped List refs before creating a task", async () => {
     createTaskCommand.setOptionValue("name", "Bad list task");
     createTaskCommand.setOptionValue("list", "OTHER/SPRINT-1");

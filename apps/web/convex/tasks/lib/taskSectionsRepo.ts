@@ -40,8 +40,24 @@ export async function assertSectionInList(
 export async function listTasksBySection(ctx: Ctx, sectionId: Id<"taskSections">): Promise<Doc<"tasks">[]> {
   return ctx.db
     .query("tasks")
-    .withIndex("by_sectionId", (q) => q.eq("sectionId", sectionId))
+    .withIndex("by_sectionId_and_rank", (q) => q.eq("sectionId", sectionId))
     .collect();
+}
+
+/** First (or with `desc`, last) active root of a section by rank, skipping `skipIds`; null when there is none. */
+export async function getSectionEdgeRoot(
+  ctx: Ctx,
+  section: Doc<"taskSections">,
+  order: "asc" | "desc",
+  skipIds: ReadonlySet<Id<"tasks">>
+): Promise<Doc<"tasks"> | null> {
+  // ponytail: archived and deleted rows at the edge are scanned past; fine until a section piles up thousands of them.
+  const rows = ctx.db.query("tasks").withIndex("by_sectionId_and_rank", (q) => q.eq("sectionId", section._id)).order(order);
+  for await (const row of rows) {
+    const active = !row.isDeleted && !row.isArchived && row.parentId === undefined && row.listKey === section.listKey;
+    if (active && !skipIds.has(row._id)) return row;
+  }
+  return null;
 }
 
 export async function insertSection(

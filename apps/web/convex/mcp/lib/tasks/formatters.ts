@@ -31,6 +31,7 @@ export const MCP_LIST_TASK_FIELDS = [
   "delegatedToAgent",
   "tags",
   "labelId",
+  "section",
   "closedAt",
 ] as const;
 
@@ -56,6 +57,8 @@ export const MCP_DETAIL_TASK_STRIPPED_FIELDS = new Set([
   "archivedBy",
   // Replaced by the readable `checklist` and `checks` resources.
   "checklistId",
+  // Replaced by `section: { id, name }`.
+  "sectionId",
 ]);
 
 function projectTaskAssignee(value: unknown): unknown {

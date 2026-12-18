@@ -17,6 +17,7 @@ vi.mock("../../cli.js", () => ({
       .option("--project <id>", "Project ID (overrides config)"),
 }));
 
+import { getFunctionName } from "convex/server";
 import { api } from "../../convex/_generated/api.js";
 import { moveTaskCommand } from "./move.js";
 
@@ -55,6 +56,7 @@ describe("tasks move command", () => {
     moveTaskCommand.setOptionValue("after", undefined);
     moveTaskCommand.setOptionValue("before", undefined);
     moveTaskCommand.setOptionValue("first", false);
+    moveTaskCommand.setOptionValue("section", undefined);
 
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
@@ -230,6 +232,101 @@ describe("tasks move command", () => {
   it("requires a group or a position", async () => {
     await expect(
       Reflect.get(moveTaskCommand, "_actionHandler").call(moveTaskCommand, [["WEB-1"]]),
-    ).rejects.toThrow(/Pass --parent, --top-level, --after, --before or --first/);
+    ).rejects.toThrow(/Pass --parent, --top-level, --after, --before, --first or --section/);
+  });
+
+  // Sections (docs/specs/task-sections.md#cli-and-mcp).
+  const sectionsQuery = () =>
+    query.mockImplementation(async (ref, args: Record<string, unknown>) => {
+      const fn = getFunctionName(ref);
+      if (fn === "projects/core:listAccessible") return accessibleProjects;
+      if (fn === "tasks/core:getByRefs") {
+        return { results: (args.refs as string[]).map((ref) => ({ ref, task: { _id: `task_${ref}` } })) };
+      }
+      if (fn === "tasks/core:getById") return { _id: args.id, projectId: "proj_web_1", list: { type: "list", id: "list_now", ref: "NOW" } };
+      if (fn === "tasks/sections:list") {
+        return [
+          { _id: "sec_launch", name: "Launch", color: null, rank: "0|a" },
+          { _id: "sec_dup_1", name: "Dup", color: null, rank: "0|b" },
+          { _id: "sec_dup_2", name: "dup", color: null, rank: "0|c" },
+        ];
+      }
+      throw new Error(`unexpected query ${fn}`);
+    });
+
+  it("--section finds a name in the tasks' List and moves there, --first to its top", async () => {
+    sectionsQuery();
+    mutation.mockResolvedValue({ taskIds: ["task_WEB-1", "task_WEB-2"], parentId: null });
+
+    moveTaskCommand.setOptionValue("section", " launch ");
+    await Reflect.get(moveTaskCommand, "_actionHandler").call(moveTaskCommand, [["WEB-1", "WEB-2"]]);
+
+    expect(query).toHaveBeenCalledWith(api.tasks.core.getById, { id: "task_WEB-1" });
+    expect(query).toHaveBeenCalledWith(api.tasks.sections.list, { projectId: "proj_web_1", listRef: "list_now" });
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.core.move.toPosition, { taskIds: ["task_WEB-1", "task_WEB-2"], sectionId: "sec_launch" });
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Section: Launch");
+
+    moveTaskCommand.setOptionValue("first", true);
+    moveTaskCommand.setOptionValue("section", "sec_dup_2");
+    await Reflect.get(moveTaskCommand, "_actionHandler").call(moveTaskCommand, [["WEB-1"]]);
+    expect(mutation).toHaveBeenLastCalledWith(api.tasks.core.move.toPosition, { taskIds: ["task_WEB-1"], sectionId: "sec_dup_2", afterTaskId: null });
+  });
+
+  it("--section matches names the same under every locale", async () => {
+    query.mockImplementation(async (ref, args: Record<string, unknown>) => {
+      const fn = getFunctionName(ref);
+      if (fn === "tasks/core:getById") return { _id: args.id, projectId: "proj_web_1", list: { type: "list", id: "list_now", ref: "NOW" } };
+      return [
+        { _id: "sec_a", name: "iğdir", color: null, rank: "0|a" },
+        { _id: "sec_b", name: "ığdır", color: null, rank: "0|b" },
+      ];
+    });
+    mutation.mockResolvedValue({ taskIds: ["task_1"], parentId: null });
+    const toLocaleLowerCase = String.prototype.toLocaleLowerCase;
+    // A Turkish machine: the default locale lowercases "I" to dotless "ı".
+    const spy = vi.spyOn(String.prototype, "toLocaleLowerCase").mockImplementation(function (this: string) {
+      return toLocaleLowerCase.call(this, "tr-TR");
+    });
+
+    moveTaskCommand.setOptionValue("section", "IĞDIR");
+    try {
+      await Reflect.get(moveTaskCommand, "_actionHandler").call(moveTaskCommand, [["task_1"]]);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(mutation.mock.calls[0]?.[1]).toEqual({ taskIds: ["task_1"], sectionId: "sec_a" });
+  });
+
+  it("--section none moves to No section without reading sections", async () => {
+    mutation.mockResolvedValueOnce({ taskIds: ["task_1"], parentId: null });
+    moveTaskCommand.setOptionValue("section", "None");
+
+    await Reflect.get(moveTaskCommand, "_actionHandler").call(moveTaskCommand, [["task_1"]]);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(mutation).toHaveBeenCalledWith(api.tasks.core.move.toPosition, { taskIds: ["task_1"], sectionId: null });
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Section: No section");
+  });
+
+  it("--section rejects a shared name, an unknown name, and a parent or anchor", async () => {
+    sectionsQuery();
+    moveTaskCommand.setOptionValue("section", "DUP");
+    await expect(Reflect.get(moveTaskCommand, "_actionHandler").call(moveTaskCommand, [["WEB-1"]])).rejects.toThrow(
+      /matches 2 sections: sec_dup_1, sec_dup_2/
+    );
+    moveTaskCommand.setOptionValue("section", "Later");
+    await expect(Reflect.get(moveTaskCommand, "_actionHandler").call(moveTaskCommand, [["WEB-1"]])).rejects.toThrow(
+      /Section "Later" is not in this List\. Run 'convoy sections list --list list_now'/
+    );
+
+    for (const [option, value] of [["after", "WEB-2"], ["before", "WEB-2"], ["parent", "WEB-2"], ["topLevel", true]] as const) {
+      moveTaskCommand.setOptionValue(option, value);
+      await expect(Reflect.get(moveTaskCommand, "_actionHandler").call(moveTaskCommand, [["WEB-1"]])).rejects.toThrow(
+        /--section takes only --first/
+      );
+      moveTaskCommand.setOptionValue(option, option === "topLevel" ? false : undefined);
+    }
+    expect(mutation).not.toHaveBeenCalled();
   });
 });

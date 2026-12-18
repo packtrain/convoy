@@ -42,6 +42,10 @@ describe("MCP tools", () => {
     expect(toolNames).toContain("create_task_label");
     expect(toolNames).toContain("update_task_label");
     expect(toolNames).toContain("delete_task_label");
+    expect(toolNames).toContain("list_task_sections");
+    expect(toolNames).toContain("create_task_section");
+    expect(toolNames).toContain("update_task_section");
+    expect(toolNames).toContain("delete_task_section");
     expect(toolNames).toContain("list_checks");
     expect(toolNames).toContain("create_check");
     expect(toolNames).toContain("update_check");
