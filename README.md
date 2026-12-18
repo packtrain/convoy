@@ -50,14 +50,13 @@ If something breaks on your platform, issues and pull requests are welcome.
 
 | Feature | What it does | Status |
 | --- | --- | --- |
-| Scheduled thread messages | Schedule a thread message for later from the CLI or MCP, so an agent can wake itself up to check its work. Optionally continue a thread once a Claude or Codex usage limit resets. | In progress |
-| Automations | Set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, when a task is created or changes status, or when checks fail on a branch, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other through tasks and pull requests stop after three rounds. | In progress |
-| Environments in every project | Enroll a machine once and use it in every project, then set it up or remove it from the web. | In progress |
-| Recurring tasks | Create tasks on a repeating schedule, optionally starting an agent thread on each one, in the thread list or as a background thread. | Next |
 | Team environments | Share a machine that the whole team's agents run on, for unattended work. | Next |
-| Task templates | Create tasks from reusable templates. | Next |
 | Skills, prompts and workflows packs | Bundle reusable skills, prompts and workflows. | Next |
 | Mobile app | Access Convoy from a dedicated mobile app. | Next |
+| Scheduled thread messages | Schedule a thread message for later from the CLI or MCP, so an agent can wake itself up to check its work. Optionally continue a thread once a Claude or Codex usage limit resets. | Available |
+| Automations | Set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, when a task is created or changes status, or when checks fail on a branch, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other through tasks and pull requests stop after three rounds. | Available |
+| Environments in every project | Enroll a machine once and use it in every project, then set it up or remove it from the web. | Available |
+| Recurring tasks | Create tasks on a repeating schedule, optionally starting an agent thread on each one, in the thread list or as a background thread. | Available |
 | GitHub integration for PRs | Connect GitHub repositories and read their pull requests in Convoy: commits, checks, merge status, stacks, referenced tasks, and diffs with Reviewed marks. PR links in tasks and threads open the reader. Comments with attached files, reviews with inline comments, reviewer requests, state changes, and merging run as each member's GitHub account. A thread can watch its pull request, and Convoy wakes the agent when checks fail or pass, the branch conflicts, or someone else comments or reviews. The agent can re-run failed GitHub Actions jobs when a failure isn't the code's fault. | Available |
 | PR guided reviews | Review pull requests with a guided review flow. | Available |
 | Kanban and task lists | Track tasks with custom statuses, labels, priorities and sections. | Available |
@@ -79,6 +78,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Terminal UI | Browse environments, projects and execution history with `convoy tui`. | Available |
 | Docker self-hosting | Run the web app and backend with Docker Compose. | Available |
 | Desktop app | Manage local agent connections from a menubar app. | Postponed |
+| Task templates | Create tasks from reusable templates. | Postponed |
 
 Runtime capabilities differ, and Antigravity runs show no cost estimate yet. See [runtime support and deployment status](https://docs.convoy.build/docs/reference/roadmap).
 
