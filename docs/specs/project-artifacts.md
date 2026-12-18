@@ -401,19 +401,21 @@ sidebar's **Artifacts** sub-item sits under Threads.
   only once the list ends.
 - **Toolbar** sits under the page header, aligned with the grid, and uses the
   app's standard controls:
-  - search on name, on the left; short of room, search and New document share
-    the first row and the other controls wrap under it, kept to the right
-    edge;
-  - grid/list toggle, first in the right-hand group: the same ghost icon pair
-    as the project header's List/Board switch, remembered in browser-local
-    preferences;
-  - **Type** dropdown (outline, `settings` size): All types, Markdown, HTML;
-  - **owner** dropdown, same style: Owned by anyone, Owned by you, Team, by
-    others, Team, by you, Private. v1 shares with the whole team only, so the
-    labels don't say "shared";
-  - **sort** dropdown, same style: Last updated, Date created, Name. While a
-    search runs it reads "Relevance", off (`aria-disabled`, still focusable),
-    with the tooltip "Search results sort by relevance";
+  - search on name, on the left, then the menu and New document on one
+    row; short of room, search narrows;
+  - **Filter and sort** menu: an outline `settings`-size icon button
+    (`ListFilter`) with a dot while Type or owner is filtered. Each row
+    carries an icon. Its sections:
+    - **Layout**: Grid, List, remembered in browser-local preferences;
+    - **Type**: All types, Markdown, HTML;
+    - **Owner**: Owned by anyone, Owned by you, Team, by others, Team, by
+      you, Private. v1 shares with the whole team only, so the labels don't
+      say "shared";
+    - **Sort by**: Last updated, Date created, Name. While a search runs, the
+      section reads "Search results sort by relevance" instead.
+
+    A pick keeps the menu open, so several can change in one go. On mobile
+    the menu opens as a bottom sheet (`SheetMenu`), which also stays open.
   - **New document** (Team) as an outline button group whose chevron offers
     Private document and Upload .md or .html.
 - **Grid cards** (~11rem wide, 11rem tall) show:

@@ -51,6 +51,11 @@ vi.mock("@/lib/routing/current-org-project-context", () => ({
   useCurrentOrgProject: () => ({ organizationId: "org_1" }),
   useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }),
 }));
+let isMobile = false;
+vi.mock("@/hooks/browser/use-mobile", async (importActual) => ({
+  ...(await importActual<typeof import("@/hooks/browser/use-mobile")>()),
+  useIsMobile: () => isMobile,
+}));
 vi.mock("@/hooks/react/use-debounce", () => ({ useDebounce: <T,>(value: T) => value }));
 vi.mock("@/lib/navigation", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/navigation")>()),
@@ -64,6 +69,7 @@ afterEach(() => {
   pageStatus = "Exhausted";
   role = "member";
   pinnedIds = [];
+  isMobile = false;
   vi.clearAllMocks();
   localStorage.clear();
   clearLastResolvedValueCacheForTests();
@@ -179,28 +185,31 @@ describe("ProjectArtifactsPage", () => {
     expect(screen.queryByRole("menuitem", { name: /Delete/ })).toBeNull();
   });
 
-  test("type, sort, and search go to the server", async () => {
+  test("type, owner, and sort share one menu that stays open; they and search go to the server", async () => {
     results = [artifact("a1", "Runbook")];
     render(<ProjectArtifactsPage />);
 
-    const pick = async (trigger: string, item: string) => {
-      fireEvent.pointerDown(screen.getByRole("button", { name: trigger }), { button: 0, ctrlKey: false });
-      fireEvent.click(await screen.findByRole("menuitemradio", { name: item }));
-    };
-    await pick("Filter by type", "HTML");
+    const openMenu = () => fireEvent.pointerDown(screen.getByRole("button", { name: "Filter and sort" }), { button: 0, ctrlKey: false });
+    const choose = async (item: string) => fireEvent.click(await screen.findByRole("menuitemradio", { name: item }));
+    // One open covers several picks: a choice leaves the menu up.
+    openMenu();
+    await choose("HTML");
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", contentType: "html" });
-    await pick("Sort", "Name");
+    await choose("Name");
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", contentType: "html" });
     // "Shared" read as sharing with chosen people; these are the other members' Team artifacts.
-    await pick("Filter by owner", "Team, by others");
+    await choose("Team, by others");
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "sharedWithYou", sort: "name", contentType: "html" });
+    expect(screen.getByRole("menu")).toBeTruthy();
     // Nothing matches: Clear filters resets search, Type, and owner, and keeps the sort.
     cleanup();
     results = [];
     render(<ProjectArtifactsPage />);
-    await pick("Sort", "Name");
-    await pick("Filter by type", "HTML");
-    await pick("Filter by owner", "Team, by you");
+    openMenu();
+    await choose("Name");
+    await choose("HTML");
+    await choose("Team, by you");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "zzz" } });
     expect(screen.getByText("No artifacts match")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -208,25 +217,44 @@ describe("ProjectArtifactsPage", () => {
     expect((screen.getByRole("searchbox", { name: "Search artifacts" }) as HTMLInputElement).value).toBe("");
     // The button leaves with the empty state, so focus goes to the search box.
     expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search artifacts" }));
-    await pick("Sort", "Name");
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: " run " } });
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", search: "run" });
-    // Search ranks by relevance, so Sort says so and waits until it clears; aria-disabled keeps its tooltip on focus.
-    expect(screen.getByRole("button", { name: "Sort" }).getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByRole("button", { name: "Sort" }).textContent).toBe("Relevance");
+    // Search ranks by relevance, so the menu says so in place of the sort rows until it clears.
+    openMenu();
+    expect(await screen.findByText("Search results sort by relevance")).toBeTruthy();
+    expect(screen.queryByRole("menuitemradio", { name: "Name" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
     // Punctuation holds no search terms, so the server lists everything sorted.
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "-- /" } });
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name" });
-    expect(screen.getByRole("button", { name: "Sort" }).getAttribute("aria-disabled")).toBeNull();
+    openMenu();
+    expect(await screen.findByRole("menuitemradio", { name: "Name" })).toBeTruthy();
   });
 
-  test("the layout toggle switches to rows and is remembered", () => {
+  test("on mobile the filter menu is a bottom sheet that stays open across picks", async () => {
+    isMobile = true;
+    results = [artifact("a1", "Runbook")];
+    render(<ProjectArtifactsPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter and sort" }));
+    const sheet = await screen.findByRole("dialog", { name: "Filter and sort" });
+    fireEvent.click(within(sheet).getByRole("radio", { name: "HTML" }));
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Private" }));
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "private", sort: "updatedAt", contentType: "html" });
+    expect(within(sheet).getByRole("radio", { name: "Private" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("dialog", { name: "Filter and sort" })).toBeTruthy();
+  });
+
+  test("the menu's layout switches to rows and is remembered", async () => {
     results = [artifact("a1", "Runbook", { projectId: "project_1" })];
+    const openMenu = () => fireEvent.pointerDown(screen.getByRole("button", { name: "Filter and sort" }), { button: 0, ctrlKey: false });
     const { unmount } = render(<ProjectArtifactsPage />);
-    fireEvent.click(screen.getByRole("button", { name: "List" }));
-    expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "List" }));
+    expect(screen.getByRole("menuitemradio", { name: "List" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     // Rows end in the time, which gives way to pin and ... on hover, keyboard focus, or an open menu.
     const time = screen.getByText("now");
     expect(screen.getByRole("link", { name: /Runbook/ }).contains(time)).toBe(false);
@@ -238,7 +266,8 @@ describe("ProjectArtifactsPage", () => {
     unmount();
 
     render(<ProjectArtifactsPage />);
-    expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+    openMenu();
+    expect((await screen.findByRole("menuitemradio", { name: "List" })).getAttribute("aria-checked")).toBe("true");
   });
 
   test("New document creates a team document on the project and opens it", async () => {

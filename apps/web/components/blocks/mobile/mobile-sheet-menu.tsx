@@ -182,11 +182,22 @@ export function SheetMenuRadioGroup({
   return <SheetRadioContext.Provider value={{ value, onValueChange }}>{children}</SheetRadioContext.Provider>;
 }
 
-export function SheetMenuRadioItem({ value, title, children }: { value: string; title?: string; children: ReactNode }) {
+export function SheetMenuRadioItem({
+  value,
+  title,
+  onSelect,
+  children,
+}: {
+  value: string;
+  title?: string;
+  /** Desktop only; `event.preventDefault()` keeps the menu open. */
+  onSelect?: (event: Event) => void;
+  children: ReactNode;
+}) {
   const level = useSheetLevel();
   const group = useContext(SheetRadioContext);
   if (!level || !group) {
-    return <DropdownMenuRadioItem value={value} title={title}>{children}</DropdownMenuRadioItem>;
+    return <DropdownMenuRadioItem value={value} title={title} onSelect={onSelect}>{children}</DropdownMenuRadioItem>;
   }
   if (!level.visible) {
     return null;

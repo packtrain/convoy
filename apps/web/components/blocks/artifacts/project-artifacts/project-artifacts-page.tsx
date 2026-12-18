@@ -5,12 +5,19 @@ import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDownWideNarrow, ChevronDown, Copy, FileCode, FileLock, FileText, LayoutGrid, List, Lock, Link2, MoreHorizontal, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
 import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
+import {
+  SheetMenu,
+  SheetMenuLabel,
+  SheetMenuRadioGroup,
+  SheetMenuRadioItem,
+  SheetMenuSeparator,
+} from "@/components/blocks/mobile/mobile-sheet-menu";
 import { EmptyState } from "@/components/custom/empty-state";
 import { SearchInput } from "@/components/custom/search-input";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
@@ -20,8 +27,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -47,17 +52,25 @@ const LAYOUT_STORAGE_KEY = "project-artifacts-layout";
 
 const LAYOUTS = { grid: { label: "Grid", icon: LayoutGrid }, list: { label: "List", icon: List } } as const;
 type Layout = keyof typeof LAYOUTS;
-const TYPES = { all: "All types", markdown: "Markdown", html: "HTML" } as const;
+const TYPES = {
+  all: { label: "All types", icon: Files },
+  markdown: { label: "Markdown", icon: FileText },
+  html: { label: "HTML", icon: FileCode },
+} as const;
 type TypeFilter = keyof typeof TYPES;
-const SORTS = { updatedAt: "Last updated", createdAt: "Date created", name: "Name" } as const;
+const SORTS = {
+  updatedAt: { label: "Last updated", icon: Clock },
+  createdAt: { label: "Date created", icon: CalendarPlus },
+  name: { label: "Name", icon: ArrowDownAZ },
+} as const;
 type Sort = keyof typeof SORTS;
 const OWNERS = {
-  anyone: "Owned by anyone",
-  you: "Owned by you",
+  anyone: { label: "Owned by anyone", icon: Users },
+  you: { label: "Owned by you", icon: User },
   // Other members' Team artifacts, and yours: v1 shares with the whole team only.
-  sharedWithYou: "Team, by others",
-  sharedByYou: "Team, by you",
-  private: "Private",
+  sharedWithYou: { label: "Team, by others", icon: Inbox },
+  sharedByYou: { label: "Team, by you", icon: Send },
+  private: { label: "Private", icon: Lock },
 } as const;
 type Owner = keyof typeof OWNERS;
 
@@ -193,9 +206,8 @@ export function ProjectArtifactsPage() {
       </header>
       <div className="flex flex-1 flex-col overflow-y-auto">
         <div className="mx-auto w-full max-w-6xl px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8">
-          {/* Short of room, search and New share the first row and the controls wrap under it. */}
           <div className="@container mb-4">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               <SearchInput
                 ref={searchRef}
                 value={query}
@@ -204,46 +216,21 @@ export function ProjectArtifactsPage() {
                 aria-label="Search artifacts"
                 showClearButton={query !== ""}
                 onClear={() => setQuery("")}
-                className="order-1 w-auto flex-1 @5xl:mr-auto @5xl:w-64 @5xl:flex-none"
+                className="w-auto min-w-0 flex-1 @5xl:mr-auto @5xl:w-64 @5xl:flex-none"
               />
-              {/* Wrapped under search, the controls keep to the right edge, as they do beside it. */}
-              <div className="order-3 flex w-full flex-wrap items-center justify-end gap-2 @5xl:order-2 @5xl:w-auto">
-                {/* The project header's List/Board switch. */}
-                <div role="group" aria-label="Layout" className="flex w-fit items-center gap-0.5">
-                  {(Object.keys(LAYOUTS) as Layout[]).map((key) => {
-                    const { label, icon: Icon } = LAYOUTS[key];
-                    return (
-                      <TooltipExt key={key} content={label} delayDuration={500}>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={label}
-                          aria-pressed={layout === key}
-                          onClick={() => chooseLayout(key)}
-                          className={cn("size-7 rounded-md text-muted-foreground", layout === key && "bg-muted text-foreground hover:bg-muted")}
-                        >
-                          <Icon className="size-3.5" />
-                        </Button>
-                      </TooltipExt>
-                    );
-                  })}
-                </div>
-                <RadioDropdown label="Filter by type" options={TYPES} value={type} onChange={setType} />
-                <RadioDropdown label="Filter by owner" options={OWNERS} value={owner} onChange={setOwner} />
-                {search !== "" ? (
-                  // aria-disabled keeps it focusable, so the tooltip reaches the keyboard too.
-                  <TooltipExt content="Search results sort by relevance">
-                    <Button variant="outline" size="settings" aria-label="Sort" aria-disabled="true" className="cursor-not-allowed opacity-50 hover:bg-transparent">
-                      <ArrowDownWideNarrow />
-                      Relevance
-                    </Button>
-                  </TooltipExt>
-                ) : (
-                  <RadioDropdown label="Sort" options={SORTS} value={sort} onChange={setSort} icon={<ArrowDownWideNarrow />} />
-                )}
-              </div>
+              <FilterMenu
+                layout={layout}
+                onLayoutChange={chooseLayout}
+                type={type}
+                owner={owner}
+                sort={sort}
+                isSearching={search !== ""}
+                onTypeChange={setType}
+                onOwnerChange={setOwner}
+                onSortChange={setSort}
+              />
               {showCreate ? (
-                <ButtonGroup className="order-2 shrink-0 @5xl:order-3">
+                <ButtonGroup className="shrink-0">
                   <Button variant="outline" size="settings" disabled={!canCreate} onClick={createDocument}>
                     <Plus />
                     New document
@@ -325,40 +312,85 @@ export function ProjectArtifactsPage() {
   );
 }
 
-function RadioDropdown<K extends string>({
+/** Layout, type, owner, and sort in one menu that stays open across picks; a bottom sheet on mobile. */
+function FilterMenu({
+  layout,
+  onLayoutChange,
+  type,
+  owner,
+  sort,
+  isSearching,
+  onTypeChange,
+  onOwnerChange,
+  onSortChange,
+}: {
+  layout: Layout;
+  onLayoutChange: (layout: Layout) => void;
+  type: TypeFilter;
+  owner: Owner;
+  sort: Sort;
+  isSearching: boolean;
+  onTypeChange: (type: TypeFilter) => void;
+  onOwnerChange: (owner: Owner) => void;
+  onSortChange: (sort: Sort) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const isFiltered = type !== "all" || owner !== "anyone";
+  return (
+    <SheetMenu
+      open={open}
+      onOpenChange={setOpen}
+      title="Filter and sort"
+      description="Filter artifacts by type and owner, and choose their order."
+      contentClassName="w-52"
+      trigger={
+        <Button variant="outline" size="settings" className="relative px-2" aria-label="Filter and sort">
+          <ListFilter />
+          {isFiltered ? <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" /> : null}
+        </Button>
+      }
+    >
+      <RadioSection label="Layout" options={LAYOUTS} value={layout} onChange={onLayoutChange} />
+      <SheetMenuSeparator />
+      <RadioSection label="Type" options={TYPES} value={type} onChange={onTypeChange} />
+      <SheetMenuSeparator />
+      <RadioSection label="Owner" options={OWNERS} value={owner} onChange={onOwnerChange} />
+      <SheetMenuSeparator />
+      {isSearching ? (
+        <SheetMenuLabel className="text-xs font-normal text-muted-foreground">Search results sort by relevance</SheetMenuLabel>
+      ) : (
+        <RadioSection label="Sort by" options={SORTS} value={sort} onChange={onSortChange} />
+      )}
+    </SheetMenu>
+  );
+}
+
+function RadioSection<K extends string>({
   label,
   options,
   value,
   onChange,
-  icon,
-  disabled,
 }: {
   label: string;
-  options: Record<K, string>;
+  options: Record<K, { label: string; icon: LucideIcon }>;
   value: K;
   onChange: (value: K) => void;
-  icon?: React.ReactNode;
-  disabled?: boolean;
 }) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="settings" aria-label={label} disabled={disabled}>
-          {icon}
-          {options[value]}
-          <ChevronDown />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as K)}>
-          {(Object.keys(options) as K[]).map((key) => (
-            <DropdownMenuRadioItem key={key} value={key}>
-              {options[key]}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <SheetMenuLabel className="text-xs text-muted-foreground">{label}</SheetMenuLabel>
+      <SheetMenuRadioGroup value={value} onValueChange={(next) => onChange(next as K)}>
+        {(Object.keys(options) as K[]).map((key) => {
+          const { label, icon: Icon } = options[key];
+          return (
+            <SheetMenuRadioItem key={key} value={key} onSelect={(event) => event.preventDefault()}>
+              <Icon className="size-4" />
+              {label}
+            </SheetMenuRadioItem>
+          );
+        })}
+      </SheetMenuRadioGroup>
+    </>
   );
 }
 
