@@ -242,6 +242,44 @@ describe("notifications fan-out", () => {
     vi.unstubAllEnvs();
   });
 
+  // OS-3089. New: the test above drains after each write, so it cannot reverse two ingests.
+  test("comments ingested out of order leave the unread row on the newer comment", async () => {
+    vi.useFakeTimers();
+    const ctx = createTestContext();
+    const { user: owner, org, project, asUser: asOwner, t } = await ctx.setupProject();
+    const member = async (name: string) => {
+      const user = await ctx.user({ name });
+      await ctx.orgMember(org._id, user._id, "member");
+      await ctx.projectMember(project._id, user._id, "member");
+      return user;
+    };
+    const anna = await member("Anna");
+    const bob = await member("Bob");
+    const artifactId = await asOwner.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Runbook", content: "# Runbook" });
+    const annaComment = await ctx.asUser(anna).mutation(api.artifacts.artifactComments.create, { artifactId, content: "First" });
+    vi.advanceTimersByTime(1);
+    const bobComment = await ctx.asUser(bob).mutation(api.artifacts.artifactComments.create, { artifactId, content: "Second" });
+    // Drop the scheduled ingests and deliver Bob's event before Anna's.
+    await t.run(async (run) => {
+      for (const job of await run.db.system.query("_scheduled_functions").collect()) await run.scheduler.cancel(job._id);
+    });
+    const commented = (actorUserId: typeof anna._id, commentId: typeof annaComment) => ({
+      type: "artifact.commented" as const,
+      actorUserId,
+      projectId: project._id,
+      subject: { kind: "artifact" as const, id: artifactId },
+      payload: { commentId },
+    });
+    await t.mutation(internal.events.core.ingest, { events: [commented(bob._id, bobComment)] });
+    const [bobRow] = await t.run((run) => run.db.query("notifications").collect());
+    await t.mutation(internal.events.core.ingest, { events: [commented(anna._id, annaComment)] });
+
+    const rows = await t.run((run) => run.db.query("notifications").collect());
+    expect(rows.map((row) => [row._id, row.userId, row.actorUserId, row.snapshot.artifactCommentId, row.snapshot.actorName])).toEqual([
+      [bobRow._id, owner._id, bob._id, bobComment, "Bob"],
+    ]);
+  });
+
   test("comments on a private artifact or a task artifact notify nobody, whatever the visibility at dispatch", async () => {
     vi.useFakeTimers();
     const ctx = createTestContext();
@@ -315,6 +353,29 @@ describe("notifications fan-out", () => {
       expect(rows).toHaveLength(2);
       expect(rows.filter((row) => !row.read)).toHaveLength(1);
     });
+
+    // OS-3089: delivered out of order, the earlier write never replaces the later one's row.
+    const statusChanged = (newStatus: "In Progress" | "In Review" | "Planning", emittedAt: number) => ({
+      type: "task.status_changed" as const,
+      actorUserId: assignee._id,
+      projectId: project._id,
+      subject: { kind: "task" as const, id: task._id },
+      payload: { newStatus },
+      emittedAt,
+    });
+    const creatorUnread = () =>
+      t.run(async (runCtx) =>
+        (await runCtx.db.query("notifications").collect())
+          .filter((row) => !row.read && row.userId === creator._id)
+          .map((row) => [row.snapshot.newStatus, row.sourceCreatedAt ?? null])
+      );
+    const now = Date.now();
+    await t.mutation(internal.events.core.ingest, { events: [statusChanged("In Review", now + 2)] });
+    await t.mutation(internal.events.core.ingest, { events: [statusChanged("In Progress", now + 1)] });
+    expect(await creatorUnread()).toEqual([["In Review", now + 2]]);
+    // Equal times keep dispatch order: the later arrival wins.
+    await t.mutation(internal.events.core.ingest, { events: [statusChanged("Planning", now + 2)] });
+    expect(await creatorUnread()).toEqual([["Planning", now + 2]]);
   });
 
   test("a disabled inApp preference makes that type's rows toast-only (born read)", async () => {

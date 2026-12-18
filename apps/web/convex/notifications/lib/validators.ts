@@ -19,6 +19,7 @@ const notificationRowFields = {
   read: v.boolean(),
   readAt: v.optional(v.number()),
   snapshot: notificationSnapshotValidator,
+  sourceCreatedAt: v.optional(v.number()),
 };
 
 /** Full notifications row as returned by the inbox queries. */

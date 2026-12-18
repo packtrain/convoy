@@ -57,7 +57,7 @@ function toNotificationType(event: NotifiedEvent): NotificationType {
 /**
  * Insert per-recipient rows for one event: preference check, then coalescing
  * (rapid same-type events on one subject collapse into a single unread row
- * with the freshest snapshot; read rows are never touched).
+ * from the newest source write; read rows are never touched).
  */
 async function insertForRecipients(
   ctx: MutationCtx,
@@ -68,8 +68,11 @@ async function insertForRecipients(
     projectId: Id<"projects">;
     type: NotificationType;
     snapshot: NotificationSnapshot;
+    /** When the source write happened; defaults to the emit time. */
+    sourceCreatedAt?: number;
   }
 ): Promise<void> {
+  const sourceCreatedAt = args.sourceCreatedAt ?? event.emittedAt;
   for (const userId of args.recipients) {
     const preferences = await listPreferencesByUser(ctx, userId);
     const inApp = isChannelEnabled(preferences, args.type, "inApp");
@@ -77,6 +80,10 @@ async function insertForRecipients(
       continue;
     }
     const unread = await listUnreadByUserTypeAndSubject(ctx, userId, args.type, event.subject.id);
+    // Ingests can land out of order (OS-3089): an older write never replaces a newer row. Ties keep dispatch order.
+    const newer = (row: (typeof unread)[number]) =>
+      sourceCreatedAt !== undefined && row.sourceCreatedAt !== undefined && row.sourceCreatedAt > sourceCreatedAt;
+    if (unread.some(newer)) continue;
     for (const stale of unread) {
       await deleteNotification(ctx, stale._id);
     }
@@ -93,6 +100,7 @@ async function insertForRecipients(
       subject: event.subject,
       read: !inApp,
       snapshot: args.snapshot,
+      ...(sourceCreatedAt !== undefined ? { sourceCreatedAt } : {}),
     });
   }
 }
@@ -286,6 +294,7 @@ async function fanOutArtifactEvent(ctx: MutationCtx, event: ArtifactEvent): Prom
       artifactCommentId: comment._id,
       ...(actor ? { actorName: getAuthorLabel(actor.name, event.attribution) } : {}),
     },
+    sourceCreatedAt: comment._creationTime,
   });
 }
 

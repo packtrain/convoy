@@ -28,6 +28,9 @@ Table `notifications` (`convex/schema.ts`):
   deleted rows whose project was gone.
 - `projectId`, `subject` (same subject union as bus events: task, thread, automation, or artifact).
 - `read` / `readAt` — unread flag.
+- `sourceCreatedAt` — when the write behind the row happened: the comment's
+  `_creationTime` for artifact comments, the event's `emittedAt` otherwise.
+  Optional; legacy rows lack it. Coalescing reads it (see Fan-out).
 - `snapshot` — denormalized render data copied at fan-out time so the inbox
   renders without joins. One shape for every subject kind, all fields
   optional, each kind filling its own (see its fan-out section): task events fill `taskRef` ("ABC-12"), `taskTitle`, `taskTypeKey`,
@@ -88,7 +91,10 @@ in the ingest mutation; failures are isolated per handler by the bus.
    (recipient, type, subject) are deleted — rapid same-type events on one task
    collapse into a single unread row with the freshest snapshot and creation
    time. Read rows are never touched, so a new event after the user read the
-   previous one produces a new row.
+   previous one produces a new row. Ingests can land out of order, so an
+   event whose source write is older than an unread row's `sourceCreatedAt`
+   leaves that row alone and adds nothing for that recipient. Equal times, or
+   a row or event without one, keep the old rule: the later arrival wins.
 5. **Snapshot**: loaded from the live task/project/actor docs at dispatch time
    (milliseconds after the mutation). Soft-deleted tasks still resolve, so
    `task.deleted`/`task.archived` notifications render.
@@ -193,8 +199,7 @@ comments on a private artifact: only its owner can write there.
    Coalescing is per recipient and artifact, so a burst of comments on one
    artifact leaves one unread row pointing at the newest comment, even when
    they are in different comment threads: the row then opens only the newest.
-   Separate comments ingest in separate jobs, so two landing together can
-   leave the row on the older one (OS-3089).
+   This holds when the newer comment ingests first: its row stays.
 3. **Snapshot**: `artifactName`, `artifactCommentId` (the comment that
    fired, root or reply), and `actorName` (agent label for an agent's write).
    Deleting the comment before dispatch skips the event.

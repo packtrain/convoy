@@ -938,6 +938,8 @@ export default defineSchema({
     read: v.boolean(),
     readAt: v.optional(v.number()),
     snapshot: notificationSnapshotValidator,
+    // When the source write happened: coalescing never replaces a newer one (OS-3089).
+    sourceCreatedAt: v.optional(v.number()),
   })
     .index("by_user_and_org", ["userId", "organizationId"])
     .index("by_user_and_org_and_read", ["userId", "organizationId", "read"])
