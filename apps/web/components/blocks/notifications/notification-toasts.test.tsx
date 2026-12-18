@@ -155,6 +155,15 @@ describe("NotificationToasts automation rows", () => {
     expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/web/settings/automations/auto_1" }));
     expect(playSoundMock).not.toHaveBeenCalled();
   });
+
+  test("an Automation whose List is gone toasts that it can't create its task and opens its page", () => {
+    deliver(feedRow({ type: "automation.list_unavailable", subject: { kind: "automation", id: "auto_1" }, snapshot: { actorName: "Import bugs" } }));
+    const [title, options] = toastMock.mock.calls[0] as [ReactNode, { description: ReactNode; action: { onClick: () => void } }];
+    expect(render(<>{title}</>).container.textContent).toBe("Import bugs can't create its task: its List is archived or deleted");
+    expect(render(<>{options.description}</>).container.textContent).toContain("Pick another List, or unarchive it.");
+    options.action.onClick();
+    expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/web/settings/automations/auto_1" }));
+  });
 });
 
 // Closest: the automation row above; an artifact row names the artifact and opens it on the comment.

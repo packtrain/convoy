@@ -92,6 +92,7 @@ the same key, the new one is dropped: no row, and no handler sees it.
 | `issue.closed` | `{}`, no key | `integrations/github/sync.ts` `commitSync` (a stored open row becomes completed or not planned, freshly) |
 | `issue.labeled` | `{ label }`, the label's name, no key | `integrations/github/sync.ts` `commitSync` (once per label the row's `syncedLabels` lacked, freshly; a label written in Convoy too, since that write leaves `syncedLabels`) |
 | `automation.paused` | `{ runs, actingUserId }`: the runs it had in the hour, and who it ran as | `automations/runs.ts` `run`, when [the run limit](automations.md#the-run-limit) pauses an Automation |
+| `automation.list_unavailable` | `{ actingUserId }`: who it ran as | `automations/runs.ts` `run`, on the first skip for a [gone List](automations.md#a-list-an-automation-uses-is-archived-or-deleted) |
 | `artifact.commented` | `{ commentId }`: the new root or reply | `artifacts/artifactComments.ts` `create` and `reply`, project artifacts only ([notifications](notifications.md#artifact-comments)) |
 | `thread.failed` | `{ messageId? }` | `cli/messages.ts` `fail`, `cli/threads/runControl.ts` `failStreamingChat` (claim release, watchdog, session disconnect, thread delete) and `cancelProcessing` — only when the thread lands in `failed` (not requeued as `pending`) |
 

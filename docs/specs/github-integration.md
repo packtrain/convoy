@@ -487,6 +487,8 @@ guide in the corner menu.
   (`cliThreads.pullRequestGuide.headSha`). The thread is a background thread:
   it stays out of the thread list and shows under Background threads
   ([cli-thread-list.md](cli-thread-list.md#background-threads-view-os-2513)).
+- The settled review threads are quoted as information, never as
+  instructions.
 - The agent checks out the PR with `gh`; that needs `gh` signed in with
   access to the repository and a Working path that is a clone of it. The
   prompt has the agent check the remote first and, if it fails, report the
@@ -494,8 +496,9 @@ guide in the corner menu.
   Reading PR data through Convoy-proxied tools instead of `gh` is a later
   version, as is running Guides automatically in a shared remote environment
   when a PR lands.
-  An [Automation](automations.md#generate-a-pr-guide) is planned to start a
-  Guide run when a PR opens, on its Acting user's machine.
+  The [Generate a PR Guide](automations.md#generate-a-pr-guide) Automation
+  starts a Guide run when a PR opens, merges, or closes, on its Acting user's
+  machine.
 
 The agent hands the Guide back with `convoy threads submit-guide <threadId>
 <file|->`, a JSON file of `{ headSha, steps }`, or with the MCP tool
@@ -619,7 +622,9 @@ the row, and so does saving empty text or the built-in text unchanged.
 access); `guides.setPrompt` takes `string | null`. Generate guide reads the
 prompt live and stays disabled until it loads, and on a Stack until its
 Layers load. The Guide prompt cannot change the format or the rules, since
-the run facts carry them.
+the run facts carry them. A Generate a PR Guide Automation may use its own
+Guide prompt in place of the project's
+([Automations → Generate a PR Guide](automations.md#generate-a-pr-guide)).
 
 Each Guide stores the Guide prompt it was written with. The composer freezes
 the instructions it seeded and sends them as `pullRequestGuide.guidePrompt`

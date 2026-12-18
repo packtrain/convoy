@@ -127,7 +127,7 @@ so nothing needs a migration.
 | `actingUserId` | The member who last saved it |
 | `runAs` | `member` or `project` |
 | `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`, `starts_with`, `ends_with`), and `values`, and for an issue Trigger `outsideAuthors` |
-| `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt |
+| `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt, and an optional custom `guidePrompt` |
 | `runWindow` | When the current hour started and how many runs it has had |
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
 | `lastRun` | When, the outcome, and the skip reason, for the row in the list |
@@ -171,6 +171,7 @@ Fields on existing tables:
 | `integrationPullRequests` | `fromFork` | The head branch is in another repository, so a worktree starts from the target branch |
 | `projects` | `automations.runsPerHour` | Absent means 100. The project return validator in `projects/lib/validators.ts` lists it too |
 | `events`, `notifications` | `automation` subject and the `automation.paused` type | [The run limit](#the-run-limit)'s notification |
+| `events`, `notifications`, `notificationPreferences` | The `automation.list_unavailable` type | The first skip for a [gone List](#a-list-an-automation-uses-is-archived-or-deleted) |
 
 ## Conditions
 
@@ -353,7 +354,7 @@ A run checks these in order and stops at the first that fails.
 | 1 | The Automation is not paused. Archiving a project pauses its Automations | Nothing, silently |
 | 2 | The event is fresh. The sync checks this one, before it emits | Nothing, silently |
 | 3 | Every condition passes | Nothing, silently |
-| 4 | The author is one of the repository's people, unless an issue Automation has its outside authors switch on | Nothing, silently |
+| 4 | The author is one of the repository's people, unless an issue Automation has its outside authors checkbox checked | Nothing, silently |
 | 5 | "Opened" runs once for each pull request or issue. The bus checks this one, before the event reaches the run | Nothing, silently |
 | 6 | The round limit | A skipped run, `round_limit` |
 | 7 | The run limit | The Automation is paused and its Acting user is notified |
@@ -378,15 +379,15 @@ member's machine that reads it. For a pull request this is a security rule,
 not a setting. A Pull request watch has the same rule for comments, and both
 call `isTrustedAuthor` in `convex/lib/contracts/github.ts`.
 
-An issue has the same rule, with a switch on the Automation, off by default:
+An issue has the same rule, with a checkbox on the Automation, off by default:
 **Also run for issues from people outside the repository**. Most
 bug reports in a public repository come from outside it, and an Automation
-that only creates a task from them starts no agent. The switch is offered
+that only creates a task from them starts no agent. The checkbox is offered
 for every Action of an issue Trigger, and the form warns under it: "Anyone
 can open an issue in a public repository. A thread started from one reads
 what a stranger wrote, and a task created from one can set off other
 Automations." Whoever turns it on takes that risk. It is stored on the
-Trigger as `outsideAuthors: true`, and saving off stores nothing. Save
+Trigger as `outsideAuthors: true`, and saving it unchecked stores nothing. Save
 refuses it on any other Trigger.
 
 **Opened once.** Reopening is not opening. A pull request that is marked
@@ -869,6 +870,57 @@ in its slice.
 - The run checks, as rule 8, that the Acting user still has `TASK_CREATE`
   (else `acting_user`) and that the List is still active (else `list`). A
   label deleted since the save is left off the task.
+
+### A List an Automation uses is archived or deleted
+
+An Automation uses a List in two places: as Create a task's List, and in a
+task Trigger's List condition. When that List is archived or deleted:
+
+- Create a task skips every run as `unavailable` with `list`. A List
+  condition still matches the tasks left in an archived List, for example a
+  status change, but no new task can be created in or moved to it. A
+  deleted List had no tasks left, so its key never matches again. Other
+  Lists in the same `any_of` condition keep matching.
+- The row in Settings → Automations, and the Automation's page, show a
+  warning in place of the last result: "The List for new tasks is archived
+  or deleted", or "A List in its conditions is archived or deleted". The
+  list query reads the project's active Lists once and sets `goneList`
+  (`create_task` or `condition`, Create a task first) on each row it
+  returns. It does no reads per row. The read takes up to
+  `ACTIVE_LISTS_READ` (200), well past the 20-List cap, because unarchive
+  doesn't check the cap. List keys compare ignoring case, as conditions
+  match.
+- The first `list` skip notifies the Acting user, in-app and as a toast,
+  as the [run limit](#the-run-limit)'s pause does, with no email: "Import
+  bugs can't create its task: its List is archived or deleted". The run
+  emits `automation.list_unavailable` only when the Automation's stored
+  `lastRun` was not already a `list` skip, so it adds no read, and the next
+  run that works makes the following skip a first one again. The new event
+  and notification type only widen unions, so they need no upgrade stop and
+  no migration ([notifications](notifications.md#automation-cant-create-its-task)).
+- The warning comes from the List, not from the last run. Unarchiving the
+  List clears it, along with the warning of an earlier `list` skip, since
+  the next run works again.
+- The archive and delete dialogs for a List name the Automations that use
+  it, one line for each way they use it:
+  - "Import issues and Import bugs create their tasks in this List.
+    They'll skip their runs until you pick another List."
+  - "Triage bugs matches tasks in this List. No new task will land in it."
+
+  Each line shows three names, then "and N more".
+- The dialog reads `automations.core.listUsingList` once as it opens,
+  through `useConvex().query`, not as a subscription. That is one read of
+  the project's Automations, at most 200.
+  - While the read runs, the dialog says "Checking which automations use
+    this List…" and the confirm button waits.
+  - If the read fails, the dialog says "Couldn't check which automations
+    use this List." and confirming works again.
+  - A read from an earlier opening is dropped.
+
+  Archiving and deleting stay allowed.
+- The CLI can't archive or delete a List yet, so it has no warning to
+  print; [OS-3096](https://app.convoy.build/o/opensana/OS/tasks/OS-3096)
+  adds both commands with it.
 - A checkbox under the Action, "Start a thread on the new task", opens the
   composer. It is stored as two Actions in order, and the thread starts with
   the task attached. The run finds the thread's checkout before it creates
@@ -898,16 +950,52 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
   Acting user: a background thread with the pull request attached, and a
   Guide in the writing state for the pull request's commit. The Acting user
   is the Guide's requester.
-- The prompt is the Guide run's prompt with the project's Guide prompt. The
-  Action stores no prompt. In the form, a line that links to Settings → Pull
-  requests takes the text field's place, and the rest of the composer stays.
+- The prompt is the Guide run's prompt: Convoy's own text (the pull request,
+  its Stack, the settled review threads, the rules and the submit step)
+  around a Guide prompt. That is the project's Guide prompt by default. Custom
+  stores the Action's own as `guidePrompt`, which replaces only the project's
+  Guide prompt, never Convoy's text; it needs text and fits
+  `GUIDE_PROMPT_MAX`. The composer's own prompt stays empty, and the Guide
+  records the Guide prompt it ran with, as the button's run does.
+- In the form, a **Guide prompt** select offers "The project's Guide prompt"
+  and Custom. With the project's, a line that links to Settings → Pull
+  requests takes the text field's place. Custom puts a text field there,
+  filled with the project's Guide prompt (or the built-in one) to edit. The
+  rest of the composer stays.
 - No run starts for a commit that already has a Guide, ready or being
-  written, whoever requested it.
+  written, whoever requested it. The event is dropped with no run row, as a
+  condition that fails drops it, and before the GitHub read. A Failed guide
+  does not count. The check looks at the pull request's 20 newest Guides.
+- Before it starts the thread, the run reads the pull request's review
+  threads from GitHub (`guides.readReviewThreadsForAutomation`), so the
+  prompt lists the settled ones, as the Guide tab's does. It keeps only the
+  threads whose first comment is from the repository's people or an App
+  ([rule 4](#rules-every-event-passes)): a stranger's comment on a member's
+  pull request never reaches an unattended run. Threads read at another head
+  than the stored one are left out, since a thread outdated there may still
+  apply.
+- A failed read retries with the sync backoff, then the Guide is written
+  without the threads, as the Guide tab writes it when the Overview fails. A
+  read that finds the repository's access lost drops the event; only the
+  pull request's REST read tells that, since GraphQL reports an error it
+  cannot name as a 422. A thread whose first comment has no author, such as
+  a deleted account's, is left out. Before each
+  attempt, the read stops when the Automation is paused, its conditions no
+  longer pass, or the commit got a Guide meanwhile; an edit that drops the
+  Guide lets the run go ahead without the read.
+- The thread is the Guide run's: a background thread, with no Project agent
+  and no event details under the prompt. The prompt names the pull request.
+- It always runs in a new worktree: its agent checks out the pull request
+  and detaches HEAD, which must not happen in the checkout the member works
+  in. Saving refuses Work locally, and the form shows a fixed Worktree in
+  place of the workspace picker. The worktree starts from the checkout's HEAD, not the
+  pull request's branch: the prompt checks the pull request out at its commit,
+  so a branch deleted after a merge, or named in a way a worktree base refuses,
+  does not stop the run.
 - A run that cannot write its Guide shows as a Failed guide on the pull
   request's Guide tab.
-- `guidePrompt` moves from `components/blocks/integrations/github/` to
-  shared code under `apps/web/lib/`, which the browser and Convex both
-  import.
+- `guidePrompt` lives in `apps/web/lib/github/guide-prompt.ts`, which the
+  browser and Convex both import.
 - Team environments' automatic Guides are this Action with Run as Project.
   OS-2921 builds the service account and its grant, and OS-2922 is done when
   this Automation works with Run as Project. No second mechanism is built.
@@ -969,7 +1057,13 @@ convoy automations limit [<runsPerHour>]
   `task-status-changed`, `issue-opened`, `issue-closed`, `issue-labeled`, or
   `checks-failed`. Each arrives in its Trigger's slice.
 - `--do` takes `thread`, `task`, or `guide`. A pair that does not fit is
-  refused with the server's message.
+  refused with the server's message. `--do guide` refuses `--agent`,
+  `--foreground`, and `--workspace local`. Its `--prompt` or `--prompt-file`
+  is a custom Guide prompt; with neither, `create` uses the project's, and
+  `update` keeps the stored one. `--no-prompt` on `update` goes back to the
+  project's; it is refused for a thread and beside `--prompt-file`. On
+  `update`, a thread's profile and runtime carry over to a Guide, and a
+  Guide's to a thread, which gets its Trigger's default prompt.
 - `--where` is one condition and repeats. On `update` the `--where` flags
   replace the stored conditions, and `--no-where` drops them all. `field=value` passes when the
   field is the value, `field=a,b` when it is one of them, `labels=a+b` when
@@ -985,12 +1079,13 @@ convoy automations limit [<runsPerHour>]
   read with `automations.core.taskConditionOptions` only when either is
   given. A thread flag on a Create a task Automation with no thread is
   refused until `--start-thread` adds one. On `update`, `--no-start-thread`,
-  `--no-task-type`, and `--no-label` drop them, and `--no-outside-authors` turns the switch off. A new issue
-  Trigger from `--on` keeps the stored switch; any other drops it.
+  `--no-task-type`, and `--no-label` drop them, and `--no-outside-authors` turns the setting off. A new issue
+  Trigger from `--on` keeps the stored setting; any other drops it.
 - The issue fields of `--where` are `repository`, `labels`, `author`,
   `title`, and `description`. `issue-labeled` takes `added-label` in place
   of `labels` and `author`.
-- `create` without a prompt stores the Trigger's default prompt, and without
+- `create` of a thread without `--prompt` or `--prompt-file` stores the
+  Trigger's default prompt, and without
   `--workspace` a new worktree per run, as the form does. `--workspace local`
   stores the path as is. `update` keeps the stored workspace.
 - Without `--cli-type`, the server stores its default runtime.
@@ -1037,7 +1132,9 @@ The list:
 - A problem shows as a warning icon after the name and takes the last
   result's place. A `failed` last run is one too: "The last run failed. See
   its runs". The row reads the Automation's own `lastRun` and
-  `pauseReason`, so the list needs no reads per row. The row keeps "as
+  `pauseReason`, plus `goneList` from one read of the project's Lists
+  ([an archived List](#a-list-an-automation-uses-is-archived-or-deleted)),
+  so the list needs no reads per row. The row keeps "as
   Alice" after the rule. The icon's tooltip says what it is: "Round limit reached",
   "Paused after 100 runs in an hour", or what is gone (the Acting user, CLI
   profile, agent, or List).
@@ -1067,9 +1164,8 @@ the other conditions ("and 2 more conditions pass").
   type selector is, because both lists grow with every integration. Triggers
   are grouped by what they are about: Pull requests, GitHub Issues, Tasks,
   and Checks. Until their slice lands, the
-  Triggers and Actions of later slices are listed after the built ones,
-  disabled, with a Soon tag; a planned Action that would not fit the Trigger
-  is left out. With no conditions, the Conditions area shows
+  Triggers of later slices are listed after the built ones, disabled, with a
+  Soon tag. With no conditions, the Conditions area shows
   centered "No conditions" text with "Add condition" under it; the
   rule that all set conditions must pass sits behind an info icon on the
   Conditions label. "Add condition" lists the fields of
@@ -1084,18 +1180,21 @@ the other conditions ("and 2 more conditions pass").
   "Add condition" menu is as wide as its longest field, not its button. On
   mobile, every dropdown and select on the page opens as a bottom drawer
   instead. An issue Trigger has the outside authors
-  switch under its conditions, with its warning
+  checkbox under its conditions, with its warning
   ([Rules every event passes](#rules-every-event-passes)).
 - **Do:** the Action, from the ones that fit the Trigger, and its settings:
   for Start a thread, the real thread composer in config mode with its agent
   and model selectors labeled, the **Runs in** list under it
-  ([Which checkout](#which-checkout)) for a pull request Trigger, and the Background thread switch,
+  ([Which checkout](#which-checkout)) for a pull request Trigger, and the Background thread checkbox,
   whose description links to Watch Tower and the Background threads view;
   for Create a task, a List select, a Task type select ("From the issue's
   labels" or Default when none is picked), a Label select ("No label"), a line
   that says where the task comes from, and the "Start a thread on the new
   task" checkbox, which shows the composer and Background thread under it;
-  and the composer's selectors without a prompt for Generate a PR Guide.
+  and for Generate a PR Guide, a Guide prompt select (the project's Guide
+  prompt or Custom) and the composer's selectors without a prompt. The
+  form's toggles are checkboxes, since it saves with Save
+  ([frontend guidelines](../guidelines/frontend-development.md#checkboxes-and-switches)).
   Save stays off until a List is picked.
   Changing the Trigger drops the conditions it does not have and falls back
   to Start a thread when the Action no longer fits.
@@ -1122,7 +1221,7 @@ Backend:
 |---|---|
 | `convex/automations/` | The `automations` and `automationRuns` tables with their repos, the two catalogs and the fit rule, the callables the UI and CLI use, the bus handler, and the run |
 | `convex/lib/contracts/` | The Trigger and Action unions, the new bus event types, the stored composer validator, and the Automation attribution kind |
-| `convex/integrations/github/` | Emitting pull request and issue events from `commitSync`, the issue read and the Tracked issue import for an Automation run (`trackedIssues.ts` `readIssueForAutomation`, `trackForAutomation`), and from slice 7 the checks evaluation |
+| `convex/integrations/github/` | Emitting pull request and issue events from `commitSync`, the issue read and the Tracked issue import for an Automation run (`trackedIssues.ts` `readIssueForAutomation`, `trackForAutomation`), the review-thread read for Generate a PR Guide (`guides.ts` `readReviewThreadsForAutomation`), and from slice 7 the checks evaluation |
 | `convex/cli/threads/core.ts` | `createForAutomation`, the threads domain's entry for an Automation, and the thread's rounds |
 | `convex/cli/threads/groups.ts` | An agent's spawned thread copies its spawner's rounds |
 | `convex/tasks/` | `core.ts` `createForAutomation`, the internal entry that creates a task for an Automation |
@@ -1225,7 +1324,7 @@ app, with a test repository.
    "Start a thread on the new task" checkbox, the outside authors switch,
    and the picker that hides Actions that do not fit. Verify: label an issue and see a task in the
    chosen List with a thread on it.
-6. **Generate a PR Guide.** The Action, with the Guide prompt builder moved to
+6. **Generate a PR Guide.** Built. The Action, with the Guide prompt builder moved to
    shared code as the first commit. Verify: open a pull request and see a
    Guide on its Guide tab.
 7. **Checks failed on a branch.** The Trigger, with its GitHub read. Verify:

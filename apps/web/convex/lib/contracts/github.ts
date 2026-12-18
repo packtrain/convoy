@@ -61,6 +61,17 @@ export const normalizedPullRequestValidator = v.object({
 });
 export type NormalizedPullRequest = Infer<typeof normalizedPullRequestValidator>;
 
+/** A resolved or outdated review thread, which the Guide prompt lists so a Guide doesn't raise it again. */
+export const settledReviewThreadValidator = v.object({
+  path: v.string(),
+  line: v.union(v.number(), v.null()),
+  resolved: v.boolean(),
+  outdated: v.boolean(),
+  author: v.string(),
+  body: v.string(),
+});
+export type SettledReviewThread = Infer<typeof settledReviewThreadValidator>;
+
 /** The label a back-link adds to a Tracked issue; adding it sets off no "Label added to an issue" (docs/specs/automations.md#github-transitions). */
 export const BACK_LINK_LABEL_NAME = "convoy";
 

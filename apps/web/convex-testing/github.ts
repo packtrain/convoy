@@ -64,7 +64,14 @@ export type FakePullRequest = {
     pull_request_review_id?: number;
   }[];
   /** GraphQL review threads; each thread's first comment is enough for the Overview. */
-  reviewThreads?: { isResolved: boolean; isOutdated: boolean; path: string; line: number | null; originalLine: number; comments: { nodes: { author: { login: string }; body: string }[] } }[];
+  reviewThreads?: {
+    isResolved: boolean;
+    isOutdated: boolean;
+    path: string;
+    line: number | null;
+    originalLine: number;
+    comments: { nodes: { author: { login: string; __typename?: "User" | "Bot" } | null; authorAssociation?: string; body: string }[] };
+  }[];
   checkRuns?: { id: number; name: string; status: string; conclusion: string | null; title?: string; app?: { id: number } }[];
   statuses?: { id: number; context: string; state: string; description: string }[];
   /** GitHub Actions workflow runs on the head; a re-run of failed jobs queues the run again. */
@@ -218,7 +225,7 @@ export function createFakeGithub() {
     /** Single-commit reads by `<repositoryId>:<sha>`. */
     commits: new Map<string, { message: string; files: FakePullRequest["files"] }>(),
     /** Status codes to answer instead, consumed per matching request. */
-    failures: [] as { match: RegExp; status: number; headers?: Record<string, string>; message?: string }[],
+    failures: [] as { match: RegExp; status: number; headers?: Record<string, string>; message?: string; body?: unknown }[],
     /** The GitHub person each OAuth code authorizes, for Connect GitHub; GOOD_CODE stays the setup admin. */
     oauthCodes: new Map<string, FakeGithubUser>(),
     /** When set, codes return 8-hour tokens with a refresh token, as with the App's token expiration on. */
@@ -428,8 +435,8 @@ export function createFakeGithub() {
     state.requests.push(`${method} ${path}`);
     const failure = state.failures.findIndex((entry) => entry.match.test(`${method} ${path}`));
     if (failure !== -1) {
-      const [{ status, headers, message }] = state.failures.splice(failure, 1);
-      return new Response(JSON.stringify({ message: message ?? "fake failure" }), {
+      const [{ status, headers, message, body }] = state.failures.splice(failure, 1);
+      return new Response(JSON.stringify(body ?? { message: message ?? "fake failure" }), {
         status,
         headers: { "Content-Type": "application/json", ...headers },
       });
@@ -522,6 +529,11 @@ export function createFakeGithub() {
     };
     if (path === "/graphql" && method === "POST") {
       const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { id: string; owner: string; name: string; query: string | null } };
+      // An Automation's Guide read: the head GitHub has and the review threads.
+      if (query.includes("headRefOid")) {
+        const pr = [...state.pulls.values()].flat().find((candidate) => `PR_${candidate.id}` === variables.id);
+        return json(200, { data: { node: pr ? { headRefOid: pr.headSha, reviewThreads: { nodes: pr.reviewThreads ?? [] } } : null } });
+      }
       if (query.includes("mergeCommitAllowed")) {
         const pr = [...state.pulls.values()].flat().find((candidate) => `PR_${candidate.id}` === variables.id);
         return pr

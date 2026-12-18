@@ -68,6 +68,7 @@ vi.mock("next/link", () => ({
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   useMutation: (...args: unknown[]) => useMutationMock(...args),
+  useConvex: () => ({ query: async () => [] }),
 }));
 
 vi.mock("@/components/ui/sidebar", () => ({

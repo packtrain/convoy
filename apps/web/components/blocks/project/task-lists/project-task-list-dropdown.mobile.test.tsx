@@ -19,6 +19,7 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (...args: unknown[]) => usePaginatedQueryMock(...args),
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   useMutation: (...args: unknown[]) => useMutationMock(...args),
+  useConvex: () => ({ query: async () => [] }),
 }));
 
 vi.mock("@/hooks/browser/use-mobile", () => ({

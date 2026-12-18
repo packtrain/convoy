@@ -73,6 +73,11 @@ const TYPE_META = {
     label: "Automation paused",
     description: "When an automation that runs as you reaches the project's Runs per hour and pauses.",
   },
+  "automation.list_unavailable": {
+    group: "automations",
+    label: "Automation can't create its task",
+    description: "When an automation that runs as you first skips creating a task because its List is archived or deleted.",
+  },
   "artifact.commented": {
     group: "artifacts",
     label: "New comment",

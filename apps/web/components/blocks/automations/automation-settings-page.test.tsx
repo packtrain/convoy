@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { AutomationSettingsPage } from "./automation-settings-page";
 
@@ -36,13 +37,14 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
     args === "skip"
       ? undefined
-      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
+      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
   useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "setPaused" ? setPausedMock : vi.fn()),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     projects: { core: { getByAlias: "project" } },
     users: { core: { current: "viewer" } },
+    integrations: { github: { guides: { getPrompt: "guidePrompt" } } },
     agents: { projectAgents: { listByProject: "agents" } },
     automations: {
       core: {
@@ -70,14 +72,22 @@ vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
 vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  StoredThreadComposer: ({ value, onChange }: { value: { text: string }; onChange: (next: object) => void }) => (
+  StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement }: { value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode }) {
+    // The real editor reads its content only on mount.
+    const [mounted] = useState(value.text);
+    return (
     <div>
-      <div data-testid="composer-prompt">{value.text}</div>
+      {promptReplacement ?? <div data-testid="composer-prompt">{value.text}</div>}
+      <div data-testid="composer-mounted">{mounted}</div>
+      <button type="button" onClick={() => onChange({ ...value, text: "Edited prompt" })}>
+        Edit the prompt
+      </button>
       <button type="button" onClick={() => onChange({ ...value, profileId: "profile_1", pathId: "folder_1" })}>
         Pick the folder
       </button>
     </div>
-  ),
+    );
+  },
 }));
 
 const composer = { prompt: { displayContent: "Review it." }, profileId: "profile_1", pathId: "path_1", workspace: "worktree", cliType: "claude-code" };
@@ -218,10 +228,11 @@ describe("AutomationSettingsPage", () => {
   test("an issue Trigger offers Create a task and the outside authors switch; Create a task with the checkbox saves both Actions; a task Trigger falls back to Start a thread", async () => {
     live.automation = { ...stored, trigger: { kind: "issue.labeled", conditions: [] } };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
-    fireEvent.click(screen.getByLabelText("Also run for issues from people outside the repository"));
+    // A form saved with Save uses checkboxes, not switches (docs/guidelines/frontend-development.md#checkboxes-and-switches).
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also run for issues from people outside the repository" }));
     const action = screen.getByRole("combobox", { name: "Action" });
     fireEvent.keyDown(action, { key: "Enter" });
-    // A Guide needs a pull request, so it is not offered, not even as Soon.
+    // A Guide needs a pull request, so it is not offered.
     expect(screen.queryByRole("option", { name: /Generate a PR Guide/ })).toBeNull();
     fireEvent.click(await screen.findByRole("option", { name: "Create a task" }));
     // No thread until the checkbox asks for one, and Save waits for a List.
@@ -232,7 +243,7 @@ describe("AutomationSettingsPage", () => {
     fireEvent.keyDown(list, { key: "Enter" });
     fireEvent.click(await screen.findByRole("option", { name: "Now" }));
     fireEvent.click(screen.getByLabelText("Start a thread on the new task"));
-    expect(screen.getByLabelText("Background thread")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Background thread" })).toBeTruthy();
     expect(screen.getByText("When a label is added to an issue, create a task and start a thread on it.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenCalledWith({
@@ -286,11 +297,104 @@ describe("AutomationSettingsPage", () => {
     expect(screen.queryByRole("button", { name: "convoy" })).toBeNull();
   });
 
-  test("Generate a PR Guide shows as Soon for a pull request Trigger only", () => {
+  // Closest: "an issue Trigger offers Create a task…", which picks another Action; a Guide keeps the composer without its prompt.
+  test("Generate a PR Guide keeps the composer's selectors, links to the Guide prompt in place of the prompt, and saves no prompt", async () => {
     live.automation = stored;
-    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    const { unmount } = render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
-    expect(screen.getByRole("option", { name: /Generate a PR Guide/ }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(await screen.findByRole("option", { name: "Generate a PR Guide" }));
+    expect(screen.getByRole("link", { name: "Change it in Pull requests settings" }).getAttribute("href")).toBe("/o/acme/WEB/settings/pull-requests");
+    expect(screen.queryByTestId("composer-prompt")).toBeNull();
+    // A Guide run is always a background thread.
+    expect(screen.queryByLabelText("Background thread")).toBeNull();
+    expect(screen.getByText("When a pull request opens, generate a PR Guide.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", actions: [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } }] });
+    // Its agent checks out the pull request, so a path that cannot hold a worktree is refused, not saved as local work.
+    live.paths = [{ id: "path_1", kind: "repo" }, { id: "folder_1" }, { id: "child", kind: "repo", parentPathId: "folder_1" }];
+    fireEvent.click(screen.getByRole("button", { name: "Pick the folder" }));
+    expect(screen.getByText("A Guide runs in a new worktree. Pick a repository path in the composer")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    live.paths = [{ id: "path_1", kind: "repo" }];
+    unmount();
+
+    // An unsaved prompt edit survives a trip through the Guide and back.
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit the prompt" }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Generate a PR Guide" }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Start a thread" }));
+    expect(screen.getByTestId("composer-mounted").textContent).toBe("Edited prompt");
+    cleanup();
+
+    // A stored Guide whose path a rescan turned into a folder: a Trigger edit, which saves the Action again, is refused; a rename is not.
+    live.automation = { ...stored, actions: [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } }] };
+    live.paths = [{ id: "path_1" }, { id: "child", kind: "repo", parentPathId: "path_1" }];
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Guide all PRs" } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByLabelText("Trigger"));
+    fireEvent.click(screen.getByRole("button", { name: /Pull request merged/ }));
+    expect(screen.getByText("A Guide runs in a new worktree. Pick a repository path in the composer")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    live.paths = [{ id: "path_1", kind: "repo" }];
+    cleanup();
+
+    // A stored Guide switched to Start a thread keeps its selectors and gets the Trigger's prompt.
+    live.automation = { ...stored, actions: [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Start a thread" }));
+    expect(screen.getByTestId("composer-prompt").textContent).toBe(TRIGGER_CATALOG["pull_request.opened"].prompt);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenLastCalledWith({
+      automationId: "auto_1",
+      actions: [{ kind: "start_thread", composer: { ...composer, prompt: { displayContent: TRIGGER_CATALOG["pull_request.opened"].prompt } }, background: true }],
+    });
+  });
+
+  // Closest: "Generate a PR Guide keeps the composer's selectors…", which keeps the project's prompt; Custom stores its own.
+  test("a Guide's Custom prompt starts from the project's Guide prompt, saves on the Action, and switches back to the project's", async () => {
+    const guide = { kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } };
+    live.automation = { ...stored, actions: [guide] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByRole("combobox", { name: "Guide prompt" }).textContent).toContain("The project's Guide prompt");
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Guide prompt" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Custom" }));
+    const field = screen.getByRole("textbox", { name: "Custom Guide prompt" }) as HTMLTextAreaElement;
+    expect(field.value).toBe("Project rules.");
+    expect(screen.getByText(/Convoy still adds the pull request, its settled review threads, and how to submit the Guide/)).toBeTruthy();
+    fireEvent.change(field, { target: { value: "  " } });
+    expect(screen.getByText("Write a Guide prompt, or use the project's")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "Only check the tests." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", actions: [{ ...guide, guidePrompt: "Only check the tests." }] });
+    cleanup();
+
+    // A stored custom prompt opens as Custom; the project's again saves the Action without it.
+    live.automation = { ...stored, actions: [{ ...guide, guidePrompt: "Mine." }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect((screen.getByRole("textbox", { name: "Custom Guide prompt" }) as HTMLTextAreaElement).value).toBe("Mine.");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Guide prompt" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "The project's Guide prompt" }));
+    expect(screen.queryByRole("textbox", { name: "Custom Guide prompt" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", actions: [guide] });
+    cleanup();
+
+    // The mobile drawer reports a tap on the checked row too, which keeps the draft.
+    mobile.on = true;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Custom Guide prompt" }), { target: { value: "Keep my changes." } });
+    fireEvent.click(screen.getByRole("combobox", { name: "Guide prompt" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
+    await waitFor(() => expect(document.querySelector('[data-slot="drawer-content"]')?.getAttribute("data-state")).not.toBe("open"));
+    restoreAriaHidden();
+    expect((screen.getByRole("textbox", { name: "Custom Guide prompt" }) as HTMLTextAreaElement).value).toBe("Keep my changes.");
   });
 
   test("a failed List read names no List deleted and says the Lists did not load", async () => {

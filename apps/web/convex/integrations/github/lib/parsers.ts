@@ -1,4 +1,4 @@
-import type { NormalizedIssue, NormalizedPullRequest, PullRequestStack } from "../../../lib/contracts/github";
+import { isTrustedAuthor, type NormalizedIssue, type NormalizedPullRequest, type PullRequestStack } from "../../../lib/contracts/github";
 import { GithubError } from "./github";
 import {
   ISSUE_EVENT_KINDS,
@@ -308,6 +308,23 @@ export function normalizeReviewComment(value: unknown): PullRequestReviewComment
 
 /** The Guide prompt quotes each thread's first comment, cut to this many characters. */
 const SETTLED_BODY_LENGTH = 500;
+
+/**
+ * An Automation's Guide read: the head GitHub has and the settled review threads whose first comment is from the
+ * repository's people or an App, so a stranger's text never reaches an unattended run (docs/specs/automations.md#generate-a-pr-guide).
+ */
+export function trustedReviewThreads(node: unknown): { headSha: string; settled: PullRequestOverview["settledThreads"] } {
+  const pullRequest = record(node);
+  const threads = list(record(pullRequest.reviewThreads ?? { nodes: [] }).nodes ?? []).filter((value) => {
+    const first = record(list(record(record(value).comments ?? { nodes: [] }).nodes ?? [])[0] ?? {});
+    // A deleted account has no author, and a thread may come without its first comment: neither is trusted.
+    const author = first.author;
+    if (typeof author !== "object" || author === null) return false;
+    const association = typeof first.authorAssociation === "string" ? first.authorAssociation : undefined;
+    return isTrustedAuthor({ association, isBot: (author as Record<string, unknown>).__typename === "Bot" });
+  });
+  return { headSha: str(pullRequest.headRefOid), settled: settledThreads({ reviewThreads: { nodes: threads } }) };
+}
 
 /** Resolved or outdated review threads, from GraphQL's `reviewThreads`; anything else in the list is dropped. */
 function settledThreads(node: unknown): PullRequestOverview["settledThreads"] {

@@ -5,6 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { createTestContext, buildPathEntry } from "../../convex-testing";
 import { TRIGGER_CATALOG, type AutomationAction, type AutomationCondition, type StartThreadAction } from "../lib/contracts/automations";
 import { errors } from "./errors";
+import { GUIDE_PROMPT_MAX } from "../lib/contracts/github";
 import { getDocumentSize } from "convex/values";
 import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_AUTOMATIONS_PER_PROJECT, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./lib/constants";
 
@@ -71,7 +72,7 @@ describe("automations CRUD", () => {
   });
 
   // Closest: "create refuses another member's profile…" covers one Action's checks; this is the fit rule and the pair.
-  test("the fit rule: Create a task fits a pull request or an issue, not a task; it may be followed by Start a thread, not the other way", async () => {
+  test("the fit rule: Create a task fits a pull request or an issue, not a task; it may be followed by Start a thread, not the other way; a Guide fits a pull request only", async () => {
     const { create, action, asUser, project, t, user, ctx, org } = await setup();
     const task = { kind: "create_task" as const, listKey: "system:backlog" };
     const on = (kind: "task.created" | "issue.opened" | "pull_request.opened", actions: AutomationAction[], extra: { outsideAuthors?: boolean } = {}) =>
@@ -94,6 +95,22 @@ describe("automations CRUD", () => {
     await expect(on("issue.opened", [{ ...task, listKey: "list:nope" }])).rejects.toThrow(errors.AUTOMATION_LIST_NOT_FOUND);
     await expect(on("issue.opened", [{ ...task, labelId }])).rejects.toThrow(errors.AUTOMATION_LABEL_NOT_FOUND);
     await expect(on("issue.opened", [{ ...task, taskTypeKey: "saga" }])).rejects.toThrow(errors.automationTaskTypeUnknown("saga"));
+
+    // Generate a PR Guide needs a pull request, stands alone, and stores no prompt: the run builds it.
+    const guide = { kind: "generate_pr_guide" as const, composer: { ...action.composer, prompt: { displayContent: "Ignored" }, workspace: "worktree" as const } };
+    await expect(on("issue.opened", [guide])).rejects.toThrow(errors.automationActionDoesNotFit("Generate a PR Guide", "a pull request", "Issue opened"));
+    await expect(on("pull_request.opened", [task, guide])).rejects.toThrow(errors.AUTOMATION_ACTIONS);
+    // Its prompt detaches HEAD, so it never runs in the member's own checkout.
+    await expect(on("pull_request.opened", [{ ...guide, composer: action.composer }])).rejects.toThrow(errors.AUTOMATION_GUIDE_WORKTREE);
+    const guideId = await on("pull_request.opened", [guide]);
+    expect((await asUser.query(api.automations.core.get, { automationId: guideId }))?.actions).toEqual([
+      { kind: "generate_pr_guide", composer: { ...action.composer, prompt: { displayContent: "" }, workspace: "worktree", cliType: "claude-code" } },
+    ]);
+    // A custom Guide prompt replaces the project's, so it needs text and fits the project's limit.
+    await expect(on("pull_request.opened", [{ ...guide, guidePrompt: "  " }])).rejects.toThrow(errors.AUTOMATION_GUIDE_PROMPT_REQUIRED);
+    await expect(on("pull_request.opened", [{ ...guide, guidePrompt: "x".repeat(GUIDE_PROMPT_MAX + 1) }])).rejects.toThrow(errors.automationPromptTooLong(GUIDE_PROMPT_MAX));
+    const customId = await on("pull_request.opened", [{ ...guide, guidePrompt: "  Two steps at most.  " }]);
+    expect((await asUser.query(api.automations.core.get, { automationId: customId }))?.actions[0]).toMatchObject({ kind: "generate_pr_guide", guidePrompt: "Two steps at most." });
 
     // A thread added to a task-only rule starts from the Trigger's default prompt, as a new one does.
     const taskOnly = await on("issue.opened", [task]);

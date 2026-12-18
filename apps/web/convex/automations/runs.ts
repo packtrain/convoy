@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { DEFAULT_RUNS_PER_HOUR, TRIGGER_CATALOG, conditionsPass, automationTriggerValidator, type AutomationRounds, type StartThreadAction } from "../lib/contracts/automations";
+import { DEFAULT_RUNS_PER_HOUR, TRIGGER_CATALOG, conditionsPass, automationTriggerValidator, type AutomationRounds, type ThreadAction } from "../lib/contracts/automations";
 import { emitEvent } from "../lib/events";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { getCliProfileById } from "../cli/lib/cliProfilesRepo";
@@ -15,6 +15,7 @@ import {
   loadPullRequestSubject,
   loadTaskSubject,
   NEEDS_ISSUE_READ,
+  NEEDS_REVIEW_THREADS_READ,
   nextAutomationRounds,
   startAutomationThread,
   type AutomationSubject,
@@ -54,6 +55,17 @@ export const run = internalMutation({
       await ctx.scheduler.runAfter(0, internal.integrations.github.trackedIssues.readIssueForAutomation, { automationId: automation._id, eventId: args.eventId, triggerKind: args.triggerKind, subject: issue });
       return null;
     }
+    if (loaded === NEEDS_REVIEW_THREADS_READ) {
+      if (subject.kind !== "pull_request") return null;
+      const { kind, id, linkId } = subject;
+      await ctx.scheduler.runAfter(0, internal.integrations.github.guides.readReviewThreadsForAutomation, {
+        automationId: automation._id,
+        eventId: args.eventId,
+        triggerKind: args.triggerKind,
+        subject: { kind, id, linkId },
+      });
+      return null;
+    }
     // A failed issue read already passed every other condition.
     if (!loaded || (loaded.readError === undefined && !conditionsPass(automation.trigger.conditions, loaded.fields))) return null;
     const now = Date.now();
@@ -88,11 +100,24 @@ export const run = internalMutation({
       return null;
     }
     const { result, created } = await runActions(ctx, automation, loaded, { rounds, eventId: args.eventId });
+    // Only the first of a row of gone-List skips notifies: the last run says whether one came before.
+    if (isListSkip(result) && !isListSkip(automation.lastRun ?? {})) {
+      await emitEvent(ctx, {
+        type: "automation.list_unavailable",
+        projectId: automation.projectId,
+        subject: { kind: "automation", id: automation._id },
+        payload: { actingUserId: automation.actingUserId },
+      });
+    }
     // A run counts once it wrote something: a thread, or a task it made. Reusing the issue's tracked task writes neither.
     await record(result, result.threadId || created?.created ? { runWindow: { ...window, count: window.count + 1 } } : {});
     return null;
   },
 });
+
+function isListSkip(run: { reason?: string; missing?: string }): boolean {
+  return run.reason === "unavailable" && run.missing === "list";
+}
 
 /** Each kind of subject's loader. */
 function loadSubject(
@@ -100,7 +125,7 @@ function loadSubject(
   automation: Doc<"automations">,
   subject: AutomationEventSubject,
   project: Doc<"projects">
-): Promise<AutomationSubject | typeof NEEDS_ISSUE_READ | null> {
+): Promise<AutomationSubject | typeof NEEDS_ISSUE_READ | typeof NEEDS_REVIEW_THREADS_READ | null> {
   switch (subject.kind) {
     case "pull_request":
       return loadPullRequestSubject(ctx, automation, subject, project);
@@ -124,9 +149,9 @@ async function runActions(
   const missing = await findUnavailable(ctx, automation);
   if (missing) return { result: { outcome: "skipped", reason: "unavailable", missing } };
   // Every thread's checkout is found before any Action writes, so a missing one creates no task.
-  const checkouts = new Map<StartThreadAction, string>();
+  const checkouts = new Map<ThreadAction, string>();
   for (const action of automation.actions) {
-    if (action.kind !== "start_thread") continue;
+    if (action.kind === "create_task") continue;
     const profile = await getCliProfileById(ctx, action.composer.profileId);
     const checkout = profile ? subject.findCheckout(profile.paths, action.composer) : null;
     if (!checkout) return { result: { outcome: "skipped", reason: "unavailable", missing: subject.missingCheckout } };
@@ -141,7 +166,9 @@ async function runActions(
         if (!subject.createTask) return { result: { outcome: "skipped", reason: "failed", error: "This event has nothing to create a task from" } };
         created = await subject.createTask(action, run.rounds);
       } else {
-        threadId = await startAutomationThread(ctx, automation, action, { pathId: checkouts.get(action)!, thread: await subject.describeThread(created), ...run });
+        if (action.kind === "generate_pr_guide" && !subject.describeGuide) return { result: { outcome: "skipped", reason: "failed", error: "This event has no pull request to guide" } };
+        const guide = action.kind === "generate_pr_guide" ? await subject.describeGuide?.(action.guidePrompt) : undefined;
+        threadId = await startAutomationThread(ctx, automation, action, { pathId: checkouts.get(action)!, thread: await subject.describeThread(created), ...(guide ? { guide } : {}), ...run });
       }
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;

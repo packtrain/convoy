@@ -15,3 +15,5 @@ export const MAX_CONDITION_VALUE_LENGTH = 100;
 /** The round limit: an Automation runs at most this many times in a row on its own work, and a thread names at most this many (docs/specs/automations.md#the-round-limit). */
 export const MAX_AUTOMATION_ROUNDS = 3;
 export const MAX_ROUND_AUTOMATIONS = 20;
+/** Active Lists the row warning reads: unarchive does not check the active List cap, so a project can pass it. */
+export const ACTIVE_LISTS_READ = 200;

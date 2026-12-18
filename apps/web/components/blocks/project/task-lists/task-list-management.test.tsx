@@ -19,6 +19,7 @@ import { ProjectTaskListDropdown } from "./project-task-list-dropdown";
 const usePaginatedQueryMock = vi.fn();
 const useQueryMock = vi.fn();
 const useMutationMock = vi.fn();
+const convexQueryMock = vi.fn();
 const toastSuccessMock = vi.fn();
 const toastErrorMock = vi.fn();
 
@@ -26,6 +27,7 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (...args: unknown[]) => usePaginatedQueryMock(...args),
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   useMutation: (...args: unknown[]) => useMutationMock(...args),
+  useConvex: () => ({ query: convexQueryMock }),
 }));
 
 vi.mock("next/link", () => ({
@@ -157,6 +159,8 @@ beforeEach(() => {
   unpinMock.mockReset();
   reorderMock.mockReset();
   loadMoreMock.mockReset();
+  convexQueryMock.mockReset();
+  convexQueryMock.mockResolvedValue({ createTask: [], condition: [] });
 
   createMock.mockResolvedValue("list_new");
   updateMock.mockResolvedValue(null);
@@ -306,8 +310,14 @@ describe("task List management", () => {
       expect(setDefaultMock).toHaveBeenCalledWith({ id: activeList._id });
     });
 
+    // docs/specs/automations.md#create-a-task: the dialog reads who uses the List once, and archiving stays allowed.
+    convexQueryMock.mockResolvedValue({ createTask: ["Import issues", "Import bugs"], condition: ["Triage bugs"] });
     openActions("Actions for Sprint 1");
     fireEvent.click(await screen.findByText("Archive"));
+    expect(await screen.findByText("Import issues and Import bugs create their tasks in this List. They'll skip their runs until you pick another List.")).toBeDefined();
+    expect(screen.getByText("Triage bugs matches tasks in this List. No new task will land in it.")).toBeDefined();
+    expect(convexQueryMock).toHaveBeenCalledTimes(1);
+    expect(convexQueryMock).toHaveBeenCalledWith(api.automations.core.listUsingList, { projectId, listKey: `list:${activeList._id}` });
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
     await waitFor(() => {
@@ -1222,15 +1232,49 @@ describe("task List management", () => {
   });
 
   test("confirms hard delete", async () => {
+    convexQueryMock.mockResolvedValue({ createTask: ["Import bugs"], condition: ["A", "B", "C", "D"] });
     render(<TaskListSettingsManagement projectId={projectId} />);
 
     openActions("Actions for Sprint 1");
     fireEvent.click(await screen.findByText("Delete"));
+    expect(await screen.findByText("Import bugs creates its tasks in this List. It'll skip its runs until you pick another List.")).toBeDefined();
+    expect(screen.getByText("A, B, C, and 1 more match tasks in this List. No new task will land in it.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => {
       expect(removeMock).toHaveBeenCalledWith({ id: activeList._id });
     });
+  });
+
+  // Closest: "confirms hard delete"; these pin the read's timing, which that test settles before it clicks (round 5 #2, #3).
+  test("delete waits for the Automations read, says when it failed, and a late read never replaces a newer one", async () => {
+    const reads: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void }> = [];
+    convexQueryMock.mockImplementation(() => new Promise((resolve, reject) => reads.push({ resolve, reject })));
+    render(<TaskListSettingsManagement projectId={projectId} />);
+    const confirm = () => screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement;
+
+    openActions("Actions for Sprint 1");
+    fireEvent.click(await screen.findByText("Delete"));
+    expect(screen.getByText("Checking which automations use this List…")).toBeDefined();
+    expect(confirm().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    openActions("Actions for Sprint 1");
+    fireEvent.click(await screen.findByText("Delete"));
+    reads[1].resolve({ createTask: ["Import bugs"], condition: [] });
+    expect(await screen.findByText(/Import bugs creates its tasks/)).toBeDefined();
+    reads[0].resolve({ createTask: [], condition: [] });
+    await Promise.resolve();
+    expect(screen.getByText(/Import bugs creates its tasks/)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    openActions("Actions for Sprint 1");
+    fireEvent.click(await screen.findByText("Delete"));
+    reads[2].reject(new Error("offline"));
+    expect(await screen.findByText("Couldn't check which automations use this List.")).toBeDefined();
+    expect(confirm().disabled).toBe(false);
+    fireEvent.click(confirm());
+    await waitFor(() => expect(removeMock).toHaveBeenCalledWith({ id: activeList._id }));
   });
 
   test("disables archive and delete actions for the default List", async () => {

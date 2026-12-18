@@ -103,6 +103,11 @@ describe("NotificationsSubpage", () => {
     expect(container.textContent).toContain("was paused after 100 runs in an hour");
     expect(container.querySelector("[data-slot='avatar-fallback'] svg")).not.toBeNull();
     expect(container.querySelector("a[href='/o/acme/OS/settings/automations/auto_1']")).not.toBeNull();
+
+    // docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted: the same row, another reason.
+    resultsMock.current = [{ ...(resultsMock.current[0] as object), type: "automation.list_unavailable", snapshot: { actorName: "Import bugs" } }];
+    const { container: listRow } = renderSubpage();
+    expect(listRow.textContent).toContain("can't create its task: its List is archived or deleted");
   });
 
   // docs/specs/notifications.md#artifact-comments. Closest is the Automation row above: another subject kind's line and link.

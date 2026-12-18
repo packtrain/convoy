@@ -28,7 +28,7 @@ export function addAutomationOptions(command: Command): Command {
   return command
     .option("--name <name>", "The automation's name")
     .option("--on <trigger>", `Trigger: ${Object.keys(TRIGGER_FLAGS).join(", ")}`)
-    .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}`)
+    .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}. guide is for the pull request triggers; Convoy writes its prompt from the project's Guide prompt, or from --prompt`)
     .option(
       "--where <condition>",
       "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Issue fields: repository, labels, author, title, description; issue-labeled takes added-label in place of labels and author. Task fields: list, task-type, task-label, new-status, old-status, title, description",
@@ -46,7 +46,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--cli-model <model>", "Model for the runtime")
     .option("--cli-effort <effort>", "Reasoning effort")
     .option("--cli-mode <mode>", "Mode, e.g. plan")
-    .option("--prompt <text>", "The thread's prompt; the event's details are added below it")
+    .option("--prompt <text>", "The thread's prompt; the event's details are added below it. --do guide: a custom Guide prompt in place of the project's")
     .option("--prompt-file <path>", "Read the prompt from a file")
     .option("--workspace <workspace>", "worktree: a new worktree per run, from the pull request's branch when it opens, its target branch when it merges or closes, and the path's HEAD for a task; local: the path as is")
     .option("--agent <agent>", "Project agent (ID or name) the thread runs as")

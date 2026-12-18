@@ -701,7 +701,8 @@ opening (`pr-opened`), being merged (`pr-merged`), or being closed without
 merging (`pr-closed`), an issue opening (`issue-opened`), being closed
 (`issue-closed`), or getting a label (`issue-labeled`), and a task being
 created (`task-created`) or changing status (`task-status-changed`). The
-Actions are Start a thread (`--do thread`) and Create a task (`--do task`).
+Actions are Start a thread (`--do thread`), Create a task (`--do task`), and
+Generate a PR Guide (`--do guide`).
 The commands use the standard `--project` / `--org` resolution and support
 `--output <text|json>`.
 
@@ -715,7 +716,22 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
 convoy automations create --name "Triage bugs" --on issue-labeled --do task \
   --where "added-label=bug" --list Bugs [--task-type bug] [--label <label>] \
   [--start-thread --profile-id <profileId> --path-id <pathId> ...] [--outside-authors]
+
+convoy automations create --name "Guide PRs" --on pr-opened --do guide \
+  --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
+  [--prompt <text> | --prompt-file <path>]
 ```
+
+- `--do guide` writes a Guide for the pull request, as Generate guide on its
+  Guide tab does, with you as the requester. It is for the pull request
+  Triggers. Convoy writes the prompt from the project's Guide prompt in
+  Settings → Pull requests. `--prompt` or `--prompt-file` replaces that part
+  for this Automation; Convoy still adds the pull request, its review
+  threads, and how to submit the Guide. On `update`, leaving out both keeps
+  the current choice, and `--no-prompt` goes back to the project's. `--agent` and `--foreground` are refused. Each Guide runs in a new worktree, since its agent checks out the
+  pull request. A commit that already has a Guide, ready or being written,
+  gets no second one. The prompt lists the resolved and outdated review
+  threads started by the repository's people.
 
 - `--do task` creates a task in the `--list` you name, by ref or name, with
   an optional `--task-type` and `--label`. A pull request's task is named
@@ -739,7 +755,8 @@ convoy automations create --name "Triage bugs" --on issue-labeled --do task \
   of its own repository, found by its `origin` remote. A repository with no
   checkout on the profile is skipped. A task runs in the path you gave, with
   the task attached.
-- Without `--prompt`, the Trigger's default prompt is stored. Without
+- A new thread without `--prompt` or `--prompt-file` stores the Trigger's
+  default prompt. Without
   `--workspace`, each run gets a new worktree: from the pull request's branch
   when it opens, from its target branch when it is merged or closed, since
   its branch may be deleted by then, and from the path's current commit for a

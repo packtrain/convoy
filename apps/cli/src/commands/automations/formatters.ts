@@ -11,7 +11,7 @@ const WHEN = {
   "issue.closed": "an issue is closed",
   "issue.labeled": "a label is added to an issue",
 } satisfies Record<Automation["trigger"]["kind"], string>;
-const DO = { start_thread: "start a thread", create_task: "create a task" } satisfies Record<Automation["actions"][number]["kind"], string>;
+const DO = { start_thread: "start a thread", create_task: "create a task", generate_pr_guide: "generate a PR Guide" } satisfies Record<Automation["actions"][number]["kind"], string>;
 
 const NO_NAMES: ConditionOptions = {};
 
@@ -90,6 +90,10 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
     const { composer } = action;
     const runtime = [composer.cliType, composer.cliModel, composer.cliEffort, composer.mode].filter(Boolean).join(" ");
     console.log(`  Thread: profile ${composer.profileId} · path ${composer.pathId} · ${composer.workspace === "worktree" ? "new worktree" : "local"} · ${runtime}`);
+    if (action.kind === "generate_pr_guide") {
+      console.log(action.guidePrompt === undefined ? "  Prompt: the project's Guide prompt (Settings → Pull requests)" : `  Guide prompt:\n${action.guidePrompt.replace(/^/gm, "    ")}`);
+      continue;
+    }
     console.log(`  Background thread: ${action.background ? "on" : "off"}`);
     if (action.projectAgentId) console.log(`  Agent: ${action.projectAgentId}`);
     console.log(`  Prompt:\n${composer.prompt.displayContent.replace(/^/gm, "    ")}`);

@@ -21,7 +21,7 @@ import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembered-new-thread-cli-models";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "@/lib/threads/types";
-import { guidePrompt } from "./guide-prompt";
+import { guidePrompt } from "@/lib/github/guide-prompt";
 import type { PullRequestOverview } from "./types";
 
 type Target = { projectId: Id<"projects">; organizationSlug: string; projectAlias: string; pullRequest: AttachedPullRequest };

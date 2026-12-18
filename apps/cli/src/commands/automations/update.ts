@@ -22,6 +22,7 @@ export const updateAutomationCommand = addGlobalOptions(
       .option("--no-task-type", "--do task: drop the new task's type")
       .option("--no-label", "--do task: drop the new task's label")
       .option("--no-start-thread", "--do task: start no thread on the new task")
+      .option("--no-prompt", "--do guide: go back to the project's Guide prompt")
   )
 ).action(async (automationId: string, options: AutomationFlags & OutputOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client }) => {

@@ -99,6 +99,8 @@ export const appEventValidator = v.union(
   v.object({ ...issueBase, type: v.literal("issue.labeled"), payload: v.object({ label: v.string() }) }),
   // The run limit paused it after `runs` runs; the Acting user is who it ran as then (docs/specs/automations.md#the-run-limit).
   v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) }),
+  // The first run skipped because Create a task's List is archived or deleted (docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted).
+  v.object({ ...automationBase, type: v.literal("automation.list_unavailable"), payload: v.object({ actingUserId: v.id("users") }) }),
   // A comment or reply on a project artifact (docs/specs/notifications.md#artifact-comments).
   v.object({ ...artifactBase, type: v.literal("artifact.commented"), payload: v.object({ commentId: v.id("artifactComments") }) })
 );

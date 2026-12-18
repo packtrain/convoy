@@ -316,6 +316,8 @@ interface ThreadComposerProps {
   workflowSelector?: ReactNode;
   /** A config composer's stored Work locally / New worktree picker, in the context bar in place of the workspace summary. */
   workspaceSelector?: ReactNode;
+  /** A config composer whose prompt is built elsewhere: this shows in place of the input. */
+  inputReplacement?: ReactNode;
   /** Extra pills in the attachment row above the input (e.g. pending review comments); counts as queued content for send. */
   extraAttachmentPills?: ReactNode;
   /**
@@ -1235,6 +1237,7 @@ function ThreadComposerContent({
   extraSubmitActions,
   workflowSelector,
   workspaceSelector,
+  inputReplacement,
   extraAttachmentPills,
   readOnlyAgent,
   readOnlyWorkspace,
@@ -1636,37 +1639,39 @@ function ThreadComposerContent({
                 multiple
               >
                 {collapsible ? null : attachments}
-                <ThreadComposerTiptapInput
-                  pendingAttachments={pendingAttachments}
-                  projectId={projectId}
-                  organizationId={organizationId}
-                  runtimeSlashCommands={runtimeSlashCommands}
-                  fileMention={fileMentionContext}
-                  modelMentions={modelMentions}
-                  attachedTaskId={attachedTask?._id ?? threadTaskId ?? undefined}
-                  onSelectArtifact={acceptsArtifacts ? attachArtifact : undefined}
-                  attachedArtifactIds={attachedArtifacts.map((artifact) => artifact.artifactId)}
-                  mentionApiRef={mentionApiRef}
-                  textareaPlaceholder={textareaPlaceholder}
-                  textareaDisabled={textareaDisabled}
-                  autoFocus={autoFocus}
-                  isSubmitting={isSubmitting}
-                  textareaClassName={
-                    collapsible
-                      ? cn(
-                          textareaClassName,
-                          // The scroll fade shrinks to the tighter padding, so a resting line isn't faded.
-                          "min-h-[72px] px-3 py-2.5 [mask-image:linear-gradient(to_bottom,transparent,black_10px,black_calc(100%-10px),transparent)]"
-                        )
-                      : textareaClassName
-                  }
-                  initialInput={initialInput}
-                  initialComposerContent={initialComposerContent}
-                  onInputChange={handleInputChange}
-                  onComposerContentChange={onComposerContentChange}
-                  onComposerDocumentChange={handleComposerDocumentChange}
-                  onAutoSubmit={hideSubmit ? undefined : handleAutoSubmit}
-                />
+                {inputReplacement ?? (
+                  <ThreadComposerTiptapInput
+                    pendingAttachments={pendingAttachments}
+                    projectId={projectId}
+                    organizationId={organizationId}
+                    runtimeSlashCommands={runtimeSlashCommands}
+                    fileMention={fileMentionContext}
+                    modelMentions={modelMentions}
+                    attachedTaskId={attachedTask?._id ?? threadTaskId ?? undefined}
+                    onSelectArtifact={acceptsArtifacts ? attachArtifact : undefined}
+                    attachedArtifactIds={attachedArtifacts.map((artifact) => artifact.artifactId)}
+                    mentionApiRef={mentionApiRef}
+                    textareaPlaceholder={textareaPlaceholder}
+                    textareaDisabled={textareaDisabled}
+                    autoFocus={autoFocus}
+                    isSubmitting={isSubmitting}
+                    textareaClassName={
+                      collapsible
+                        ? cn(
+                            textareaClassName,
+                            // The scroll fade shrinks to the tighter padding, so a resting line isn't faded.
+                            "min-h-[72px] px-3 py-2.5 [mask-image:linear-gradient(to_bottom,transparent,black_10px,black_calc(100%-10px),transparent)]"
+                          )
+                        : textareaClassName
+                    }
+                    initialInput={initialInput}
+                    initialComposerContent={initialComposerContent}
+                    onInputChange={handleInputChange}
+                    onComposerContentChange={onComposerContentChange}
+                    onComposerDocumentChange={handleComposerDocumentChange}
+                    onAutoSubmit={hideSubmit ? undefined : handleAutoSubmit}
+                  />
+                )}
                 {/* [contain:inline-size]: same as the top bar, so long model labels truncate
                     instead of widening the host past the viewport (OS-2144). */}
                 <PromptInputFooter className="[contain:inline-size]">
