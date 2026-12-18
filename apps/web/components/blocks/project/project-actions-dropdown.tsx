@@ -71,6 +71,7 @@ const SECTION_ACTIONS: readonly {
 interface ProjectActionsDropdownProps {
   organizationSlug: string;
   projectAlias: string;
+  projectName: string;
   myRole: ProjectRole | null | undefined;
   orgRole: OrgRole | null | undefined;
   onDelete: () => void;
@@ -80,6 +81,7 @@ interface ProjectActionsDropdownProps {
 export function ProjectActionsDropdown({
   organizationSlug,
   projectAlias,
+  projectName,
   myRole,
   orgRole,
   onDelete,
@@ -99,7 +101,7 @@ export function ProjectActionsDropdown({
       <DropdownMenuTrigger asChild>
         <SidebarMenuAction showOnHover className="mr-1">
           <MoreHorizontal />
-          <span className="sr-only">More</span>
+          <span className="sr-only">More for {projectName}</span>
         </SidebarMenuAction>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -121,10 +123,14 @@ export function ProjectActionsDropdown({
           </DropdownMenuItem>
         ))}
         {canArchiveProject(myRole, orgRole) && (
-          <DropdownMenuItem className="cursor-pointer" onClick={onArchive}>
-            <Archive className="text-muted-foreground" />
-            <span>Archive</span>
-          </DropdownMenuItem>
+          <>
+            {/* Archive acts on the project; the links above only go somewhere. */}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="cursor-pointer" onClick={onArchive}>
+              <Archive className="text-muted-foreground" />
+              <span>Archive</span>
+            </DropdownMenuItem>
+          </>
         )}
         {canDelete && (
           <>

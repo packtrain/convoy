@@ -57,7 +57,7 @@ function automationNames(names: readonly string[]): string {
 }
 
 /** What archiving or deleting the List does to the Automations that use it (docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted). */
-function automationsWarnings({ createTask, condition }: ListUse): string[] {
+function automationsWarnings({ createTask, condition }: ListUse, deleting: boolean): string[] {
   const one = (names: readonly string[]) => names.length === 1;
   return [
     ...(createTask.length
@@ -67,7 +67,13 @@ function automationsWarnings({ createTask, condition }: ListUse): string[] {
             : `${automationNames(createTask)} create their tasks in this List. They'll skip their runs until you pick another List.`,
         ]
       : []),
-    ...(condition.length ? [`${automationNames(condition)} ${one(condition) ? "matches" : "match"} tasks in this List. No new task will land in it.`] : []),
+    ...(condition.length
+      ? [
+          deleting
+            ? `${automationNames(condition)} ${one(condition) ? "matches" : "match"} tasks in this List. ${one(condition) ? "It'll" : "They'll"} no longer match tasks from it once it's deleted.`
+            : `${automationNames(condition)} ${one(condition) ? "matches" : "match"} tasks in this List. No new task will land in it.`,
+        ]
+      : []),
   ];
 }
 
@@ -110,12 +116,12 @@ export function useTaskListActions({
     if (opening === openings.current) setUsedBy(next);
   };
   const usedByFor = (list: TaskListItem | null) => (list && usedBy?.opening === openings.current && usedBy.listId === list._id ? usedBy : null);
-  const usedByWarning = (list: TaskListItem | null) => {
+  const usedByWarning = (list: TaskListItem | null, deleting: boolean) => {
     const current = usedByFor(list);
     if (!current) return null;
     const lines =
       current.state === "done"
-        ? automationsWarnings(current.use)
+        ? automationsWarnings(current.use, deleting)
         : [current.state === "loading" ? "Checking which automations use this List…" : "Couldn't check which automations use this List."];
     const tone = current.state === "loading" ? "text-muted-foreground" : "text-warning";
     return lines.map((line) => (
@@ -293,7 +299,7 @@ export function useTaskListActions({
           onClick: handleArchive,
         }}
       >
-        {usedByWarning(archiveConfirmList)}
+        {usedByWarning(archiveConfirmList, false)}
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -329,7 +335,7 @@ export function useTaskListActions({
           onClick: handleDelete,
         }}
       >
-        {usedByWarning(deleteList)}
+        {usedByWarning(deleteList, true)}
       </ConfirmDialog>
     </>
   );

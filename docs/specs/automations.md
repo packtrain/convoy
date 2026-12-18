@@ -1046,6 +1046,8 @@ task Trigger's List condition. When that List is archived or deleted:
   - "Import issues and Import bugs create their tasks in this List.
     They'll skip their runs until you pick another List."
   - "Triage bugs matches tasks in this List. No new task will land in it."
+    The delete dialog says instead: "Triage bugs matches tasks in this List.
+    It'll no longer match tasks from it once it's deleted."
 
   Each line shows three names, then "and N more".
 - The dialog reads `automations.core.listUsingList` once as it opens,
@@ -1154,7 +1156,7 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
 | `round_limit` | The Automation already ran 3 times in a row on its own work, or 20 other Automations ran on the way to this event | "Skipped, round limit reached" |
 | `unavailable` | The Acting user, CLI profile, Project agent, or List is gone (`list`: Create a task's List was archived or deleted), the profile has no [checkout](#which-checkout) of the event's repository, or a task run's stored path is gone or can no longer hold a worktree (`path`) | A warning that names what is gone |
 | `run_limit` | The Automation reached the project's Runs per hour | "Skipped, Runs per hour reached; the automation paused". The row and the page say "Paused after 100 runs in an hour" |
-| `failed` | Starting the thread or creating the task was refused, for example a deleted slash command in the prompt or a head branch a new worktree cannot start from, or the issue could not be read from GitHub. `error` keeps the message | "Failed:" and the message. The row's warning reads "The last run failed. See its runs" |
+| `failed` | Starting the thread or creating the task was refused, for example a deleted slash command in the prompt or a head branch a new worktree cannot start from, or the issue could not be read from GitHub. `error` keeps the message | "Failed:" and the message. The row's warning reads "The last run failed"; the Automation's page adds a "See its runs" link to its Runs |
 
 A `failed` run comes from a `ConvexError` thrown by the thread's create path,
 which runs as a subtransaction, so nothing it wrote stays. Any other error
@@ -1271,21 +1273,23 @@ The list:
 - One row per Automation, in two lines. Line one is the name. Line two is
   the rule in words and the last result: "When a pull request opens in
   contoso/convoy into main, start a thread · ran 2 hours ago".
-- A problem shows as a warning icon after the name and takes the last
-  result's place. A `failed` last run is one too: "The last run failed. See
-  its runs". The row reads the Automation's own `lastRun` and
-  `pauseReason`, plus `goneList` from one read of the project's Lists
+- A problem takes the last result's place, on a third line of its own with a
+  warning icon, so a narrow row cuts the rule and never the warning. A
+  `failed` last run is one too: "The last run failed". The row reads the
+  Automation's own `lastRun` and `pauseReason`, plus `goneList` from one read
+  of the project's Lists
   ([an archived List](#a-list-an-automation-uses-is-archived-or-deleted)),
-  so the list needs no reads per row. The row keeps "as
-  Alice" after the rule. The icon's tooltip says what it is: "Round limit reached",
-  "Paused after 100 runs in an hour", or what is gone (the Acting user, CLI
-  profile, agent, or List).
-- Each row has a pause switch and a menu with Edit and Delete. The row
-  opens the Automation's page.
+  so the list needs no reads per row. The row keeps "as Alice" after the
+  rule. The line says what it is: "Round limit reached", "Paused after 100
+  runs in an hour", or what is gone (the Acting user, CLI profile, agent, or
+  List).
+- Each row has a switch, named "Run <name>" and on while the Automation
+  runs, and a menu with Edit and Delete. The row opens the Automation's page.
 - "New automation" sits above the list, and in the empty state when there
   are none.
 - A settings button at the right of that row opens a dialog, "Automation
-  settings", with Runs per hour. It shows with no Automations too, so the
+  settings", with Runs per hour. A value outside 1 to 10,000, or not a whole
+  number, turns Save off and says so under the field. It shows with no Automations too, so the
   number can be set before the first one. The section subscribes to
   `automations.core.runLimit`, the call the CLI uses, rather than reading the
   project doc.
@@ -1300,7 +1304,8 @@ form as the user changes it. It names the repository and the target branch
 ("into main or release", "into a branch starting with release/") and counts
 the other conditions ("and 2 more conditions pass").
 
-- **Details:** the name.
+- **Details:** the name. Its placeholder follows what the Trigger is about
+  ("Review pull requests", "Triage new issues").
 - **When:** the Trigger and its conditions. The Trigger and the Action are
   each picked from a searchable dropdown with an icon per item, as the task
   type selector is, because both lists grow with every integration. Triggers
@@ -1326,8 +1331,16 @@ the other conditions ("and 2 more conditions pass").
   for Start a thread, the real thread composer in config mode with its agent
   and model selectors labeled, the **Runs in** list under it
   ([Which checkout](#which-checkout)) for a pull request Trigger, and the Background thread checkbox,
-  whose description links to Watch Tower and the Background threads view;
-  for Create a task, a List select, a Task type select ("From the issue's
+  whose description links to Watch Tower and, on desktop, the Background
+  threads view (the mobile thread list has no such view). A repository with
+  no checkout on the profile says, in warning color on a line of its own,
+  that runs skip until it has one, and under Create a task that they create
+  no task either. On someone else's
+  Automation, a line under the composer says whose CLI profile it runs on and
+  that picking yours makes you the Acting user;
+  for Create a task, a searchable List picker that reads "Pick a List" until
+  one is picked (no default: a List picked for you could send tasks to the
+  wrong place; Enter takes the only match), a Task type select ("From
   labels" or Default when none is picked), a Label select ("No label"), a line
   that says where the task comes from, and the "Start a thread on the new
   task" checkbox, which shows the composer and Background thread under it;
@@ -1335,7 +1348,13 @@ the other conditions ("and 2 more conditions pass").
   prompt or Custom) and the composer's selectors without a prompt. The
   form's toggles are checkboxes, since it saves with Save
   ([frontend guidelines](../guidelines/frontend-development.md#checkboxes-and-switches)).
-  Save stays off until a List is picked.
+  Errors wait for the first Save: until then the form shows none, and Save
+  stays on. A Save with a problem sends nothing, shows each problem under
+  its field (the name, the List, the conditions, the composer), scrolls to
+  the first, and focuses its field, or the message where the field is a
+  group. The name and the List are marked `aria-invalid` and described by
+  their message. Each error goes away as its field is fixed. A condition with
+  no value yet adds no words to the description.
   Changing the Trigger drops the conditions it does not have and falls back
   to Start a thread when the Action no longer fits.
 - **Run as:** the Acting user's avatar and name, and Project once it exists.
@@ -1350,8 +1369,19 @@ the other conditions ("and 2 more conditions pass").
   are private to their owner. The list subscribes to
   `automations.core.runs`, which pages the Automation's runs newest first.
 - An Automation paused by the run limit shows a warning with Resume at the
-  top of the page. An `unavailable` last run shows its warning there too.
-- Delete is at the bottom left, Cancel and Save at the bottom right.
+  top of the page. Every other warning shows there too, with what to do
+  next: pick another List (with a link to Lists), pick your CLI profile, and
+  so on. A `failed` last run's warning has a "See its runs" button that
+  scrolls to Runs and moves focus there.
+- Runs mark a failure with a red X, an `unavailable` skip with a warning
+  icon, and a run limit or round limit skip with a muted slash.
+- Delete is at the bottom left, Cancel and Save at the bottom right, above
+  Runs, so a long history never pushes Save off the form.
+- Leaving with unsaved edits asks first, as the Workflows and Agents editors
+  do: an in-app link or Cancel opens the Unsaved changes dialog, and a
+  reload, tab close, or off-site link gets the browser's prompt. The
+  browser's own Back and Forward are not caught, as on those editors
+  ([project settings](project-settings.md)).
 
 ## Module boundary
 

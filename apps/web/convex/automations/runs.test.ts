@@ -1366,6 +1366,9 @@ describe("issue Triggers and Create a task", () => {
     expect(await setup.asUser.query(api.automations.core.listUsingList, usingBugs)).toEqual({ createTask: ["Import bugs"], condition: ["Triage bugs"] });
     expect(await setup.ctx.asUser(await setup.ctx.user()).query(api.automations.core.listUsingList, usingBugs)).toEqual({ createTask: [], condition: [] });
     expect(await goneLists()).toEqual([["Import bugs", undefined], ["Triage bugs", undefined], ["Triage docs", undefined]]);
+    // The form's pickers read the same Lists, so a List past the cap is no "Archived or deleted List" there (UXR OS-2801 #1).
+    const pickable = (await setup.asUser.query(api.automations.core.taskConditionOptions, { projectId: setup.project._id }))?.lists.map((list) => list.key);
+    expect(pickable).toEqual(expect.arrayContaining([listKey, otherKey]));
     await setup.asUser.mutation(api.tasks.lists.archive, { id: listId });
     expect(await goneLists()).toEqual([["Import bugs", "create_task"], ["Triage bugs", "condition"], ["Triage docs", undefined]]);
     await setup.asUser.mutation(api.tasks.lists.unarchive, { id: listId });

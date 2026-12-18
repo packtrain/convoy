@@ -1,7 +1,7 @@
 "use client";
 
 import { usePaginatedQuery } from "convex/react";
-import { AlertTriangle, CircleCheck, CircleSlash } from "lucide-react";
+import { AlertTriangle, CircleCheck, CircleSlash, CircleX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
@@ -12,12 +12,20 @@ import { missingText } from "./automation-catalog";
 
 const PAGE_SIZE = 10;
 
+const OUTCOME_LOOK: Record<"ran" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
+  ran: { icon: CircleCheck, className: "text-muted-foreground" },
+  failed: { icon: CircleX, className: "text-destructive" },
+  unavailable: { icon: AlertTriangle, className: "text-warning" },
+  run_limit: { icon: CircleSlash, className: "text-muted-foreground" },
+  round_limit: { icon: CircleSlash, className: "text-muted-foreground" },
+};
+
 /** What a run did, or why it was skipped (docs/specs/automations.md#automation-runs). It names who the run ran as. */
 function outcomeText(run: AutomationRunReturn): string {
   if (run.outcome === "ran") return "Ran";
   if (run.reason === "unavailable") return run.missing ? `Skipped: ${missingText(run.missing, run.actingUserName)}` : "Skipped";
-  if (run.reason === "run_limit") return "Skipped, Runs per hour reached; the automation paused";
-  if (run.reason === "round_limit") return "Skipped, round limit reached";
+  if (run.reason === "run_limit") return "Skipped: Runs per hour reached, so the automation paused";
+  if (run.reason === "round_limit") return "Skipped: round limit reached";
   return `Failed: ${run.error ?? "the run did not finish"}`;
 }
 
@@ -38,10 +46,11 @@ export function AutomationRuns({
     <div className="space-y-2">
       <ul className="divide-y rounded-md border text-sm">
         {results.map((run) => {
-          const Icon = run.outcome === "ran" ? CircleCheck : run.reason === "failed" || run.reason === "unavailable" ? AlertTriangle : CircleSlash;
+          // A failure reads red, a skip that needs a fix amber, a limit skip muted, as GitHub Actions marks runs.
+          const look = OUTCOME_LOOK[run.outcome === "ran" ? "ran" : (run.reason ?? "failed")];
           return (
             <li key={run._id} className="flex items-start gap-3 px-3 py-2.5">
-              <Icon className={run.outcome === "ran" ? "mt-0.5 size-4 shrink-0 text-muted-foreground" : "mt-0.5 size-4 shrink-0 text-warning"} aria-hidden="true" />
+              <look.icon className={`mt-0.5 size-4 shrink-0 ${look.className}`} aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 <div className="truncate">{run.aboutLabel}</div>
                 <div className="text-xs text-muted-foreground">{outcomeText(run)}</div>

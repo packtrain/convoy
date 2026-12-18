@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
@@ -90,7 +89,7 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
           fill
           icon={Zap}
           title="No automations yet"
-          description="An automation starts a thread when a pull request opens, is merged, or is closed in one of the project's repositories, or when a task is created or changes status."
+          description="An automation starts a thread, creates a task, or writes a PR Guide when something happens to a pull request, an issue, a task, or a check."
           action={newButton("secondary")}
         />
       ) : (
@@ -157,26 +156,26 @@ function AutomationRow({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{automation.name}</span>
-            {problem ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={problem} />
-                </TooltipTrigger>
-                <TooltipContent>{problem}</TooltipContent>
-              </Tooltip>
-            ) : null}
             {automation.paused ? <Badge variant="outline">Paused</Badge> : null}
           </span>
           <span className="block truncate text-xs text-muted-foreground">
             {ruleInWords(automation.trigger.kind, automation.actions.map((action) => action.kind), automation.trigger.conditions, repositoryNames ?? undefined)} · as{" "}
             {automation.actingUser.name}
-            {problem ? <span className="text-warning"> · {problem}</span> : lastResult ? ` · ${lastResult}` : null}
+            {problem ? null : lastResult ? ` · ${lastResult}` : null}
           </span>
+          {/* Its own line, so a narrow row cuts the rule and never the warning. */}
+          {problem ? (
+            <span data-automation-problem className="mt-0.5 flex items-start gap-1.5 text-xs text-warning">
+              <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+              {problem}
+            </span>
+          ) : null}
         </span>
       </AppLink>
       <div className="flex shrink-0 items-center gap-2 pr-4">
         <Switch
-          aria-label={automation.paused ? `Resume ${automation.name}` : `Pause ${automation.name}`}
+          // On means it runs; the switch's state says which.
+          aria-label={`Run ${automation.name}`}
           checked={!automation.paused}
           disabled={!automation.canManage}
           onCheckedChange={onTogglePaused}

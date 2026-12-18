@@ -64,6 +64,7 @@ describe("ProjectActionsDropdown", () => {
   const project = {
     organizationSlug: "acme",
     projectAlias: "convoy",
+    projectName: "Convoy",
     myRole: "project-admin",
     orgRole: "admin",
   } as const;
@@ -72,6 +73,8 @@ describe("ProjectActionsDropdown", () => {
     render(<ProjectActionsDropdown {...project} onDelete={vi.fn()} onArchive={vi.fn()} />);
 
     expect(screen.queryByText("Share")).toBeNull();
+    // Each project's button names its project, so a screen reader tells them apart (UXR OS-2801 #28).
+    expect(screen.getByText("More for Convoy")).toBeTruthy();
     const hrefFor = (name: string) =>
       screen.getByRole("link", { name }).getAttribute("href");
     expect(hrefFor("Settings")).toBe("/o/acme/convoy/settings/general");

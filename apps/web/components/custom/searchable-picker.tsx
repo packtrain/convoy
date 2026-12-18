@@ -95,7 +95,7 @@ export type SearchablePickerItemComponent = ComponentType<{
 /**
  * Focusable picker row styled like a menu item. Works inside both
  * DropdownMenuContent and PopoverContent (no Radix menu context required).
- * `checked` renders a trailing check icon and the `data-checked` attribute.
+ * `checked` renders a trailing check icon, `data-checked`, and `aria-pressed`.
  * `as` renders the row as a menu item instead (context-menu submenus).
  */
 export function SearchablePickerItem({
@@ -124,6 +124,8 @@ export function SearchablePickerItem({
       type="button"
       data-interactive
       data-checked={checked}
+      // A row that can be checked announces it; the checkmark alone is not read.
+      aria-pressed={checked}
       {...getSearchablePickerItemProps(true)}
       className={cn(
         "flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-hidden select-none hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",

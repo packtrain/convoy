@@ -1238,7 +1238,8 @@ describe("task List management", () => {
     openActions("Actions for Sprint 1");
     fireEvent.click(await screen.findByText("Delete"));
     expect(await screen.findByText("Import bugs creates its tasks in this List. It'll skip its runs until you pick another List.")).toBeDefined();
-    expect(screen.getByText("A, B, C, and 1 more match tasks in this List. No new task will land in it.")).toBeDefined();
+    // A deleted List's key never matches again, which the archive copy does not say (UXR OS-2801 #17).
+    expect(screen.getByText("A, B, C, and 1 more match tasks in this List. They'll no longer match tasks from it once it's deleted.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => {

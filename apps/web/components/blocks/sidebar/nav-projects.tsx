@@ -717,6 +717,7 @@ const ProjectItem = memo(
           <ProjectActionsDropdown
             organizationSlug={organizationSlug}
             projectAlias={project.alias}
+            projectName={project.name}
             myRole={myRole}
             orgRole={orgRole}
             onDelete={handleDelete}

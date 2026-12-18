@@ -24,7 +24,7 @@ import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/proje
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { errors } from "./errors";
-import { MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
+import { ACTIVE_LISTS_READ, MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
 import { findListUse, listActiveListKeys, requireOwnThreadAction, requireStoredSize, requireTaskAction, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
 import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
@@ -33,7 +33,6 @@ import { listActiveTaskLists } from "../tasks/lib/taskListsRepo";
 import { listLabelsByProject } from "../tasks/lib/taskLabelsRepo";
 import { createPersistedTaskListKey } from "../lib/contracts/taskListKeys";
 import { BACKLOG_SYSTEM_LIST } from "../../lib/task-lists/system-lists";
-import { MAX_ACTIVE_TASK_LISTS } from "../../lib/task-lists/constants";
 import {
   automationReturnValidator,
   automationRunReturnValidator,
@@ -283,7 +282,8 @@ export const taskConditionOptions = query({
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
     if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return null;
-    const lists = await listActiveTaskLists(ctx, args.projectId, MAX_ACTIVE_TASK_LISTS);
+    // The row warning's read, so a List past the cap a restore leaves still picks (docs/specs/automations.md#create-a-task).
+    const lists = await listActiveTaskLists(ctx, args.projectId, ACTIVE_LISTS_READ);
     const labels = await listLabelsByProject(ctx, args.projectId);
     return {
       lists: [

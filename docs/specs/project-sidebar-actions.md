@@ -12,6 +12,7 @@ This specification defines behavior for project actions shown in the sidebar `..
 
 - Project rows do not render a separate `Threads` icon action in the sidebar.
 - The sidebar `...` trigger remains hover/focus-revealed.
+- The trigger's accessible name is "More for <project name>", so each row's button is told apart.
 - Project title text uses the full available row width by default and only yields space to the `...` trigger while the row is hovered or focus is within the row.
 
 ## Action Rules
@@ -26,7 +27,8 @@ This specification defines behavior for project actions shown in the sidebar `..
    open the target section in a new tab natively.
 6. `Archive` opens the archive confirmation
    ([project-archive.md](project-archive.md)). It shows for callers with
-   `PROJECT_ARCHIVE` or the org `PROJECTS_MANAGE_ALL`.
+   `PROJECT_ARCHIVE` or the org `PROJECTS_MANAGE_ALL`. A separator sets it apart
+   from the links above it.
 7. Project settings `Danger zone` also archives and unarchives the project.
 8. `Delete` behavior is unchanged.
 9. Items follow the caller's permissions

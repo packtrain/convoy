@@ -146,7 +146,7 @@ export function AutomationConditions({
                 }}
               />
             ) : (
-              <span className="w-32 shrink-0 text-sm text-muted-foreground">{operatorName.toLowerCase()}</span>
+              <span className="w-32 shrink-0 text-sm text-muted-foreground">{operatorName}</span>
             )}
             <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
               {TEXT_OPERATORS[condition.operator] ? (
@@ -221,8 +221,8 @@ export function AutomationConditions({
   );
 }
 
-/** A searchable multi-pick; `allowTyped` offers the search text as a value of its own. */
-function ValuePicker({
+/** A searchable multi-pick, or one pick with `single`; `allowTyped` offers the search text as a value of its own. */
+export function ValuePicker({
   label,
   options,
   allowTyped,
@@ -230,10 +230,21 @@ function ValuePicker({
   unknownLabel,
   disabled,
   onChange,
+  single = false,
+  placeholder = `Pick ${label.toLowerCase()}`,
+  searchPlaceholder = `Search ${label.toLowerCase()}...`,
+  triggerId,
+  errorId,
 }: {
   label: string;
   options: Option[];
   allowTyped: boolean;
+  single?: boolean;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  triggerId?: string;
+  /** The error under the picker, by id, after a Save that found one. */
+  errorId?: string;
   /** How a picked value no option names reads; the value itself when absent. */
   unknownLabel?: string;
   values: string[];
@@ -243,8 +254,8 @@ function ValuePicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const needle = query.trim();
-  // Names match ignoring case, as conditions do, and keep the saved spelling; repository ids match exactly.
-  const key = (value: string) => (allowTyped ? value.toLowerCase() : value);
+  // Every value matches ignoring case, as the runner does; typed names keep their saved spelling.
+  const key = (value: string) => value.toLowerCase();
   const picked = (value: string) => values.some((item) => key(item) === key(value));
   const shown = options.map((option): Option => {
     const saved = allowTyped ? values.find((item) => key(item) === key(option.value)) : undefined;
@@ -254,13 +265,20 @@ function ValuePicker({
   const all: Option[] = [...shown, ...values.filter((value) => !options.some((option) => key(option.value) === key(value))).map((value) => ({ value, label: unknownLabel ?? value }))];
   const matches = all.filter((option) => option.label.toLowerCase().includes(needle.toLowerCase()));
   const typed = allowTyped && needle && !all.some((option) => option.label.toLowerCase() === needle.toLowerCase()) ? needle : null;
-  const toggle = (value: string) => onChange(picked(value) ? values.filter((item) => key(item) !== key(value)) : [...values, value]);
-  const labels = values.map((value) => all.find((option) => option.value === value)?.label ?? value);
+  const toggle = (value: string) => {
+    if (!single) return onChange(picked(value) ? values.filter((item) => key(item) !== key(value)) : [...values, value]);
+    onChange([value]);
+    setOpen(false);
+    setQuery("");
+  };
+  const labels = values.map((value) => all.find((option) => key(option.value) === key(value))?.label ?? value);
   const addTyped = () => {
     if (!typed) return;
     onChange([...values, typed]);
     setQuery("");
   };
+  // Enter takes the typed name, or the only match, as Linear's pickers do.
+  const enter = () => (typed ? addTyped() : matches.length === 1 ? toggle(matches[0].value) : undefined);
 
   return (
     <SheetPopover
@@ -272,13 +290,23 @@ function ValuePicker({
       title={`${label} values`}
       contentClassName="w-(--radix-popover-trigger-width) min-w-64 p-0"
       trigger={
-        <Button type="button" variant="outline" aria-label={`${label} values`} disabled={disabled} className="w-full justify-between gap-1.5 font-normal">
-          <span className={labels.length ? "truncate" : "truncate text-muted-foreground"}>{labels.length ? labels.join(", ") : `Pick ${label.toLowerCase()}`}</span>
+        <Button
+          id={triggerId}
+          type="button"
+          variant="outline"
+          // One pick names its value too, as a select does.
+          aria-label={single ? `${label}: ${labels[0] ?? placeholder}` : `${label} values`}
+          aria-invalid={errorId ? true : undefined}
+          aria-describedby={errorId}
+          disabled={disabled}
+          className="w-full justify-between gap-1.5 font-normal"
+        >
+          <span className={labels.length ? "truncate" : "truncate text-muted-foreground"}>{labels.length ? labels.join(", ") : placeholder}</span>
           <ChevronDown className="size-4 shrink-0 opacity-50" />
         </Button>
       }
     >
-        <SearchablePicker query={query} onQueryChange={setQuery} placeholder={`Search ${label.toLowerCase()}...`} onInputEnter={addTyped}>
+        <SearchablePicker query={query} onQueryChange={setQuery} placeholder={searchPlaceholder} onInputEnter={enter}>
           {matches.map((option) => (
             <SearchablePickerItem key={option.value} checked={picked(option.value)} onClick={() => toggle(option.value)}>
               {option.icon ? <span className="flex size-4 shrink-0 items-center justify-center">{option.icon}</span> : null}

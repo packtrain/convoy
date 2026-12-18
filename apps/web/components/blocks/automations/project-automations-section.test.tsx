@@ -61,11 +61,13 @@ describe("ProjectAutomationsSection", () => {
     const row = (name: string) => screen.getByText(name).closest("a")!.textContent;
     await waitFor(() => expect(row("Ran")).toContain("When a pull request opens in acme/web, start a thread · as Alice · ran 5m ago"));
     expect(row("Limited")).toContain("Paused after 100 runs in an hour");
-    expect(screen.getByLabelText("Paused after 100 runs in an hour")).toBeTruthy();
+    // The warning has its own line, so a narrow row cuts the rule, not the warning (UXR OS-2801 #14).
+    expect(screen.getByText("Paused after 100 runs in an hour").closest("[data-automation-problem]")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Run Ran" })).toBeTruthy();
     expect(row("Gone")).toContain("Alice can no longer run this automation in this project");
-    expect(row("Failed")).toContain("The last run failed. See its runs");
+    expect(row("Failed")).toContain("The last run failed");
     expect(row("Ran")).not.toContain("could not");
-    expect(row("Bounce")).toContain("When a task's status changes from To Do to In Progress, start a thread · as Alice · Round limit reached");
+    expect(row("Bounce")).toContain("When a task's status changes from To Do to In Progress, start a thread · as AliceRound limit reached");
     expect(row("Import")).toContain("The List for new tasks is archived or deleted");
     expect(row("Matcher")).toContain("A List in its conditions is archived or deleted");
     expect(row("Restored")).toContain("skipped 5m ago");
@@ -76,8 +78,15 @@ describe("ProjectAutomationsSection", () => {
     live.automations = [];
     renderSection();
     expect(screen.getByText("No automations yet")).toBeTruthy();
-    expect(screen.getByText(/a task is created or changes status/)).toBeTruthy();
+    expect(screen.getByText(/a pull request, an issue, a task, or a check/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Automation settings" }));
     expect((screen.getByLabelText("Runs per hour") as HTMLInputElement).value).toBe("100");
+    // Save turns off with the range named (UXR OS-2801 #18).
+    fireEvent.change(screen.getByLabelText("Runs per hour"), { target: { value: "0" } });
+    expect(screen.getByText("Enter a whole number from 1 to 10,000.")).toBeTruthy();
+    expect(screen.getByLabelText("Runs per hour").getAttribute("aria-invalid")).toBe("true");
+    // A cleared field says the same, not only a Save gone off.
+    fireEvent.change(screen.getByLabelText("Runs per hour"), { target: { value: "" } });
+    expect(screen.getByText("Enter a whole number from 1 to 10,000.")).toBeTruthy();
   });
 });
