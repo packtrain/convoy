@@ -1,21 +1,24 @@
 import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "../_generated/server";
-import type { Doc } from "../_generated/dataModel";
-import { DEFAULT_RUNS_PER_HOUR, TRIGGER_CATALOG, automationTriggerValidator, type AutomationRounds } from "../lib/contracts/automations";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import { DEFAULT_RUNS_PER_HOUR, TRIGGER_CATALOG, conditionsPass, automationTriggerValidator, type AutomationRounds, type StartThreadAction } from "../lib/contracts/automations";
 import { emitEvent } from "../lib/events";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { getCliProfileById } from "../cli/lib/cliProfilesRepo";
 import { getAutomationById, patchAutomation, type AutomationPatch } from "./lib/automationsRepo";
 import { insertAutomationRun, type AutomationRunInsert } from "./lib/automationRunsRepo";
-import { automationEventSubjectValidator } from "./lib/validators";
+import { automationEventSubjectValidator, type AutomationEventSubject } from "./lib/validators";
 import {
-  conditionsPass,
   findUnavailable,
+  loadIssueSubject,
   loadPullRequestSubject,
   loadTaskSubject,
+  NEEDS_ISSUE_READ,
   nextAutomationRounds,
   startAutomationThread,
   type AutomationSubject,
+  type CreatedTask,
 } from "./lib/lifecycle";
 
 const HOUR_MS = 60 * 60_000;
@@ -43,8 +46,16 @@ export const run = internalMutation({
     if (TRIGGER_CATALOG[args.triggerKind].about !== subject.kind) return null;
     const project = await getProjectById(ctx, automation.projectId);
     if (!project) return null;
-    const loaded = subject.kind === "pull_request" ? await loadPullRequestSubject(ctx, automation, subject) : await loadTaskSubject(ctx, automation, subject, project);
-    if (!loaded || !conditionsPass(automation.trigger.conditions, loaded.fields)) return null;
+    const loaded = await loadSubject(ctx, automation, subject, project);
+    if (loaded === NEEDS_ISSUE_READ) {
+      if (subject.kind !== "issue") return null;
+      const { kind, id, linkId, label } = subject;
+      const issue = { kind, id, linkId, ...(label !== undefined ? { label } : {}) };
+      await ctx.scheduler.runAfter(0, internal.integrations.github.trackedIssues.readIssueForAutomation, { automationId: automation._id, eventId: args.eventId, triggerKind: args.triggerKind, subject: issue });
+      return null;
+    }
+    // A failed issue read already passed every other condition.
+    if (!loaded || (loaded.readError === undefined && !conditionsPass(automation.trigger.conditions, loaded.fields))) return null;
     const now = Date.now();
     const record = async (result: RunResult, patch: AutomationPatch = {}) => {
       const run = { automationId: automation._id, projectId: automation.projectId, about: loaded.about, aboutLabel: loaded.aboutLabel, actingUserId: automation.actingUserId, ...result };
@@ -53,6 +64,10 @@ export const run = internalMutation({
       await patchAutomation(ctx, automation._id, { runCount, lastRun, ...patch });
     };
 
+    if (loaded.readError !== undefined) {
+      await record({ outcome: "skipped", reason: "failed", error: loaded.readError });
+      return null;
+    }
     // Rule 6, the round limit: at most 3 times in a row on its own work, and 20 Automations behind one thread.
     const rounds = nextAutomationRounds(await loaded.readRounds(), automation._id);
     if (!rounds) {
@@ -72,34 +87,68 @@ export const run = internalMutation({
       });
       return null;
     }
-    const result = await runActions(ctx, automation, loaded, { rounds, eventId: args.eventId });
-    await record(result, result.outcome === "ran" ? { runWindow: { ...window, count: window.count + 1 } } : {});
+    const { result, created } = await runActions(ctx, automation, loaded, { rounds, eventId: args.eventId });
+    // A run counts once it wrote something: a thread, or a task it made. Reusing the issue's tracked task writes neither.
+    await record(result, result.threadId || created?.created ? { runWindow: { ...window, count: window.count + 1 } } : {});
     return null;
   },
 });
 
-type RunResult = Pick<AutomationRunInsert, "outcome" | "reason" | "missing" | "error" | "threadId">;
+/** Each kind of subject's loader. */
+function loadSubject(
+  ctx: MutationCtx,
+  automation: Doc<"automations">,
+  subject: AutomationEventSubject,
+  project: Doc<"projects">
+): Promise<AutomationSubject | typeof NEEDS_ISSUE_READ | null> {
+  switch (subject.kind) {
+    case "pull_request":
+      return loadPullRequestSubject(ctx, automation, subject, project);
+    case "issue":
+      return loadIssueSubject(ctx, automation, subject, project);
+    case "task":
+      return loadTaskSubject(ctx, automation, subject, project);
+  }
+}
+
+type RunResult = Pick<AutomationRunInsert, "outcome" | "reason" | "missing" | "error" | "threadId" | "taskId" | "taskRef">;
+
+/** The Actions in order, and the task Create a task made or reused. */
 async function runActions(
   ctx: MutationCtx,
   automation: Doc<"automations">,
   subject: AutomationSubject,
-  run: { rounds: AutomationRounds; eventId: Doc<"events">["_id"] }
-): Promise<RunResult> {
+  run: { rounds: AutomationRounds; eventId: Id<"events"> }
+): Promise<{ result: RunResult; created?: CreatedTask }> {
   // Rule 8: whoever it runs as can still act.
   const missing = await findUnavailable(ctx, automation);
-  if (missing) return { outcome: "skipped", reason: "unavailable", missing };
-  let threadId;
+  if (missing) return { result: { outcome: "skipped", reason: "unavailable", missing } };
+  // Every thread's checkout is found before any Action writes, so a missing one creates no task.
+  const checkouts = new Map<StartThreadAction, string>();
   for (const action of automation.actions) {
+    if (action.kind !== "start_thread") continue;
     const profile = await getCliProfileById(ctx, action.composer.profileId);
     const checkout = profile ? subject.findCheckout(profile.paths, action.composer) : null;
-    if (!checkout) return { outcome: "skipped", reason: "unavailable", missing: subject.missingCheckout };
+    if (!checkout) return { result: { outcome: "skipped", reason: "unavailable", missing: subject.missingCheckout } };
+    checkouts.set(action, checkout.id);
+  }
+  let threadId: Id<"cliThreads"> | undefined;
+  let created: CreatedTask | null = null;
+  for (const action of automation.actions) {
     try {
-      // A subtransaction: a refused thread start writes nothing.
-      threadId = await startAutomationThread(ctx, automation, action, { pathId: checkout.id, thread: await subject.describeThread(), ...run });
+      // Each is a subtransaction: a refused one writes nothing.
+      if (action.kind === "create_task") {
+        if (!subject.createTask) return { result: { outcome: "skipped", reason: "failed", error: "This event has nothing to create a task from" } };
+        created = await subject.createTask(action, run.rounds);
+      } else {
+        threadId = await startAutomationThread(ctx, automation, action, { pathId: checkouts.get(action)!, thread: await subject.describeThread(created), ...run });
+      }
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
-      return { outcome: "skipped", reason: "failed", error: String(error.data) };
+      // A task made before a refused thread stays, so the run row links it.
+      const result: RunResult = { outcome: "skipped", reason: "failed", error: String(error.data), ...(created ? { taskId: created.taskId, taskRef: created.refId } : {}) };
+      return { result, ...(created ? { created } : {}) };
     }
   }
-  return { outcome: "ran", threadId };
+  return { result: { outcome: "ran", ...(threadId ? { threadId } : {}), ...(created ? { taskId: created.taskId, taskRef: created.refId } : {}) }, ...(created ? { created } : {}) };
 }

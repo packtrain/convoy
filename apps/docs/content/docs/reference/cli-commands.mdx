@@ -695,12 +695,15 @@ cannot make one run. There is no approve command.
 
 ## Automations
 
-An Automation starts a thread when something happens in the project. The
-Triggers are a pull request in a connected repository opening (`pr-opened`),
-being merged (`pr-merged`), or being closed without merging (`pr-closed`), and
-a task being created (`task-created`) or changing status
-(`task-status-changed`). The Action is Start a thread. The commands use the standard `--project` / `--org`
-resolution and support `--output <text|json>`.
+An Automation starts a thread or creates a task when something happens in
+the project. The Triggers are a pull request in a connected repository
+opening (`pr-opened`), being merged (`pr-merged`), or being closed without
+merging (`pr-closed`), an issue opening (`issue-opened`), being closed
+(`issue-closed`), or getting a label (`issue-labeled`), and a task being
+created (`task-created`) or changing status (`task-status-changed`). The
+Actions are Start a thread (`--do thread`) and Create a task (`--do task`).
+The commands use the standard `--project` / `--org` resolution and support
+`--output <text|json>`.
 
 ```bash
 convoy automations create --name "Review PRs" --on pr-opened --do thread \
@@ -708,7 +711,28 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
   --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
   [--prompt <text> | --prompt-file <path>] [--workspace worktree|local] \
   [--agent <id|name>] [--foreground]
+
+convoy automations create --name "Triage bugs" --on issue-labeled --do task \
+  --where "added-label=bug" --list Bugs [--task-type bug] [--label <label>] \
+  [--start-thread --profile-id <profileId> --path-id <pathId> ...] [--outside-authors]
 ```
+
+- `--do task` creates a task in the `--list` you name, by ref or name, with
+  an optional `--task-type` and `--label`. A pull request's task is named
+  after it and links to it. An issue becomes the task as Import as task makes
+  it, and an issue the project already tracks gets no second task.
+  `--start-thread` also starts a thread on the new task and takes the thread
+  flags. On `update`, `--no-start-thread`, `--no-task-type`, and `--no-label`
+  drop them.
+- `issue-labeled` runs for a label added to an issue Convoy already has. A
+  label the issue opens with sets nothing off; an `issue-opened` Automation
+  with `--where labels=<label>` catches those. Convoy's own `convoy` label,
+  which it adds when it tracks an issue, sets nothing off either.
+- Issue Triggers run only for issues from the repository's people, as pull
+  requests do. `--outside-authors` also runs them for anyone else's issue;
+  `--no-outside-authors` on `update` turns that off. Anyone can open an issue
+  in a public repository, so a thread started from one reads what a stranger
+  wrote.
 
 - `--profile-id` and `--path-id` must be your own, and saving makes you the
   member the Automation runs as. A pull request runs in the profile's checkout
@@ -742,7 +766,11 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
   fields are `repository` (as `owner/name`), `target-branch`, `labels`,
   `author`, `title`, and `description`. The task fields are `list` (its ref or
   name), `task-type`, `task-label`, `title`, `description`, and for
-  `task-status-changed` `new-status` and `old-status`. Matching ignores case. On `update`, `--where`
+  `task-status-changed` `new-status` and `old-status`. The issue fields are
+  `repository`, `labels`, `author`, `title`, and `description`, and
+  `issue-labeled` takes `added-label` in place of `labels` and `author`.
+  Convoy reads an issue's description from GitHub only when a condition
+  tests it or the Action creates a task. Matching ignores case. On `update`, `--where`
   replaces the stored conditions and `--no-where` drops them.
 
   ```bash

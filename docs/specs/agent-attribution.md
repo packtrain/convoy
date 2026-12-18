@@ -43,11 +43,12 @@ it worked for:
 | none (field absent) | A member wrote it in the app, or with a `convoy` command outside a thread | the member |
 | `thread` | The write carried a valid CLI thread context | Project agent name, else the model's label, else the runtime's name |
 | `mcpClient` | The write came through `/api/mcp` with no CLI thread context | "MCP client" (`clientName` is in the shape but nothing sets it yet) |
+| `automation` | An Automation's Create a task made the task, as its Acting user. It holds the Automation's id and its name as of the run | "Alice, by the automation Triage bugs", with a lightning icon ([Automations → Create a task](automations.md#create-a-task)) |
 
-There is no kind for a Recurrence or a Trigger. The thread one of them
+There is no kind for a Recurrence. The thread a Recurrence or an Automation
 starts is an ordinary thread of the Acting user, so its writes are credited
-to that thread, for that user. A kind for writes that no person or agent
-made can be added later without touching stored rows.
+to that thread, for that user. Only a write an Automation makes itself, with
+no thread, has the `automation` kind.
 
 ## What is attributed
 

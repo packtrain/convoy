@@ -9,10 +9,10 @@ export type Condition = { field: string; operator: "any_of" | "all_of" | "contai
 
 /** The sign before a text value, for each text operator. */
 export const TEXT_SIGNS = { "~": "contains", "^=": "starts_with", "$=": "ends_with" } as const;
-type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS]; conditions: Condition[] };
-type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path";
+type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS]; conditions: Condition[]; outsideAuthors?: boolean };
+type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path" | "list";
 type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed";
-type Action = {
+export type StartThreadAction = {
   kind: "start_thread";
   composer: {
     prompt: { displayContent: string };
@@ -27,6 +27,8 @@ type Action = {
   projectAgentId?: Id<"projectAgents">;
   background: boolean;
 };
+export type CreateTaskAction = { kind: "create_task"; listKey: string; taskTypeKey?: string; labelId?: Id<"projectLabels"> };
+type Action = StartThreadAction | CreateTaskAction;
 export type Automation = {
   _id: Id<"automations">;
   projectId: Id<"projects">;
@@ -48,11 +50,16 @@ export type AutomationRun = {
   missing?: Missing;
   error?: string;
   threadId?: string;
+  taskId?: string;
+  taskRef?: string;
   actingUserName?: string;
 };
-/** The names id-valued conditions are typed and printed with: repositories as `owner/name`, Lists by ref, labels by name. */
+/**
+ * The names id-valued conditions are typed and printed with: repositories as `owner/name`, Lists by ref, labels by
+ * name. A group left out was not read.
+ */
 export type ConditionOptions = {
-  repositories: { id: string; name: string }[];
+  repositories?: { id: string; name: string }[];
   lists?: { key: string; ref: string; name: string }[];
   labels?: { id: string; name: string }[];
 };
@@ -64,9 +71,17 @@ export const TRIGGER_FLAGS = {
   "pr-closed": "pull_request.closed",
   "task-created": "task.created",
   "task-status-changed": "task.status_changed",
+  "issue-opened": "issue.opened",
+  "issue-closed": "issue.closed",
+  "issue-labeled": "issue.labeled",
 } as const;
 /** `--do` values, one per Action. */
-export const ACTION_FLAGS = { thread: "start_thread" } as const satisfies Record<string, Action["kind"]>;
+export const ACTION_FLAGS = { thread: "start_thread", task: "create_task" } as const satisfies Record<string, Action["kind"]>;
+
+/** The Triggers the outside authors switch is for. */
+export function isIssueTrigger(kind: Trigger["kind"]): boolean {
+  return kind.startsWith("issue.");
+}
 
 function parseFlag<T extends Record<string, string>>(table: T, flag: string, value: string): T[keyof T] {
   const match = Object.entries(table).find(([key]) => key === value);
@@ -74,8 +89,10 @@ function parseFlag<T extends Record<string, string>>(table: T, flag: string, val
   return match[1] as T[keyof T];
 }
 
-export function parseTrigger(value: string, conditions: Condition[] = []): Trigger {
-  return { kind: parseFlag(TRIGGER_FLAGS, "--on", value), conditions };
+export function parseTrigger(value: string, conditions: Condition[] = [], outsideAuthors?: boolean): Trigger {
+  const kind = parseFlag(TRIGGER_FLAGS, "--on", value);
+  if (outsideAuthors && !isIssueTrigger(kind)) throw new Error("--outside-authors is for the issue triggers.");
+  return { kind, conditions, ...(outsideAuthors ? { outsideAuthors } : {}) };
 }
 
 const ESCAPABLE = new Set([",", "+", "\\"]);
@@ -152,13 +169,13 @@ function isIdField(field: string): boolean {
 }
 
 /** The names the conditions need: repositories only when one names a repository, Lists and labels only when one names either. */
-async function readConditionNames(client: ConvoyClient, projectId: Id<"projects">, fields: string[]): Promise<ConditionOptions> {
+export async function readConditionNames(client: ConvoyClient, projectId: Id<"projects">, fields: string[]): Promise<ConditionOptions> {
   const needsTask = fields.some((field) => field === "list" || field === "task_label");
   const [repositories, task] = await Promise.all([
-    fields.includes("repository") ? client.query(api.automations.core.repositories, { projectId }) : [],
+    fields.includes("repository") ? client.query(api.automations.core.repositories, { projectId }) : null,
     needsTask ? client.query(api.automations.core.taskConditionOptions, { projectId }) : null,
   ]);
-  return { repositories, ...(task ? { lists: task.lists, labels: task.labels } : {}) };
+  return { ...(repositories ? { repositories } : {}), ...(task ? { lists: task.lists, labels: task.labels } : {}) };
 }
 
 /**
@@ -169,12 +186,25 @@ export async function conditionNamesFor(
   client: ConvoyClient,
   automations: Automation[],
   mode: "text" | "json",
-  known?: ConditionOptions
+  known?: ConditionOptions,
+  { taskTargets = true }: { taskTargets?: boolean } = {}
 ): Promise<ConditionOptions> {
-  const fields = automations.flatMap((automation) => automation.trigger.conditions.map((condition) => condition.field)).filter(isIdField);
-  if (mode === "json" || fields.length === 0) return { repositories: [] };
-  if (known) return known;
-  return readConditionNames(client, automations[0].projectId, fields).catch(() => ({ repositories: [] }));
+  // Create a task's List and label print by name too, on the detail only: a list row shows no task target.
+  const tasks = taskTargets && automations.some((automation) => automation.actions.some((action) => action.kind === "create_task")) ? ["list"] : [];
+  const fields = [...automations.flatMap((automation) => automation.trigger.conditions.map((condition) => condition.field)).filter(isIdField), ...tasks];
+  if (mode === "json") return {};
+  // Only the groups `known` lacks are read.
+  const missing = fields.filter((field) => (field === "repository" ? !known?.repositories : !known?.lists));
+  if (missing.length === 0) return known ?? {};
+  return readConditionNames(client, automations[0].projectId, missing)
+    .then((read) => ({ ...known, ...read }))
+    .catch(() => known ?? {});
+}
+
+/** The names two reads made, one for `--where` and one for `--list` and `--label`, so printing reads none again. */
+export function mergeNames(...reads: (ConditionOptions | undefined)[]): ConditionOptions | undefined {
+  const known = reads.filter((read) => read !== undefined);
+  return known.length === 0 ? undefined : Object.assign({}, ...known);
 }
 
 /** Each `--where`, parsed, and the names read for them: only what a condition names. */
@@ -199,6 +229,83 @@ export interface AutomationFlags extends ThreadComposerFlags {
   foreground?: boolean;
   // Repeated --where; false for --no-where.
   where?: string[] | false;
+  // true for --outside-authors, false for --no-outside-authors.
+  outsideAuthors?: boolean;
+  // Create a task; false clears the type or label, or drops the thread.
+  list?: string;
+  taskType?: string | false;
+  label?: string | false;
+  startThread?: boolean;
+}
+
+/** `--list` and `--label` as stored: the list key and the label ID, read once only when either is given. */
+export async function resolveTaskTargets(
+  client: ConvoyClient,
+  projectId: Id<"projects">,
+  flags: AutomationFlags
+): Promise<{ listKey?: string; labelId?: Id<"projectLabels"> | null; names?: ConditionOptions }> {
+  const label = flags.label;
+  if (flags.list === undefined && typeof label !== "string") return label === false ? { labelId: null } : {};
+  const names = await readConditionNames(client, projectId, ["list"]);
+  return {
+    names,
+    ...(flags.list !== undefined ? { listKey: ID_FIELDS.list(flags.list, names) } : {}),
+    ...(typeof label === "string" ? { labelId: ID_FIELDS.task_label(label, names) as Id<"projectLabels"> } : label === false ? { labelId: null } : {}),
+  };
+}
+
+/** The flags that change a thread: on a Create a task automation they need `--start-thread` or a stored thread. */
+const THREAD_FLAGS = ["prompt", "promptFile", "profileId", "pathId", "cliType", "cliModel", "cliEffort", "cliMode", "workspace", "agent", "foreground"] as const;
+const TASK_FLAGS = ["list", "taskType", "label", "startThread"] as const;
+const anySet = (flags: AutomationFlags, names: readonly (keyof AutomationFlags)[]) => names.some((name) => flags[name] !== undefined);
+
+/** JSON with object keys sorted, since Convex returns fields in its own order. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item
+  );
+}
+
+/**
+ * The Actions from the flags over the stored ones, or undefined when no flag changes them. `--do task` is Create a
+ * task, and `--start-thread` adds Start a thread after it (docs/specs/automations.md#cli). A thread the Automation did
+ * not have gets a new one's defaults: the Trigger's prompt, from the server, and a worktree per run.
+ */
+export function buildActions(
+  flags: AutomationFlags,
+  stored: Action[] | undefined,
+  resolved: { agentId: Id<"projectAgents"> | null | undefined; listKey?: string; labelId?: Id<"projectLabels"> | null }
+): Action[] | undefined {
+  const storedThread = stored?.find((action): action is StartThreadAction => action.kind === "start_thread");
+  const storedTask = stored?.find((action): action is CreateTaskAction => action.kind === "create_task");
+  const kind = flags.do ? parseActionKind(flags.do) : (stored?.[0]?.kind ?? "start_thread");
+  const thread = () =>
+    storedThread
+      ? (buildStartThreadAction(flags, storedThread, resolved.agentId) ?? storedThread)
+      : requireThread(buildStartThreadAction({ ...flags, workspace: flags.workspace ?? "worktree" }, undefined, resolved.agentId));
+  if (kind === "start_thread") {
+    if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");
+    if (stored && !flags.do && !anySet(flags, THREAD_FLAGS)) return undefined;
+    return unlessUnchanged([thread()], stored);
+  }
+  if (stored && !flags.do && !anySet(flags, [...TASK_FLAGS, ...THREAD_FLAGS])) return undefined;
+  const listKey = resolved.listKey ?? storedTask?.listKey;
+  if (!listKey) throw new Error("--list is required for --do task.");
+  const taskTypeKey = flags.taskType === false ? undefined : (flags.taskType?.toLowerCase() ?? storedTask?.taskTypeKey);
+  const labelId = resolved.labelId === null ? undefined : (resolved.labelId ?? storedTask?.labelId);
+  const task: CreateTaskAction = { kind: "create_task", listKey, ...(taskTypeKey ? { taskTypeKey } : {}), ...(labelId ? { labelId } : {}) };
+  const withThread = flags.startThread ?? (storedTask !== undefined && storedThread !== undefined);
+  if (!withThread && anySet(flags, THREAD_FLAGS)) throw new Error("The thread flags need --start-thread on a Create a task automation.");
+  return unlessUnchanged(withThread ? [task, thread()] : [task], stored);
+}
+
+function unlessUnchanged(next: Action[], stored: Action[] | undefined): Action[] | undefined {
+  return stored && canonical(next) === canonical(stored) ? undefined : next;
+}
+
+function requireThread(thread: StartThreadAction | undefined): StartThreadAction {
+  if (!thread) throw new Error("--profile-id and --path-id are required.");
+  return thread;
 }
 
 /** A Project agent of the project by ID or by name, ignoring case. */
@@ -217,9 +324,9 @@ export async function resolveProjectAgentId(client: ConvoyClient, projectId: Id<
  */
 export function buildStartThreadAction(
   flags: AutomationFlags,
-  stored: Action | undefined,
+  stored: StartThreadAction | undefined,
   projectAgentId: Id<"projectAgents"> | null | undefined
-): Action | undefined {
+): StartThreadAction | undefined {
   const prompt = resolveOptionalStringInput({
     inlineValue: flags.prompt,
     filePath: flags.promptFile,

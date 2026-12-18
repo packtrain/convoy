@@ -61,6 +61,9 @@ export const normalizedPullRequestValidator = v.object({
 });
 export type NormalizedPullRequest = Infer<typeof normalizedPullRequestValidator>;
 
+/** The label a back-link adds to a Tracked issue; adding it sets off no "Label added to an issue" (docs/specs/automations.md#github-transitions). */
+export const BACK_LINK_LABEL_NAME = "convoy";
+
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 /** The repository's people and its installed Apps: who may set off an agent (docs/specs/automations.md#rules-every-event-passes). */
@@ -100,6 +103,10 @@ export const normalizedIssueValidator = v.object({
   commentCount: v.number(),
   providerCreatedAt: v.number(),
   providerUpdatedAt: v.number(),
+  /** GitHub's `author_association` at the last read, for the Automations author rule; older rows lack it. */
+  authorAssociation: v.optional(v.string()),
+  /** GitHub's `user.type` is `Bot`: an installed App opened it. */
+  authorIsBot: v.optional(v.literal(true)),
 });
 export type NormalizedIssue = Infer<typeof normalizedIssueValidator>;
 

@@ -2,11 +2,12 @@ import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { EventHandler } from "../lib/eventRegistry";
-import { automationTriggerValidator, type AutomationTriggerKind } from "../lib/contracts/automations";
+import { automationRoundsValidator, automationTriggerValidator, conditionsPass, type AutomationTriggerKind } from "../lib/contracts/automations";
+import { getIssueById } from "../integrations/github/lib/integrationIssuesRepo";
 import { getPullRequestById } from "../integrations/github/lib/integrationPullRequestsRepo";
 import { getRepositoryLinkById, paginateActiveRepositoryLinksForRepository } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { hasActiveAutomationForTrigger, listActiveAutomationsForTrigger } from "./lib/automationsRepo";
-import { conditionsPass, taskFields } from "./lib/lifecycle";
+import { taskFields } from "./lib/lifecycle";
 import { statusValidator } from "../lib/contracts/validators";
 import { getActiveTaskById } from "../tasks/lib/tasksRepo";
 import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
@@ -21,10 +22,17 @@ export const automationsHandler: EventHandler<AutomationTriggerKind> = {
       await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { triggerKind: event.type, pullRequestId: event.subject.id, eventId: event.eventId });
       return;
     }
+    if (event.subject.kind === "issue") {
+      const label = event.type === "issue.labeled" ? { label: event.payload.label } : {};
+      await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { triggerKind: event.type, issueId: event.subject.id, eventId: event.eventId, ...label });
+      return;
+    }
     // Most projects have no task Automation: one read spares the job, and a bulk change's schedules.
     if (!event.projectId || !(await hasActiveAutomationForTrigger(ctx, event.projectId, event.type))) return;
-    // The thread whose write it was carries the rounds (docs/specs/automations.md#the-round-limit).
+    // The thread whose write it was carries the rounds, or the event itself for a task Create a task made
+    // (docs/specs/automations.md#the-round-limit).
     const causedByThreadId = event.attribution?.kind === "thread" ? event.attribution.threadId : undefined;
+    const rounds = event.type === "task.created" ? event.payload.automationRounds : undefined;
     const statuses = event.type === "task.status_changed" ? event.payload : {};
     await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOutTask, {
       triggerKind: event.type,
@@ -33,6 +41,7 @@ export const automationsHandler: EventHandler<AutomationTriggerKind> = {
       taskId: event.subject.id,
       ...statuses,
       ...(causedByThreadId ? { causedByThreadId } : {}),
+      ...(rounds ? { rounds } : {}),
     });
   },
 };
@@ -50,6 +59,7 @@ export const fanOutTask = internalMutation({
     oldStatus: v.optional(statusValidator),
     newStatus: v.optional(statusValidator),
     causedByThreadId: v.optional(v.id("cliThreads")),
+    rounds: v.optional(automationRoundsValidator),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -60,7 +70,7 @@ export const fanOutTask = internalMutation({
     const fields = taskFields(task, { oldStatus, newStatus }, automations.map((automation) => automation.trigger.conditions));
     const matched = automations.filter((automation) => conditionsPass(automation.trigger.conditions, fields));
     if (matched.length === 0) return null;
-    const rounds = causedByThreadId ? (await getThreadById(ctx, causedByThreadId))?.automationRounds : undefined;
+    const rounds = args.rounds ?? (causedByThreadId ? (await getThreadById(ctx, causedByThreadId))?.automationRounds : undefined);
     const subject = { kind: "task" as const, id: taskId, ...(oldStatus ? { oldStatus } : {}), ...(newStatus ? { newStatus } : {}), ...(rounds ? { rounds } : {}) };
     for (const automation of matched) {
       await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId, triggerKind, subject });
@@ -72,38 +82,44 @@ export const fanOutTask = internalMutation({
 const LINKS_PER_PAGE = 100;
 
 /**
- * Without `linkId`: one job per link to the repository, so per project that connected it, a page at a time.
- * With it: one run per active Automation of the link's project.
+ * A pull request or issue event. Without `linkId`: one job per link to the repository, so per project that connected
+ * it, a page at a time. With it: one run per active Automation of the link's project.
  */
 export const fanOut = internalMutation({
   args: {
     triggerKind: automationTriggerValidator.fields.kind,
-    pullRequestId: v.id("integrationPullRequests"),
+    // One of the two.
+    pullRequestId: v.optional(v.id("integrationPullRequests")),
+    issueId: v.optional(v.id("integrationIssues")),
+    // Label added to an issue: the label.
+    label: v.optional(v.string()),
     eventId: v.id("events"),
     linkId: v.optional(v.id("integrationRepositoryLinks")),
     cursor: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { linkId, cursor, ...rest } = args;
+    const { linkId, cursor, pullRequestId, issueId, label, ...rest } = args;
     if (linkId) {
       const link = await getRepositoryLinkById(ctx, linkId);
       if (link?.status !== "active") return null;
+      const subject = pullRequestId
+        ? { kind: "pull_request" as const, id: pullRequestId, linkId }
+        : issueId
+          ? { kind: "issue" as const, id: issueId, linkId, ...(label !== undefined ? { label } : {}) }
+          : null;
+      if (!subject) return null;
       for (const automation of await listActiveAutomationsForTrigger(ctx, link.projectId, args.triggerKind)) {
-        await ctx.scheduler.runAfter(0, internal.automations.runs.run, {
-          automationId: automation._id,
-          eventId: args.eventId,
-          triggerKind: args.triggerKind,
-          subject: { kind: "pull_request", id: args.pullRequestId, linkId },
-        });
+        await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId: args.eventId, triggerKind: args.triggerKind, subject });
       }
       return null;
     }
-    const pullRequest = await getPullRequestById(ctx, args.pullRequestId);
-    if (!pullRequest) return null;
-    const page = await paginateActiveRepositoryLinksForRepository(ctx, pullRequest.repositoryId, { numItems: LINKS_PER_PAGE, cursor: cursor ?? null });
-    for (const link of page.page) await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { ...rest, linkId: link._id });
-    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { ...rest, cursor: page.continueCursor });
+    const row = pullRequestId ? await getPullRequestById(ctx, pullRequestId) : issueId ? await getIssueById(ctx, issueId) : null;
+    if (!row) return null;
+    const page = await paginateActiveRepositoryLinksForRepository(ctx, row.repositoryId, { numItems: LINKS_PER_PAGE, cursor: cursor ?? null });
+    const about = { ...(pullRequestId ? { pullRequestId } : {}), ...(issueId ? { issueId } : {}), ...(label !== undefined ? { label } : {}) };
+    for (const link of page.page) await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { ...rest, ...about, linkId: link._id });
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { ...rest, ...about, cursor: page.continueCursor });
     return null;
   },
 });

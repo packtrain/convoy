@@ -28,7 +28,14 @@ const mcpClientAttributionValidator = v.object({
   clientName: v.optional(v.string()),
 });
 
-export const attributionValidator = v.union(threadAttributionValidator, mcpClientAttributionValidator);
+/** An Automation wrote it as its Acting user: "Alice, by the automation Triage bugs" (docs/specs/automations.md#who-an-automation-runs-as). */
+export const automationAttributionValidator = v.object({
+  kind: v.literal("automation"),
+  automationId: v.id("automations"),
+  name: v.string(),
+});
+
+export const attributionValidator = v.union(threadAttributionValidator, mcpClientAttributionValidator, automationAttributionValidator);
 
 /** The signed CLI thread context: the thread attribution plus whose run it is and when it was issued. */
 export const threadContextPayloadValidator = v.object({

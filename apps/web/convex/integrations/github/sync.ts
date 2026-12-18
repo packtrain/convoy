@@ -20,7 +20,7 @@ import {
   paginateRepositoriesByProviderIdentity,
   updateRepositorySync,
 } from "./lib/integrationRepositoriesRepo";
-import { markWatchesPushed, pullRequestEvent, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
+import { markWatchesPushed, pullRequestEvent, issueEvents, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
 import { emitEvents } from "../../lib/events";
 import type { AppEvent } from "../../lib/contracts/appEvents";
 import { listWatchesForHead, listWatchesForPullRequest } from "./lib/integrationPullRequestWatchesRepo";
@@ -226,7 +226,6 @@ export const commitSync = internalMutation({
       const event = pullRequestEvent(result, pullRequest, live.link.projectId, Date.now());
       if (event) events.push(event);
     }
-    await emitEvents(ctx, events);
     // Issues count the same way, and add closed rows only once their history started.
     const issueBackfillStarts = repository.issueOpenCount === undefined || repository.issueClosedCount === undefined;
     const issuesCountedThrough = issueBackfillStarts ? 0 : (repository.issueCountedThroughNumber ?? Infinity);
@@ -234,8 +233,11 @@ export const commitSync = internalMutation({
     const insertClosedIssues = target.kind === "issueHistory" || repository.issueHistory !== undefined;
     for (const issue of issues ?? []) {
       const result = await upsertIssue(ctx, job.repositoryId, issue, { insertClosed: insertClosedIssues });
-      if (result.written && issue.number <= issuesCountedThrough) issueCounts.move(result.previousState, issue.state);
+      if (!result.written) continue;
+      if (issue.number <= issuesCountedThrough) issueCounts.move(result.previousState, issue.state);
+      events.push(...issueEvents(result, issue, live.link.projectId, Date.now()));
     }
+    await emitEvents(ctx, events);
     for (const number of removedIssues ?? []) {
       const previous = await deleteIssue(ctx, job.repositoryId, number);
       if (number <= issuesCountedThrough) issueCounts.move(previous, null);

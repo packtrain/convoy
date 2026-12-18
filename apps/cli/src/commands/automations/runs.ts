@@ -30,7 +30,7 @@ export const runsAutomationCommand = addGlobalOptions(
     printOutput(resolveOutputMode(options), page, (runs) => {
       if (runs.length === 0) console.log(chalk.dim("No runs yet."));
       for (const run of runs) {
-        const thread = run.threadId ? chalk.dim(` · thread ${run.threadId}`) : "";
+        const thread = [run.taskRef ? ` · task ${run.taskRef}` : "", run.threadId ? ` · thread ${run.threadId}` : ""].map((part) => chalk.dim(part)).join("");
         console.log(`${new Date(run.at).toLocaleString()}  ${run.aboutLabel}\n    ${formatRunOutcome(run)}${thread}`);
       }
     });

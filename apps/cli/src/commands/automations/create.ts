@@ -12,12 +12,14 @@ import { requireAutomation } from "./get.js";
 import {
   ACTION_FLAGS,
   TRIGGER_FLAGS,
-  buildStartThreadAction,
+  buildActions,
   parseActionKind,
   parseTrigger,
   parseWheres,
   conditionNamesFor,
   resolveProjectAgentId,
+  resolveTaskTargets,
+  mergeNames,
   type AutomationFlags,
 } from "./parsers.js";
 
@@ -29,10 +31,15 @@ export function addAutomationOptions(command: Command): Command {
     .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}`)
     .option(
       "--where <condition>",
-      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Task fields: list, task-type, task-label, new-status, old-status, title, description",
+      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Issue fields: repository, labels, author, title, description; issue-labeled takes added-label in place of labels and author. Task fields: list, task-type, task-label, new-status, old-status, title, description",
       // After --no-where the value is false, and the list starts again.
       (value: string, previous: string[] | false | undefined) => [...(Array.isArray(previous) ? previous : []), value]
     )
+    .option("--outside-authors", "Issue triggers: also run for issues from people outside the repository")
+    .option("--list <list>", "--do task: the List for the new task, by ref or name")
+    .option("--task-type <type>", "--do task: the new task's type, e.g. bug")
+    .option("--label <label>", "--do task: the new task's label, by name")
+    .option("--start-thread", "--do task: start a thread on the new task, with the thread flags below")
     .option("--profile-id <profileId>", "Your CLI profile to start threads on (see `profiles list`); makes you the member it runs as")
     .option("--path-id <pathId>", "Working path on that profile")
     .option("--cli-type <type>", `Runtime: ${CLI_TYPES.join(", ")}`)
@@ -60,21 +67,17 @@ export const createAutomationCommand = addGlobalOptions(
     if (!options.on) throw new Error("--on is required.");
     if (!options.do) throw new Error("--do is required.");
     parseActionKind(options.do);
-    parseTrigger(options.on);
+    parseTrigger(options.on, [], options.outsideAuthors);
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
     const parsed = await parseWheres(client, projectId, options.where || []);
-    const trigger = parseTrigger(options.on, parsed.conditions);
+    const trigger = parseTrigger(options.on, parsed.conditions, options.outsideAuthors);
     const agentId = typeof options.agent === "string" ? await resolveProjectAgentId(client, projectId, options.agent) : undefined;
+    const targets = await resolveTaskTargets(client, projectId, options);
     // Without --prompt the server stores the Trigger's default prompt; without --workspace, a worktree per run.
-    const action = buildStartThreadAction({ ...options, workspace: options.workspace ?? "worktree" }, undefined, agentId);
-    const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, {
-      projectId,
-      name: options.name,
-      trigger,
-      actions: action ? [action] : [],
-    });
+    const actions = buildActions(options, undefined, { agentId, ...targets }) ?? [];
+    const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, { projectId, name: options.name, trigger, actions });
     const automation = await requireAutomation(client, automationId);
-    const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), parsed.names);
+    const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), mergeNames(parsed.names, targets.names));
     printOutput(resolveOutputMode(options), automation, (value) => {
       console.log(chalk.green("✓") + " Automation created");
       printAutomation(value, names);

@@ -3,6 +3,7 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { updateProject } from "../projects/lib/projectsRepo";
 import { listNewestPullRequests } from "../integrations/github/lib/integrationPullRequestsRepo";
+import { listNewestIssues } from "../integrations/github/lib/integrationIssuesRepo";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -25,7 +26,7 @@ import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/
 import { errors } from "./errors";
 import { MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
-import { requireOwnThreadAction, requireStoredSize, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
+import { requireOwnThreadAction, requireStoredSize, requireTaskAction, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
 import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
 import { getRepositoryById } from "../integrations/github/lib/integrationRepositoriesRepo";
 import { listActiveTaskLists } from "../tasks/lib/taskListsRepo";
@@ -236,6 +237,20 @@ export const conditionOptions = query({
   },
 });
 
+/** As `conditionOptions`, for the issue Triggers: the labels and authors of the 20 newest stored issues of the first 5 repositories. */
+export const issueConditionOptions = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.union(conditionOptionsValidator, v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return null;
+    const links = (await listActiveRepositoryLinksForProject(ctx, args.projectId)).slice(0, OPTION_REPOSITORIES);
+    const issues = (await Promise.all(links.map((link) => listNewestIssues(ctx, link.repositoryId, OPTION_PULL_REQUESTS)))).flat();
+    const distinct = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+    return { targetBranches: [], labels: distinct(issues.flatMap((issue) => issue.labels.map((label) => label.name))), authors: distinct(issues.map((issue) => issue.author)) };
+  },
+});
+
 /**
  * The values the task conditions' pickers offer, and what `--where list=` and `task-label=` resolve with: the project's
  * active Lists, Backlog, and its labels. Read once, as `conditionOptions` is. Null without `PROJECT_VIEW`.
@@ -258,6 +273,15 @@ export const taskConditionOptions = query({
   },
 });
 
+/** A thread prompt left empty takes the Trigger's default (docs/specs/automations.md#cli). */
+function withDefaultPrompts(actions: AutomationAction[], kind: AutomationTrigger["kind"]): AutomationAction[] {
+  return actions.map((action) =>
+    action.kind !== "start_thread" || action.composer.prompt.displayContent.trim()
+      ? action
+      : { ...action, composer: { ...action.composer, prompt: { displayContent: TRIGGER_CATALOG[kind].prompt } } }
+  );
+}
+
 /** Saving the Trigger or Actions needs `CLI_THREAD` and the caller's own profile, and makes them the Acting user. */
 async function requireRule(
   ctx: MutationCtx,
@@ -268,10 +292,14 @@ async function requireRule(
 ): Promise<{ trigger: AutomationTrigger; actions: AutomationAction[] }> {
   await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.CLI_THREAD);
   const validTrigger = requireValidRule(trigger, actions);
-  return {
-    trigger: validTrigger,
-    actions: await Promise.all(actions.map((action) => requireOwnThreadAction(ctx, action, { userId: principal.userId, projectId }))),
+  // Create a task runs as the saver too, so it needs their `TASK_CREATE`.
+  if (actions.some((action) => action.kind === "create_task")) await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_CREATE);
+  const checked = async (action: AutomationAction): Promise<AutomationAction> => {
+    if (action.kind === "start_thread") return requireOwnThreadAction(ctx, action, { userId: principal.userId, projectId });
+    await requireTaskAction(ctx, action, projectId);
+    return action;
   };
+  return { trigger: validTrigger, actions: await Promise.all(actions.map(checked)) };
 }
 
 export const create = mutation({
@@ -285,11 +313,7 @@ export const create = mutation({
   returns: v.id("automations"),
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    // A prompt left empty takes the Trigger's default (docs/specs/automations.md#cli).
-    const prompted = args.actions.map((action) =>
-      action.composer.prompt.displayContent.trim() ? action : { ...action, composer: { ...action.composer, prompt: { displayContent: TRIGGER_CATALOG[args.trigger.kind].prompt } } }
-    );
-    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, prompted);
+    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, withDefaultPrompts(args.actions, args.trigger.kind));
     const existing = await listAutomationsByProject(ctx, args.projectId);
     ensure(existing.length).lt(MAX_AUTOMATIONS_PER_PROJECT, errors.automationLimitReached(MAX_AUTOMATIONS_PER_PROJECT));
     const automation: AutomationInsert = {
@@ -336,15 +360,23 @@ export const update = mutation({
     if (args.trigger || args.actions) {
       // The stored profile is the Acting user's, so another member passes their own.
       const trigger = args.trigger ?? row.trigger;
-      const actions = swapDefaultPrompts(args.actions ?? row.actions, row.trigger.kind, trigger.kind);
+      // A thread added to a rule that had none starts as a new one does; an existing thread's prompt cannot be cleared.
+      const added = row.actions.some((action) => action.kind === "start_thread") ? args.actions : args.actions && withDefaultPrompts(args.actions, trigger.kind);
+      const actions = swapDefaultPrompts(added ?? row.actions, row.trigger.kind, trigger.kind);
       const rule = await requireRule(ctx, principal, row.projectId, trigger, actions);
       patch.actions = rule.actions;
       patch.trigger = rule.trigger;
       patch.actingUserId = principal.userId;
-      // A new Acting user, profile, path, workspace, agent, or kind of Trigger can fix what an `unavailable` skip found
-      // gone; a prompt or condition cannot.
+      // A new Acting user, profile, path, workspace, agent, List, or kind of Trigger can fix what an `unavailable` skip
+      // found gone; a prompt or condition cannot.
       const target = (actions: AutomationAction[]) =>
-        actions.map((action) => [action.composer.profileId, action.composer.pathId, action.composer.workspace ?? "local", action.projectAgentId ?? ""].join(" ")).join();
+        actions
+          .map((action) =>
+            action.kind === "create_task"
+              ? action.listKey
+              : [action.composer.profileId, action.composer.pathId, action.composer.workspace ?? "local", action.projectAgentId ?? ""].join(" ")
+          )
+          .join();
       const retargeted =
         row.actingUserId !== principal.userId ||
         target(row.actions) !== target(rule.actions) ||

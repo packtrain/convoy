@@ -85,6 +85,15 @@ export async function paginateIssues(
   return mergedStream(filtered, [field]).paginate({ ...paginationOpts, maximumRowsRead: FILTERED_MAX_ROWS_READ });
 }
 
+/** The repository's newest stored issues, by number. */
+export async function listNewestIssues(ctx: Ctx, repositoryId: Id<"integrationRepositories">, limit: number): Promise<Doc<"integrationIssues">[]> {
+  return ctx.db
+    .query("integrationIssues")
+    .withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId))
+    .order("desc")
+    .take(limit);
+}
+
 export async function listIssuesAfterNumber(
   ctx: Ctx,
   repositoryId: Id<"integrationRepositories">,
@@ -98,7 +107,15 @@ export async function listIssuesAfterNumber(
 }
 
 function isUnchanged(existing: Doc<"integrationIssues">, incoming: NormalizedIssue): boolean {
-  return (Object.keys(incoming) as (keyof NormalizedIssue)[]).every((key) => JSON.stringify(existing[key]) === JSON.stringify(incoming[key]));
+  const same = (Object.keys(incoming) as (keyof NormalizedIssue)[]).every((key) => JSON.stringify(existing[key]) === JSON.stringify(incoming[key]));
+  return same && JSON.stringify(syncedLabelsOf(existing)) === JSON.stringify(labelNames(incoming));
+}
+
+const labelNames = (issue: Pick<NormalizedIssue, "labels">) => issue.labels.map((label) => label.name);
+
+/** The labels as the sync last read them; a row from before `syncedLabels` has only `labels`. */
+function syncedLabelsOf(row: Doc<"integrationIssues">): string[] {
+  return row.syncedLabels ?? labelNames(row);
 }
 
 /**
@@ -112,18 +129,28 @@ export async function upsertIssue(
   repositoryId: Id<"integrationRepositories">,
   incoming: NormalizedIssue,
   { insertClosed }: { insertClosed: boolean }
-): Promise<{ written: false } | { written: true; previousState: IssueState | null }> {
+): Promise<{ written: false } | { written: true; id: Id<"integrationIssues">; previousState: IssueState | null; previousLabels: string[] }> {
   const existing = await getIssueByNumber(ctx, repositoryId, incoming.number);
   if (!existing) {
     if (incoming.state !== "open" && !insertClosed) return { written: false };
     // A Tracked issue outlives its row, so a row stored again (closed history, a reconnect) gets its tasks back.
     const trackedTasks = await trackedTasksFor(ctx, repositoryId, incoming.number);
-    await ctx.db.insert("integrationIssues", { repositoryId, ...incoming, syncedAt: Date.now(), ...(trackedTasks.length ? { trackedTasks } : {}) });
-    return { written: true, previousState: null };
+    const id = await ctx.db.insert("integrationIssues", {
+      repositoryId,
+      ...incoming,
+      syncedLabels: labelNames(incoming),
+      syncedAt: Date.now(),
+      ...(trackedTasks.length ? { trackedTasks } : {}),
+    });
+    return { written: true, id, previousState: null, previousLabels: [] };
   }
   if (incoming.providerUpdatedAt < existing.providerUpdatedAt || isUnchanged(existing, incoming)) return { written: false };
-  await ctx.db.patch("integrationIssues", existing._id, { ...incoming, syncedAt: Date.now() });
-  return { written: true, previousState: existing.state };
+  await ctx.db.patch("integrationIssues", existing._id, { ...incoming, syncedLabels: labelNames(incoming), syncedAt: Date.now() });
+  return { written: true, id: existing._id, previousState: existing.state, previousLabels: syncedLabelsOf(existing) };
+}
+
+export async function getIssueById(ctx: Ctx, issueId: Id<"integrationIssues">): Promise<Doc<"integrationIssues"> | null> {
+  return ctx.db.get("integrationIssues", issueId);
 }
 
 /** Every project's task for one issue, from the Tracked issue rows. */
@@ -171,10 +198,11 @@ export async function setLinkedPullRequest(
  * Applies a write GitHub answered to the stored row at once; the refresh the write schedules still follows.
  * No row, no patch. An answer without a timestamp (labels) always applies.
  */
+/** A write's answer, shown at once. It leaves `syncedLabels`, so the sync after it still sees a label added. */
 export async function patchWrittenIssue(ctx: MutationCtx, repositoryId: Id<"integrationRepositories">, number: number, fields: IssueWriteFields) {
   const existing = await getIssueByNumber(ctx, repositoryId, number);
   if (!existing || (fields.providerUpdatedAt ?? Infinity) < existing.providerUpdatedAt) return;
-  await ctx.db.patch("integrationIssues", existing._id, fields);
+  await ctx.db.patch("integrationIssues", existing._id, { ...fields, syncedLabels: syncedLabelsOf(existing) });
 }
 
 /** Returns the deleted row's state, or null when none was stored. */

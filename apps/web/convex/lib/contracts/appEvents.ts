@@ -1,14 +1,16 @@
 import { v, type Infer } from "convex/values";
 import { attributionValidator } from "./attribution";
 import { statusValidator } from "./validators";
+import { automationRoundsValidator } from "./automations";
 
 const taskSubjectValidator = v.object({ kind: v.literal("task"), id: v.id("tasks") });
 const threadSubjectValidator = v.object({ kind: v.literal("thread"), id: v.id("cliThreads") });
 const pullRequestSubjectValidator = v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") });
+const issueSubjectValidator = v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") });
 const automationSubjectValidator = v.object({ kind: v.literal("automation"), id: v.id("automations") });
 
 /** Subject the event is about. One member per subject kind. */
-export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubjectValidator, pullRequestSubjectValidator, automationSubjectValidator);
+export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubjectValidator, pullRequestSubjectValidator, issueSubjectValidator, automationSubjectValidator);
 
 const common = {
   // Optional so future system-originated events (automations, schedulers) fit.
@@ -24,6 +26,7 @@ const common = {
 const taskBase = { ...common, subject: taskSubjectValidator };
 const threadBase = { ...common, subject: threadSubjectValidator };
 const pullRequestBase = { ...common, subject: pullRequestSubjectValidator };
+const issueBase = { ...common, subject: issueSubjectValidator };
 const automationBase = { ...common, subject: automationSubjectValidator };
 
 // The run's assistant message: the fan-out reads its tail for the
@@ -43,7 +46,8 @@ const threadLifecyclePayload = v.object({
  * Adding a type = one union member here + one emit call at the producer.
  */
 export const appEventValidator = v.union(
-  v.object({ ...taskBase, type: v.literal("task.created"), payload: v.object({}) }),
+  // A task Create a task made carries the run's rounds, since no thread made it (docs/specs/automations.md#the-round-limit).
+  v.object({ ...taskBase, type: v.literal("task.created"), payload: v.object({ automationRounds: v.optional(automationRoundsValidator) }) }),
   v.object({
     ...taskBase,
     type: v.literal("task.status_changed"),
@@ -79,6 +83,11 @@ export const appEventValidator = v.union(
   v.object({ ...pullRequestBase, type: v.literal("pull_request.merged"), payload: v.object({}) }),
   // Closed without merging.
   v.object({ ...pullRequestBase, type: v.literal("pull_request.closed"), payload: v.object({}) }),
+  v.object({ ...issueBase, type: v.literal("issue.opened"), payload: v.object({}) }),
+  // Completed or not planned.
+  v.object({ ...issueBase, type: v.literal("issue.closed"), payload: v.object({}) }),
+  // One event per label the stored row gained, by name.
+  v.object({ ...issueBase, type: v.literal("issue.labeled"), payload: v.object({ label: v.string() }) }),
   // The run limit paused it after `runs` runs; the Acting user is who it ran as then (docs/specs/automations.md#the-run-limit).
   v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) })
 );

@@ -7,17 +7,21 @@ const WHEN = {
   "pull_request.closed": "a pull request is closed without merging",
   "task.created": "a task is created",
   "task.status_changed": "a task's status changes",
+  "issue.opened": "an issue opens",
+  "issue.closed": "an issue is closed",
+  "issue.labeled": "a label is added to an issue",
 } satisfies Record<Automation["trigger"]["kind"], string>;
-const DO = { start_thread: "start a thread" } satisfies Record<Automation["actions"][number]["kind"], string>;
+const DO = { start_thread: "start a thread", create_task: "create a task" } satisfies Record<Automation["actions"][number]["kind"], string>;
 
-const NO_NAMES: ConditionOptions = { repositories: [] };
+const NO_NAMES: ConditionOptions = {};
 
 const MISSING = {
-  acting_user: (name?: string) => `${name ?? "The member it ran as"} can no longer start threads in this project`,
+  acting_user: (name?: string) => `${name ?? "The member it ran as"} can no longer run this automation in this project`,
   cli_profile: (name?: string) => (name ? `${name}'s CLI profile is gone` : "The CLI profile is gone"),
   agent: () => "The project agent is gone",
   checkout: () => "The CLI profile has no checkout of the repository",
   path: () => "The path it runs in is gone from the CLI profile, or can no longer hold a worktree",
+  list: () => "The List for new tasks is gone",
 } satisfies Record<NonNullable<AutomationRun["missing"]>, (name?: string) => string>;
 
 /** "When a pull request opens, start a thread" (docs/specs/automations.md#ui). */
@@ -31,7 +35,7 @@ export function formatCondition(condition: Condition, known: ConditionOptions = 
   const sign = Object.entries(TEXT_SIGNS).find(([, operator]) => operator === condition.operator)?.[0];
   if (sign) return `${field}${sign}${condition.values[0] ?? ""}`;
   const nameOf: Record<string, (value: string) => string | undefined> = {
-    repository: (value) => known.repositories.find((repository) => repository.id === value)?.name,
+    repository: (value) => known.repositories?.find((repository) => repository.id === value)?.name,
     list: (value) => known.lists?.find((list) => list.key === value)?.ref,
     task_label: (value) => known.labels?.find((label) => label.id === value)?.name,
   };
@@ -46,7 +50,7 @@ export function formatProblem(automation: Automation): string | null {
   const { lastRun } = automation;
   if (lastRun?.reason === "unavailable" && lastRun.missing) return MISSING[lastRun.missing](automation.actingUser.name);
   if (lastRun?.reason === "round_limit") return "Round limit reached";
-  return lastRun?.reason === "failed" ? "The last run could not start a thread. See `automations runs`" : null;
+  return lastRun?.reason === "failed" ? "The last run failed. See `automations runs`" : null;
 }
 
 /** It names the member the run ran as, who may no longer be the Acting user. */
@@ -55,7 +59,7 @@ export function formatRunOutcome(run: AutomationRun): string {
   if (run.reason === "unavailable") return `skipped: ${run.missing ? MISSING[run.missing](run.actingUserName) : "unavailable"}`;
   if (run.reason === "run_limit") return "skipped: Runs per hour reached, paused";
   if (run.reason === "round_limit") return "skipped: round limit reached";
-  return `failed: ${run.error ?? "the thread did not start"}`;
+  return `failed: ${run.error ?? "the run did not finish"}`;
 }
 
 export function formatAutomationRow(automation: Automation, names: ConditionOptions = NO_NAMES): string {
@@ -75,7 +79,14 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
   for (const condition of automation.trigger.conditions) console.log(`  Where: ${formatCondition(condition, names)}`);
   const problem = formatProblem(automation);
   if (problem) console.log(chalk.yellow(`  Warning: ${problem}`));
+  if (automation.trigger.outsideAuthors) console.log("  Outside authors: on");
   for (const action of automation.actions) {
+    if (action.kind === "create_task") {
+      const list = names.lists?.find((item) => item.key === action.listKey)?.ref ?? action.listKey;
+      const label = action.labelId ? (names.labels?.find((item) => item.id === action.labelId)?.name ?? action.labelId) : null;
+      console.log(`  Task: list ${list}${action.taskTypeKey ? ` · type ${action.taskTypeKey}` : ""}${label ? ` · label ${label}` : ""}`);
+      continue;
+    }
     const { composer } = action;
     const runtime = [composer.cliType, composer.cliModel, composer.cliEffort, composer.mode].filter(Boolean).join(" ");
     console.log(`  Thread: profile ${composer.profileId} · path ${composer.pathId} · ${composer.workspace === "worktree" ? "new worktree" : "local"} · ${runtime}`);

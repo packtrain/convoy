@@ -11,20 +11,25 @@ import {
   TEXT_OPERATORS,
   TRIGGER_CATALOG,
   actionFits,
+  conditionsPass,
+  isAllowedActionList,
   isDefaultPrompt,
+  issueFields,
+  issuePassesStoredFields,
+  needsIssueBody,
   type AutomationAction,
   type AutomationCondition,
   type AutomationConditionField,
-  type AutomationConditionOperator,
   type AutomationFieldValues,
   type AutomationMissing,
   type AutomationRounds,
   type AutomationRunAbout,
   type AutomationTrigger,
   type AutomationTriggerKind,
+  type CreateTaskAction,
   type StartThreadAction,
 } from "../../lib/contracts/automations";
-import { attachedPullRequestUrl, isTrustedAuthor } from "../../lib/contracts/github";
+import { attachedIssueUrl, attachedPullRequestUrl, isTrustedAuthor } from "../../lib/contracts/github";
 import type { Status } from "@/lib/tasks/status";
 import { parsePersistedTaskListKey } from "../../lib/contracts/taskListKeys";
 import { taskDescriptionToMarkdown } from "../../lib/contracts/taskDescription";
@@ -32,11 +37,13 @@ import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "@/lib/navigation/routes";
 import { href } from "@/lib/navigation/target";
 import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
+import { MAX_EXTERNAL_LINK_TEXT_LENGTH } from "@/lib/tasks/external-links";
 import { DEFAULT_TASK_TYPE_KEY, getBuiltInTaskTypeKeys, resolveTaskTypeSummary } from "@/lib/tasks/task-types";
 import { ALL_TASK_STATUSES } from "@/lib/tasks/status-policy";
 import { findRepositoryCheckout, findStoredCheckout, getThreadTarget, type ProfilePathEntry } from "../../cli/lib/cliProfilesRepo";
 import { listNewestThreadsOnBranch } from "../../cli/threads/lib/cliThreadsRepo";
 import { getPullRequestById } from "../../integrations/github/lib/integrationPullRequestsRepo";
+import { getIssueById } from "../../integrations/github/lib/integrationIssuesRepo";
 import { getRepositoryById } from "../../integrations/github/lib/integrationRepositoriesRepo";
 import { getRepositoryLinkById } from "../../integrations/github/lib/integrationRepositoryLinksRepo";
 import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
@@ -52,31 +59,42 @@ import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_ROUNDS, MAX_ROUND_AUTOMATION
 
 const ABOUT_LABEL = { pull_request: "a pull request", issue: "an issue", task: "a task", commit: "a commit" } as const;
 
-/** What `create` and `update` store: v1 takes one fitting Action, the Trigger's conditions, and Run as Me. Returns the Trigger tidied. */
+/**
+ * What `create` and `update` store: v1 takes one fitting Action, or Create a task followed by Start a thread, the
+ * Trigger's conditions, and Run as Me. Returns the Trigger tidied.
+ */
 export function requireValidRule(trigger: AutomationTrigger, actions: AutomationAction[]): AutomationTrigger {
-  ensure(trigger.outsideAuthors === undefined).isTrue(errors.AUTOMATION_OUTSIDE_AUTHORS_UNSUPPORTED);
+  const triggerEntry = TRIGGER_CATALOG[trigger.kind];
+  ensure(trigger.outsideAuthors === undefined || triggerEntry.about === "issue").isTrue(errors.AUTOMATION_OUTSIDE_AUTHORS_UNSUPPORTED);
   const conditions = trigger.conditions.map((condition) => requireValidCondition(trigger, condition));
   ensure(new Set(conditions.map((condition) => condition.field)).size === conditions.length).isTrue(errors.AUTOMATION_CONDITION_REPEATED);
-  ensure(actions.length).eq(1, errors.AUTOMATION_ONE_ACTION);
-  for (const action of actions) {
+  ensure(isAllowedActionList(actions.map((action) => action.kind))).isTrue(errors.AUTOMATION_ACTIONS);
+  actions.forEach((action, index) => {
+    const { label, needs } = ACTION_CATALOG[action.kind];
+    const needed = (needs ?? []).map((about) => ABOUT_LABEL[about]).join(" or ");
+    const earlier = actions.slice(0, index).map((item) => item.kind);
+    ensure(actionFits(action.kind, trigger.kind, earlier)).isTrue(errors.automationActionDoesNotFit(label, needed, triggerEntry.label));
+    if (action.kind === "create_task") {
+      ensure(action.taskTypeKey === undefined || getBuiltInTaskTypeKeys().includes(action.taskTypeKey)).isTrue(errors.automationTaskTypeUnknown(action.taskTypeKey ?? ""));
+      return;
+    }
     const { prompt } = action.composer;
     ensure(prompt.displayContent.trim()).notEq("", errors.AUTOMATION_PROMPT_REQUIRED);
     // The document repeats the text in JSON with its refs, so it gets four times the room.
     const fits = prompt.displayContent.length <= MAX_AUTOMATION_PROMPT_LENGTH && JSON.stringify(prompt.composerDocument ?? null).length <= 4 * MAX_AUTOMATION_PROMPT_LENGTH;
     ensure(fits).isTrue(errors.automationPromptTooLong(MAX_AUTOMATION_PROMPT_LENGTH));
-    const { label, needs } = ACTION_CATALOG[action.kind];
-    const triggerEntry = TRIGGER_CATALOG[trigger.kind];
-    const needed = (needs ?? []).map((about) => ABOUT_LABEL[about]).join(" or ");
-    ensure(actionFits(action.kind, trigger.kind)).isTrue(errors.automationActionDoesNotFit(label, needed, triggerEntry.label));
-  }
-  return { ...trigger, conditions };
+  });
+  return { kind: trigger.kind, conditions, ...(trigger.outsideAuthors ? { outsideAuthors: true } : {}) };
 }
 
 /** A new Trigger swaps an unedited default prompt for its own, as the form does (docs/specs/automations.md#default-prompts). */
 export function swapDefaultPrompts(actions: AutomationAction[], from: AutomationTriggerKind, to: AutomationTriggerKind): AutomationAction[] {
   if (from === to) return actions;
-  const swap = (action: AutomationAction) => ({ ...action, composer: { ...action.composer, prompt: { displayContent: TRIGGER_CATALOG[to].prompt } } });
-  return actions.map((action) => (isDefaultPrompt(action.composer.prompt, from) ? swap(action) : action));
+  return actions.map((action) =>
+    action.kind === "start_thread" && isDefaultPrompt(action.composer.prompt, from)
+      ? { ...action, composer: { ...action.composer, prompt: { displayContent: TRIGGER_CATALOG[to].prompt } } }
+      : action
+  );
 }
 
 /**
@@ -139,10 +157,28 @@ export async function requireOwnThreadAction(
   return { ...action, composer: { ...composer, cliType: composer.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } };
 }
 
-/** Rule 8: what keeps the Acting user from starting the thread, null when nothing does. */
+/** Create a task's List is one of the project's active Lists or Backlog, and its label the project's. */
+export async function requireTaskAction(ctx: MutationCtx, action: CreateTaskAction, projectId: Id<"projects">): Promise<void> {
+  ensure(await isActiveList(ctx, projectId, action.listKey)).isTrue(errors.AUTOMATION_LIST_NOT_FOUND);
+  if (action.labelId) ensure((await getLabelById(ctx, action.labelId))?.projectId === projectId).isTrue(errors.AUTOMATION_LABEL_NOT_FOUND);
+}
+
+async function isActiveList(ctx: QueryCtx | MutationCtx, projectId: Id<"projects">, listKey: string): Promise<boolean> {
+  if (listKey === BACKLOG_SYSTEM_LIST.listKey) return true;
+  const listId = parsePersistedTaskListKey(listKey);
+  const list = listId ? await getTaskListById(ctx, listId) : null;
+  return list !== null && list.projectId === projectId && !list.isArchived;
+}
+
+/** Rule 8: what keeps the Acting user from performing the Actions, null when nothing does. */
 export async function findUnavailable(ctx: QueryCtx | MutationCtx, automation: Doc<"automations">): Promise<AutomationMissing | null> {
   if (!(await hasProjectAccess(ctx, automation.actingUserId, automation.projectId, ProjectPermission.CLI_THREAD))) return "acting_user";
   for (const action of automation.actions) {
+    if (action.kind === "create_task") {
+      if (!(await hasProjectAccess(ctx, automation.actingUserId, automation.projectId, ProjectPermission.TASK_CREATE))) return "acting_user";
+      if (!(await isActiveList(ctx, automation.projectId, action.listKey))) return "list";
+      continue;
+    }
     // The stored path may be gone: the checkout match picks the path, so only the profile is checked here.
     if ((await getThreadTarget(ctx, { ...automation, thread: action.composer })).problem === "profile") return "cli_profile";
     if (action.projectAgentId) {
@@ -151,25 +187,6 @@ export async function findUnavailable(ctx: QueryCtx | MutationCtx, automation: D
     }
   }
   return null;
-}
-
-/** How each operator tests an event's values, lowercased, against the condition's. */
-const MATCHES: Record<AutomationConditionOperator, (has: readonly string[], wanted: readonly string[]) => boolean> = {
-  any_of: (has, wanted) => wanted.some((item) => has.includes(item)),
-  all_of: (has, wanted) => wanted.every((item) => has.includes(item)),
-  contains: (has, [text = ""]) => has.some((item) => item.includes(text)),
-  starts_with: (has, [text = ""]) => has.some((item) => item.startsWith(text)),
-  ends_with: (has, [text = ""]) => has.some((item) => item.endsWith(text)),
-};
-
-/** Every condition passes. Matching ignores case; text is plain, no patterns (docs/specs/automations.md#conditions). */
-export function conditionsPass(conditions: readonly AutomationCondition[], fields: AutomationFieldValues): boolean {
-  return conditions.every(({ field, operator, values }) => {
-    const value = fields[field as AutomationConditionField];
-    if (value === undefined) return false;
-    const has = (typeof value === "string" ? [value] : value).map((item) => item.toLowerCase());
-    return MATCHES[operator](has, values.map((item) => item.toLowerCase()));
-  });
 }
 
 /** A pull request's values for its Trigger's conditions. The repository is matched by id, so a rename breaks nothing. */
@@ -217,12 +234,15 @@ export function pullRequestDetails(
 export type AutomationThreadSpec = {
   title: string;
   details: string;
-  attach: { pullRequestUrl: string } | { taskId: Id<"tasks"> };
+  attach: { pullRequestUrl?: string; issueUrl?: string; taskId?: Id<"tasks"> };
   /** The middle of the worktree branch name, after the Automation's name. */
   branchParts: string[];
   /** Absent: the checkout's current HEAD. */
   worktreeBase?: { baseRef: string; startFromOrigin: true };
 };
+
+/** The task Create a task made (`created`), or found tracking the issue, for the Start a thread after it. */
+export type CreatedTask = { taskId: Id<"tasks">; refId: string; created: boolean };
 
 /**
  * One event's subject, loaded for the rules, the run row, and the thread. Each kind of event has a loader; the run
@@ -232,21 +252,29 @@ export type AutomationSubject = {
   about: AutomationRunAbout;
   aboutLabel: string;
   fields: AutomationFieldValues;
+  /** The issue read from GitHub failed: the loader checked every other condition, and the run is `failed`. */
+  readError?: string;
   /** The rounds of the thread that caused the event; none when a person did or no thread is found. */
   readRounds: () => Promise<AutomationRounds | undefined>;
   /** The checkout on the Acting user's profile the thread runs in, or null for none, which skips as `missingCheckout`. */
   findCheckout: (paths: readonly ProfilePathEntry[], stored: StartThreadAction["composer"]) => ProfilePathEntry | null;
   missingCheckout: Extract<AutomationMissing, "checkout" | "path">;
-  describeThread: () => Promise<AutomationThreadSpec>;
+  /** After Create a task, the thread is the new task's too. */
+  describeThread: (created: CreatedTask | null) => Promise<AutomationThreadSpec>;
+  /** Create a task, as a subtransaction; absent where the fit rule allows none. */
+  createTask?: (action: CreateTaskAction, rounds: AutomationRounds) => Promise<CreatedTask>;
 };
 
-/** A fork's branch is not on the remote, and a merged or closed one's may be deleted: those start from the target branch. A task has no branch. */
+/** A fork's branch is not on the remote, and a merged or closed one's may be deleted: those start from the target branch. A task and an issue have no branch. */
 const WORKTREE_FROM_HEAD: Record<AutomationTriggerKind, boolean> = {
   "pull_request.opened": true,
   "pull_request.merged": false,
   "pull_request.closed": false,
   "task.created": false,
   "task.status_changed": false,
+  "issue.opened": false,
+  "issue.closed": false,
+  "issue.labeled": false,
 };
 
 /** How many of the branch's newest threads a pull request event looks at, and how recently its thread must have run. */
@@ -271,6 +299,27 @@ async function pullRequestRounds(
   return thread?.automationRounds;
 }
 
+/** The task's link in Convoy, for the details block; empty when the organization is gone. */
+async function taskLink(ctx: MutationCtx, project: Doc<"projects">, ref: string): Promise<string> {
+  const organization = await getOrganizationById(ctx, project.organizationId);
+  return organization ? ` ${getAppUrlBase()}${href(appRoute.task(organization.slug, ref))}` : "";
+}
+
+/** The details block's line for the task Create a task made. */
+async function createdTaskLines(ctx: MutationCtx, project: Doc<"projects">, created: CreatedTask | null): Promise<string[]> {
+  return created ? [`Task: ${created.refId}${await taskLink(ctx, project, created.refId)}`] : [];
+}
+
+/** Create a task's label, unless it was deleted since: the task is then created without one. */
+async function liveLabelId(ctx: MutationCtx, action: CreateTaskAction, projectId: Id<"projects">): Promise<Id<"projectLabels"> | undefined> {
+  const label = action.labelId ? await getLabelById(ctx, action.labelId) : null;
+  return label?.projectId === projectId ? label._id : undefined;
+}
+
+function automationAttribution(automation: Doc<"automations">) {
+  return { kind: "automation" as const, automationId: automation._id, name: automation.name };
+}
+
 /**
  * Null drops the event silently: the pull request is gone, its author is not one of the repository's people (rule 4),
  * or the project's link no longer holds, since disconnecting keeps the repository's rows.
@@ -278,7 +327,8 @@ async function pullRequestRounds(
 export async function loadPullRequestSubject(
   ctx: MutationCtx,
   automation: Doc<"automations">,
-  subject: Extract<AutomationEventSubject, { kind: "pull_request" }>
+  subject: Extract<AutomationEventSubject, { kind: "pull_request" }>,
+  project: Doc<"projects">
 ): Promise<AutomationSubject | null> {
   const pullRequest = await getPullRequestById(ctx, subject.id);
   if (!pullRequest || !isTrustedAuthor({ association: pullRequest.authorAssociation, isBot: pullRequest.authorIsBot === true })) return null;
@@ -290,6 +340,7 @@ export async function loadPullRequestSubject(
   const linked = link?.status === "active" && link.projectId === automation.projectId && link.repositoryId === pullRequest.repositoryId;
   if (!repository || !linked) return null;
   const name = `${repository.owner}/${repository.name}`;
+  const url = attachedPullRequestUrl({ ...repository, number: pullRequest.number });
   const fromHead = WORKTREE_FROM_HEAD[automation.trigger.kind] && !pullRequest.fromFork;
   return {
     about: { kind: "pull_request", id: pullRequest._id },
@@ -298,14 +349,108 @@ export async function loadPullRequestSubject(
     readRounds: () => pullRequestRounds(ctx, automation.projectId, pullRequest, repository),
     findCheckout: (paths, stored) => findRepositoryCheckout(paths, stored, name),
     missingCheckout: "checkout",
-    describeThread: async () => ({
-      title: automationThreadTitle(automation.name, `#${pullRequest.number}`),
-      details: pullRequestDetails(automation, pullRequest, repository),
-      attach: { pullRequestUrl: attachedPullRequestUrl({ ...repository, number: pullRequest.number }) },
+    describeThread: async (created) => ({
+      title: automationThreadTitle(automation.name, created?.refId ?? `#${pullRequest.number}`),
+      details: [pullRequestDetails(automation, pullRequest, repository), ...(await createdTaskLines(ctx, project, created))].join("\n"),
+      attach: { pullRequestUrl: url, ...(created ? { taskId: created.taskId } : {}) },
       branchParts: [String(pullRequest.number), pullRequest.headSha.slice(0, 7)],
       worktreeBase: { baseRef: fromHead ? pullRequest.headRef : pullRequest.baseRef, startFromOrigin: true },
     }),
+    // Named after the pull request, which it links (docs/specs/automations.md#create-a-task).
+    createTask: async (action, rounds) => {
+      const labelId = await liveLabelId(ctx, action, automation.projectId);
+      const created = await ctx.runMutation(internal.tasks.core.createForAutomation, {
+        userId: automation.actingUserId,
+        projectId: automation.projectId,
+        name: pullRequest.title,
+        listKey: action.listKey,
+        ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
+        ...(labelId ? { labelId } : {}),
+        tags: [],
+        externalLink: {
+          id: `pr:github:${pullRequest.number}`,
+          link: { kind: "pull_request", url, title: pullRequest.title.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH), identifier: `${name} #${pullRequest.number}`.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH), branch: pullRequest.headRef },
+        },
+        attribution: automationAttribution(automation),
+        automationRounds: rounds,
+      });
+      return { taskId: created.taskId, refId: created.refId, created: true };
+    },
   };
+}
+
+/** The run needs the issue's body, which Convoy does not store: it reads it, then runs again with it. */
+export const NEEDS_ISSUE_READ = "needs_issue_read";
+
+/**
+ * Null drops the event silently: the issue is gone, its author is outside the repository and the switch is off
+ * (rule 4), a condition fails, or the project's link no longer holds.
+ */
+export async function loadIssueSubject(
+  ctx: MutationCtx,
+  automation: Doc<"automations">,
+  subject: Extract<AutomationEventSubject, { kind: "issue" }>,
+  project: Doc<"projects">
+): Promise<AutomationSubject | typeof NEEDS_ISSUE_READ | null> {
+  const issue = await getIssueById(ctx, subject.id);
+  if (!issue) return null;
+  if (!issuePassesStoredFields(automation, issue, subject.label)) return null;
+  const { read } = subject;
+  const body = read?.kind === "body" ? read.body : undefined;
+  const fields = issueFields(issue, subject.label, body);
+  const repository = await getRepositoryById(ctx, issue.repositoryId);
+  const link = await getRepositoryLinkById(ctx, subject.linkId);
+  const linked = link?.status === "active" && link.projectId === automation.projectId && link.repositoryId === issue.repositoryId;
+  if (!repository || !linked) return null;
+  const needsBody = needsIssueBody(automation);
+  if (!read && needsBody) return NEEDS_ISSUE_READ;
+  const name = `${repository.owner}/${repository.name}`;
+  const url = attachedIssueUrl({ ...repository, number: issue.number });
+  return {
+    about: { kind: "issue", id: issue._id },
+    aboutLabel: `${name}#${issue.number} ${issue.title}`,
+    fields,
+    // A read the rule no longer needs, since an edit, does not fail it.
+    ...(read?.kind === "error" && needsBody ? { readError: read.error } : {}),
+    // Not known: an issue an agent opens with `gh` carries no thread (docs/specs/automations.md#the-round-limit).
+    readRounds: async () => undefined,
+    findCheckout: (paths, stored) => findRepositoryCheckout(paths, stored, name),
+    missingCheckout: "checkout",
+    describeThread: async (created) => ({
+      title: automationThreadTitle(automation.name, created?.refId ?? `#${issue.number}`),
+      details: [issueDetails(automation, issue, { name, url, label: subject.label }), ...(await createdTaskLines(ctx, project, created))].join("\n"),
+      attach: { issueUrl: url, ...(created ? { taskId: created.taskId } : {}) },
+      branchParts: [String(issue.number)],
+    }),
+    // The issue becomes the task through the Tracked issue import, unless the project tracks it already.
+    createTask: async (action, rounds) => {
+      const labelId = await liveLabelId(ctx, action, automation.projectId);
+      return ctx.runMutation(internal.integrations.github.trackedIssues.trackForAutomation, {
+        userId: automation.actingUserId,
+        projectId: automation.projectId,
+        issueId: issue._id,
+        body: body ?? "",
+        listKey: action.listKey,
+        ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
+        ...(labelId ? { labelId } : {}),
+        attribution: automationAttribution(automation),
+        automationRounds: rounds,
+      });
+    },
+  };
+}
+
+function issueDetails(automation: Doc<"automations">, issue: Doc<"integrationIssues">, about: { name: string; url: string; label?: string }): string {
+  const labels = issue.labels.map((item) => item.name);
+  return [
+    ...detailsIntro(automation),
+    `Repository: ${about.name}`,
+    `Issue: #${issue.number} ${about.url}`,
+    `Title: ${oneLine(issue.title)}`,
+    `Author: ${issue.author}`,
+    ...(labels.length ? [`Labels: ${oneLine(labels.join(", "))}`] : []),
+    ...(about.label !== undefined ? [`Label added: ${oneLine(about.label)}`] : []),
+  ].join("\n");
 }
 
 /**
@@ -359,11 +504,10 @@ async function taskDetails(
   event: { task: Doc<"tasks">; ref: string; project: Doc<"projects">; oldStatus?: Status; newStatus?: Status }
 ): Promise<string> {
   const { task, ref, project, oldStatus, newStatus } = event;
-  const organization = await getOrganizationById(ctx, project.organizationId);
   const listId = parsePersistedTaskListKey(task.listKey);
   const list = task.listKey === BACKLOG_SYSTEM_LIST.listKey ? BACKLOG_SYSTEM_LIST : listId ? await getTaskListById(ctx, listId) : null;
   const label = task.labelId ? await getLabelById(ctx, task.labelId) : null;
-  const link = organization ? ` ${getAppUrlBase()}${href(appRoute.task(organization.slug, ref))}` : "";
+  const link = await taskLink(ctx, project, ref);
   return [
     ...detailsIntro(automation),
     `Task: ${ref}${link}`,

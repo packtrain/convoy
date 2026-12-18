@@ -17,6 +17,7 @@ export function notificationTarget(item: TargetItem) {
       return appRoute.projectAutomationDetail(orgSlug, projectAlias, subject.id);
     // GitHub events go to Automations only and never notify.
     case "pull_request":
+    case "issue":
       return null;
     default:
       return assertNever(subject);

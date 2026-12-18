@@ -3,16 +3,22 @@ import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { createTestContext, buildPathEntry } from "../../convex-testing";
-import { TRIGGER_CATALOG, type AutomationAction, type AutomationCondition } from "../lib/contracts/automations";
+import { TRIGGER_CATALOG, type AutomationAction, type AutomationCondition, type StartThreadAction } from "../lib/contracts/automations";
 import { errors } from "./errors";
 import { getDocumentSize } from "convex/values";
 import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_AUTOMATIONS_PER_PROJECT, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./lib/constants";
+
+/** A stored Start a thread Action, narrowed. */
+function thread(action: AutomationAction): StartThreadAction {
+  if (action.kind !== "start_thread") throw new Error(`Expected start_thread, got ${action.kind}`);
+  return action;
+}
 
 // docs/specs/automations.md#permissions and #stored-shape.
 
 const TRIGGER = { kind: "pull_request.opened" as const, conditions: [] };
 
-function threadAction(profileId: Id<"cliProfiles">, pathId: string, extra: Partial<AutomationAction["composer"]> = {}): AutomationAction {
+function threadAction(profileId: Id<"cliProfiles">, pathId: string, extra: Partial<StartThreadAction["composer"]> = {}): StartThreadAction {
   return { kind: "start_thread", composer: { prompt: { displayContent: "Review it." }, profileId, pathId, ...extra }, background: true };
 }
 
@@ -60,8 +66,41 @@ describe("automations CRUD", () => {
     const other = await member("member");
     await expect(create({ actions: [other.action] })).rejects.toThrow(errors.AUTOMATION_PROFILE_NOT_OWNED);
     await expect(create({ actions: [threadAction(profile._id, "gone")] })).rejects.toThrow(errors.AUTOMATION_PATH_NOT_FOUND);
-    await expect(create({ actions: [action, action] })).rejects.toThrow(errors.AUTOMATION_ONE_ACTION);
+    await expect(create({ actions: [action, action] })).rejects.toThrow(errors.AUTOMATION_ACTIONS);
     await expect(create({ name: " " })).rejects.toThrow(errors.AUTOMATION_NAME_REQUIRED);
+  });
+
+  // Closest: "create refuses another member's profile…" covers one Action's checks; this is the fit rule and the pair.
+  test("the fit rule: Create a task fits a pull request or an issue, not a task; it may be followed by Start a thread, not the other way", async () => {
+    const { create, action, asUser, project, t, user, ctx, org } = await setup();
+    const task = { kind: "create_task" as const, listKey: "system:backlog" };
+    const on = (kind: "task.created" | "issue.opened" | "pull_request.opened", actions: AutomationAction[], extra: { outsideAuthors?: boolean } = {}) =>
+      asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Triage", trigger: { kind, conditions: [], ...extra }, actions });
+    await expect(on("task.created", [task])).rejects.toThrow(errors.automationActionDoesNotFit("Create a task", "a pull request or an issue or a commit", "Task created"));
+    await expect(on("issue.opened", [action, task])).rejects.toThrow(errors.AUTOMATION_ACTIONS);
+    const automationId = await on("issue.opened", [task, action], { outsideAuthors: true });
+    expect(await asUser.query(api.automations.core.get, { automationId })).toMatchObject({ trigger: { outsideAuthors: true }, actions: [task, { kind: "start_thread" }] });
+    await on("pull_request.opened", [task]);
+    // The switch is for issues, and off is stored as absent.
+    await expect(create({})).resolves.toBeDefined();
+    await expect(on("pull_request.opened", [action], { outsideAuthors: true })).rejects.toThrow(errors.AUTOMATION_OUTSIDE_AUTHORS_UNSUPPORTED);
+    const off = await on("issue.opened", [action], { outsideAuthors: false });
+    expect((await asUser.query(api.automations.core.get, { automationId: off }))?.trigger).toEqual({ kind: "issue.opened", conditions: [] });
+    // The List and label must be the project's, and the type a built-in one.
+    const otherProject = await ctx.project(org._id, user._id);
+    const labelId = await t.run((run) =>
+      run.db.insert("projectLabels", { projectId: otherProject._id, name: "x", normalizedName: "x", color: "blue", rank: "a", createdBy: user._id, updatedBy: user._id, createdAt: 0, updatedAt: 0 })
+    );
+    await expect(on("issue.opened", [{ ...task, listKey: "list:nope" }])).rejects.toThrow(errors.AUTOMATION_LIST_NOT_FOUND);
+    await expect(on("issue.opened", [{ ...task, labelId }])).rejects.toThrow(errors.AUTOMATION_LABEL_NOT_FOUND);
+    await expect(on("issue.opened", [{ ...task, taskTypeKey: "saga" }])).rejects.toThrow(errors.automationTaskTypeUnknown("saga"));
+
+    // A thread added to a task-only rule starts from the Trigger's default prompt, as a new one does.
+    const taskOnly = await on("issue.opened", [task]);
+    const blank = { ...action, composer: { ...action.composer, prompt: { displayContent: "" } } };
+    await asUser.mutation(api.automations.core.update, { automationId: taskOnly, actions: [task, blank] });
+    const [, added] = (await asUser.query(api.automations.core.get, { automationId: taskOnly }))!.actions;
+    expect(thread(added).composer.prompt.displayContent).toBe(TRIGGER_CATALOG["issue.opened"].prompt);
   });
 
   test("a new worktree needs a repository path", async () => {
@@ -216,7 +255,7 @@ describe("automations CRUD", () => {
     await other.asMember.mutation(api.automations.core.update, { automationId, actions: [other.action] });
     const saved = await asUser.query(api.automations.core.get, { automationId });
     expect(saved).toMatchObject({ name: "Review PRs", actingUser: { _id: other.user._id } });
-    expect(saved?.actions[0].composer.profileId).toBe(other.action.composer.profileId);
+    expect(thread(saved!.actions[0]).composer.profileId).toBe(other.action.composer.profileId);
   });
 
   // Closest: "update keeps what is left out…" covers the handover; this is which edit clears an `unavailable` warning.
@@ -229,7 +268,7 @@ describe("automations CRUD", () => {
     await warn("checkout");
     await asUser.mutation(api.automations.core.update, { automationId, trigger: { ...TRIGGER, conditions: [{ field: "title", operator: "contains", values: ["fix"] }] } });
     expect(await lastRun()).toMatchObject({ missing: "checkout" });
-    const [stored] = (await asUser.query(api.automations.core.get, { automationId }))!.actions;
+    const stored = thread((await asUser.query(api.automations.core.get, { automationId }))!.actions[0]);
     await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...stored, composer: { ...stored.composer, prompt: { displayContent: "Look again." } } }] });
     expect(await lastRun()).toMatchObject({ missing: "checkout" });
     const otherPath = buildPathEntry({ kind: "repo" });
@@ -237,7 +276,7 @@ describe("automations CRUD", () => {
     await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...stored, composer: { ...stored.composer, profileId: otherProfile._id, pathId: otherPath.id } }] });
     expect(await lastRun()).toBeUndefined();
     // `local` and no workspace are one: a prompt edit from the form, which omits it, keeps the warning.
-    const [moved] = (await asUser.query(api.automations.core.get, { automationId }))!.actions;
+    const moved = thread((await asUser.query(api.automations.core.get, { automationId }))!.actions[0]);
     await t.run((run) => run.db.patch("automations", automationId as Id<"automations">, { actions: [{ ...moved, composer: { ...moved.composer, workspace: "local" } }] }));
     await warn("checkout");
     await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...moved, composer: { ...moved.composer, workspace: undefined, prompt: { displayContent: "Again." } } }] });
@@ -287,19 +326,19 @@ describe("automations CRUD", () => {
     const blank = { ...action, composer: { ...action.composer, prompt: { displayContent: "  " } } };
     const automationId = await create({ actions: [blank] });
     const saved = await asUser.query(api.automations.core.get, { automationId });
-    expect(saved?.actions[0].composer.prompt.displayContent).toBe(TRIGGER_CATALOG["pull_request.opened"].prompt);
+    expect(thread(saved!.actions[0]).composer.prompt.displayContent).toBe(TRIGGER_CATALOG["pull_request.opened"].prompt);
     await expect(asUser.mutation(api.automations.core.update, { automationId, actions: [blank] })).rejects.toThrow(errors.AUTOMATION_PROMPT_REQUIRED);
     // A new Trigger swaps an unedited default prompt, as the form does; an edited one stays.
-    const prompt = async () => (await asUser.query(api.automations.core.get, { automationId }))?.actions[0].composer.prompt.displayContent;
+    const prompt = async () => thread((await asUser.query(api.automations.core.get, { automationId }))!.actions[0]).composer.prompt.displayContent;
     await asUser.mutation(api.automations.core.update, { automationId, trigger: { kind: "pull_request.merged", conditions: [] } });
     expect(await prompt()).toBe(TRIGGER_CATALOG["pull_request.merged"].prompt);
     // An Action sent with the Trigger that carries the old default, as `update --on --workspace local` does, swaps too.
-    const [merged] = (await asUser.query(api.automations.core.get, { automationId }))!.actions;
+    const merged = thread((await asUser.query(api.automations.core.get, { automationId }))!.actions[0]);
     await asUser.mutation(api.automations.core.update, { automationId, trigger: { kind: "pull_request.closed", conditions: [] }, actions: [{ ...merged, composer: { ...merged.composer, workspace: "local" } }] });
     expect(await prompt()).toBe(TRIGGER_CATALOG["pull_request.closed"].prompt);
     const edited = await create();
     await asUser.mutation(api.automations.core.update, { automationId: edited, trigger: { kind: "pull_request.closed", conditions: [] } });
-    expect((await asUser.query(api.automations.core.get, { automationId: edited }))?.actions[0].composer.prompt.displayContent).toBe(action.composer.prompt.displayContent);
+    expect(thread((await asUser.query(api.automations.core.get, { automationId: edited }))!.actions[0]).composer.prompt.displayContent).toBe(action.composer.prompt.displayContent);
     const long = { ...action, composer: { ...action.composer, prompt: { displayContent: "x".repeat(MAX_AUTOMATION_PROMPT_LENGTH + 1) } } };
     await expect(create({ actions: [long] })).rejects.toThrow(errors.automationPromptTooLong(MAX_AUTOMATION_PROMPT_LENGTH));
   });
