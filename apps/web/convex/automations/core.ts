@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { updateProject } from "../projects/lib/projectsRepo";
@@ -24,7 +24,7 @@ import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/proje
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { errors } from "./errors";
-import { MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
+import { ACTIVE_LISTS_READ, MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
 import { findListUse, listActiveListKeys, requireOwnThreadAction, requireStoredSize, requireTaskAction, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
 import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
@@ -33,7 +33,6 @@ import { listActiveTaskLists } from "../tasks/lib/taskListsRepo";
 import { listLabelsByProject } from "../tasks/lib/taskLabelsRepo";
 import { createPersistedTaskListKey } from "../lib/contracts/taskListKeys";
 import { BACKLOG_SYSTEM_LIST } from "../../lib/task-lists/system-lists";
-import { MAX_ACTIVE_TASK_LISTS } from "../../lib/task-lists/constants";
 import {
   automationReturnValidator,
   automationRunReturnValidator,
@@ -90,18 +89,21 @@ export const list = query({
   },
 });
 
-/** The names of the Automations that use a List, by how, for the archive and delete dialogs. Empty without `PROJECT_VIEW`. */
+const usedByValidator = v.object({ id: v.id("automations"), name: v.string() });
+
+/** The Automations that use a List, by how, for the archive and delete dialogs to name and link. Null without `PROJECT_VIEW`. */
 export const listUsingList = query({
   args: { projectId: v.id("projects"), listKey: v.string(), apiKey: v.optional(v.string()) },
-  returns: v.object({ createTask: v.array(v.string()), condition: v.array(v.string()) }),
+  returns: v.union(v.null(), v.object({ projectAlias: v.string(), createTask: v.array(usedByValidator), condition: v.array(usedByValidator) })),
   handler: async (ctx, args) => {
-    const used = { createTask: [] as string[], condition: [] as string[] };
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
-    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return used;
+    const access = auth && (await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW));
+    if (!access) return null;
+    const used = { projectAlias: access.project.alias, createTask: [] as Array<Infer<typeof usedByValidator>>, condition: [] as Array<Infer<typeof usedByValidator>> };
     const wanted = args.listKey.toLowerCase();
     for (const row of await listAutomationsByProject(ctx, args.projectId)) {
       const use = findListUse(row, (listKey) => listKey === wanted);
-      if (use) (use === "create_task" ? used.createTask : used.condition).push(row.name);
+      if (use) (use === "create_task" ? used.createTask : used.condition).push({ id: row._id, name: row.name });
     }
     return used;
   },
@@ -283,7 +285,8 @@ export const taskConditionOptions = query({
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
     if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return null;
-    const lists = await listActiveTaskLists(ctx, args.projectId, MAX_ACTIVE_TASK_LISTS);
+    // The row warning's read, so a List past the cap a restore leaves still picks (docs/specs/automations.md#create-a-task).
+    const lists = await listActiveTaskLists(ctx, args.projectId, ACTIVE_LISTS_READ);
     const labels = await listLabelsByProject(ctx, args.projectId);
     return {
       lists: [

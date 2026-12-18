@@ -53,10 +53,18 @@ export function AutomationSettingsDialog({
           step={1}
           value={value}
           disabled={!canChange}
+          aria-invalid={valid ? undefined : true}
+          aria-describedby={valid ? undefined : "automation-runs-per-hour-error"}
           onChange={(event) => setValue(event.target.value)}
         />
+        {/* The range shows whenever the value is out of it, so Save off always says why. */}
+        {valid ? null : (
+          <p id="automation-runs-per-hour-error" className="text-xs text-destructive">
+            Enter a whole number from 1 to {MAX_RUNS_PER_HOUR.toLocaleString("en")}.
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">
-          Each automation in the project counts its own runs. After that many runs in an hour, its next matching event pauses it, and the member it runs as is notified.
+          {"How many times one automation can run in an hour before it's paused and the member it runs as is notified."}
           {canChange ? null : " Only a project admin can change it."}
         </p>
       </div>

@@ -104,6 +104,8 @@ export function ruleInWords(
   conditions: readonly AutomationCondition[] = [],
   repositoryNames?: ReadonlyMap<string, string>
 ): string {
+  // A condition with no value yet reads as no words.
+  conditions = conditions.filter((condition) => condition.values.some((value) => value.trim()));
   const or = (values: readonly string[]) => values.join(" or ");
   const repository = repositoryNames && conditions.find((condition) => condition.field === "repository");
   const branch = conditions.find((condition) => condition.field === "target_branch" || condition.field === "branch");
@@ -143,6 +145,25 @@ export function missingText(missing: AutomationMissing, actingUserName?: string)
   return text[missing];
 }
 
+/** What to do about the problem `automationProblem` names, for the Automation's page; null when the banner carries its own action. */
+export function problemNextStep(automation: Parameters<typeof automationProblem>[0]): string | null {
+  if (automation.pauseReason === "run_limit") return null;
+  if (automation.goneList === "create_task") return "Runs skip until you pick another List below, or restore this one.";
+  if (automation.goneList === "condition") return "That List gets no new tasks. Pick another List in the conditions, or remove it.";
+  const { lastRun } = automation;
+  // The runner records one reason for both caps: this Automation's 3 rounds, or 20 Automations in the chain.
+  if (lastRun?.reason === "round_limit") return "Automations reacting to each other's work reached the limit, so it skipped. A change by a person starts the count again.";
+  if (lastRun?.reason !== "unavailable" || !lastRun.missing || lastRun.missing === "list") return null;
+  const steps: Record<Exclude<AutomationMissing, "list">, string> = {
+    acting_user: "Save a change to the trigger or action to run it as you.",
+    cli_profile: "Pick your CLI profile in the composer and save.",
+    agent: "Pick another agent in the composer, or none, and save.",
+    checkout: "Add a checkout of the repository to the CLI profile, or pick another path in the composer.",
+    path: "Pick another path in the composer and save.",
+  };
+  return steps[lastRun.missing];
+}
+
 /** The warning a row shows in place of its last result, or null when there is none. */
 export function automationProblem(automation: {
   pauseReason?: "run_limit";
@@ -157,7 +178,7 @@ export function automationProblem(automation: {
   const { lastRun } = automation;
   // The List is back, so the next run works: its last skip is no warning.
   if (lastRun?.reason === "unavailable" && lastRun.missing && lastRun.missing !== "list") return missingText(lastRun.missing, automation.actingUser.name);
-  if (lastRun?.reason === "failed") return "The last run failed. See its runs";
+  if (lastRun?.reason === "failed") return "The last run failed";
   if (lastRun?.reason === "round_limit") return "Round limit reached";
   return null;
 }

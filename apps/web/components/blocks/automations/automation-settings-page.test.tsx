@@ -8,8 +8,9 @@ import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { AutomationSettingsPage } from "./automation-settings-page";
 
 // New file: no test renders the Automation page. Which fields Save sends decides who the Acting user becomes.
-const live = vi.hoisted(() => ({ automation: null as unknown, paths: [{ id: "path_1", kind: "repo" }] as { id: string; kind?: string; parentPathId?: string }[] }));
+const live = vi.hoisted(() => ({ canUseThreads: true, automation: null as unknown, paths: [{ id: "path_1", kind: "repo" }] as { id: string; kind?: string; parentPathId?: string }[] }));
 const updateMock = vi.hoisted(() => vi.fn());
+const createMock = vi.hoisted(() => vi.fn());
 const setPausedMock = vi.hoisted(() => vi.fn());
 const runs = vi.hoisted(() => ({ results: [] as unknown[] }));
 const reads = vi.hoisted(() => ({ failOptions: false, failRepositories: false, taskOptions: "ok" as "ok" | "pending" | "failed" }));
@@ -38,7 +39,7 @@ vi.mock("convex/react", () => ({
     args === "skip"
       ? undefined
       : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
-  useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "setPaused" ? setPausedMock : vi.fn()),
+  useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "create" ? createMock : ref === "setPaused" ? setPausedMock : vi.fn()),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
@@ -65,7 +66,7 @@ vi.mock("@/convex/_generated/api", () => ({
   },
 }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1", organizationSlug: "acme", projectAlias: "WEB" }) }));
-vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: () => ({ canUseThreads: true }) }));
+vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: () => ({ canUseThreads: live.canUseThreads }) }));
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: () => ({ profiles: [{ _id: "profile_1", paths: live.paths }], isLoading: false }),
 }));
@@ -104,6 +105,16 @@ const stored = {
   createdAt: 0,
 };
 
+/** Save names the problem and sends nothing (errors wait for a Save attempt). */
+async function expectRefused(problem: string) {
+  const sent = updateMock.mock.calls.length;
+  // A Save still in flight keeps the button off.
+  await waitFor(() => expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText(problem)).toBeTruthy();
+  expect(updateMock).toHaveBeenCalledTimes(sent);
+}
+
 // jsdom closes a vaul drawer without its exit lifecycle, which restores aria-hidden.
 const restoreAriaHidden = () =>
   document.querySelectorAll("[data-aria-hidden]").forEach((node) => {
@@ -128,6 +139,7 @@ describe("AutomationSettingsPage", () => {
   afterEach(() => {
     cleanup();
     updateMock.mockReset();
+    createMock.mockReset();
     setPausedMock.mockReset();
     toastMock.mockReset();
     mobile.on = false;
@@ -136,16 +148,73 @@ describe("AutomationSettingsPage", () => {
     reads.failOptions = false;
     reads.failRepositories = false;
     reads.taskOptions = "ok";
+    live.canUseThreads = true;
   });
 
   test("a rename sends only the name, though another tab flipped Background thread meanwhile", () => {
     live.automation = stored;
     const { rerender } = render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Review all PRs" } });
+    // Leaving with an unsaved edit asks first, as the Workflows and Agents editors do (UXR OS-2801 #3).
+    fireEvent.click(screen.getByRole("link", { name: "Back to automations" }));
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
     live.automation = { ...stored, actions: [{ ...stored.actions[0], background: false }] };
     rerender(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", name: "Review all PRs" });
+  });
+
+  // Closest: the rename test above, which edits a saved row; none renders New, whose fields all start empty.
+  test("a new automation shows no errors until Create, which names what is missing and sends nothing", async () => {
+    live.automation = null;
+    render(<AutomationSettingsPage mode="create" />);
+    expect(screen.queryByText("Pick your CLI profile and path in the composer")).toBeNull();
+    expect(screen.queryByText("Name the automation")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create automation" }));
+    expect(screen.getByText("Name the automation")).toBeTruthy();
+    expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe("true");
+    // Focus moves to the first field with a problem, so a keyboard user lands on it (UXR OS-2801 round 2).
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")));
+    expect(screen.getByText("Pick your CLI profile and path in the composer")).toBeTruthy();
+    expect(createMock).not.toHaveBeenCalled();
+    // Fixing a field clears its error at once.
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Review PRs" } });
+    expect(screen.queryByText("Name the automation")).toBeNull();
+  });
+
+  // Closest: the New test above; this viewer may rename but not edit the rule (CR OS-2801 #1).
+  test("a member who may only rename sees the Name error and focus on Save, then saves the rename", async () => {
+    live.canUseThreads = false;
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("Name the automation")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Review all PRs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", name: "Review all PRs" });
+  });
+
+  // Closest: the Background thread links test below, which renders another member's row without checking the line (CR OS-2801 #2).
+  test("the composer names another member's CLI profile only when the Acting user is someone else", () => {
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByText(/Runs on Alice's CLI profile/)).toBeTruthy();
+    cleanup();
+    // Nor when the banner says that profile is gone.
+    live.automation = { ...stored, lastRun: { at: 0, outcome: "skipped", reason: "unavailable", missing: "cli_profile" } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByRole("alert").textContent).toContain("Alice's CLI profile is gone");
+    expect(screen.queryByText(/Runs on Alice's CLI profile/)).toBeNull();
+    cleanup();
+    // The viewer's own row says nothing of the kind, even when its profile is gone.
+    live.automation = { ...stored, actingUser: { _id: "user_2", name: "Bob" }, lastRun: { at: 0, outcome: "skipped", reason: "unavailable", missing: "cli_profile" } };
+    live.paths = [];
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.queryByText(/Runs on .*CLI profile/)).toBeNull();
+    live.paths = [{ id: "path_1", kind: "repo" }];
   });
 
   test("switching Background thread sends the Action, and not a name another tab changed", () => {
@@ -171,8 +240,10 @@ describe("AutomationSettingsPage", () => {
     cleanup();
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.click(screen.getByLabelText("Background thread"));
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText(/can no longer hold a worktree/)).toBeTruthy();
+    // Only the rename above was sent.
+    expect(updateMock).toHaveBeenCalledTimes(1);
     live.paths = [{ id: "path_1", kind: "repo" }];
   });
 
@@ -182,6 +253,12 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByRole("link", { name: "Watch Tower" }).getAttribute("href")).toBe("/o/acme/WEB/watch-tower");
     expect(screen.getByRole("link", { name: "Background threads" }).getAttribute("href")).toBe("/o/acme/WEB/threads?sidebar=background");
     expect(screen.getByLabelText("Run as").textContent).toContain("Alice");
+    // The mobile threads list has no Background view, so the link would land on the plain list (UXR OS-2801 Sol #3).
+    cleanup();
+    mobile.on = true;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByRole("link", { name: "Watch Tower" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Background threads" })).toBeNull();
   });
 
   test("the Trigger picker groups and searches Triggers", () => {
@@ -197,6 +274,10 @@ describe("AutomationSettingsPage", () => {
     fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: "merged" } });
     expect(screen.queryByRole("button", { name: /Issue opened/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Pull request merged/ })).toBeTruthy();
+    // A pick clears the search, so the picker opens on every Trigger again (UXR OS-2801 #19).
+    fireEvent.click(screen.getByRole("button", { name: /Pull request merged/ }));
+    fireEvent.click(screen.getByLabelText("Trigger"));
+    expect((screen.getByPlaceholderText("Search triggers...") as HTMLInputElement).value).toBe("");
   });
 
   // The picker test above uses an edited prompt; this one needs a stored row with the default prompt.
@@ -234,13 +315,23 @@ describe("AutomationSettingsPage", () => {
     // A Guide needs a pull request, so it is not offered.
     expect(screen.queryByRole("option", { name: /Generate a PR Guide/ })).toBeNull();
     fireEvent.click(await screen.findByRole("option", { name: "Create a task" }));
-    // No thread until the checkbox asks for one, and Save waits for a List.
+    // No thread until the checkbox asks for one. The missing List shows on Save, not before (UXR OS-2801 #4).
     expect(screen.queryByLabelText("Background thread")).toBeNull();
+    expect(screen.queryByText("Pick a List for the new task")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText("Pick a List for the new task")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
-    const list = await screen.findByRole("combobox", { name: "List" });
-    fireEvent.keyDown(list, { key: "Enter" });
-    fireEvent.click(await screen.findByRole("option", { name: "Now" }));
+    expect((await screen.findByRole("button", { name: /^List:/ })).getAttribute("aria-invalid")).toBe("true");
+    expect(updateMock).not.toHaveBeenCalled();
+    // The List picker reads "Pick a List" and searches, like the other pickers on the page (UXR OS-2801 #6, #7).
+    const list = await screen.findByRole("button", { name: /^List:/ });
+    expect(list.textContent).toBe("Pick a List");
+    fireEvent.click(list);
+    const search = await screen.findByPlaceholderText("Search Lists...");
+    fireEvent.change(search, { target: { value: "no" } });
+    // Enter takes the only match, as Linear's pickers do.
+    fireEvent.keyDown(search, { key: "Enter" });
+    // The closed button announces the picked List, not only "List" (CR OS-2801 #6).
+    expect(screen.getByRole("button", { name: "List: Now" })).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Start a thread on the new task"));
     expect(screen.getByRole("checkbox", { name: "Background thread" })).toBeTruthy();
     expect(screen.getByText("When a label is added to an issue, create a task and start a thread on it.")).toBeTruthy();
@@ -312,8 +403,7 @@ describe("AutomationSettingsPage", () => {
     // Its agent checks out the pull request, so a path that cannot hold a worktree is refused, not saved as local work.
     live.paths = [{ id: "path_1", kind: "repo" }, { id: "folder_1" }, { id: "child", kind: "repo", parentPathId: "folder_1" }];
     fireEvent.click(screen.getByRole("button", { name: "Pick the folder" }));
-    expect(screen.getByText("A Guide runs in a new worktree. Pick a repository path in the composer")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    await expectRefused("A Guide runs in a new worktree. Pick a repository path in the composer");
     live.paths = [{ id: "path_1", kind: "repo" }];
     unmount();
 
@@ -335,8 +425,7 @@ describe("AutomationSettingsPage", () => {
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByLabelText("Trigger"));
     fireEvent.click(screen.getByRole("button", { name: /Pull request merged/ }));
-    expect(screen.getByText("A Guide runs in a new worktree. Pick a repository path in the composer")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    await expectRefused("A Guide runs in a new worktree. Pick a repository path in the composer");
     live.paths = [{ id: "path_1", kind: "repo" }];
     cleanup();
 
@@ -366,8 +455,7 @@ describe("AutomationSettingsPage", () => {
     expect(field.value).toBe("Project rules.");
     expect(screen.getByText(/Convoy still adds the pull request, its settled review threads, and how to submit the Guide/)).toBeTruthy();
     fireEvent.change(field, { target: { value: "  " } });
-    expect(screen.getByText("Write a Guide prompt, or use the project's")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    await expectRefused("Write a Guide prompt, or use the project's");
     fireEvent.change(field, { target: { value: "Only check the tests." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", actions: [{ ...guide, guidePrompt: "Only check the tests." }] });
@@ -400,7 +488,7 @@ describe("AutomationSettingsPage", () => {
     reads.taskOptions = "failed";
     live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] }, actions: [{ kind: "create_task", listKey: "list:now" }] };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "List" }).textContent).toBe("Unknown List"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^List:/ }).textContent).toBe("Unknown List"));
     expect(screen.getByText("Could not load the Lists and labels. Reload the page to try again.")).toBeTruthy();
     cleanup();
     live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
@@ -465,9 +553,13 @@ describe("AutomationSettingsPage", () => {
     await shows("pending", "Loading…");
     await shows("failed", "Unknown List");
     await shows("ok", "Archived or deleted List");
+    // Conditions match Lists ignoring case, as the runner does, so a stored "LIST:NOW" is the Now List (CR OS-2801 #3).
+    live.automation = withList(["LIST:NOW"]);
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    await waitFor(() => expect(screen.getByLabelText("List values").textContent).toBe("Now"));
   });
 
-  test("conditions picked from the options, or typed, save as the Trigger; a condition with no value keeps Save off", async () => {
+  test("conditions picked from the options, or typed, save as the Trigger; a condition with no value stops Save and reads as no words", async () => {
     live.automation = stored;
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     const addCondition = async (field: string) => {
@@ -477,9 +569,13 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByText("No conditions")).toBeTruthy();
     await addCondition("Target branch");
     expect(screen.queryByText("No conditions")).toBeNull();
+    // A condition with no value yet adds no words (UXR OS-2801 #2), and its error waits for Save.
+    expect(screen.getByText("When a pull request opens, start a thread.")).toBeTruthy();
+    expect(screen.queryByText(/Pick a value for each condition/)).toBeNull();
     const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
     expect(screen.getByText(/Pick a value for each condition/)).toBeTruthy();
+    expect(updateMock).not.toHaveBeenCalled();
 
     await addCondition("Title");
     fireEvent.change(screen.getByLabelText("Title contains"), { target: { value: "login" } });
@@ -492,6 +588,9 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByRole("button", { name: /Use .hotfix./ })).toBeTruthy();
     fireEvent.keyDown(search, { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "release" }));
+    // A pick is announced, not only drawn as a checkmark (UXR OS-2801 Sol #6).
+    expect(screen.getByRole("button", { name: "release" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "main" }).getAttribute("aria-pressed")).toBe("false");
     // The page's description follows the form.
     await waitFor(() => expect(screen.getByText(/When a pull request opens into hotfix or release and 1 more condition passes, start a thread/)).toBeTruthy());
 
@@ -521,6 +620,12 @@ describe("AutomationSettingsPage", () => {
     expect(setPausedMock).toHaveBeenCalledWith({ automationId: "auto_1", paused: false });
     expect(screen.getByText("acme/web#5 PR 5").closest("li")?.textContent).toContain("Runs per hour reached");
     expect(screen.getAllByRole("link", { name: "Open thread" }).map((link) => link.getAttribute("href"))).toEqual(["/o/acme/WEB/threads/thread_1"]);
+    // A failed last run's "See its runs" moves focus to Runs, not only the view (UXR OS-2801 round 2).
+    cleanup();
+    live.automation = { ...stored, lastRun: { at: 0, outcome: "skipped", reason: "failed" } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.click(screen.getByRole("button", { name: "See its runs" }));
+    expect(document.activeElement?.id).toBe("automation-runs");
   });
 
   test("a repository condition reads its name, and the description follows; a failed option read leaves typed values working", async () => {

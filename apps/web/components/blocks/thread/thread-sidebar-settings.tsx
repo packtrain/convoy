@@ -34,7 +34,7 @@ export const THREAD_SIDEBAR_VIEWS: Record<
     icon: Layers,
     label: "Background threads",
     emptyTitle: "No background threads",
-    emptyDescription: "Guide and checks runs you start on a pull request appear here.",
+    emptyDescription: "Guide runs, checks runs, and background threads from automations appear here.",
   },
 };
 

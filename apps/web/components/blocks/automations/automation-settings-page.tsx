@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InputGroupTextarea } from "@/components/ui/input-group";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
@@ -54,11 +55,12 @@ import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
 import { AutomationTaskFields, type CreateTaskDraft } from "./automation-task-fields";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
-import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
+import { AppLink, appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
-import { ACTION_UI, TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
+import { ACTION_UI, TRIGGER_UI, automationProblem, problemNextStep, ruleInWords } from "./automation-catalog";
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
@@ -116,6 +118,16 @@ export function AutomationSettingsPage(props: Props) {
 const DEFAULT_TRIGGER: AutomationTriggerKind = "pull_request.opened";
 
 const ABOUT_NOUN: Record<AutomationAbout, string> = { pull_request: "pull request", issue: "issue", task: "task", commit: "commit" };
+const NAME_PLACEHOLDER: Record<AutomationAbout, string> = { pull_request: "Review pull requests", issue: "Triage new issues", task: "Develop ready tasks", commit: "Fix failing checks" };
+
+/** A field's error, shown after a Save attempt; the page scrolls to the first and focuses `field`, or the message. */
+function FieldError({ id, field, problem }: { id?: string; field?: string; problem: string | null }) {
+  return problem ? (
+    <p id={id} data-automation-error data-field={field} tabIndex={-1} className="text-xs text-destructive outline-none">
+      {problem}
+    </p>
+  ) : null;
+}
 
 /** A new thread: its Trigger's default prompt and a worktree per run. */
 function newDraft(trigger: AutomationTriggerKind): ThreadDraft {
@@ -149,6 +161,7 @@ function AutomationForm({
   backgroundThreadsHref: ReturnType<typeof appRoute.projectThreadsView>;
 }) {
   const navigation = useNavigation();
+  const isMobile = useIsMobile();
   const { canUseThreads } = useProjectPermissions(projectId);
   // Changes compare against the row as the form opened, so another tab's save never reads as a local edit.
   const [initial] = useState(() => {
@@ -202,6 +215,8 @@ function AutomationForm({
   // Bumped when an agent seeds the prompt: the editor reads its content only on mount.
   const [composerKey, setComposerKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  // Errors wait for the first Save, as GitHub's and Linear's forms do (UXR OS-2801).
+  const [attempted, setAttempted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const { profiles, isLoading: profilesLoading } = useCliProfiles(projectId, { withModelCatalogs: true });
@@ -236,6 +251,7 @@ function AutomationForm({
     !isNew && (triggerKind !== initial.triggerKind || JSON.stringify(conditions) !== JSON.stringify(initial.conditions) || keptOutsideAuthors !== initial.outsideAuthors);
   const conditionProblem = conditions.some((condition) => !condition.values.some((value) => value.trim())) ? "Pick a value for each condition, or remove it" : null;
   const nameChanged = isNew || name.trim() !== initial.name;
+  const nameProblem = name.trim() ? null : "Name the automation";
   // Saving the thread makes the saver the Acting user, so it needs their own profile and path.
   const profileProblem =
     usesComposer && (actionChanged || triggerChanged) && !profilesLoading && !isOwnTarget(draft, profiles) ? "Pick your CLI profile and path in the composer" : null;
@@ -260,6 +276,22 @@ function AutomationForm({
   const canRename = isNew ? canEditRule : automation.canManage;
   const readOnly = !canEditRule && !canRename;
   const unchanged = !isNew && !nameChanged && !actionChanged && !triggerChanged;
+  // Each problem blocks Save only where the viewer may fix it, so a rename-only member is never stopped by one they can't see.
+  const composerProblems = [profileProblem, guideWorktreeProblem, worktreeProblem, promptProblem].filter((problem): problem is string => problem !== null);
+  const ruleProblems = canEditRule ? [...composerProblems, conditionProblem, listProblem] : [];
+  const problems = [canRename ? nameProblem : null, ...ruleProblems];
+  const shown = (problem: string | null) => (attempted && canEditRule ? problem : null);
+  const shownName = attempted && canRename ? nameProblem : null;
+  // Another member's Automation runs on their profile, which reads as no pick in this viewer's composer; not when the banner says it is gone.
+  const targetGone = automation?.lastRun?.reason === "unavailable" && (automation.lastRun.missing === "cli_profile" || automation.lastRun.missing === "path");
+  const othersProfile =
+    automation !== null && viewer != null && automation.actingUser._id !== viewer._id && canEditRule && !actionChanged && !triggerChanged && !targetGone ? automation.actingUser.name : null;
+  // New counts as edited once anything differs from the blank form.
+  const edited = isNew
+    ? name.trim() !== "" || triggerKind !== initial.triggerKind || conditions.length > 0 || keptOutsideAuthors || actionKind !== initial.actionKind || taskChanged || threadChanged
+    : !unchanged;
+  // A Save in flight navigates on its own.
+  const leaveGuard = useUnsavedChangesGuard(!readOnly && !saving && edited);
   const viewerUser = viewer ? { name: viewer.name, avatarUrl: viewer.avatarUrl } : null;
   const runAsUser = !automation || actionChanged || triggerChanged ? (viewerUser ?? automation?.actingUser ?? null) : automation.actingUser;
 
@@ -297,6 +329,18 @@ function AutomationForm({
   const trigger = { kind: triggerKind, conditions, ...(keptOutsideAuthors ? { outsideAuthors: true } : {}) };
 
   const save = async () => {
+    if (problems.some(Boolean)) {
+      setAttempted(true);
+      // Focus the first problem's field, or the message when it has none, so a keyboard user lands on it.
+      requestAnimationFrame(() => {
+        const error = document.querySelector<HTMLElement>("[data-automation-error]");
+        if (!error) return;
+        const field = error.dataset.field ? document.getElementById(error.dataset.field) : null;
+        error.scrollIntoView({ block: "center", behavior: "smooth" });
+        (field ?? error).focus({ preventScroll: true });
+      });
+      return;
+    }
     setSaving(true);
     try {
       if (automation) {
@@ -338,6 +382,9 @@ function AutomationForm({
   };
   // The live row, not the form's snapshot: a resume elsewhere clears the warning.
   const problem = automation ? automationProblem(automation) : null;
+  const nextStep = automation ? problemNextStep(automation) : null;
+  const listsHref = appRoute.projectSettings(organizationSlug, projectAlias, "lists");
+  const lastRunFailed = automation?.lastRun?.reason === "failed" && problem !== null && automation.pauseReason !== "run_limit" && !automation.goneList;
 
   const triggerItems = Object.entries(TRIGGER_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationTriggerKind, label: entry.label, ...TRIGGER_UI[kind as AutomationTriggerKind] }));
   // The fit rule: only the Actions the Trigger gives what they need (docs/specs/automations.md#the-fit-rule).
@@ -356,7 +403,38 @@ function AutomationForm({
       {problem ? (
         <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
           <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="flex-1">{automation?.pauseReason === "run_limit" ? `${problem}. Events that arrived while it was paused are gone.` : problem}</span>
+          <span className="flex-1">
+            {automation?.pauseReason === "run_limit" ? (
+              `${problem}. Events that arrived while it was paused are gone.`
+            ) : lastRunFailed ? (
+              <>
+                The last run failed.{" "}
+                <button
+                  type="button"
+                  className="underline underline-offset-4"
+                  onClick={() => {
+                    const runs = document.getElementById("automation-runs");
+                    runs?.scrollIntoView({ block: "start", behavior: "smooth" });
+                    runs?.focus({ preventScroll: true });
+                  }}
+                >
+                  See its runs
+                </button>
+              </>
+            ) : (
+              <>
+                {`${problem}. ${nextStep ?? ""}`.trim()}
+                {automation?.goneList === "create_task" ? (
+                  <>
+                    {" "}
+                    <AppLink href={listsHref} className="underline underline-offset-4">
+                      Open Lists
+                    </AppLink>
+                  </>
+                ) : null}
+              </>
+            )}
+          </span>
           {automation?.pauseReason === "run_limit" && automation.canManage ? (
             <Button size="sm" variant="outline" onClick={() => void resume()}>
               Resume
@@ -369,7 +447,16 @@ function AutomationForm({
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-name">Name</Label>
-            <Input id="automation-name" value={name} placeholder="Review PRs" disabled={!canRename} onChange={(event) => setName(event.target.value)} />
+            <Input
+              id="automation-name"
+              value={name}
+              placeholder={NAME_PLACEHOLDER[about]}
+              disabled={!canRename}
+              aria-invalid={shownName ? true : undefined}
+              aria-describedby={shownName ? "automation-name-error" : undefined}
+              onChange={(event) => setName(event.target.value)}
+            />
+            <FieldError id="automation-name-error" field="automation-name" problem={shownName} />
           </div>
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
@@ -425,7 +512,7 @@ function AutomationForm({
               repositoryNames={repositoryNames}
               disabled={!canEditRule}
             />
-            {conditionProblem && canEditRule ? <p className="text-xs text-destructive">{conditionProblem}</p> : null}
+            <FieldError problem={shown(conditionProblem)} />
           </div>
           {about === "issue" ? (
             <CheckboxRow label="Also run for issues from people outside the repository" checked={outsideAuthors} onCheckedChange={setOutsideAuthors} disabled={!canEditRule}>
@@ -478,7 +565,7 @@ function AutomationForm({
               options={taskOptions}
               startThread={startThread}
               onStartThreadChange={setStartThread}
-              problem={canEditRule ? listProblem : null}
+              problem={shown(listProblem)}
               disabled={!canEditRule}
             />
           ) : null}
@@ -521,8 +608,13 @@ function AutomationForm({
                   }
                 />
               </div>
-              {(profileProblem ?? guideWorktreeProblem ?? worktreeProblem ?? promptProblem) && canEditRule ? (
-                <p className="text-xs text-destructive">{profileProblem ?? guideWorktreeProblem ?? worktreeProblem ?? promptProblem}</p>
+              {composerProblems.map((problem) => (
+                <FieldError key={problem} problem={shown(problem)} />
+              ))}
+              {othersProfile ? (
+                <p className="text-xs text-muted-foreground">
+                  Runs on {othersProfile}&apos;s CLI profile. Pick yours in the composer to run it as you.
+                </p>
               ) : null}
             </div>
           ) : null}
@@ -532,12 +624,18 @@ function AutomationForm({
               <Label>Runs in</Label>
               <ul className="divide-y rounded-md border text-sm">
                 {checkouts.map((row) => (
-                  <li key={row.repository} className="flex items-center justify-between gap-4 px-3 py-2">
-                    <span className="truncate font-medium">{row.repository}</span>
+                  // The warning takes its own line, so a narrow screen never cuts the repository to fit it.
+                  <li key={row.repository} className={row.checkout ? "flex items-center justify-between gap-4 px-3 py-2" : "space-y-0.5 px-3 py-2"}>
+                    <span className="block truncate font-medium">{row.repository}</span>
                     {row.checkout ? (
                       <span className="truncate text-muted-foreground">{row.checkout}</span>
                     ) : (
-                      <span className="shrink-0 text-xs text-destructive">No checkout on this profile</span>
+                      // A run checks every checkout before any Action, so it creates no task either.
+                      <span className="block text-xs text-warning">
+                        {actionKind === "create_task"
+                          ? "No checkout on this profile. Runs skip, and create no task, until it has one."
+                          : "No checkout on this profile. Runs skip until it has one."}
+                      </span>
                     )}
                   </li>
                 ))}
@@ -549,11 +647,17 @@ function AutomationForm({
               Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
               <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
                 Watch Tower
-              </AppLink>{" "}
-              and in{" "}
-              <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
-                Background threads
               </AppLink>
+              {/* The mobile thread list has no Background view to land on. */}
+              {isMobile ? null : (
+                <>
+                  {" "}
+                  and in{" "}
+                  <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
+                    Background threads
+                  </AppLink>
+                </>
+              )}
               .
             </CheckboxRow>
           ) : null}
@@ -592,16 +696,6 @@ function AutomationForm({
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
-      {automation ? (
-        <SettingsTwoColumnSection title="Runs" description="The recent runs, newest first.">
-          <SettingsFormGrid>
-            <div className="col-span-full">
-              <AutomationRuns automationId={automation._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
-            </div>
-          </SettingsFormGrid>
-        </SettingsTwoColumnSection>
-      ) : null}
-
       <SettingsActions
         start={
           automation?.canManage ? (
@@ -614,25 +708,39 @@ function AutomationForm({
         <Button variant="outline" asChild>
           <AppLink href={listHref}>Cancel</AppLink>
         </Button>
-        <Button
-          disabled={
-            readOnly ||
-            saving ||
-            unchanged ||
-            !name.trim() ||
-            profileProblem !== null ||
-            promptProblem !== null ||
-            worktreeProblem !== null ||
-            guideWorktreeProblem !== null ||
-            conditionProblem !== null ||
-            listProblem !== null ||
-            (usesComposer && (actionChanged || triggerChanged) && profilesLoading)
-          }
-          onClick={() => void save()}
-        >
+        <Button disabled={readOnly || saving || unchanged || (usesComposer && (actionChanged || triggerChanged) && profilesLoading)} onClick={() => void save()}>
           {automation ? "Save" : "Create automation"}
         </Button>
       </SettingsActions>
+      {/* Below the footer, so a long history never pushes Save off the form. */}
+      {automation ? (
+        <SettingsTwoColumnSection
+          id="automation-runs"
+          // Focusable, so "See its runs" moves the keyboard there too.
+          tabIndex={-1}
+          title="Runs"
+          description="The recent runs, newest first."
+          className="scroll-mt-6 border-b-0 border-t pt-8 outline-none"
+        >
+          <SettingsFormGrid>
+            <div className="col-span-full">
+              <AutomationRuns automationId={automation._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+            </div>
+          </SettingsFormGrid>
+        </SettingsTwoColumnSection>
+      ) : null}
+      {leaveGuard.blockedHref ? (
+        <ConfirmDialog
+          open
+          size="md"
+          title="Unsaved changes"
+          description="This automation has changes that are not saved yet. Save them first, or leave and lose them."
+          cancel={{ label: "Stay" }}
+          // `leave` clears the block itself, so the dialog must not also "stay".
+          confirm={{ label: "Leave without saving", variant: "destructive", autoCloseOnClick: false, onClick: leaveGuard.leave }}
+          onClose={leaveGuard.stay}
+        />
+      ) : null}
       {automation ? (
         <SettingsCatalogDeleteDialog
           title="Delete automation?"
@@ -696,6 +804,7 @@ function TriggerPicker({
                     onClick={() => {
                       onChange(item.value);
                       setOpen(false);
+                      setQuery("");
                     }}
                   >
                     <IconLabel icon={item.icon}>{item.label}</IconLabel>
@@ -778,7 +887,7 @@ function CatalogSelect<T extends string>({
   );
 }
 
-/** The page's shape: header, the sections at their heights (Runs on an existing one), and the footer (AGENTS.md rule 18). */
+/** The page's shape: header, the sections at their heights, the footer, and Runs below it on an existing one (AGENTS.md rule 18). */
 function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
   const field = <Skeleton className="h-[3.75rem] w-full rounded-md sm:col-span-4" />;
   const section = (key: string, content: ReactNode) => (
@@ -814,7 +923,6 @@ function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
         </>
       )}
       {section("run-as", field)}
-      {withRuns ? section("runs", <div className="col-span-full"><AutomationRunsSkeleton /></div>) : null}
       <div className="flex items-center justify-between gap-3">
         <Skeleton className="h-9 w-20 rounded-md" />
         <div className="flex items-center gap-2">
@@ -822,6 +930,17 @@ function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
           <Skeleton className="h-9 w-36 rounded-md" />
         </div>
       </div>
+      {withRuns ? (
+        <section className="grid grid-cols-1 gap-x-8 gap-y-10 border-t border-border pt-8 md:grid-cols-3">
+          <div className="space-y-2">
+            <Skeleton className="h-5 w-20 rounded-sm" />
+            <Skeleton className="h-4 w-44 rounded-sm" />
+          </div>
+          <div className="md:col-span-2">
+            <AutomationRunsSkeleton />
+          </div>
+        </section>
+      ) : null}
     </SettingsPageContainer>
   );
 }

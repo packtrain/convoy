@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
@@ -90,7 +89,7 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
           fill
           icon={Zap}
           title="No automations yet"
-          description="An automation starts a thread when a pull request opens, is merged, or is closed in one of the project's repositories, or when a task is created or changes status."
+          description="An automation starts a thread, creates a task, or writes a PR Guide when something happens to a pull request, an issue, a task, or a check."
           action={newButton("secondary")}
         />
       ) : (
@@ -151,32 +150,34 @@ function AutomationRow({
         href={href}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
+        {/* Below sm a warning takes the Trigger icon's place and its text is for screen readers only. */}
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-          <Icon className="size-4" />
+          <Icon data-automation-tile-trigger className={problem ? "size-4 max-sm:hidden" : "size-4"} aria-hidden="true" />
+          {problem ? <AlertTriangle data-automation-tile-warning className="size-4 text-warning sm:hidden" aria-hidden="true" /> : null}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium">{automation.name}</span>
+          {/* On sm and up the name and the warning both truncate, so the switch stays on the row. */}
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 truncate text-sm font-medium">{automation.name}</span>
+            {automation.paused ? <Badge variant="outline" className="shrink-0">Paused</Badge> : null}
             {problem ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={problem} />
-                </TooltipTrigger>
-                <TooltipContent>{problem}</TooltipContent>
-              </Tooltip>
+              <span data-automation-problem title={problem} className="flex min-w-0 items-center gap-1 text-xs text-warning max-sm:sr-only">
+                <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{problem}</span>
+              </span>
             ) : null}
-            {automation.paused ? <Badge variant="outline">Paused</Badge> : null}
           </span>
           <span className="block truncate text-xs text-muted-foreground">
             {ruleInWords(automation.trigger.kind, automation.actions.map((action) => action.kind), automation.trigger.conditions, repositoryNames ?? undefined)} · as{" "}
             {automation.actingUser.name}
-            {problem ? <span className="text-warning"> · {problem}</span> : lastResult ? ` · ${lastResult}` : null}
+            {problem ? null : lastResult ? ` · ${lastResult}` : null}
           </span>
         </span>
       </AppLink>
       <div className="flex shrink-0 items-center gap-2 pr-4">
         <Switch
-          aria-label={automation.paused ? `Resume ${automation.name}` : `Pause ${automation.name}`}
+          // On means it runs; the switch's state says which.
+          aria-label={`Run ${automation.name}`}
           checked={!automation.paused}
           disabled={!automation.canManage}
           onCheckedChange={onTogglePaused}
