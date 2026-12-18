@@ -133,8 +133,23 @@ describe("automations commands", () => {
       const name = getFunctionName(fn);
       if (name === getFunctionName(api.automations.core.get)) return stored;
       if (name === getFunctionName(api.automations.core.repositories)) return [{ id: "repo_1", name: "acme/web" }];
+      if (name === getFunctionName(api.automations.core.taskConditionOptions)) return { lists: [{ key: "list:l1", ref: "NOW", name: "Now" }], labels: [{ id: "label_1", name: "Bug" }] };
       return projects;
     });
+    // A task Trigger's List is typed by ref and sent as its list key.
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Develop", on: "task-status-changed", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["list=NOW", "new-status=In Review"] });
+    expect(mutation.mock.lastCall?.[1].trigger).toEqual({
+      kind: "task.status_changed",
+      conditions: [
+        { field: "list", operator: "any_of", values: ["list:l1"] },
+        { field: "new_status", operator: "any_of", values: ["In Review"] },
+      ],
+    });
+    // A label alone reads the options too.
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Bugs", on: "task-created", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["task-label=Bug"] });
+    expect(mutation.mock.lastCall?.[1].trigger.conditions).toEqual([{ field: "task_label", operator: "any_of", values: ["label_1"] }]);
     mutation.mockResolvedValueOnce("auto_1");
     const where = ["repository=Acme/Web", "target-branch=main,release", "labels=bug+ui", "author=octocat", "title~login"];
     await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where });
@@ -196,7 +211,12 @@ describe("automations commands", () => {
   });
 
   it("+ means all of on labels only; a backslash keeps a literal separator, and get prints conditions back the same way", () => {
-    const options = { repositories: [{ id: "repo_1", name: "acme/web" }] };
+    const options = {
+      repositories: [{ id: "repo_1", name: "acme/web" }],
+      lists: [{ key: "list:l1", ref: "NOW", name: "Now" }],
+      labels: [{ id: "label_1", name: "UI" }],
+    };
+    expect(parseWhere("task-label=ui", options)).toEqual({ field: "task_label", operator: "any_of", values: ["label_1"] });
     expect(parseWhere("labels=c\\+\\+", options)).toEqual({ field: "labels", operator: "any_of", values: ["c++"] });
     expect(parseWhere("target-branch=release+hotfix", options)).toEqual({ field: "target_branch", operator: "any_of", values: ["release+hotfix"] });
     expect(parseWhere("labels=a\\,b,c", options)).toEqual({ field: "labels", operator: "any_of", values: ["a,b", "c"] });
@@ -213,10 +233,27 @@ describe("automations commands", () => {
       { field: "target_branch", operator: "starts_with" as const, values: ["release/"] },
       { field: "target_branch", operator: "contains" as const, values: ["hot"] },
       { field: "repository", operator: "any_of" as const, values: ["repo_1"] },
+      { field: "list", operator: "any_of" as const, values: ["list:l1"] },
+      { field: "task_label", operator: "any_of" as const, values: ["label_1"] },
+      { field: "new_status", operator: "any_of" as const, values: ["In Review", "Done"] },
     ]) {
-      expect(parseWhere(formatCondition(condition, options.repositories), options)).toEqual(condition);
+      expect(parseWhere(formatCondition(condition, options), options)).toEqual(condition);
     }
-    expect(formatCondition({ field: "repository", operator: "any_of", values: ["repo_1"] }, options.repositories)).toBe("repository=acme/web");
+    expect(formatCondition({ field: "repository", operator: "any_of", values: ["repo_1"] }, options)).toBe("repository=acme/web");
+    // A List is typed by its ref or name, a label by its name, ignoring case.
+    expect(formatCondition({ field: "list", operator: "any_of", values: ["list:l1"] }, options)).toBe("list=NOW");
+    expect(parseWhere("list=now,Now", options)).toEqual({ field: "list", operator: "any_of", values: ["list:l1", "list:l1"] });
+    expect(parseWhere("old-status=To Do", options)).toEqual({ field: "old_status", operator: "any_of", values: ["To Do"] });
+    expect(() => parseWhere("list=Later", options)).toThrow('List "Later" not found. Lists: NOW.');
+    expect(() => parseWhere("constructor=x", options)).not.toThrow();
+    // A ref wins over another List's name, in either order, so a printed rule pastes back to its own List.
+    const colliding = [{ key: "list:a", ref: "SPRINT", name: "Now" }, { key: "list:b", ref: "NOW", name: "Current work" }, { key: "system:backlog", ref: "BACKLOG", name: "Backlog" }];
+    for (const lists of [colliding, [...colliding].reverse()]) {
+      const named = { ...options, lists };
+      expect(parseWhere(formatCondition({ field: "list", operator: "any_of", values: ["list:b"] }, named), named).values).toEqual(["list:b"]);
+      expect(parseWhere("list=now", named).values).toEqual(["list:b"]);
+      expect(parseWhere("list=Current work", named).values).toEqual(["list:b"]);
+    }
     expect(parseWhere("target-branch^=release/", options)).toEqual({ field: "target_branch", operator: "starts_with", values: ["release/"] });
     expect(parseWhere("title$=fix", options)).toEqual({ field: "title", operator: "ends_with", values: ["fix"] });
   });

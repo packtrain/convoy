@@ -6,16 +6,23 @@ import { EVENT_TTL_MS } from "./lib/constants";
 import { insertEvents, deleteEventIfExists } from "./lib/eventsRepo";
 import { dispatchToHandlers, handlersFor } from "../lib/eventRegistry";
 
+/** Events one ingest dispatches: each handler reads and schedules per event, inside its one transaction. */
+const INGEST_BATCH = 100;
+
 /**
  * Ingest a batch of bus events: persist them, schedule one batched TTL
  * janitor, and dispatch each event to its registered handlers in order.
- * An event whose key is still held is dropped.
+ * An event whose key is still held is dropped. Past 100 events it takes the
+ * first 100 and schedules the rest, so the producer schedules one ingest.
  * Producers never call this directly — they go through `emitEvents`.
  */
 export const ingest = internalMutation({
   args: { events: v.array(appEventValidator) },
   returns: v.null(),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { events: all }) => {
+    const rest = all.slice(INGEST_BATCH);
+    if (rest.length > 0) await ctx.scheduler.runAfter(0, internal.events.core.ingest, { events: rest });
+    const args = { events: all.slice(0, INGEST_BATCH) };
     const eventIds = await insertEvents(ctx, args.events);
     const stored = eventIds.filter((eventId) => eventId !== null);
     if (stored.length > 0) await ctx.scheduler.runAfter(EVENT_TTL_MS, internal.events.core.cleanup, { eventIds: stored });

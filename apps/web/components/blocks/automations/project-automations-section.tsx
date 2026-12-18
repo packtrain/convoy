@@ -90,7 +90,7 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
           fill
           icon={Zap}
           title="No automations yet"
-          description="An automation starts a thread when a pull request opens, is merged, or is closed in one of the project's repositories."
+          description="An automation starts a thread when a pull request opens, is merged, or is closed in one of the project's repositories, or when a task is created or changes status."
           action={newButton("secondary")}
         />
       ) : (

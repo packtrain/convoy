@@ -277,7 +277,8 @@ describe("events bus core", () => {
     );
     const ids = tasks.map((task) => task._id);
 
-    await asUser.mutation(api.tasks.core.bulk.update, { ids, status: "Done" });
+    // A repeated ID is one change: an Automation would otherwise start a paid thread per copy.
+    await asUser.mutation(api.tasks.core.bulk.update, { ids: [...ids, ids[0]], status: "Done" });
     vi.advanceTimersByTime(1);
     await t.finishInProgressScheduledFunctions();
 

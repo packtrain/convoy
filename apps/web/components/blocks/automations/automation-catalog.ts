@@ -1,5 +1,9 @@
 import {
   AlignLeft,
+  CircleArrowRight,
+  History,
+  ListTodo,
+  Shapes,
   BookMarked,
   BookOpen,
   GitBranch,
@@ -33,6 +37,8 @@ export const TRIGGER_UI: Record<AutomationTriggerKind, { icon: LucideIcon; group
   "pull_request.opened": { icon: GitPullRequest, group: "Pull requests", when: "a pull request opens" },
   "pull_request.merged": { icon: GitMerge, group: "Pull requests", when: "a pull request is merged" },
   "pull_request.closed": { icon: GitPullRequestClosed, group: "Pull requests", when: "a pull request is closed without merging" },
+  "task.created": { icon: SquarePlus, group: "Tasks", when: "a task is created" },
+  "task.status_changed": { icon: Workflow, group: "Tasks", when: "a task's status changes" },
 };
 
 export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: string }> = {
@@ -44,8 +50,6 @@ export const PLANNED_TRIGGERS: readonly { label: string; icon: LucideIcon; group
   { label: "Issue opened", icon: CircleDot, group: "GitHub Issues" },
   { label: "Issue closed", icon: CircleCheck, group: "GitHub Issues" },
   { label: "Label added to an issue", icon: Tag, group: "GitHub Issues" },
-  { label: "Task created", icon: SquarePlus, group: "Tasks" },
-  { label: "Task status changed", icon: Workflow, group: "Tasks" },
   { label: "Checks failed on a branch", icon: CircleX, group: "Checks" },
 ];
 
@@ -61,6 +65,11 @@ export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }
   author: { icon: UserRound },
   title: { icon: Heading },
   description: { icon: AlignLeft },
+  list: { icon: ListTodo },
+  task_type: { icon: Shapes },
+  task_label: { icon: Tag },
+  new_status: { icon: CircleArrowRight },
+  old_status: { icon: History },
 };
 
 /** The operator's name in the form; Labels reads "Any of", the single-valued fields "Is". */
@@ -74,6 +83,12 @@ const BRANCH_WORDS: Partial<Record<AutomationConditionOperator, (values: readonl
   any_of: (values) => `into ${values.join(" or ")}`,
   starts_with: ([text]) => `into a branch starting with ${text}`,
   contains: ([text]) => `into a branch containing ${text}`,
+};
+
+/** "from In Progress to In Review": the statuses read as words, so they are not counted. */
+const STATUS_WORDS: Record<"old_status" | "new_status", (values: readonly string[]) => string> = {
+  old_status: (values) => `from ${values.join(" or ")}`,
+  new_status: (values) => `to ${values.join(" or ")}`,
 };
 
 /**
@@ -90,10 +105,15 @@ export function ruleInWords(
   const repository = repositoryNames && conditions.find((condition) => condition.field === "repository");
   const branch = conditions.find((condition) => condition.field === "target_branch");
   const branchWords = branch && BRANCH_WORDS[branch.operator];
+  const statuses = (["old_status", "new_status"] as const).flatMap((field) => {
+    const condition = conditions.find((item) => item.field === field);
+    return condition ? [STATUS_WORDS[field](condition.values)] : [];
+  });
   // "in acme/web into main", whichever was added first.
   const phrases = [
     ...(repository ? [`in ${or(repository.values.map((id) => repositoryNames.get(id) ?? "a disconnected repository"))}`] : []),
     ...(branch && branchWords ? [branchWords(branch.values)] : []),
+    ...statuses,
   ];
   const more = conditions.length - phrases.length;
   const when = [TRIGGER_UI[trigger].when, ...phrases].join(" ");
@@ -108,6 +128,7 @@ export function missingText(missing: AutomationMissing, actingUserName?: string)
     cli_profile: actingUserName ? `${actingUserName}'s CLI profile is gone` : "The CLI profile is gone",
     agent: "The project agent is gone",
     checkout: "The CLI profile has no checkout of the repository",
+    path: "The path it runs in is gone from the CLI profile, or can no longer hold a worktree",
   };
   return text[missing];
 }
@@ -123,5 +144,6 @@ export function automationProblem(automation: {
   const { lastRun } = automation;
   if (lastRun?.reason === "unavailable" && lastRun.missing) return missingText(lastRun.missing, automation.actingUser.name);
   if (lastRun?.reason === "failed") return "The last run could not start a thread. See its runs";
+  if (lastRun?.reason === "round_limit") return "Round limit reached";
   return null;
 }

@@ -11,19 +11,15 @@ export function normalizeAutomationName(raw: string): string {
   return name;
 }
 
-/** "Review PRs · #482" (docs/specs/automations.md#the-thread). */
-export function automationThreadTitle(automationName: string, pullRequestNumber: number): string {
-  return `${automationName} · #${pullRequestNumber}`;
+/** "Review PRs · #482", "Triage · OS-1204" (docs/specs/automations.md#the-thread). */
+export function automationThreadTitle(automationName: string, about: string): string {
+  return `${automationName} · ${about}`;
 }
 
-/** The new worktree's branch. The suffix, from the Automation and the event, keeps two runs off one branch. */
-export function automationBranchName(
-  automation: { _id: string; name: string },
-  pullRequest: { number: number; headSha: string },
-  eventId: string
-): string {
+/** The new worktree's branch: the Automation's name, what the event is about, and a suffix from the Automation and the event that keeps two runs off one branch. */
+export function automationBranchName(automation: { _id: string; name: string }, parts: readonly string[], eventId: string): string {
   const fragment = sanitizeBranchFragment(automation.name);
-  return `automation/${fragment}-${pullRequest.number}-${pullRequest.headSha.slice(0, 7)}-${idSuffix(`${automation._id}:${eventId}`)}`;
+  return `automation/${[fragment, ...parts, idSuffix(`${automation._id}:${eventId}`)].join("-")}`;
 }
 
 /** Four base-36 characters from an FNV-1a hash: an ID's own characters repeat across rows at both ends. */

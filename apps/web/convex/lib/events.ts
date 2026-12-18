@@ -6,11 +6,8 @@ import { handlersFor } from "./eventRegistry";
 /**
  * Fire-and-forget batch emit onto the internal event bus
  * (docs/specs/internal-event-bus.md). Scheduled at commit, so a rolled-back mutation
- * emits nothing. Bulk producers collect and call this once per mutation — one
- * scheduled ingest and one batched janitor regardless of count.
- *
- * ponytail: unchunked — batches are bounded by existing bulk-op limits; slice into
- * fixed-size chunks if they ever reach thousands of events.
+ * emits nothing. Bulk producers collect and call this once per mutation: one
+ * scheduled ingest, which takes 100 events and schedules the rest.
  */
 export async function emitEvents(ctx: MutationCtx, events: AppEvent[]): Promise<void> {
   // Dispatch is the table's only reader, so event types with no registered

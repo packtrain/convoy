@@ -698,7 +698,8 @@ cannot make one run. There is no approve command.
 An Automation starts a thread when something happens in the project. The
 Triggers are a pull request in a connected repository opening (`pr-opened`),
 being merged (`pr-merged`), or being closed without merging (`pr-closed`), and
-the Action is Start a thread. The commands use the standard `--project` / `--org`
+a task being created (`task-created`) or changing status
+(`task-status-changed`). The Action is Start a thread. The commands use the standard `--project` / `--org`
 resolution and support `--output <text|json>`.
 
 ```bash
@@ -712,11 +713,17 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
 - `--profile-id` and `--path-id` must be your own, and saving makes you the
   member the Automation runs as. A pull request runs in the profile's checkout
   of its own repository, found by its `origin` remote. A repository with no
-  checkout on the profile is skipped.
+  checkout on the profile is skipped. A task runs in the path you gave, with
+  the task attached.
 - Without `--prompt`, the Trigger's default prompt is stored. Without
   `--workspace`, each run gets a new worktree: from the pull request's branch
-  when it opens, and from its target branch when it is merged or closed, since
-  its branch may be deleted by then.
+  when it opens, from its target branch when it is merged or closed, since
+  its branch may be deleted by then, and from the path's current commit for a
+  task.
+- An Automation runs at most 3 times in a row on its own work. When its own
+  thread, or a thread that came from it through other Automations, sets it
+  off a fourth time, the run is skipped as `round limit reached`. A change you
+  make yourself starts the count again.
 - Threads stay out of the thread list and show under Background threads.
   `--foreground` keeps them in the list.
 - `update` keeps every flag you leave out. `--no-agent` drops the Project
@@ -731,9 +738,11 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
   and `\\` stand for a literal comma, plus, and backslash, so
   `--where 'labels=c\+\+'` matches `c++` and `--where 'labels=team\\ops'`
   matches `team\ops`. A backslash before any other character is part of the
-  name: `--where 'labels=team\ops'` also matches `team\ops`. The fields are
-  `repository` (as `owner/name`), `target-branch`, `labels`, `author`,
-  `title`, and `description`. Matching ignores case. On `update`, `--where`
+  name: `--where 'labels=team\ops'` also matches `team\ops`. The pull request
+  fields are `repository` (as `owner/name`), `target-branch`, `labels`,
+  `author`, `title`, and `description`. The task fields are `list` (its ref or
+  name), `task-type`, `task-label`, `title`, `description`, and for
+  `task-status-changed` `new-status` and `old-status`. Matching ignores case. On `update`, `--where`
   replaces the stored conditions and `--no-where` drops them.
 
   ```bash

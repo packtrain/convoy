@@ -17,6 +17,7 @@ import {
   cliThreadStreamMetadataValidator,
 } from "../../lib/contracts/validators";
 import { workflowLaneTypeValidator } from "../../lib/contracts/workflowDefinition";
+import { automationRoundsValidator } from "../../lib/contracts/automations";
 import { STREAM_THREAD_DELETED_REASON } from "../lib/constants";
 import { resolvePathInfo } from "../lib/paths";
 import { getCliProfileById } from "../lib/cliProfilesRepo";
@@ -57,7 +58,8 @@ import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "../../../lib/navigation/routes";
 import { href } from "../../../lib/navigation/target";
-import { createEmptyThreadCore, createThreadCore, forkThreadCore } from "./lib/lifecycle";
+import { createEmptyThreadCore, createThreadCore, forkThreadCore, spawnedAutomationRounds } from "./lib/lifecycle";
+import { attributionTokenArgs } from "../../lib/access/threadContext";
 import { normalizeChatTitle } from "./lib/naming";
 import { assertChecklistInProject } from "../../checks/lib/checklistsRepo";
 
@@ -71,12 +73,15 @@ import { assertChecklistInProject } from "../../checks/lib/checklistsRepo";
 export const create = mutation({
   args: {
     ...createThreadArgs,
+    ...attributionTokenArgs,
     apiKey: v.optional(v.string()),
   },
   returns: v.id("cliThreads"),
   handler: async (ctx, args) => {
+    const { attributionToken, ...threadArgs } = args;
     const access = await getAuthenticatedAccess(ctx, args.apiKey);
-    const { threadId } = await createThreadCore(ctx, access, args);
+    const automationRounds = await spawnedAutomationRounds(ctx, access.user._id, attributionToken);
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automationRounds });
     return threadId;
   },
 });
@@ -144,15 +149,21 @@ export const createForRecurrence = internalMutation({
 
 /** An Automation run's thread, as its Acting user (docs/specs/automations.md#the-thread). Same checks as `create`. */
 export const createForAutomation = internalMutation({
-  args: { ...createThreadArgs, userId: v.id("users"), automationId: v.id("automations"), background: v.boolean() },
+  args: {
+    ...createThreadArgs,
+    userId: v.id("users"),
+    automationId: v.id("automations"),
+    background: v.boolean(),
+    automationRounds: automationRoundsValidator,
+  },
   returns: v.id("cliThreads"),
   handler: async (ctx, args) => {
-    const { userId, automationId, background, ...threadArgs } = args;
+    const { userId, automationId, background, automationRounds, ...threadArgs } = args;
     // The run checked the Acting user before it got here.
     const user = await getUserById(ctx, userId);
     if (!user) throw new Error(`Acting user ${userId} not found`);
     const access = { user, principal: { userId: user._id, apiKeyScope: null } };
-    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automation: { automationId, background } });
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automation: { automationId, background }, automationRounds });
     return threadId;
   },
 });

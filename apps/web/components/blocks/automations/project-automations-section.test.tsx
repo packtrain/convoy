@@ -45,6 +45,13 @@ describe("ProjectAutomationsSection", () => {
       { ...base, _id: "a2", name: "Limited", paused: true, pauseReason: "run_limit", runWindow: { startedAt: 0, count: 100 }, lastRun: { at: minutesAgo(1), outcome: "skipped", reason: "run_limit" } },
       { ...base, _id: "a3", name: "Gone", lastRun: { at: minutesAgo(1), outcome: "skipped", reason: "unavailable", missing: "acting_user" } },
       { ...base, _id: "a4", name: "Failed", lastRun: { at: minutesAgo(1), outcome: "skipped", reason: "failed" } },
+      {
+        ...base,
+        _id: "a5",
+        name: "Bounce",
+        trigger: { kind: "task.status_changed", conditions: [{ field: "old_status", operator: "any_of", values: ["To Do"] }, { field: "new_status", operator: "any_of", values: ["In Progress"] }] },
+        lastRun: { at: minutesAgo(1), outcome: "skipped", reason: "round_limit" },
+      },
     ];
     renderSection();
     const row = (name: string) => screen.getByText(name).closest("a")!.textContent;
@@ -54,12 +61,14 @@ describe("ProjectAutomationsSection", () => {
     expect(row("Gone")).toContain("Alice can no longer start threads in this project");
     expect(row("Failed")).toContain("The last run could not start a thread");
     expect(row("Ran")).not.toContain("could not");
+    expect(row("Bounce")).toContain("When a task's status changes from To Do to In Progress, start a thread · as Alice · Round limit reached");
   });
 
   test("with no automations, the settings button still opens Runs per hour", () => {
     live.automations = [];
     renderSection();
     expect(screen.getByText("No automations yet")).toBeTruthy();
+    expect(screen.getByText(/a task is created or changes status/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Automation settings" }));
     expect((screen.getByLabelText("Runs per hour") as HTMLInputElement).value).toBe("100");
   });

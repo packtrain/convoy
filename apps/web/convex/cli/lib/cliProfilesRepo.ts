@@ -48,6 +48,12 @@ export function findRepositoryCheckout(
   return matches.sort((a, b) => rank(a) - rank(b))[0] ?? null;
 }
 
+/** The stored path itself, when the profile still has it and it can hold a new worktree if one is asked for: a task event has no repository to match. */
+export function findStoredCheckout(paths: readonly ProfilePathEntry[], stored: { pathId: string; workspace?: "local" | "worktree" }): ProfilePathEntry | null {
+  const entry = paths.find((path) => path.id === stored.pathId);
+  return entry && (stored.workspace !== "worktree" || isWorktreeParent(paths, entry)) ? entry : null;
+}
+
 /**
  * Batch-load profiles by id (including soft-deleted), `null` for missing rows.
  * Results align with input order, matching the `join` loader contract — for a

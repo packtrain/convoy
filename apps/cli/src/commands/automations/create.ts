@@ -16,7 +16,7 @@ import {
   parseActionKind,
   parseTrigger,
   parseWheres,
-  repositoriesFor,
+  conditionNamesFor,
   resolveProjectAgentId,
   type AutomationFlags,
 } from "./parsers.js";
@@ -29,7 +29,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}`)
     .option(
       "--where <condition>",
-      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Fields: repository, target-branch, labels, author, title, description",
+      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Task fields: list, task-type, task-label, new-status, old-status, title, description",
       // After --no-where the value is false, and the list starts again.
       (value: string, previous: string[] | false | undefined) => [...(Array.isArray(previous) ? previous : []), value]
     )
@@ -41,7 +41,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--cli-mode <mode>", "Mode, e.g. plan")
     .option("--prompt <text>", "The thread's prompt; the event's details are added below it")
     .option("--prompt-file <path>", "Read the prompt from a file")
-    .option("--workspace <workspace>", "worktree: a new worktree per run, from the pull request's branch when it opens, else its target branch; local: the path as is")
+    .option("--workspace <workspace>", "worktree: a new worktree per run, from the pull request's branch when it opens, its target branch when it merges or closes, and the path's HEAD for a task; local: the path as is")
     .option("--agent <agent>", "Project agent (ID or name) the thread runs as")
     .option("--no-agent", "Run without a Project agent")
     .option("--foreground", "Show the threads in the thread list, not only in Background threads")
@@ -74,10 +74,10 @@ export const createAutomationCommand = addGlobalOptions(
       actions: action ? [action] : [],
     });
     const automation = await requireAutomation(client, automationId);
-    const repositories = await repositoriesFor(client, [automation], resolveOutputMode(options), parsed.repositories);
+    const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), parsed.names);
     printOutput(resolveOutputMode(options), automation, (value) => {
       console.log(chalk.green("✓") + " Automation created");
-      printAutomation(value, repositories);
+      printAutomation(value, names);
     });
   });
 });

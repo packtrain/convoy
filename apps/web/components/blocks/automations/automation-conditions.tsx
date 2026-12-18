@@ -1,7 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, Plus, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, ListTodo, Plus, X } from "lucide-react";
+import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
+import { TaskTypeGlyph } from "@/components/blocks/tasks/task-ref-with-type";
+import { ALL_TASK_STATUSES } from "@/lib/tasks/status-policy";
+import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
 import { SheetMenu, SheetMenuItem, SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
 import { Button } from "@/components/ui/button";
@@ -10,18 +14,22 @@ import {
   CONDITION_FIELDS,
   TEXT_OPERATORS,
   TRIGGER_CATALOG,
+  type AutomationAbout,
   type AutomationCondition,
   type AutomationConditionField,
   type AutomationConditionOperator,
   type AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
-import type { ConditionOptions } from "@/convex/automations/lib/validators";
+import type { ConditionOptions, TaskConditionOptions } from "@/convex/automations/lib/validators";
 import { CONDITION_UI, operatorLabel } from "./automation-catalog";
 
-type Option = { value: string; label: string };
+type Option = { value: string; label: string; icon?: ReactNode };
+
+const STATUS_OPTIONS: Option[] = ALL_TASK_STATUSES.map((status) => ({ value: status, label: status, icon: <StatusIcon status={status} className="size-3.5" /> }));
+const TASK_TYPE_OPTIONS: Option[] = BUILT_IN_TASK_TYPES.map((type) => ({ value: type.key, label: type.name, icon: <TaskTypeGlyph taskType={type} sizeClassName="size-3.5" /> }));
 
 /** The picks a field offers; title and description take only typed text. */
-function optionsFor(field: AutomationConditionField, options: ConditionOptions, repositoryNames: ReadonlyMap<string, string> | null | undefined): Option[] {
+function optionsFor(field: AutomationConditionField, options: ConditionOptions, taskOptions: TaskConditionOptions | null | undefined, repositoryNames: ReadonlyMap<string, string> | null | undefined): Option[] {
   const names = (values: string[]) => values.map((value) => ({ value, label: value }));
   const byField: Record<AutomationConditionField, Option[]> = {
     repository: [...(repositoryNames ?? new Map<string, string>())].map(([value, label]) => ({ value, label })),
@@ -30,9 +38,51 @@ function optionsFor(field: AutomationConditionField, options: ConditionOptions, 
     author: names(options.authors),
     title: [],
     description: [],
+    list: (taskOptions?.lists ?? []).map((list) => ({ value: list.key, label: list.name, icon: <ListTodo className="size-3.5 text-muted-foreground" /> })),
+    task_type: TASK_TYPE_OPTIONS,
+    task_label: (taskOptions?.labels ?? []).map((label) => ({ value: label.id, label: label.name, icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: label.color }} /> })),
+    new_status: STATUS_OPTIONS,
+    old_status: STATUS_OPTIONS,
   };
   return byField[field];
 }
+
+/** Names come from GitHub and may not be on a stored pull request yet; Convoy's own values are picked. */
+const TYPED: Record<AutomationConditionField, boolean> = {
+  repository: false,
+  target_branch: true,
+  labels: true,
+  author: true,
+  title: true,
+  description: true,
+  list: false,
+  task_type: false,
+  task_label: false,
+  new_status: false,
+  old_status: false,
+};
+
+/**
+ * What a picked id no option names reads as: "gone" only after a read that worked, which lists no archived List.
+ * `options` is undefined while loading and null after a failed read.
+ */
+function unknownLabel(field: AutomationConditionField, options: unknown): string | undefined {
+  const names: Partial<Record<AutomationConditionField, { gone: string; unknown: string }>> = {
+    repository: { gone: "Disconnected repository", unknown: "Unknown repository" },
+    list: { gone: "Archived or deleted List", unknown: "Unknown List" },
+    task_label: { gone: "Deleted label", unknown: "Unknown label" },
+  };
+  const name = names[field];
+  if (!name) return undefined;
+  return options === undefined ? "Loading…" : options === null ? name.unknown : name.gone;
+}
+
+const EMPTY_TEXT: Record<AutomationAbout, string> = {
+  pull_request: "Every pull request sets it off.",
+  issue: "Every issue sets it off.",
+  task: "Every task sets it off.",
+  commit: "Every commit sets it off.",
+};
 
 /** The Trigger's conditions: all that are set must pass (docs/specs/automations.md#conditions). */
 export function AutomationConditions({
@@ -40,6 +90,7 @@ export function AutomationConditions({
   conditions,
   onChange,
   options,
+  taskOptions,
   repositoryNames,
   disabled,
 }: {
@@ -47,6 +98,8 @@ export function AutomationConditions({
   conditions: AutomationCondition[];
   onChange: (conditions: AutomationCondition[]) => void;
   options: ConditionOptions;
+  /** Undefined while loading, null after a failed read. */
+  taskOptions: TaskConditionOptions | null | undefined;
   /** Undefined while loading, null after a failed read. */
   repositoryNames: ReadonlyMap<string, string> | null | undefined;
   disabled: boolean;
@@ -100,12 +153,10 @@ export function AutomationConditions({
               ) : (
                 <ValuePicker
                   label={label}
-                  options={optionsFor(field, options, repositoryNames)}
-                  // A repository is one of the project's; other names may not be on a stored pull request yet.
-                  allowTyped={field !== "repository"}
+                  options={optionsFor(field, options, taskOptions, repositoryNames)}
+                  allowTyped={TYPED[field]}
                   values={condition.values}
-                  // "Disconnected" only after a read that worked; a failed one cannot tell.
-                  unknownLabel={field === "repository" ? (repositoryNames ? "Disconnected repository" : repositoryNames === null ? "Unknown repository" : "Loading…") : undefined}
+                  unknownLabel={unknownLabel(field, field === "repository" ? repositoryNames : taskOptions)}
                   disabled={disabled}
                   onChange={(values) => replace(index, { ...condition, values })}
                 />
@@ -120,7 +171,7 @@ export function AutomationConditions({
       {empty ? (
         <div className="pt-3 text-center text-sm">
           <p className="font-medium">No conditions</p>
-          <p className="text-muted-foreground">Every pull request sets it off.</p>
+          <p className="text-muted-foreground">{EMPTY_TEXT[TRIGGER_CATALOG[triggerKind].about]}</p>
         </div>
       ) : null}
       {/* Outside the empty state so the button keeps its place, and its focus, when the first condition lands. */}
@@ -188,12 +239,12 @@ function ValuePicker({
   // Names match ignoring case, as conditions do, and keep the saved spelling; repository ids match exactly.
   const key = (value: string) => (allowTyped ? value.toLowerCase() : value);
   const picked = (value: string) => values.some((item) => key(item) === key(value));
-  const shown = options.map((option) => {
+  const shown = options.map((option): Option => {
     const saved = allowTyped ? values.find((item) => key(item) === key(option.value)) : undefined;
     return saved ? { value: saved, label: saved } : option;
   });
   // Picked values a stored pull request no longer offers stay listed, so they can be removed.
-  const all = [...shown, ...values.filter((value) => !options.some((option) => key(option.value) === key(value))).map((value) => ({ value, label: unknownLabel ?? value }))];
+  const all: Option[] = [...shown, ...values.filter((value) => !options.some((option) => key(option.value) === key(value))).map((value) => ({ value, label: unknownLabel ?? value }))];
   const matches = all.filter((option) => option.label.toLowerCase().includes(needle.toLowerCase()));
   const typed = allowTyped && needle && !all.some((option) => option.label.toLowerCase() === needle.toLowerCase()) ? needle : null;
   const toggle = (value: string) => onChange(picked(value) ? values.filter((item) => key(item) !== key(value)) : [...values, value]);
@@ -223,6 +274,7 @@ function ValuePicker({
         <SearchablePicker query={query} onQueryChange={setQuery} placeholder={`Search ${label.toLowerCase()}...`} onInputEnter={addTyped}>
           {matches.map((option) => (
             <SearchablePickerItem key={option.value} checked={picked(option.value)} onClick={() => toggle(option.value)}>
+              {option.icon ? <span className="flex size-4 shrink-0 items-center justify-center">{option.icon}</span> : null}
               <span className="truncate">{option.label}</span>
             </SearchablePickerItem>
           ))}

@@ -28,11 +28,17 @@ import { normalizeAutomationName } from "./lib/naming";
 import { requireOwnThreadAction, requireStoredSize, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
 import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
 import { getRepositoryById } from "../integrations/github/lib/integrationRepositoriesRepo";
+import { listActiveTaskLists } from "../tasks/lib/taskListsRepo";
+import { listLabelsByProject } from "../tasks/lib/taskLabelsRepo";
+import { createPersistedTaskListKey } from "../lib/contracts/taskListKeys";
+import { BACKLOG_SYSTEM_LIST } from "../../lib/task-lists/system-lists";
+import { MAX_ACTIVE_TASK_LISTS } from "../../lib/task-lists/constants";
 import {
   automationReturnValidator,
   automationRunReturnValidator,
   conditionOptionsValidator,
   connectedRepositoryValidator,
+  taskConditionOptionsValidator,
   toAutomation,
   toAutomationRun,
   type AutomationReturn,
@@ -230,6 +236,28 @@ export const conditionOptions = query({
   },
 });
 
+/**
+ * The values the task conditions' pickers offer, and what `--where list=` and `task-label=` resolve with: the project's
+ * active Lists, Backlog, and its labels. Read once, as `conditionOptions` is. Null without `PROJECT_VIEW`.
+ */
+export const taskConditionOptions = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.union(taskConditionOptionsValidator, v.null()),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return null;
+    const lists = await listActiveTaskLists(ctx, args.projectId, MAX_ACTIVE_TASK_LISTS);
+    const labels = await listLabelsByProject(ctx, args.projectId);
+    return {
+      lists: [
+        ...lists.map((list) => ({ key: createPersistedTaskListKey(list._id), ref: list.ref, name: list.name })),
+        { key: BACKLOG_SYSTEM_LIST.listKey, ref: BACKLOG_SYSTEM_LIST.ref, name: BACKLOG_SYSTEM_LIST.name },
+      ],
+      labels: labels.map((label) => ({ id: label._id, name: label.name, color: label.color })),
+    };
+  },
+});
+
 /** Saving the Trigger or Actions needs `CLI_THREAD` and the caller's own profile, and makes them the Acting user. */
 async function requireRule(
   ctx: MutationCtx,
@@ -313,9 +341,14 @@ export const update = mutation({
       patch.actions = rule.actions;
       patch.trigger = rule.trigger;
       patch.actingUserId = principal.userId;
-      // A new Acting user, profile, path, or agent can fix what an `unavailable` skip found gone; a prompt or condition cannot.
-      const target = (actions: AutomationAction[]) => actions.map((action) => [action.composer.profileId, action.composer.pathId, action.projectAgentId ?? ""].join(" ")).join();
-      const retargeted = row.actingUserId !== principal.userId || target(row.actions) !== target(rule.actions);
+      // A new Acting user, profile, path, workspace, agent, or kind of Trigger can fix what an `unavailable` skip found
+      // gone; a prompt or condition cannot.
+      const target = (actions: AutomationAction[]) =>
+        actions.map((action) => [action.composer.profileId, action.composer.pathId, action.composer.workspace ?? "local", action.projectAgentId ?? ""].join(" ")).join();
+      const retargeted =
+        row.actingUserId !== principal.userId ||
+        target(row.actions) !== target(rule.actions) ||
+        TRIGGER_CATALOG[row.trigger.kind].about !== TRIGGER_CATALOG[rule.trigger.kind].about;
       if (row.lastRun?.reason === "unavailable" && retargeted) patch.lastRun = undefined;
     } else {
       await requireManaged(ctx, principal, row._id);

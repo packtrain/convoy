@@ -11,13 +11,16 @@ const live = vi.hoisted(() => ({ automation: null as unknown, paths: [{ id: "pat
 const updateMock = vi.hoisted(() => vi.fn());
 const setPausedMock = vi.hoisted(() => vi.fn());
 const runs = vi.hoisted(() => ({ results: [] as unknown[] }));
-const reads = vi.hoisted(() => ({ failOptions: false, failRepositories: false }));
+const reads = vi.hoisted(() => ({ failOptions: false, failRepositories: false, taskOptions: "ok" as "ok" | "pending" | "failed" }));
 const convexClient = vi.hoisted(() => ({
   query: async (ref: string) => {
     if (ref === "repositories") {
       if (reads.failRepositories) throw new Error("Too many bytes read");
       return [{ id: "repo_1", name: "acme/web" }];
     }
+    if (ref === "taskConditionOptions" && reads.taskOptions === "pending") return new Promise(() => {});
+    if (ref === "taskConditionOptions" && reads.taskOptions === "failed") throw new Error("Too many bytes read");
+    if (ref === "taskConditionOptions") return { lists: [{ key: "list:now", ref: "NOW", name: "Now" }], labels: [{ id: "label_1", name: "UI", color: "#00f" }] };
     if (reads.failOptions) throw new Error("Too many bytes read");
     return { targetBranches: ["main", "release"], labels: ["bug"], authors: ["octocat"] };
   },
@@ -50,6 +53,7 @@ vi.mock("@/convex/_generated/api", () => ({
         remove: "remove",
         setPaused: "setPaused",
         conditionOptions: "conditionOptions",
+        taskConditionOptions: "taskConditionOptions",
         repositories: "repositories",
         runs: "runs",
       },
@@ -112,6 +116,7 @@ describe("AutomationSettingsPage", () => {
     runs.results = [];
     reads.failOptions = false;
     reads.failRepositories = false;
+    reads.taskOptions = "ok";
   });
 
   test("a rename sends only the name, though another tab flipped Background thread meanwhile", () => {
@@ -203,6 +208,57 @@ describe("AutomationSettingsPage", () => {
     live.automation = stored;
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     expect(screen.getByText("acme/web").closest("li")?.textContent).toContain("web");
+  });
+
+  // Closest: "conditions picked from the options…", whose pull request fields take typed names; a task's are picked only.
+  test("a task Trigger picks statuses and Lists, reads the statuses in its description, and lists no checkouts", async () => {
+    live.automation = { ...stored, trigger: { kind: "task.status_changed", conditions: [] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByText("Every task sets it off.")).toBeTruthy();
+    expect(screen.queryByText("Runs in")).toBeNull();
+    const addCondition = async (field: string) => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Add condition" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: field }));
+    };
+    await addCondition("New status");
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("Add condition"));
+    fireEvent.click(screen.getByLabelText("New status values"));
+    const search = await screen.findByPlaceholderText("Search new status...");
+    fireEvent.change(search, { target: { value: "Doing" } });
+    // Convoy's own values are picked, never typed.
+    expect(screen.queryByRole("button", { name: /Use .Doing./ })).toBeNull();
+    fireEvent.change(search, { target: { value: "review" } });
+    fireEvent.click(await screen.findByRole("button", { name: "In Review" }));
+    fireEvent.keyDown(search, { key: "Escape" });
+    await addCondition("List");
+    fireEvent.click(screen.getByLabelText("List values"));
+    fireEvent.click(await screen.findByRole("button", { name: "Now" }));
+    await waitFor(() => expect(screen.getByText(/When a task's status changes to In Review and 1 more condition passes, start a thread/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({
+      automationId: "auto_1",
+      trigger: {
+        kind: "task.status_changed",
+        conditions: [
+          { field: "new_status", operator: "any_of", values: ["In Review"] },
+          { field: "list", operator: "any_of", values: ["list:now"] },
+        ],
+      },
+    });
+  });
+
+  test("a stored List condition reads Loading while the Lists load, Unknown after a failed read, and Archived or deleted when the read worked", async () => {
+    const withList = (values: string[]) => ({ ...stored, trigger: { kind: "task.created", conditions: [{ field: "list", operator: "any_of", values }] } });
+    const shows = async (state: typeof reads.taskOptions, text: string) => {
+      reads.taskOptions = state;
+      live.automation = withList(["list:gone"]);
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      await waitFor(() => expect(screen.getByLabelText("List values").textContent).toBe(text));
+      cleanup();
+    };
+    await shows("pending", "Loading…");
+    await shows("failed", "Unknown List");
+    await shows("ok", "Archived or deleted List");
   });
 
   test("conditions picked from the options, or typed, save as the Trigger; a condition with no value keeps Save off", async () => {

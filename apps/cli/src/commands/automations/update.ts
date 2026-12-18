@@ -7,7 +7,7 @@ import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } 
 import { printAutomation } from "./formatters.js";
 import { requireAutomation } from "./get.js";
 import { addAutomationOptions } from "./create.js";
-import { buildStartThreadAction, parseActionKind, parseTrigger, parseWheres, repositoriesFor, resolveProjectAgentId, type AutomationFlags } from "./parsers.js";
+import { buildStartThreadAction, parseActionKind, parseTrigger, parseWheres, conditionNamesFor, resolveProjectAgentId, type AutomationFlags } from "./parsers.js";
 
 export const updateAutomationCommand = addGlobalOptions(
   addOutputOptions(
@@ -37,10 +37,10 @@ export const updateAutomationCommand = addGlobalOptions(
       ...(action ? { actions: [action] } : {}),
     });
     const updated = await requireAutomation(client, automationId);
-    const repositories = await repositoriesFor(client, [updated], resolveOutputMode(options), parsed?.repositories);
+    const names = await conditionNamesFor(client, [updated], resolveOutputMode(options), parsed?.names);
     printOutput(resolveOutputMode(options), updated, (value) => {
       console.log(chalk.green("✓") + " Automation updated");
-      printAutomation(value, repositories);
+      printAutomation(value, names);
     });
   });
 });
