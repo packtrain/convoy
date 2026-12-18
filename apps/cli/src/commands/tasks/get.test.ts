@@ -197,6 +197,48 @@ describe("tasks get command", () => {
     expect(formatNextSlot({ paused: true, pauseReason: "inactive", nextFireAt: null })).toBe("paused after 60 days without a visit");
   });
 
+  describe("section", () => {
+    const mockSectionedTask = () =>
+      query
+        .mockResolvedValueOnce({
+          _id: "task_1", projectId: "proj_default", refId: "WEB-1", name: "Ship it", status: "To Do", priority: "None",
+          assignee: null, delegatedToAgent: null, dueDate: null, tags: [], externalLinks: [],
+          parentId: null, sectionId: "section_launch", list: { type: "list", id: "list_now", ref: "NOW", name: "Now", isArchived: false },
+        })
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+    const printed = () => vi.mocked(console.log).mock.calls.flatMap((call) => call).join("\n");
+
+    beforeEach(() => query.mockReset());
+
+    it("names a root task's section in text and json", async () => {
+      mockSectionedTask().mockResolvedValueOnce([{ _id: "section_launch", name: "Launch", color: null, rank: "0|a" }]);
+      getTaskCommand.setOptionValue("json", false);
+      getTaskCommand.setOptionValue("output", "text");
+      await Reflect.get(getTaskCommand, "_actionHandler").call(getTaskCommand, ["task_1"]);
+      expect(query.mock.calls[4]?.[1]).toEqual({ projectId: "proj_default", listRef: "list_now" });
+      expect(printed()).toContain("  Section: Launch (section_launch)");
+
+      vi.mocked(console.log).mockClear();
+      mockSectionedTask().mockResolvedValueOnce([{ _id: "section_launch", name: "Launch", color: null, rank: "0|a" }]);
+      getTaskCommand.setOptionValue("json", true);
+      await Reflect.get(getTaskCommand, "_actionHandler").call(getTaskCommand, ["task_1"]);
+      expect(JSON.parse(printed()).section).toEqual({ id: "section_launch", name: "Launch" });
+    });
+
+    it("leaves the section out, rather than claiming No section, when the backend can't name it", async () => {
+      mockSectionedTask().mockRejectedValueOnce(new Error("ArgumentValidationError: Object contains extra field `apiKey` that is not in the validator."));
+      getTaskCommand.setOptionValue("json", false);
+      getTaskCommand.setOptionValue("output", "text");
+
+      await Reflect.get(getTaskCommand, "_actionHandler").call(getTaskCommand, ["task_1"]);
+
+      expect(printed()).toContain("Ship it");
+      expect(printed()).not.toContain("Section:");
+    });
+  });
+
   it("appends artifact summaries after the summary block in text mode", async () => {
     getTaskCommand.setOptionValue("json", false);
     getTaskCommand.setOptionValue("output", "text");
@@ -204,6 +246,7 @@ describe("tasks get command", () => {
     await Reflect.get(getTaskCommand, "_actionHandler").call(getTaskCommand, ["task_1"]);
 
     const output = vi.mocked(console.log).mock.calls.flatMap((call) => call).join("\n");
+    expect(output).toContain("  Section: No section");
     expect(output).toContain("  Links: 1");
     expect(output).toContain("Links:");
     expect(output).toContain(

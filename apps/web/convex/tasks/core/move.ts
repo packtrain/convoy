@@ -22,6 +22,7 @@ import { getAncestorIds, getDescendants, getRootTask, isDescendantOf } from "../
 import { MAX_TASKS_PER_MOVE } from "../lib/constants";
 import { getActiveTaskById, getTaskById, patchTask } from "../lib/tasksRepo";
 import { ensure } from "../../lib/shared/ensure";
+import { assertSectionInList, getSectionEdgeRoot } from "../lib/taskSectionsRepo";
 import { errors } from "../errors";
 import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
 
@@ -105,13 +106,17 @@ export const toParent = mutation({
   },
 });
 
-/** Places 1-25 tasks after or before a task, first in a group, or at a group's end (docs/specs/task-lists.md#placing-tasks-os-3050). */
+/**
+ * Places 1-25 tasks after or before a task, first in a group, at a group's end, or at a section's end or top
+ * (docs/specs/task-lists.md#placing-tasks-os-3050, docs/specs/task-sections.md#cli-and-mcp).
+ */
 export const toPosition = mutation({
   args: {
     taskIds: v.array(v.id("tasks")),
     parentId: v.optional(v.union(v.id("tasks"), v.null())), // null = top-level
     afterTaskId: v.optional(v.union(v.id("tasks"), v.null())), // null = first in the group
     beforeTaskId: v.optional(v.id("tasks")),
+    sectionId: v.optional(v.union(v.id("taskSections"), v.null())), // null = No section; puts the tasks at the top level
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },
@@ -119,11 +124,13 @@ export const toPosition = mutation({
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const anchorId = args.afterTaskId ?? args.beforeTaskId;
-    ensure(args.parentId !== undefined || args.afterTaskId !== undefined || args.beforeTaskId !== undefined).isTrue(
+    const toSection = args.sectionId !== undefined;
+    ensure(toSection || args.parentId !== undefined || args.afterTaskId !== undefined || args.beforeTaskId !== undefined).isTrue(
       errors.MOVE_POSITION_REQUIRED
     );
     ensure(args.afterTaskId === undefined || args.beforeTaskId === undefined).isTrue(errors.MOVE_ONE_POSITION);
     ensure(!anchorId || args.parentId === undefined).isTrue(errors.MOVE_ANCHOR_SETS_PARENT);
+    ensure(!toSection || (!anchorId && args.parentId === undefined)).isTrue(errors.MOVE_SECTION_SETS_PLACE);
     ensure(args.taskIds.length > 0).isTrue(errors.AT_LEAST_ONE_TASK_REQUIRED);
     ensure(args.taskIds.length <= MAX_TASKS_PER_MOVE).isTrue(errors.tooManyTasksToMove(MAX_TASKS_PER_MOVE));
 
@@ -150,6 +157,8 @@ export const toPosition = mutation({
       parentId = anchor.parentId ?? null;
     } else if (args.parentId !== undefined) {
       parentId = args.parentId;
+    } else if (toSection) {
+      parentId = null;
     } else {
       // First, with no group named: the tasks' current group.
       parentId = tasks[0].parentId ?? null;
@@ -165,12 +174,11 @@ export const toPosition = mutation({
       ensure(targetPath.every((id) => !movedIds.has(id))).isTrue(errors.MOVE_TARGET_INSIDE_MOVED);
     }
 
-    const plan = await planGroupInsert(
-      ctx,
-      { projectId, parentId, listKey },
-      { side: args.beforeTaskId || args.afterTaskId === null ? "before" : "after", anchor },
-      taskIds
-    );
+    const side = args.beforeTaskId || args.afterTaskId === null ? "before" : "after";
+    // A section's first or last root; an empty section or No section falls back to the List's edge.
+    const section = args.sectionId ? await assertSectionInList(ctx, { projectId, listKey, sectionId: args.sectionId }) : null;
+    const sectionEdge = section ? await getSectionEdgeRoot(ctx, section, side === "before" ? "asc" : "desc", movedIds) : null;
+    const plan = await planGroupInsert(ctx, { projectId, parentId, listKey }, { side, anchor: anchor ?? sectionEdge }, taskIds);
 
     const movedById = new Map(tasks.map((task) => [task._id, task]));
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
@@ -180,8 +188,14 @@ export const toPosition = mutation({
         await patchTask(ctx, id, { rank });
         continue;
       }
-      // Only roots carry a section: X's when placed next to it, else the old root's.
-      const sectionId = parent ? undefined : anchor ? anchor.sectionId : (await getRootTask(ctx, task)).sectionId;
+      // Only roots carry a section: the named one, X's when placed next to it, else the old root's.
+      const sectionId = parent
+        ? undefined
+        : toSection
+          ? (args.sectionId ?? undefined)
+          : anchor
+            ? anchor.sectionId
+            : (await getRootTask(ctx, task)).sectionId;
       await patchTask(ctx, id, { parentId: parentId ?? undefined, rank, sectionId });
       if ((task.parentId ?? null) !== parentId) {
         await logTaskActivity.parentChanged(ctx, {

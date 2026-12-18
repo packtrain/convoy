@@ -40,7 +40,11 @@ describe("move.toPosition", () => {
         return rows.map((row) => row.name);
       });
     const get = (id: Id<"tasks">) => t.run((run) => run.db.get("tasks", id));
-    return { ...setupResult, ctx, task, order, get };
+    const section = (name: string, rank: string, listKey = createPersistedTaskListKey(project.defaultListId!)) =>
+      t.run((run) =>
+        run.db.insert("taskSections", { projectId: project._id, listKey, name, rank, createdBy: user._id, updatedBy: user._id, createdAt: 0, updatedAt: 0 })
+      );
+    return { ...setupResult, ctx, task, order, get, section };
   }
 
   test("places tasks after X in the order given", async () => {
@@ -150,6 +154,42 @@ describe("move.toPosition", () => {
     expect(await order(parent._id)).toEqual(["Child", "Other", "Loose"]);
   });
 
+  test("a section takes the tasks at its end, or its top with first, skipping archived and deleted rows", async () => {
+    const { asUser, task, order, get, section, t } = await setup();
+    const [r0, r1, r2, r3, r4, r5, r6] = ranks(7);
+    const launch = await section("Launch", r0);
+    const empty = await section("Empty", r1);
+    await task("Z", r0);
+    const a = await task("A", r1, { sectionId: launch });
+    const b = await task("B", r2);
+    const child = await task("Child", r0, { parentId: b._id });
+    await task("C", r3, { sectionId: launch });
+    const e = await task("E", r4);
+    const d = await task("D", r5);
+    await task("Archived", r6, { sectionId: launch, isArchived: true });
+    const deleted = await task("Deleted", r0, { sectionId: launch });
+    await t.run((run) => run.db.patch("tasks", deleted._id, { isDeleted: true }));
+
+    await asUser.mutation(api.tasks.core.move.toPosition, { taskIds: [d._id, child._id], sectionId: launch });
+    expect(await order()).toEqual(["Z", "A", "B", "C", "D", "Child", "E"]);
+    expect((await get(child._id))?.parentId).toBeUndefined();
+    expect((await get(child._id))?.sectionId).toBe(launch);
+
+    // A, the section's current top, moves too: the batch goes before C, the first Launch task that stays.
+    await asUser.mutation(api.tasks.core.move.toPosition, { taskIds: [e._id, a._id], sectionId: launch, afterTaskId: null });
+    expect(await order()).toEqual(["Z", "B", "E", "A", "C", "D", "Child"]);
+    expect((await get(e._id))?.sectionId).toBe(launch);
+    expect((await get(a._id))?.sectionId).toBe(launch);
+
+    // An empty section and No section use the List's edges.
+    await asUser.mutation(api.tasks.core.move.toPosition, { taskIds: [a._id], sectionId: empty });
+    expect(await order()).toEqual(["Z", "B", "E", "C", "D", "Child", "A"]);
+    expect((await get(a._id))?.sectionId).toBe(empty);
+    await asUser.mutation(api.tasks.core.move.toPosition, { taskIds: [a._id], sectionId: null, afterTaskId: null });
+    expect(await order()).toEqual(["A", "Z", "B", "E", "C", "D", "Child"]);
+    expect((await get(a._id))?.sectionId).toBeUndefined();
+  });
+
   test("heals a duplicate run at the insert point in the same mutation", async () => {
     const { asUser, task, get } = await setup();
     const [r0, r1, r2, r3] = ranks(4);
@@ -209,7 +249,7 @@ describe("move.toPosition", () => {
   });
 
   test("rejects bad shapes and targets", async () => {
-    const { asUser, task, project } = await setup();
+    const { asUser, task, project, section } = await setup();
     const [r0, r1] = ranks(2);
     const a = await task("A", r0);
     const b = await task("B", r1);
@@ -230,6 +270,13 @@ describe("move.toPosition", () => {
     await expect(move({ taskIds: [a._id, child._id], parentId: null })).rejects.toThrow("Move roots cannot overlap");
     await expect(move({ taskIds: [b._id, child._id], afterTaskId: null })).rejects.toThrow("different groups");
     await expect(move({ taskIds: Array.from({ length: 26 }, () => b._id), parentId: null })).rejects.toThrow("at most 25");
+
+    const here = await section("Here", r0);
+    const there = await section("There", r0, createPersistedTaskListKey(otherListId));
+    await expect(move({ taskIds: [b._id], sectionId: here, afterTaskId: a._id })).rejects.toThrow("the section sets the place");
+    await expect(move({ taskIds: [b._id], sectionId: here, beforeTaskId: a._id })).rejects.toThrow("the section sets the place");
+    await expect(move({ taskIds: [b._id], sectionId: null, parentId: null })).rejects.toThrow("the section sets the place");
+    await expect(move({ taskIds: [b._id], sectionId: there })).rejects.toThrow("Section belongs to a different List");
   });
 
   test("rejects callers without access to the project", async () => {

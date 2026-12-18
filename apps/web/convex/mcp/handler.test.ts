@@ -8985,20 +8985,193 @@ describe("attach_issue_to_thread", () => {
 });
 
 // New block: no test above drives a Recurring task, and these need the real `set`, `remove` and `runNow`.
+/** The MCP handler on an API key, running the real queries and mutations. */
+async function realCtx() {
+  const testCtx = createTestContext();
+  const { user, project, asUser, t } = await testCtx.setupProject();
+  const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "MCP repeat", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+  const ctx = {
+    runQuery: (ref: Parameters<typeof t.query>[0], args: Parameters<typeof t.query>[1]) => t.query(ref, args),
+    runMutation: (ref: Parameters<typeof t.mutation>[0], args: Parameters<typeof t.mutation>[1]) => t.mutation(ref, args),
+  } as unknown as ActionCtx;
+  const url = `${BASE_URL}?project=${project._id}`;
+  const call = (name: string, args: Record<string, unknown>) =>
+    handleMcpRequest(ctx, key, { jsonrpc: "2.0", id: name, method: "tools/call", params: { name, arguments: args } }, url);
+  return { testCtx, user, project, asUser, t, call };
+}
+
+describe("task sections against the real queries", () => {
+  test("an agent lists a List's sections, empty ones included, and reads each root task's section", async () => {
+    const { project, asUser, call } = await realCtx();
+    const projectId = project._id;
+    const launch = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Launch", color: "#ef4444" });
+    const empty = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Later" });
+    const create = (name: string, extra: Record<string, unknown> = {}) =>
+      asUser.mutation(api.tasks.core.create, { projectId, clientId: crypto.randomUUID(), name, priority: "None", status: "To Do", tags: [], ...extra });
+    await create("Loose");
+    const { taskId: rootId } = await create("Ship it", { sectionId: launch });
+    await create("Write notes", { parentId: rootId });
+
+    expect(parseToolContentJson(await call("list_task_sections", {}))).toEqual({
+      sections: [
+        { _id: launch, name: "Launch", color: "#ef4444" },
+        { _id: empty, name: "Later", color: null },
+      ],
+    });
+
+    const listed = parseToolContentJson(await call("list_tasks", {})) as Array<{ name: string; section?: unknown }>;
+    expect(Object.fromEntries(listed.map((task) => [task.name, task.section]))).toEqual({
+      Loose: null,
+      "Ship it": { id: launch, name: "Launch" },
+      "Write notes": null,
+    });
+
+    const detail = parseToolContentJson(await call("get_task", { taskId: rootId })) as Record<string, unknown>;
+    expect(detail.section).toEqual({ id: launch, name: "Launch" });
+    expect(detail).not.toHaveProperty("sectionId");
+    const batch = parseToolContentJson(await call("get_tasks", { identifiers: [rootId] })) as { results: Array<{ task: Record<string, unknown> }> };
+    expect(batch.results[0]?.task.section).toEqual({ id: launch, name: "Launch" });
+  });
+});
+
+describe("task sections against the real queries: assigning", () => {
+  test("an agent creates and moves tasks into a section by ID or name, and back to No section", async () => {
+    const { project, asUser, call } = await realCtx();
+    const projectId = project._id;
+    const launch = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Launch" });
+    const dupes = [await asUser.mutation(api.tasks.sections.create, { projectId, name: "Dup" }), await asUser.mutation(api.tasks.sections.create, { projectId, name: "dup" })];
+    const sectionOf = async (taskId: unknown) => (parseToolContentJson(await call("get_task", { taskId })) as { section: unknown }).section;
+    const created = (response: Awaited<ReturnType<typeof call>>) => (parseToolContentJson(response) as { taskId: string }).taskId;
+
+    const shipIt = created(await call("create_task", { name: "Ship it", section: "  launch " }));
+    expect(await sectionOf(shipIt)).toEqual({ id: launch, name: "Launch" });
+    const loose = created(await call("create_task", { name: "Loose" }));
+    const other = created(await call("create_task", { name: "Other", section: launch }));
+
+    expect((await call("move_task", { taskIds: [loose], section: "LAUNCH" }))?.error).toBeUndefined();
+    expect(await sectionOf(loose)).toEqual({ id: launch, name: "Launch" });
+    const listed = parseToolContentJson(await call("list_tasks", {})) as Array<{ _id: string }>;
+    expect(listed.map((task) => task._id)).toEqual([shipIt, other, loose]);
+
+    expect((await call("move_task", { taskId: other, section: null, afterTaskId: null }))?.error).toBeUndefined();
+    expect(await sectionOf(other)).toBeNull();
+
+    expect(JSON.stringify(await call("move_task", { taskId: loose, section: "Dup" }))).toContain(`${dupes[0]}, ${dupes[1]}`);
+    expect(JSON.stringify(await call("move_task", { taskId: loose, section: "Nope" }))).toContain('section \\"Nope\\" is not in this List');
+    expect(JSON.stringify(await call("create_task", { name: "Sub", parentId: shipIt, section: "Launch" }))).toContain("Subtasks follow their parent's section");
+    expect(JSON.stringify(await call("move_task", { taskId: loose, section: "Launch", parentId: null }))).toContain("the section sets the place");
+  });
+});
+
+describe("task sections against the real queries: managing", () => {
+  test("an agent creates, renames, recolors, reorders and deletes a section", async () => {
+    const { project, asUser, call } = await realCtx();
+    const projectId = project._id;
+    const launch = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Launch" });
+    const later = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Later" });
+    const order = async () => (parseToolContentJson(await call("list_task_sections", {})) as { sections: Array<{ _id: string; name: string; color: string | null }> }).sections;
+
+    const { sectionId: qa } = parseToolContentJson(await call("create_task_section", { name: "QA", color: "#ef4444" })) as { sectionId: string };
+    expect((await order()).map((s) => s._id)).toEqual([launch, later, qa]);
+
+    expect((await call("update_task_section", { section: "qa", name: "Quality", color: null, beforeSection: "Launch" }))?.error).toBeUndefined();
+    expect(await order()).toEqual([
+      { _id: qa, name: "Quality", color: null },
+      { _id: launch, name: "Launch", color: null },
+      { _id: later, name: "Later", color: null },
+    ]);
+    expect((await call("update_task_section", { section: qa, afterSection: "later" }))?.error).toBeUndefined();
+    expect((await order()).map((s) => s._id)).toEqual([launch, later, qa]);
+    expect((await call("update_task_section", { section: qa, afterSection: null }))?.error).toBeUndefined();
+    expect((await order()).map((s) => s._id)).toEqual([qa, launch, later]);
+
+    const { taskId } = parseToolContentJson(await call("create_task", { name: "Test it", section: "Quality" })) as { taskId: string };
+    expect(parseToolContentJson(await call("delete_task_section", { section: "quality" }))).toEqual({ sectionId: qa });
+    expect((await order()).map((s) => s._id)).toEqual([launch, later]);
+    expect((parseToolContentJson(await call("get_task", { taskId })) as { section: unknown }).section).toBeNull();
+
+    expect(JSON.stringify(await call("update_task_section", { section: launch }))).toContain("Pass name, color, afterSection or beforeSection");
+    expect(JSON.stringify(await call("update_task_section", { section: launch, afterSection: later, beforeSection: later }))).toContain(
+      "afterSection and beforeSection"
+    );
+    expect(JSON.stringify(await call("delete_task_section", { section: "Nope" }))).toContain('section \\"Nope\\" is not in this List');
+
+    // A rejected move writes nothing, and a blank listId never falls back to the default List.
+    expect(JSON.stringify(await call("update_task_section", { section: "Launch", name: "Renamed", beforeSection: launch }))).toContain(
+      "A section can't be placed next to itself"
+    );
+    expect(JSON.stringify(await call("delete_task_section", { section: "Launch", listId: "  " }))).toContain("listId");
+    expect((await order()).map((s) => s.name)).toEqual(["Launch", "Later"]);
+  });
+
+  test("an update with nothing to change fails before resolving the project", async () => {
+    const { ctx, runQuery, runMutation } = createActionCtx(null);
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "update_task_section", arguments: { section: "QA" } } },
+      `${BASE_URL}?project=acme/WEB`
+    );
+    expect(response?.error?.code).toBe(-32602);
+    expect(runQuery).not.toHaveBeenCalled();
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+});
+
+describe("task sections: name matching", () => {
+  test("matches a section name the same under every locale", async () => {
+    const { ctx, runMutation } = createActionCtx((ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "tasks/core:getById") return { _id: "task_1", projectId: "project_123", list: { type: "list", id: "list_now", ref: "NOW" } };
+      if (name === "tasks/sections:list") return [{ _id: "sec_a", name: "iğdir", color: null, rank: "0|a" }, { _id: "sec_b", name: "ığdır", color: null, rank: "0|b" }];
+      return null;
+    });
+    const toLocaleLowerCase = String.prototype.toLocaleLowerCase;
+    // A Turkish server: the default locale lowercases "I" to dotless "ı".
+    const spy = vi.spyOn(String.prototype, "toLocaleLowerCase").mockImplementation(function (this: string) {
+      return toLocaleLowerCase.call(this, "tr-TR");
+    });
+    try {
+      const response = await handleMcpRequest(ctx, "sk_user_test", {
+        jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "move_task", arguments: { taskId: "task_1", section: "IĞDIR" } },
+      });
+      expect(response?.error).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ sectionId: "sec_a" });
+  });
+});
+
+describe("task sections in get_tasks", () => {
+  test("resolves a section ID only in the task's own List", async () => {
+    const task = (id: string, listId: string) => ({
+      _id: id, projectId: "project_123", refId: `ABC-${id}`, name: id, parentId: null, sectionId: "section_launch",
+      list: { type: "list", id: listId, ref: listId.toUpperCase(), name: listId },
+    });
+    const { ctx } = createActionCtx((ref: unknown, args: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "tasks/core:getByRefs") return { results: [{ ref: "ABC-1", task: task("1", "list_now") }, { ref: "ABC-2", task: task("2", "list_next") }] };
+      if (name === "tasks/sections:list") {
+        return isRecord(args) && args.listRef === "list_next" ? [{ _id: "section_launch", name: "Launch", color: null, rank: "0|a" }] : [];
+      }
+      if (name === "checks/checklists:getForTask") return null;
+      return name === "tasks/comments:listByTask" ? EMPTY_PAGE : [];
+    });
+
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "get_tasks", arguments: { identifiers: ["ABC-1", "ABC-2"], projectId: "project_123" } },
+    });
+
+    const { results } = parseToolContentJson(response) as { results: Array<{ task: { section: unknown } }> };
+    expect(results.map((result) => result.task.section)).toEqual([null, { id: "section_launch", name: "Launch" }]);
+  });
+});
+
 describe("recurring tasks against the real mutations", () => {
-  async function realCtx() {
-    const testCtx = createTestContext();
-    const { user, project, asUser, t } = await testCtx.setupProject();
-    const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "MCP repeat", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
-    const ctx = {
-      runQuery: (ref: Parameters<typeof t.query>[0], args: Parameters<typeof t.query>[1]) => t.query(ref, args),
-      runMutation: (ref: Parameters<typeof t.mutation>[0], args: Parameters<typeof t.mutation>[1]) => t.mutation(ref, args),
-    } as unknown as ActionCtx;
-    const url = `${BASE_URL}?project=${project._id}`;
-    const call = (name: string, args: Record<string, unknown>) =>
-      handleMcpRequest(ctx, key, { jsonrpc: "2.0", id: name, method: "tools/call", params: { name, arguments: args } }, url);
-    return { testCtx, user, project, asUser, t, call };
-  }
 
   test("an agent makes a task repeat, runs it, pauses it, lists it, and removes the repeat", async () => {
     const { call, t } = await realCtx();

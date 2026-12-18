@@ -256,6 +256,11 @@ export function parseConvoyTaskWriterToolPart(
 
 /** move_task's placement as row text (docs/specs/cli-thread-tool-parts.md). */
 function describeMovePlacement(input: Record<string, unknown>): string | undefined {
+  if (input.section !== undefined) {
+    // The top move drops "section" so the name survives a narrow row.
+    if (input.afterTaskId === null) return `to the top of ${typeof input.section === "string" ? input.section : "No section"}`;
+    return typeof input.section === "string" ? `to section ${input.section}` : "to No section";
+  }
   if (typeof input.afterTaskId === "string") return `after ${input.afterTaskId}`;
   if (input.afterTaskId === null) return "to the top";
   if (typeof input.beforeTaskId === "string") return `before ${input.beforeTaskId}`;

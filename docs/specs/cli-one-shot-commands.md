@@ -702,6 +702,9 @@ does not repeat". `--limit` takes a whole number from 1.
 - If creating a subtask with both `--parent-id` and `--list`, backend task creation enforces that the requested List matches the parent's List.
 - Accepts due date as unix seconds/ms or ISO-8601.
 - Status and task type values are validated by the backend/project configuration.
+- Supports `--section <section>` (ID or exact name in the task's List), not
+  with `--parent-id`; one `tasks.sections.list` call resolves it
+  ([task-sections.md](task-sections.md#assigning-a-section)).
 
 ### `tasks update`
 
@@ -721,11 +724,15 @@ does not repeat". `--limit` takes a whole number from 1.
   - `--after <taskId|REF>`
   - `--before <taskId|REF>`
   - `--first`
+- Section option: `--section <section|none>`. Alone it puts the tasks at the
+  section's end; with `--first`, at its top. It rejects every other option
+  ([task-sections.md](task-sections.md#assigning-a-section)).
 - At least one option is required. `--after` and `--before` reject `--parent`
   and `--top-level`, because the anchor task sets the group.
 - Resolves every identifier, then calls `tasks.core.move.toPosition` once.
   Placement rules: [Placing tasks](task-lists.md#placing-tasks-os-3050).
-- JSON output is `{ taskIds, parentId }`.
+- JSON output is `{ taskIds, parentId }`. Text output adds a `Section:` line
+  for `--section`.
 - Bare refs resolve in one `getByRefs` call per 25 refs, in the order given.
 - Accepts:
   - raw task document IDs

@@ -104,7 +104,95 @@ Row colors reach rows through `TaskTable`'s `getRowStyle`, applied to the
 positioned row wrapper, so hovered and selected rows keep their own
 backgrounds on top.
 
+## CLI and MCP
+
+OS-3052. Agents read sections (OS-3101), assign tasks to them (OS-3102) and
+manage them (OS-3103).
+
+- `convoy tasks list` / `get` and MCP `list_tasks` / `get_task` / `get_tasks`
+  give each root task `section: { id, name } | null`. Subtasks get `null`.
+  `null` also covers a `sectionId` the task's List doesn't know. MCP drops the
+  raw `sectionId` from task detail; the CLI's JSON keeps it.
+- Names come from `tasks.sections.list`, read by the CLI or the MCP handler.
+  `listByProject` and `getById`, which the web subscribes to, are unchanged.
+  JSON and MCP read once per List that holds a sectioned root task, so
+  without one there is no extra call.
+- `convoy tasks list` text output reads the listed List's sections once and,
+  when it has any, groups the tasks under section headings: "No section"
+  first, then sections by rank, a subtask under its root's section. Empty
+  groups are left out. When `--status` filters out a subtask's root, one more
+  unfiltered `listByProject` call finds it; the root stays hidden. If a
+  listed task is missing from that second read, the reads disagree and the
+  output prints flat.
+  `--archived` and `--recurring` span Lists and print flat, with no sections
+  read.
+- `convoy sections list [--list <list>]` and MCP `list_task_sections`
+  (`listId`) list the List's sections in rank order, empty ones included:
+  ID, name and color. Both default to the project's default List.
+- A backend that predates the `apiKey` arg on `tasks.sections.list` rejects
+  the call. The CLI then prints flat and leaves `section` out, rather than
+  reporting No section; other errors still fail the command.
+
+### Assigning a section
+
+- `convoy tasks move <tasks...> --section <section> [--first]` and MCP
+  `move_task` with `section` make 1–25 tasks top-level at the end of the
+  section, or its top with `--first` (MCP `afterTaskId: null`), in the order
+  given. `none` (MCP `null`) means No section.
+- `--section` rejects `--after`, `--before`, `--parent` and `--top-level`
+  (MCP: `parentId` and a task in `afterTaskId` / `beforeTaskId`): the section
+  sets the parent and the place.
+- An empty section, and No section, put the tasks at the end of the List's
+  top-level tasks, or the top with `--first`. In section grouping that is the
+  end or top of the group.
+- `convoy tasks create --section <section>` and MCP `create_task` with
+  `section` create a root task at the end of the section. Not with a parent.
+- `<section>` is a section ID or exact name, matched case-insensitively after
+  trimming, in the tasks' List. A name two sections share fails with both
+  IDs. A name only another List has fails as "not in this List".
+- The CLI and the MCP handler resolve the name with one `tasks.sections.list`
+  call; `move` reads the first task first (`getById`) to find its List.
+  `none` reads neither.
+- `tasks.core.move.toPosition` takes `sectionId` (`Id | null`). It reads the
+  section with one `db.get`, then walks index `tasks.by_sectionId_and_rank`
+  from the chosen end to the first active root that is not being moved.
+  Archived and deleted rows keep their `sectionId`, so the walk skips them.
+
+### Managing sections
+
+| CLI | MCP |
+|---|---|
+| `convoy sections create --name <name> [--list <list>] [--color <c>]` | `create_task_section` (`listId`, `name`, `color`) |
+| `convoy sections update <section> [--list <list>] [--name] [--color \| --clear-color] [--after <s> \| --before <s> \| --first]` | `update_task_section` (`section`, `listId`, `name`, `color` or `null`, `afterSection` or `null` for first, `beforeSection`) |
+| `convoy sections delete <section> [--list <list>]` | `delete_task_section` (`section`, `listId`) |
+
+- `create` appends to the List's end and returns the new ID. `--list` /
+  `listId` defaults to the project's default List.
+- `<section>` and the neighbor resolve by ID or exact name, as in
+  [Assigning a section](#assigning-a-section), but in the List that `--list`
+  names (default: the project's default List). A section of another List
+  needs its `--list`.
+- `update` with nothing to change fails before any read. `--after`,
+  `--before` and `--first` exclude each other, as do `--color` and
+  `--clear-color`.
+- A blank MCP `listId` is rejected; only an absent one means the default
+  List.
+- One `tasks.sections.list` call resolves the section and its neighbor before
+  any write. A neighbor that is the section itself fails there, so nothing
+  is renamed. A rename or recolor then calls `sections.update`; a move calls
+  `sections.reorder`. Both in one command is two mutations.
+- `sections.reorder` takes exactly one of `rank` (the web's client-computed
+  rank), `afterSectionId` (`null` means first) or `beforeSectionId`. With a
+  neighbor, the server reads the List's sections (at most 100 rows) and
+  patches the moved section; a neighbor sharing a rank with the next section
+  reranks that run too. A neighbor in another List fails as "Section belongs
+  to a different List".
+- `delete` calls `sections.remove`; its tasks move to No section
+  ([Lifecycle](#lifecycle)).
+- `create`, `update`, `reorder` and `remove` take `apiKey` and need
+  `list:manage`.
+
 ## Not covered
 
-A per-row "Move to section" menu item, section activity history, MCP tools for
-sections.
+A per-row "Move to section" menu item, section activity history, and
+`tasks update --section` (use `move --section`).

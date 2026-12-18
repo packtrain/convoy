@@ -107,9 +107,53 @@ its raw ID or its exact name (case-insensitive).
 |---|---|---|---|
 | `projectId` | `string` | When not URL-configured | |
 
+### `list_task_sections`
+
+List a List's sections in board order, empty ones included. Returns
+`{ sections: [{ _id, name, color }] }`; `color` is `null` when unset.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | When not URL-configured | |
+| `listId` | `string` | No | Raw List ID or bare List ref. Default: the project's default List. |
+
+### `create_task_section`
+
+Add a section at the end of a List. Requires List manage permission; max 100
+sections per project. Returns `{ sectionId }`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | When not URL-configured | |
+| `listId` | `string` | No | Default: the project's default List. |
+| `name` | `string` | Yes | Max 100 chars. |
+| `color` | enum | No | Color from the extended palette. Default: none. |
+
+### `update_task_section`
+
+Rename, recolor or move a section within its List. Tasks keep the section.
+Returns `{ sectionId }`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | When not URL-configured | |
+| `listId` | `string` | No | The section's List. Default: the project's default List. |
+| `section` | `string` | Yes | Section ID or exact name (case-insensitive). |
+| `name` | `string` | No | |
+| `color` | enum \| `null` | No | `null` clears the color. |
+| `afterSection` | `string` \| `null` | No | Move after this section; `null` moves it first. |
+| `beforeSection` | `string` | No | Move before this section. Not with `afterSection`. |
+
+### `delete_task_section`
+
+Delete a section. Its tasks stay in the List under No section. Takes
+`projectId`, `listId` and `section` as `update_task_section` does. Returns
+`{ sectionId }`.
+
 ### `list_tasks`
 
-List tasks in a project.
+List tasks in a project. Each row has `section: { id, name } | null`; a
+subtask's is `null`, since it follows its root task's section.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -171,7 +215,8 @@ Get a single task by document ID or ref.
 Returns the task with its `description` as Markdown, plus its `externalLinks` (commits, branches, PRs, URLs —
 see `update_task_link`), artifact summaries, attached file metadata (with
 download URLs), the latest up to 50 comments, and direct subtask
-summaries (each with `subtaskCount`). Task and subtask payloads include
+summaries (each with `subtaskCount`). A root task has
+`section: { id, name } | null`. Task and subtask payloads include
 both `assignee` (the human owner) and `delegatedToAgent` (the executing
 agent) projections. When the project has Checklists, the task also has
 `checklist` (`{ _id, name }`, or `null` for no checks) and `checks`
@@ -565,6 +610,7 @@ Create a task (or subtask) in a project.
 | `delegatedToAgentId` | `string` \| `null` | No | Project agent ID executing the task. `null` clears delegation. |
 | `tags` | `string[]` | No | Default `[]`. |
 | `label` | `string` | No | Label ID or exact label name. |
+| `section` | `string` | No | Section ID or exact name (case-insensitive) in the task's List. The task goes to the end of that section. Not with `parentId`. |
 | `recurrence` | object | No | Makes the task recurring; see below. Not with `parentId`. |
 
 Assignment is split into two fields: `assigneeId` is the human owner
@@ -807,7 +853,8 @@ URLs must be http(s). Tasks hold at most 20 links.
 ### `move_task`
 
 Move tasks under a new parent or back to top-level, or place them after or
-before a task, or first in their group. The tasks stay in their List.
+before a task, first in their group, or into a section. The tasks stay in
+their List.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -816,10 +863,14 @@ before a task, or first in their group. The tasks stay in their List.
 | `parentId` | `string` \| `null` | No | New parent ref or ID; `null` for top-level. Alone, the tasks go to the end of that group. |
 | `afterTaskId` | `string` \| `null` | No | Place right after this task, under its parent. `null` places the tasks first in the group. |
 | `beforeTaskId` | `string` | No | Place right before this task, under its parent. |
+| `section` | `string` \| `null` | No | Section ID or exact name (case-insensitive) in the tasks' List; `null` for No section. The tasks become top-level at the end of that section, or at its top with `afterTaskId: null`. |
 | `projectId` | `string` | When using bare refs without URL-configured project | |
 
-Pass at least one of `parentId`, `afterTaskId` or `beforeTaskId`, and at most
-one of `afterTaskId` / `beforeTaskId`. A task in `afterTaskId` or
+Pass at least one of `parentId`, `afterTaskId`, `beforeTaskId` or `section`, and at most
+one of `afterTaskId` / `beforeTaskId`. `section` can't be combined with
+`parentId` or a task in `afterTaskId` / `beforeTaskId`. A name two sections
+share is rejected with both IDs; pass one of them. An empty section, and No
+section, put the tasks at the end (or top) of the List. A task in `afterTaskId` or
 `beforeTaskId` can't be combined with `parentId`, because that task sets the
 parent. The tasks must be in the same List, and archived tasks can't be
 placed. Returns `{ taskIds, parentId }`. LexoRank generation stays
@@ -1601,7 +1652,7 @@ Returns `{ threadId }`.
 `defaultViewMode` is `list`: `none`, `status`, `assignee`, `owner`, `priority`,
 `type`, `label`, or `section`. `defaultBoardGroupBy` also accepts `owner`. Owner grouping
 uses the human owner, while Assignee uses the delegated agent when present.
-Section grouping uses the List's own sections; sections are managed in the app.
+Section grouping uses the List's own sections; manage them with the `*_task_section` tools.
 
 Default-view grouping arguments on `create_task_list` and `update_task_list` require
 the matching `defaultViewMode` in the same call: `list` for `defaultListGroupBy`,
