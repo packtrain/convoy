@@ -295,11 +295,13 @@ export const appRoute = {
   ) => routeTarget(`/o/${organizationSlug}/${projectAlias}/threads/${threadId}`),
   projectArtifacts: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/artifacts`),
+  /** `commentId` opens the comments rail on that comment's thread. */
   projectArtifact: (
     organizationSlug: string,
     projectAlias: string,
-    artifactId: string
-  ) => routeTarget(`/o/${organizationSlug}/${projectAlias}/artifacts/${artifactId}`),
+    artifactId: string,
+    commentId?: string | null
+  ) => withQuery(`/o/${organizationSlug}/${projectAlias}/artifacts/${artifactId}`, { comment: commentId }),
   /** A project file's stable public link; it redirects to the stored blob (docs/specs/project-files.md). */
   projectFile: (fileId: string) => routeTarget(`/files/${fileId}`),
   authSignIn: (redirectUrl?: string | null) =>

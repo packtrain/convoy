@@ -74,8 +74,36 @@ function toastVerb(item: ToastFeedItem): string {
       return "is waiting for your input";
     case "automation.paused":
       return `was paused after ${item.snapshot.automationRuns ?? "too many"} runs in an hour`;
+    case "artifact.commented":
+      return "commented on an artifact";
     default:
       return assertNever(item.type);
+  }
+}
+
+/** The toast's body under the headline, by subject kind. */
+function toastDescription(item: ToastFeedItem): React.ReactNode {
+  switch (item.subject.kind) {
+    case "task":
+      return item.snapshot.taskTitle;
+    case "thread":
+      return (
+        <>
+          <span className="block truncate font-medium text-foreground">{item.snapshot.threadTitle}</span>
+          {item.snapshot.threadMessage !== undefined && (
+            <span className="mt-0.5 line-clamp-2 block text-muted-foreground">{item.snapshot.threadMessage}</span>
+          )}
+        </>
+      );
+    case "automation":
+      return "Open it to resume.";
+    case "artifact":
+      return item.snapshot.artifactName;
+    // GitHub events never notify.
+    case "pull_request":
+      return null;
+    default:
+      return assertNever(item.subject);
   }
 }
 
@@ -200,20 +228,7 @@ export function NotificationToasts() {
                   push(target);
                 }}
               />
-              {item.subject.kind === "thread" ? (
-                <>
-                  <span className="block truncate font-medium text-foreground">{item.snapshot.threadTitle}</span>
-                  {item.snapshot.threadMessage !== undefined && (
-                    <span className="mt-0.5 line-clamp-2 block text-muted-foreground">
-                      {item.snapshot.threadMessage}
-                    </span>
-                  )}
-                </>
-              ) : item.subject.kind === "automation" ? (
-                "Open it to resume."
-              ) : (
-                item.snapshot.taskTitle
-              )}
+              {toastDescription(item)}
             </>
           ),
           action: { label: "View", onClick: () => push(target) },

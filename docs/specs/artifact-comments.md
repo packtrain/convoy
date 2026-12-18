@@ -331,7 +331,9 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 - HTML Artifact comments.
 - Nested replies (replies-to-replies).
 - Comment-level (non-artifact) or cross-artifact comments.
-- Comment activity in task history / notifications (revisit after v1).
+- Comment activity in task history, and notifications for comments on task
+  artifacts (revisit after v1). Project artifact comments notify:
+  [notifications.md](notifications.md#artifact-comments).
 
 ## Manual Verification
 

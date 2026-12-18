@@ -8,9 +8,17 @@ const threadSubjectValidator = v.object({ kind: v.literal("thread"), id: v.id("c
 const pullRequestSubjectValidator = v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") });
 const issueSubjectValidator = v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") });
 const automationSubjectValidator = v.object({ kind: v.literal("automation"), id: v.id("automations") });
+const artifactSubjectValidator = v.object({ kind: v.literal("artifact"), id: v.id("artifacts") });
 
 /** Subject the event is about. One member per subject kind. */
-export const eventSubjectValidator = v.union(taskSubjectValidator, threadSubjectValidator, pullRequestSubjectValidator, issueSubjectValidator, automationSubjectValidator);
+export const eventSubjectValidator = v.union(
+  taskSubjectValidator,
+  threadSubjectValidator,
+  pullRequestSubjectValidator,
+  issueSubjectValidator,
+  automationSubjectValidator,
+  artifactSubjectValidator
+);
 
 const common = {
   // Optional so future system-originated events (automations, schedulers) fit.
@@ -28,6 +36,7 @@ const threadBase = { ...common, subject: threadSubjectValidator };
 const pullRequestBase = { ...common, subject: pullRequestSubjectValidator };
 const issueBase = { ...common, subject: issueSubjectValidator };
 const automationBase = { ...common, subject: automationSubjectValidator };
+const artifactBase = { ...common, subject: artifactSubjectValidator };
 
 // The run's assistant message: the fan-out reads its tail for the
 // notification's reply excerpt. Optional — some wind-down paths (browser
@@ -89,7 +98,9 @@ export const appEventValidator = v.union(
   // One event per label the stored row gained, by name.
   v.object({ ...issueBase, type: v.literal("issue.labeled"), payload: v.object({ label: v.string() }) }),
   // The run limit paused it after `runs` runs; the Acting user is who it ran as then (docs/specs/automations.md#the-run-limit).
-  v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) })
+  v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) }),
+  // A comment or reply on a project artifact (docs/specs/notifications.md#artifact-comments).
+  v.object({ ...artifactBase, type: v.literal("artifact.commented"), payload: v.object({ commentId: v.id("artifactComments") }) })
 );
 
 export type AppEvent = Infer<typeof appEventValidator>;

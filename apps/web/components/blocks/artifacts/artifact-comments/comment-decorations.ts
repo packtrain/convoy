@@ -172,6 +172,11 @@ export function commentAtTarget(view: EditorView, target: EventTarget | null): s
   return highlight && view.dom.contains(highlight) ? (highlight.dataset.commentId ?? null) : null;
 }
 
+/** Each comment's place in this editor now: true placed, false detached. A comment it hasn't received is absent. */
+export function readCommentPlacement(editor: Editor): ReadonlyMap<string, boolean> {
+  return new Map((commentDecorationsKey.getState(editor.state)?.placed ?? []).map((comment) => [comment.id, comment.range !== null]));
+}
+
 export function scrollToComment(view: EditorView, id: string) {
   view.dom.querySelector(`[data-comment-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
 }

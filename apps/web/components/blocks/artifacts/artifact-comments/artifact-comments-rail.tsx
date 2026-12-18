@@ -45,6 +45,8 @@ interface ArtifactCommentsRailProps {
   sort: CommentSort;
   onSortChange: (sort: CommentSort) => void;
   activeId: Id<"artifactComments"> | null;
+  /** Bring a thread's card into view; `seq` changes on every request. */
+  scrollRequest?: { id: Id<"artifactComments">; seq: number } | null;
   onActivate: (id: Id<"artifactComments">) => void;
   /** New comment being composed (anchored or general); renders the composer. */
   pending: PendingArtifactComment | null;
@@ -75,6 +77,7 @@ export function ArtifactCommentsRail({
   sort,
   onSortChange,
   activeId,
+  scrollRequest,
   onActivate,
   pending,
   onSubmitPending,
@@ -134,6 +137,7 @@ export function ArtifactCommentsRail({
       key={thread.root._id}
       thread={thread}
       isActive={thread.root._id === activeId}
+      scrollRequest={scrollRequest?.id === thread.root._id ? scrollRequest.seq : undefined}
       onActivate={() => onActivate(thread.root._id)}
       readOnly={readOnly}
       onReply={onReply}

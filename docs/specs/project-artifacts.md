@@ -601,8 +601,12 @@ agent context, and agents already know these names.
 Comments on project artifacts notify the artifact owner and everyone who
 commented in that comment thread, minus the actor. The type is new,
 `artifact.commented`, using the same preferences, coalescing, and snapshot
-rules as task events ([notifications.md](notifications.md#task-events)). A
-recipient who has lost access sees a "No access" row.
+rules as task events ([notifications.md](notifications.md#artifact-comments)).
+A comment on a private artifact notifies nobody: only its owner comments
+there. A recipient who has lost project access sees a "No access" row. The row opens the artifact on the comment.
+
+No CLI command: notifications are read in the app, and `convoy` comment
+commands already emit the event through the same mutations.
 
 ## Out of scope (v1)
 

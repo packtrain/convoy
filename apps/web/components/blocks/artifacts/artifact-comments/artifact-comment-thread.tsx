@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAppUser } from "@/lib/auth/hooks";
 import { formatAbsoluteTime, formatRelativeTime } from "@/lib/format-relative-time";
 import { Check, MoreHorizontal, Pencil, RotateCcw, Trash2 } from "lucide-react";
@@ -44,6 +44,8 @@ interface ThreadCallbacks {
 interface ArtifactCommentThreadProps extends ThreadCallbacks {
   thread: Thread;
   isActive: boolean;
+  /** Changes on every request to bring this card into view. */
+  scrollRequest?: number;
   onActivate: () => void;
   /** Hides every mutation control (reply, resolve, edit, delete) — e.g. archived tasks. */
   readOnly?: boolean;
@@ -200,6 +202,7 @@ function CommentBody({
 export function ArtifactCommentThread({
   thread,
   isActive,
+  scrollRequest,
   onActivate,
   readOnly = false,
   onReply,
@@ -211,9 +214,19 @@ export function ArtifactCommentThread({
   const { user } = useAppUser();
   const isResolved = root.status === "resolved";
   const [isReplying, setIsReplying] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  // Each new request brings the card into view: a highlight click or a notification's link. A remount (the composer
+  // moving cards) has seen its request already.
+  const seenRequestRef = useRef(scrollRequest);
+  useEffect(() => {
+    if (scrollRequest === undefined || scrollRequest === seenRequestRef.current) return;
+    seenRequestRef.current = scrollRequest;
+    ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [scrollRequest]);
 
   return (
     <div
+      ref={ref}
       data-comment-id={root._id}
       onClick={onActivate}
       className={cn(

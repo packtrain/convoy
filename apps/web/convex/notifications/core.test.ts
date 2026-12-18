@@ -213,11 +213,24 @@ describe("notifications core API", () => {
       });
       return automationId;
     });
+    // Nor an artifact comment row, which came later still.
+    const closedArtifact = await t.run(async (run) => {
+      const artifactId = await run.db.insert("artifacts", {
+        projectId: closedProject._id, visibility: "team", name: "Runbook", fileName: "runbook.md", contentType: "markdown",
+        source: "user", createdBy: owner._id, updatedBy: owner._id, createdAt: 0, updatedAt: 0,
+      });
+      await run.db.insert("notifications", {
+        userId: member._id, type: "artifact.commented", organizationId: org._id, projectId: closedProject._id,
+        subject: { kind: "artifact", id: artifactId }, read: false, snapshot: { artifactName: "Runbook" },
+      });
+      return artifactId;
+    });
+    const isNewer = (row: { subject: { id: string } }) => row.subject.id === closedAutomation || row.subject.id === closedArtifact;
     // A tab from before automation notifications sends no `renders`, and never gets a row it cannot draw.
     const legacy = await asMember.query(api.notifications.core.list, { organizationId: org._id, paginationOpts: { numItems: 10, cursor: null } });
-    expect(legacy.page.some((row) => row.subject.id === closedAutomation)).toBe(false);
+    expect(legacy.page.some(isNewer)).toBe(false);
     const legacyToasts = await asMember.query(api.notifications.core.recent, { organizationId: org._id });
-    expect(legacyToasts.items.some((row) => row.subject.id === closedAutomation)).toBe(false);
+    expect(legacyToasts.items.some(isNewer)).toBe(false);
     const withAutomation = await asMember.query(api.notifications.core.list, {
       organizationId: org._id,
       paginationOpts: { numItems: 10, cursor: null },
@@ -228,7 +241,7 @@ describe("notifications core API", () => {
     expect(automationRow?.projectAlias).toBeUndefined();
   });
 
-  test("thread rows require CLI_THREAD: a project viewer keeps task links but gets No access on threads", async () => {
+  test("thread rows require CLI_THREAD: a project viewer keeps task and artifact links but gets No access on threads", async () => {
     const ctx = createTestContext();
     const { user: owner, org, project, t } = await ctx.setupProject();
     const viewer = await ctx.user();
@@ -269,6 +282,26 @@ describe("notifications core API", () => {
     expect(taskRow?.projectAlias).toBe(project.alias);
     expect(threadRow?.orgSlug).toBeUndefined();
     expect(threadRow?.projectAlias).toBeUndefined();
+
+    // Artifact comment rows open the artifact page, which needs TASK_VIEW like a task.
+    const artifactId = await t.run((run) =>
+      run.db.insert("artifacts", {
+        projectId: project._id, visibility: "team", name: "Runbook", fileName: "runbook.md", contentType: "markdown",
+        source: "user", createdBy: viewer._id, updatedBy: viewer._id, createdAt: 0, updatedAt: 0,
+      })
+    );
+    await t.run((run) =>
+      run.db.insert("notifications", {
+        userId: viewer._id, type: "artifact.commented", organizationId: org._id, projectId: project._id,
+        subject: { kind: "artifact", id: artifactId }, read: false, snapshot: { artifactName: "Runbook" },
+      })
+    );
+    const drawing = await asViewer.query(api.notifications.core.list, {
+      organizationId: org._id,
+      paginationOpts: { numItems: 10, cursor: null },
+      renders: [...NOTIFICATION_TYPES],
+    });
+    expect(drawing.page.find((row) => row.subject.kind === "artifact")?.projectAlias).toBe(project.alias);
   });
 
   test("recent returns the newest enriched rows for the toast channel", async () => {

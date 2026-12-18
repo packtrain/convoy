@@ -169,6 +169,122 @@ describe("notifications fan-out", () => {
     });
   });
 
+  // docs/specs/notifications.md#artifact-comments. New: no task-comment test sets up an artifact or a comment thread.
+  test("a project artifact comment notifies the owner and the thread's commenters, never the actor", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    const ctx = createTestContext();
+    const { user: owner, org, project, asUser: asOwner, t } = await ctx.setupProject({ user: { name: "Pavlo" } });
+    const member = async (name: string) => {
+      const user = await ctx.user({ name });
+      await ctx.orgMember(org._id, user._id, "member");
+      await ctx.projectMember(project._id, user._id, "member");
+      return user;
+    };
+    const anna = await member("Anna");
+    const bob = await member("Bob");
+    const artifactId = await asOwner.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Runbook", content: "# Runbook" });
+    const rowsFor = (userId: string) =>
+      t.run(async (run) => (await run.db.query("notifications").collect()).filter((row) => row.userId === userId));
+
+    const annaRoot = await ctx.asUser(anna).mutation(api.artifacts.artifactComments.create, { artifactId, content: "Step 2 is stale" });
+    await drain(t);
+    expect(await rowsFor(owner._id)).toMatchObject([
+      {
+        type: "artifact.commented",
+        actorUserId: anna._id,
+        organizationId: org._id,
+        projectId: project._id,
+        subject: { kind: "artifact", id: artifactId },
+        read: false,
+        snapshot: { artifactName: "Runbook", artifactCommentId: annaRoot, actorName: "Anna" },
+      },
+    ]);
+
+    // The owner's agent replies: it counts as the owner, so Anna hears from "Claude Code for Pavlo" and the owner from nobody.
+    const { token: attributionToken, attribution } = await ctx.threadContext(owner._id, project._id);
+    const agentReply = await asOwner.mutation(api.artifacts.artifactComments.reply, { parentId: annaRoot, content: "Fixed", attributionToken });
+    await drain(t);
+    expect(await rowsFor(anna._id)).toMatchObject([
+      { actorUserId: owner._id, attribution, snapshot: { artifactCommentId: agentReply, actorName: "Claude Code for Pavlo" } },
+    ]);
+
+    // Anna replies to her own thread: the owner's unread row coalesces to the newest comment; Anna is not told about herself.
+    const annaReply = await ctx.asUser(anna).mutation(api.artifacts.artifactComments.reply, { parentId: annaRoot, content: "Thanks" });
+    await drain(t);
+    expect((await rowsFor(owner._id)).map((row) => row.snapshot.artifactCommentId)).toEqual([annaReply]);
+    expect(await rowsFor(anna._id)).toHaveLength(1);
+
+    // A new thread by the owner reaches nobody: Anna and Bob never commented in it.
+    await asOwner.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Separate note" });
+    await drain(t);
+    expect(await rowsFor(anna._id)).toHaveLength(1);
+    expect(await rowsFor(bob._id)).toHaveLength(0);
+
+    // Bob joins Anna's thread; the owner's next reply reaches both earlier reply authors.
+    await t.run(async (run) => {
+      for (const row of await run.db.query("notifications").collect()) await run.db.patch("notifications", row._id, { read: true });
+    });
+    await ctx.asUser(bob).mutation(api.artifacts.artifactComments.reply, { parentId: annaRoot, content: "Me too" });
+    await drain(t);
+    const ownerReply = await asOwner.mutation(api.artifacts.artifactComments.reply, { parentId: annaRoot, content: "Both fixed" });
+    await drain(t);
+    const unreadFor = async (userId: string) => (await rowsFor(userId)).filter((row) => !row.read).map((row) => row.snapshot.artifactCommentId);
+    expect(await unreadFor(anna._id)).toEqual([ownerReply]);
+    expect(await unreadFor(bob._id)).toEqual([ownerReply]);
+
+    // Both written before either dispatches: Anna joins the thread with her reply, not with the root before it.
+    const ownerRoot = await asOwner.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Another one" });
+    const annaFirst = await ctx.asUser(anna).mutation(api.artifacts.artifactComments.reply, { parentId: ownerRoot, content: "On it" });
+    await drain(t);
+    expect(await unreadFor(anna._id)).toEqual([ownerReply]);
+    expect((await unreadFor(owner._id)).at(-1)).toBe(annaFirst);
+    vi.unstubAllEnvs();
+  });
+
+  test("comments on a private artifact or a task artifact notify nobody, whatever the visibility at dispatch", async () => {
+    vi.useFakeTimers();
+    const ctx = createTestContext();
+    const { user: owner, org, project, asUser: asOwner, t } = await ctx.setupProject();
+    const member = async () => {
+      const user = await ctx.user();
+      await ctx.orgMember(org._id, user._id, "member");
+      await ctx.projectMember(project._id, user._id, "member");
+      return user;
+    };
+    const anna = await member();
+    const bob = await member();
+    const artifactId = await asOwner.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Notes", content: "# Notes" });
+    const annaRoot = await ctx.asUser(anna).mutation(api.artifacts.artifactComments.create, { artifactId, content: "Hi" });
+    await drain(t);
+    const rows = () => t.run((run) => run.db.query("notifications").collect());
+    expect(await rows()).toHaveLength(1);
+
+    // Team → Private keeps Anna's comment, but she can no longer see the artifact.
+    await asOwner.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "private" });
+    await asOwner.mutation(api.artifacts.artifactComments.reply, { parentId: annaRoot, content: "Moving this private" });
+    // Shared again before the event dispatches: the reply was written in private, so Anna still hears nothing.
+    await asOwner.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "team" });
+    await drain(t);
+    expect(await rows()).toHaveLength(1);
+
+    // Made private between Bob's Team reply and its dispatch: the owner still hears; Anna, who can't see it now, doesn't.
+    const bobReply = await ctx.asUser(bob).mutation(api.artifacts.artifactComments.reply, { parentId: annaRoot, content: "Me too" });
+    await asOwner.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "private" });
+    await drain(t);
+    // Coalesced into the owner's unread row from Anna's comment.
+    expect((await rows()).map((row) => [row.userId, row.actorUserId, row.snapshot.artifactCommentId])).toEqual([[owner._id, bob._id, bobReply]]);
+
+    const task = await ctx.task(project._id, owner._id, { assigneeId: anna._id });
+    const taskArtifactId = await asOwner.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content: "# Plan" });
+    await ctx.asUser(anna).mutation(api.artifacts.artifactComments.create, { artifactId: taskArtifactId, content: "On the task" });
+    await drain(t);
+    expect(await rows()).toHaveLength(1);
+    expect(await t.run((run) => run.db.query("events").collect())).not.toContainEqual(
+      expect.objectContaining({ subject: { kind: "artifact", id: taskArtifactId } })
+    );
+  });
+
   test("rapid same-type events coalesce into one unread row; read rows survive", async () => {
     vi.useFakeTimers();
     const ctx = createTestContext();

@@ -45,6 +45,7 @@ const registry: { readonly [T in AppEventType]?: readonly HandlerSlot<T>[] } = {
   "issue.closed": [automationsHandler],
   "issue.labeled": [automationsHandler],
   "automation.paused": [notificationsFanout],
+  "artifact.commented": [notificationsFanout],
 };
 
 export function handlersFor<T extends AppEventType>(type: T): readonly EventHandler<T>[] {

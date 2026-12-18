@@ -6,6 +6,8 @@ import { getTaskById } from "../tasks/lib/tasksRepo";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { getUserById } from "../users/lib/usersRepo";
 import { getAutomationById } from "../automations/lib/automationsRepo";
+import { getArtifactById, isArtifactVisibleTo } from "../artifacts/lib/artifactsRepo";
+import { getArtifactCommentById, listArtifactCommentRepliesByParent } from "../artifacts/lib/artifactComments/artifactCommentsRepo";
 import { getAuthorLabel, getThreadActorLabel, getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { expandCliNormalizedEvent } from "../cli/lib/chunks/normalizedEvents";
 import { isForeignNarrativeSource } from "../lib/contracts/validators";
@@ -24,8 +26,9 @@ import {
 type TaskEvent = Extract<DispatchedEvent, { subject: { kind: "task" } }>;
 type ThreadEvent = Extract<DispatchedEvent, { subject: { kind: "thread" } }>;
 type AutomationEvent = Extract<DispatchedEvent, { subject: { kind: "automation" } }>;
+type ArtifactEvent = Extract<DispatchedEvent, { subject: { kind: "artifact" } }>;
 /** The events notifications handle: GitHub events go to Automations only. */
-type NotifiedEvent = TaskEvent | ThreadEvent | AutomationEvent;
+type NotifiedEvent = TaskEvent | ThreadEvent | AutomationEvent | ArtifactEvent;
 
 // TS narrows unions only on top-level discriminants, not `subject.kind`.
 function isTaskEvent(event: NotifiedEvent): event is TaskEvent {
@@ -34,6 +37,10 @@ function isTaskEvent(event: NotifiedEvent): event is TaskEvent {
 
 function isAutomationEvent(event: NotifiedEvent): event is AutomationEvent {
   return event.subject.kind === "automation";
+}
+
+function isArtifactEvent(event: NotifiedEvent): event is ArtifactEvent {
+  return event.subject.kind === "artifact";
 }
 
 /** Status changes to Done/Canceled surface as their own "completed" type. */
@@ -243,6 +250,43 @@ async function fanOutAutomationEvent(ctx: MutationCtx, event: AutomationEvent): 
 }
 
 /**
+ * A comment on a Team project artifact: its owner plus everyone who commented in that comment thread, minus the actor.
+ * Made private before dispatch, it reaches only those who can still see it (docs/specs/notifications.md#artifact-comments).
+ */
+async function fanOutArtifactEvent(ctx: MutationCtx, event: ArtifactEvent): Promise<void> {
+  const [artifact, comment] = await Promise.all([
+    getArtifactById(ctx, event.subject.id),
+    getArtifactCommentById(ctx, event.payload.commentId),
+  ]);
+  if (!artifact || !comment) return;
+  // Participants are who commented before this one: a root has none, and a later reply joins with its own comment.
+  // ponytail: reads the whole thread per reply, so a thread costs O(n²) reads overall; store participants if threads grow long.
+  const [root, replies] = comment.parentId
+    ? await Promise.all([getArtifactCommentById(ctx, comment.parentId), listArtifactCommentRepliesByParent(ctx, comment.parentId)])
+    : [null, []];
+  const earlier = [root, ...replies.filter((reply) => reply._creationTime < comment._creationTime)];
+  const recipients = new Set([artifact.createdBy, ...earlier.flatMap((row) => (row ? [row.authorId] : []))]);
+  for (const userId of recipients) {
+    if (userId === event.actorUserId || !isArtifactVisibleTo(artifact, userId)) recipients.delete(userId);
+  }
+  if (recipients.size === 0) return;
+  const project = await getProjectById(ctx, artifact.projectId);
+  if (!project) return;
+  const actor = event.actorUserId ? await getUserById(ctx, event.actorUserId) : null;
+  await insertForRecipients(ctx, event, {
+    recipients,
+    organizationId: project.organizationId,
+    projectId: project._id,
+    type: event.type,
+    snapshot: {
+      artifactName: artifact.name,
+      artifactCommentId: comment._id,
+      ...(actor ? { actorName: getAuthorLabel(actor.name, event.attribution) } : {}),
+    },
+  });
+}
+
+/**
  * Bus fan-out handler (docs/specs/notifications.md): event → per-recipient
  * notification rows with a frozen render snapshot.
  */
@@ -254,6 +298,9 @@ export const notificationsFanout: EventHandler<NotifiedEvent["type"]> = {
     }
     if (isAutomationEvent(event)) {
       return fanOutAutomationEvent(ctx, event);
+    }
+    if (isArtifactEvent(event)) {
+      return fanOutArtifactEvent(ctx, event);
     }
     return fanOutThreadEvent(ctx, event);
   },

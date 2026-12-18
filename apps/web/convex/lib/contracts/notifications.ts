@@ -18,7 +18,8 @@ export const notificationTypeValidator = v.union(
   v.literal("thread.completed"),
   v.literal("thread.failed"),
   v.literal("thread.waiting_input"),
-  v.literal("automation.paused")
+  v.literal("automation.paused"),
+  v.literal("artifact.commented")
 );
 export type NotificationType = Infer<typeof notificationTypeValidator>;
 
@@ -64,6 +65,7 @@ const NOTIFICATION_TYPE_SET = {
   "thread.failed": true,
   "thread.waiting_input": true,
   "automation.paused": true,
+  "artifact.commented": true,
 } satisfies Record<NotificationType, true>;
 export const NOTIFICATION_TYPES = Object.keys(NOTIFICATION_TYPE_SET) as readonly NotificationType[];
 
@@ -77,8 +79,7 @@ export const NOTIFICATION_CHANNELS = Object.keys(NOTIFICATION_CHANNEL_SET) as re
 /**
  * Render data copied from the live docs at fan-out time so the inbox renders without
  * joins. Frozen: a later task rename doesn't rewrite existing snapshots. One shape for
- * both subject kinds — task events fill the task* fields, thread events (OS-1243) the
- * thread* ones — and the client picks by `subject.kind`.
+ * every subject kind, each filling its own optional fields; the client picks by `subject.kind`.
  */
 export const notificationSnapshotValidator = v.object({
   taskRef: v.optional(v.string()),
@@ -93,5 +94,8 @@ export const notificationSnapshotValidator = v.object({
   threadStoppedByAgent: v.optional(v.literal(true)),
   /** `automation.paused`: the runs it had in that hour, which can pass a lowered limit. The Automation's name is `actorName`. */
   automationRuns: v.optional(v.number()),
+  /** `artifact.commented`: the artifact's name and the newest comment, which the row opens on. */
+  artifactName: v.optional(v.string()),
+  artifactCommentId: v.optional(v.id("artifactComments")),
 });
 export type NotificationSnapshot = Infer<typeof notificationSnapshotValidator>;

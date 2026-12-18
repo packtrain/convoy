@@ -105,6 +105,28 @@ describe("NotificationsSubpage", () => {
     expect(container.querySelector("a[href='/o/acme/OS/settings/automations/auto_1']")).not.toBeNull();
   });
 
+  // docs/specs/notifications.md#artifact-comments. Closest is the Automation row above: another subject kind's line and link.
+  test("an artifact comment row names the artifact and opens it on the comment", () => {
+    resultsMock.current = [{
+      _id: "notification_1",
+      _creationTime: Date.now(),
+      userId: "user_1",
+      type: "artifact.commented",
+      projectId: "proj_1",
+      subject: { kind: "artifact", id: "artifact_1" },
+      read: false,
+      snapshot: { actorName: "Anna", artifactName: "Runbook", artifactCommentId: "comment_1" },
+      orgSlug: "acme",
+      projectAlias: "OS",
+    }];
+    const { container } = renderSubpage();
+
+    expect(container.textContent).toContain("Anna");
+    expect(container.textContent).toContain("commented on");
+    expect(container.textContent).toContain("Runbook");
+    expect(container.querySelector("a[href='/o/acme/OS/artifacts/artifact_1?comment=comment_1']")).not.toBeNull();
+  });
+
   test("an empty unread inbox is the shared empty state, centered in the panel", () => {
     const { container } = renderSubpage();
 

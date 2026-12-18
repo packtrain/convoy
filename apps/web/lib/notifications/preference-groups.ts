@@ -6,7 +6,7 @@ import { NOTIFICATION_TYPES, type NotificationType } from "@/convex/lib/contract
  * only — storage and the fan-out gate stay per-type.
  */
 export type NotificationPreferenceGroup = {
-  id: "tasks" | "threads" | "automations";
+  id: "tasks" | "threads" | "automations" | "artifacts";
   label: string;
   types: { type: NotificationType; label: string; description: string }[];
 };
@@ -73,6 +73,12 @@ const TYPE_META = {
     label: "Automation paused",
     description: "When an automation that runs as you reaches the project's Runs per hour and pauses.",
   },
+  "artifact.commented": {
+    group: "artifacts",
+    label: "New comment",
+    description:
+      "When someone else comments on a project artifact you own, or replies in a comment thread you commented in.",
+  },
 } satisfies Record<NotificationType, { group: NotificationPreferenceGroup["id"]; label: string; description: string }>;
 
 function buildGroup(id: NotificationPreferenceGroup["id"], label: string): NotificationPreferenceGroup {
@@ -90,7 +96,8 @@ function buildGroup(id: NotificationPreferenceGroup["id"], label: string): Notif
 const TASKS_GROUP = buildGroup("tasks", "Tasks");
 const THREADS_GROUP = buildGroup("threads", "Agent runs");
 const AUTOMATIONS_GROUP = buildGroup("automations", "Automations");
-const GROUPS = { tasks: TASKS_GROUP, threads: THREADS_GROUP, automations: AUTOMATIONS_GROUP } satisfies Record<NotificationPreferenceGroup["id"], NotificationPreferenceGroup>;
+const ARTIFACTS_GROUP = buildGroup("artifacts", "Artifacts");
+const GROUPS = { tasks: TASKS_GROUP, artifacts: ARTIFACTS_GROUP, threads: THREADS_GROUP, automations: AUTOMATIONS_GROUP } satisfies Record<NotificationPreferenceGroup["id"], NotificationPreferenceGroup>;
 
 export const NOTIFICATION_PREFERENCE_GROUPS: NotificationPreferenceGroup[] = Object.values(GROUPS);
 
