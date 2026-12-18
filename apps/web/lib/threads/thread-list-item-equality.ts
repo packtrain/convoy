@@ -110,6 +110,7 @@ const THREAD_FIELD_CHECKS: ThreadFieldChecks = {
   workflowRunId: field("workflowRunId"),
   containerWorkflowRunId: field("containerWorkflowRunId"),
   workflow: field("workflow", areFlatValuesEqual),
+  ownerName: field("ownerName"),
 };
 
 const THREAD_FIELD_CHECK_LIST = Object.values(THREAD_FIELD_CHECKS);

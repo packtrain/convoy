@@ -29,6 +29,7 @@ import {
   listPinnedProjectThreads,
   listThreadsByAssociatedTask,
   listThreadsByAttachedIssue,
+  listThreadsByAttachedArtifact,
   listThreadsByAttachedPullRequest,
   listUserThreadsByProcessingState,
   listUserThreadsByWatchStatus,
@@ -42,6 +43,7 @@ import { getWorkflowById } from "../../workflows/lib/workflowsRepo";
 import { getWorkflowRunById } from "../../workflows/runs/lib/runsRepo";
 import { resolvePathInfo } from "../lib/paths";
 import { isSharedForViewer } from "../lib/permissions";
+import { getVisibleArtifactById } from "../../artifacts/lib/artifactsRepo";
 import { toAttachedIssue, toAttachedPullRequest } from "../../lib/contracts/github";
 import { toExecutionWorkspace } from "../lib/validators";
 import { resolveCliThreadAgents } from "./lib/threadAgents";
@@ -445,28 +447,57 @@ const attachedThreadsArgs = { projectId: v.id("projects"), owner: v.string(), na
 export const listByAttachedPullRequest = query({
   args: attachedThreadsArgs,
   returns: v.array(attachedThreadItemValidator),
-  handler: (ctx, args) =>
-    listVisibleAttachedThreads(ctx, args.projectId, () => listThreadsByAttachedPullRequest(ctx, { projectId: args.projectId, ref: toAttachedPullRequest(args).ref })),
+  handler: async (ctx, args) =>
+    listVisibleAttachedThreads(ctx, await getOptionalAuthenticatedAccess(ctx), args.projectId, () =>
+      listThreadsByAttachedPullRequest(ctx, { projectId: args.projectId, ref: toAttachedPullRequest(args).ref })
+    ),
 });
 
 /** Threads whose Attached issue is this Issue, visible as above (docs/specs/github-issues.md#attached-issues). */
 export const listByAttachedIssue = query({
   args: attachedThreadsArgs,
   returns: v.array(attachedThreadItemValidator),
-  handler: (ctx, args) =>
-    listVisibleAttachedThreads(ctx, args.projectId, () => listThreadsByAttachedIssue(ctx, { projectId: args.projectId, ref: toAttachedIssue(args).ref })),
+  handler: async (ctx, args) =>
+    listVisibleAttachedThreads(ctx, await getOptionalAuthenticatedAccess(ctx), args.projectId, () =>
+      listThreadsByAttachedIssue(ctx, { projectId: args.projectId, ref: toAttachedIssue(args).ref })
+    ),
+});
+
+/**
+ * Threads whose artifact is this one, visible as above, for the artifact sidebar and the CLI.
+ * Empty when the caller can't read the artifact (docs/specs/project-artifacts.md#artifact-sidebar).
+ */
+export const listByAttachedArtifact = query({
+  args: { artifactId: v.id("artifacts"), apiKey: v.optional(v.string()) },
+  returns: v.array(attachedThreadItemValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const artifact = auth && (await getVisibleArtifactById(ctx, args.artifactId, auth.user._id));
+    // Mirrors artifacts/lib/permissions getReadableArtifact: a live task, and TASK_VIEW on the project.
+    if (
+      !artifact ||
+      (artifact.taskId && !(await getActiveTaskById(ctx, artifact.taskId))) ||
+      !(await hasProjectAccess(ctx, auth.principal, artifact.projectId, ProjectPermission.TASK_VIEW))
+    ) {
+      return [];
+    }
+    return listVisibleAttachedThreads(ctx, auth, artifact.projectId, () =>
+      listThreadsByAttachedArtifact(ctx, { projectId: artifact.projectId, artifactId: artifact._id })
+    );
+  },
 });
 
 // ponytail: unshared foreign rows count toward the 100-row take; page if a PR or Issue ever gathers that many.
 async function listVisibleAttachedThreads(
   ctx: QueryCtx,
+  auth: Awaited<ReturnType<typeof getOptionalAuthenticatedAccess>>,
   projectId: Id<"projects">,
   read: () => Promise<Doc<"cliThreads">[]>
 ): Promise<Infer<typeof attachedThreadItemValidator>[]> {
-  const user = await getOptionalAuthenticatedUser(ctx);
-  if (!user || !(await hasProjectAccess(ctx, user._id, projectId, ProjectPermission.CLI_THREAD))) {
+  if (!auth || !(await hasProjectAccess(ctx, auth.principal, projectId, ProjectPermission.CLI_THREAD))) {
     return [];
   }
+  const { user } = auth;
   const threads = await read();
   const readable = await Promise.all(threads.map((thread) => thread.userId === user._id || isSharedForViewer(ctx, thread)));
   const visible = threads.filter((_, index) => readable[index]);

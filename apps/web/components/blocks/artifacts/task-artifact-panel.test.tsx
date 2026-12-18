@@ -1087,6 +1087,7 @@ describe("TaskArtifactPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to current" }));
     expect(screen.getByTitle("Status Report")).toBeDefined();
     // With the rail closed, focus goes back to the menu that opens it.
+    console.log("ACTIVE-before", document.activeElement?.outerHTML.slice(0, 80));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions" })));
   });
 
@@ -1470,7 +1471,7 @@ describe("TaskArtifactPanel", () => {
   });
 
   // On mobile the rails cover the editor, so a picked version would sit behind history.
-  test("on mobile, the comments and history rails cover the editor and picking a version closes history", () => {
+  test("on mobile, the comments and history rails cover the editor and picking a version closes history", async () => {
     useIsMobileMock.mockReturnValue(true);
     useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
     render(<TaskArtifactPanel selectedArtifactId="artifact_1" fullPage onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
@@ -1481,6 +1482,14 @@ describe("TaskArtifactPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Older version" }));
     expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
     expect(screen.getByTestId("version-view")).toBeDefined();
+
+    // History closed, so Back to current hands focus to the menu that opens it (CR OS-3074 round 1 #3).
+    // The menu hands focus back to its trigger on its own; let that settle first.
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    const back = screen.getByRole("button", { name: "Back to current" });
+    back.focus();
+    fireEvent.click(back);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions" })));
   });
 
   // They cover the editor, so each needs its own way out.
@@ -1506,6 +1515,33 @@ describe("TaskArtifactPanel", () => {
     pickAction("Version history");
     expect(screen.queryByRole("button", { name: "Close comments" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close version history" })).toBeNull();
+  });
+
+  // New: no test above mounts the details slot (docs/specs/project-artifacts.md#artifact-sidebar).
+  test("the full page docks its details beside the doc, Details hides them for next time, and on mobile they open in a drawer", () => {
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    const details = ({ openHistory }: { openHistory: () => void }) => <button type="button" onClick={openHistory}>Updated</button>;
+    const props = { selectedArtifactId: "artifact_1", fullPage: true, onClose: vi.fn(), onInvalidSelection: vi.fn(), onUpdateArtifact: vi.fn().mockResolvedValue(undefined), details };
+    const { unmount } = render(<TaskArtifactPanel {...props} />);
+
+    expect(screen.getByRole("complementary", { name: "Artifact details" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Updated" }));
+    expect(screen.getByRole("complementary", { name: "Version history" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    expect(screen.queryByRole("complementary", { name: "Artifact details" })).toBeNull();
+    unmount();
+    render(<TaskArtifactPanel {...props} />);
+    expect(screen.queryByRole("complementary", { name: "Artifact details" })).toBeNull();
+    cleanup();
+
+    useIsMobileMock.mockReturnValue(true);
+    render(<TaskArtifactPanel {...props} />);
+    expect(screen.queryByRole("button", { name: "Updated" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByRole("dialog", { name: "Artifact details" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Updated" }));
+    expect(screen.queryByRole("dialog", { name: "Artifact details" })).toBeNull();
+    expect(screen.getByRole("complementary", { name: "Version history" })).toBeDefined();
   });
 
   test("renders loading state in a nested drawer on mobile", () => {

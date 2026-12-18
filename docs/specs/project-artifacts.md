@@ -563,7 +563,8 @@ A deleted artifact lists nothing; its threads keep the ID.
 
 **Layout.** On a wide page the sidebar is a docked 28rem rail beside the
 document with its own scroll. A Details button in the artifact header hides
-and shows it. On a narrow page (mobile) the document fills the page and
+and shows it, and the page remembers the choice (`artifact-details-open` in
+local storage). On a narrow page (mobile) the document fills the page and
 Details opens the same content in a drawer
 ([narrow layouts](../guidelines/frontend-development.md#narrow-layouts)).
 This slice is the full page only. The task sidebar's artifact panel, which is
@@ -590,10 +591,16 @@ offers no workflows, because a run would drop the artifact. Sending starts
 the thread with the artifact in its first message, which fills
 `attachedArtifactId`, and the new thread tops the list.
 
+**Thread list.** Below the composer, each thread is a card like the threads
+in a task's activity log (`TimelineThreadRowCard`). It shows the status,
+the agent, and the age, plus the owner's name on a teammate's shared thread.
+
 **Reads.** One subscription, `listByAttachedArtifact`. Like the PR list it
 reruns when one of the listed threads changes. Owner, Updated, and the task
-come from the artifact and task the page already subscribes to, plus one
-user read for each of `createdBy` and `updatedBy`.
+come from the artifact and task the page already subscribes to: the web's
+artifact read (`getTaskArtifactSafe`) adds `createdByUser` and
+`updatedByUser`, one user read each, and the last write's attribution for
+the agent avatar.
 
 **CLI.** `convoy artifacts threads <id>` lists the same threads: ID, status,
 owner name on a teammate's thread, and title, newest first. Starting a thread

@@ -1324,6 +1324,8 @@ export default defineSchema({
     attachedPullRequest: v.optional(attachedPullRequestValidator),
     // The first Issue sent or attached; never replaced (docs/specs/github-issues.md#attached-issues).
     attachedIssue: v.optional(attachedIssueValidator),
+    // The first artifact a message carried; never replaced (docs/specs/project-artifacts.md#artifact-sidebar).
+    attachedArtifactId: v.optional(v.id("artifacts")),
     // A Pull request checks run (OS-2400): its results belong to `attachedPullRequest` at this head, set at creation.
     pullRequestChecks: v.optional(pullRequestChecksRunValidator),
     // Marks a Guide run (OS-2412), set at creation; its `integrationPullRequestGuides` row is found by thread. The head is the one requested.
@@ -1441,6 +1443,7 @@ export default defineSchema({
     .index("by_user_project_task_deleted_lastActivity", ["userId", "projectId", "associatedTaskId", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedPullRequestRef_deleted_lastActivity", ["projectId", "attachedPullRequest.ref", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedIssueRef_deleted_lastActivity", ["projectId", "attachedIssue.ref", "isDeleted", "lastActivityAt"])
+    .index("by_project_attachedArtifactId_deleted_lastActivity", ["projectId", "attachedArtifactId", "isDeleted", "lastActivityAt"])
     // A pull request event's thread: the newest working on its branch (docs/specs/automations.md#the-round-limit).
     .index("by_project_executionBranch_deleted", ["projectId", "git.executionBranch", "isDeleted"])
     .index("by_profile_pending_deleted_lastActivityAt", ["profileId", "hasPendingUserMessages", "isDeleted", "lastActivityAt"])

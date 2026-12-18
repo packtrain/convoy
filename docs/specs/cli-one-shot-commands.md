@@ -49,6 +49,7 @@ Commands covered:
 - `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
 - `convoy artifacts delete <artifactId>`
+- `convoy artifacts threads <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks artifacts ...` is an alias that hands its arguments to
   `convoy artifacts` ([project artifacts](project-artifacts.md#cli)).
@@ -683,6 +684,15 @@ does not repeat". `--limit` takes a whole number from 1.
 ### `artifacts delete`
 
 - Calls `artifacts.artifacts.deleteTaskArtifact`.
+
+### `artifacts threads`
+
+- Calls `cli.threads.lists.listByAttachedArtifact`: your threads about the
+  artifact and teammates' shared ones, newest activity first
+  ([project-artifacts.md](project-artifacts.md#artifact-sidebar)). Text output
+  prints each thread's ID, status, the owner's name on a teammate's thread,
+  and title. JSON output is the array. An artifact you can't read lists
+  nothing.
 
 ### `tasks create`
 

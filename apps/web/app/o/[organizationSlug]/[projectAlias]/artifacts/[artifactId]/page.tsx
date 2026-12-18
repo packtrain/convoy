@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { NotFoundState } from "@/components/blocks/not-found-state";
 import { TaskArtifactPanel } from "@/components/blocks/artifacts/task-artifact-panel";
 import { TaskArtifactPanelSkeleton } from "@/components/blocks/artifacts/task-artifact-panel-skeleton";
+import { ArtifactDetails } from "@/components/blocks/artifacts/artifact-details";
 import { Button } from "@/components/ui/button";
 import { AppLink, appRoute, useNavigationLocation, useRouteParams, withProjectTaskArtifact } from "@/lib/navigation";
 import {
@@ -31,7 +32,7 @@ export default function ArtifactFullPage() {
   if (artifact === undefined) {
     return (
       <div className="flex h-svh min-h-0 flex-col bg-background">
-        <TaskArtifactPanelSkeleton />
+        <TaskArtifactPanelSkeleton details />
       </div>
     );
   }
@@ -77,6 +78,15 @@ export default function ArtifactFullPage() {
       taskId={task?._id}
       taskRefId={task?.refId}
       focusCommentId={focusCommentId}
+      details={({ openHistory }) => (
+        <ArtifactDetails
+          artifact={artifact}
+          task={task}
+          organizationSlug={organizationSlug}
+          projectAlias={projectAlias}
+          onOpenHistory={openHistory}
+        />
+      )}
     />
   );
 }

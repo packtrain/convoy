@@ -1154,6 +1154,7 @@ works and runs the same commands.
 | `artifacts replace <artifactId>` | Replace an exact string (`--old-string` / `--old-string-file`, `--new-string` / `--new-string-file`, `--replace-all`) |
 | `artifacts pin <artifactId>` / `artifacts unpin <artifactId>` | Pin a project's Team artifact to the project sidebar for everyone in the project, or unpin it. Needs edit access. Task artifacts and private artifacts can't be pinned; a project holds 20 pins |
 | `artifacts versions <artifactId>` | List an artifact's versions, newest first, with who wrote each, when, and why (`edit`, `agent`, `restore`). The first is the current content |
+| `artifacts threads <artifactId>` | List the threads about an artifact, newest first: yours, and teammates' shared ones. A thread is about the first artifact its messages carried. Each row shows the ID, status, the owner's name on a teammate's thread, and the title |
 | `artifacts restore <artifactId> --version <versionId>` | Make an earlier version's content the current content. The restore is a new version, so history is kept. A version that already matches the current content changes nothing. Needs edit access |
 | `artifacts move <artifactId> (--to-task <taskId> \| --to-project)` | Move an artifact to another task (ID or ref) in the same project, or out of its task to the project as a Team artifact. A private project artifact moved into a task becomes Team. An artifact already there is left as it is |
 | `artifacts delete <artifactId>` | Delete an artifact |

@@ -1442,9 +1442,17 @@ describe("artifacts", () => {
         expect(row).not.toHaveProperty("createdAttribution");
         expect(row).not.toHaveProperty("updatedAttribution");
       }
+      // The web's read names the people, and the last write's agent for its avatar (docs/specs/project-artifacts.md#artifact-sidebar).
+      const people = async () => {
+        const safe = await asUser.query(api.artifacts.artifacts.getTaskArtifactSafe, { artifactId });
+        return safe && { createdByUser: safe.createdByUser, updatedByUser: safe.updatedByUser };
+      };
+      const person = { name: user.name ?? "Unknown", avatarUrl: user.avatarUrl ?? null };
+      expect(await people()).toEqual({ createdByUser: person, updatedByUser: { ...person, attribution } });
 
       await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, content: "two" });
       expect((await stored())?.updatedAttribution).toBeUndefined();
+      expect(await people()).toEqual({ createdByUser: person, updatedByUser: person });
       expect((await stored())?.createdAttribution).toEqual(attribution);
 
       await asUser.mutation(api.artifacts.artifacts.replaceInTaskArtifact, { artifactId, oldString: "two", newString: "three", attributionToken });

@@ -8,6 +8,7 @@ import { moveTaskArtifactCommand } from "./move.js";
 import { pinArtifactCommand, unpinArtifactCommand } from "./pin.js";
 import { artifactVersionsCommand, restoreArtifactCommand } from "./versions.js";
 import { deleteTaskArtifactCommand } from "./delete.js";
+import { artifactThreadsCommand } from "./threads.js";
 import { artifactCommentsCommand } from "./comments/index.js";
 import { uploadArtifactImageCommand } from "./upload-image.js";
 
@@ -26,6 +27,7 @@ export const artifactsCommand = new Command("artifacts")
   .addCommand(artifactVersionsCommand)
   .addCommand(restoreArtifactCommand)
   .addCommand(deleteTaskArtifactCommand)
+  .addCommand(artifactThreadsCommand)
   .addCommand(uploadArtifactImageCommand)
   .addCommand(artifactCommentsCommand);
 

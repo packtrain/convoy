@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AttachedIssue, AttachedPullRequest } from "@/convex/lib/contracts/github";
+import type { CliMessageArtifact } from "@/convex/lib/contracts/validators";
 import {
   ThreadComposer,
   type ThreadComposerAttachedTask,
@@ -35,11 +36,12 @@ import type { Task } from "@/lib/tasks/types";
  * in-stream and the Runs popover in an overlay, which is why the top border is opt-in and
  * the two padding overrides exist.
  */
-/** What every thread starts attached to, locked: a task, a PR (the PR Overview's Activity, OS-2193), or an Issue (the issue reader's). */
+/** What every thread starts attached to, locked: a task, a PR (the PR Overview's Activity, OS-2193), an Issue (the issue reader's), or an artifact (its details sidebar). */
 type TaskThreadComposerSubject =
-  | { task: Pick<Task, "_id" | "refId" | "name" | "taskType" | "isArchived">; pullRequest?: never; issue?: never }
-  | { pullRequest: AttachedPullRequest; task?: never; issue?: never }
-  | { issue: AttachedIssue; task?: never; pullRequest?: never };
+  | { task: Pick<Task, "_id" | "refId" | "name" | "taskType" | "isArchived">; pullRequest?: never; issue?: never; artifact?: never }
+  | { pullRequest: AttachedPullRequest; task?: never; issue?: never; artifact?: never }
+  | { issue: AttachedIssue; task?: never; pullRequest?: never; artifact?: never }
+  | { artifact: CliMessageArtifact; task?: never; pullRequest?: never; issue?: never };
 
 /** Appends text to the draft once and focuses (a PR card's Fix); the host clears it on `onSeeded`. */
 type TaskThreadComposerSeed =
@@ -87,6 +89,7 @@ function TaskThreadComposerContent({
   task,
   pullRequest,
   issue,
+  artifact,
   seed,
   onSeeded,
   seedReplacesDraft,
@@ -137,6 +140,9 @@ function TaskThreadComposerContent({
     projectAgents,
   });
 
+  const artifactId = artifact?.artifactId;
+  const artifactName = artifact?.name;
+  const lockedArtifacts = useMemo(() => (artifactId && artifactName !== undefined ? [{ artifactId, name: artifactName }] : undefined), [artifactId, artifactName]);
   const initialAttachedTask: ThreadComposerAttachedTask | null = task
     ? { _id: task._id, refId: task.refId, name: task.name, taskType: task.taskType }
     : null;
@@ -245,6 +251,8 @@ function TaskThreadComposerContent({
         initialAttachedTask={initialAttachedTask}
         initialAttachedPullRequest={pullRequest}
         initialAttachedIssue={issue}
+        initialAttachedArtifacts={lockedArtifacts}
+        isAttachedArtifactsRemovable={!artifact}
         isAttachedTaskRemovable={!task}
         isAttachedPullRequestRemovable={!pullRequest}
         isAttachedIssueRemovable={!issue}
@@ -258,9 +266,9 @@ function TaskThreadComposerContent({
         containerClassName={composerContainerClassName ?? "p-5"}
         contentClassName="max-w-none"
         textareaClassName={composerTextareaClassName ?? "min-h-[88px] p-3"}
-        // A run would drop the checks or Guide, so those composers offer no workflows.
+        // A run would drop the checks, Guide, or artifact, so those composers offer no workflows.
         workflowSelector={
-          pullRequestChecks || pullRequestGuide || issue ? undefined : <WorkflowSelector
+          pullRequestChecks || pullRequestGuide || issue || artifact ? undefined : <WorkflowSelector
             projectId={projectId}
             organizationSlug={organizationSlug}
             projectAlias={projectAlias}
@@ -295,7 +303,15 @@ function TaskThreadComposerContent({
 
 export function TaskThreadComposer(props: TaskThreadComposerProps) {
   const draftStorageKey = buildProjectDraftStorageKey(props.organizationSlug, props.projectAlias);
-  const threadKey = props.draftKey ?? (props.task ? `task:${String(props.task._id)}` : props.issue ? `issue:${props.issue.ref}` : `pr:${props.pullRequest?.ref}`);
+  const threadKey =
+    props.draftKey ??
+    (props.task
+      ? `task:${String(props.task._id)}`
+      : props.issue
+        ? `issue:${props.issue.ref}`
+        : props.artifact
+          ? `artifact:${props.artifact.artifactId}`
+          : `pr:${props.pullRequest?.ref}`);
 
   return (
     <ThreadDraftProvider key={draftStorageKey} storageKey={draftStorageKey}>

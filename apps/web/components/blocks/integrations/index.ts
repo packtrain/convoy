@@ -12,3 +12,4 @@ export { PullRequestHoverCard, PullRequestReferenceChip } from "./github/pull-re
 export { AttachedPullRequestReader } from "./github/attached-pull-request-reader";
 export { usePullRequestWatch } from "./github/pull-request-watch";
 export { ConnectedAccountsSection } from "./github/linked-github-account";
+export { toTimelineThreadRow } from "./github/pull-request-threads";
