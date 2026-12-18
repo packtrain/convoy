@@ -73,7 +73,7 @@ export type FakePullRequest = {
     comments: { nodes: { author: { login: string; __typename?: "User" | "Bot" } | null; authorAssociation?: string; body: string }[] };
   }[];
   checkRuns?: { id: number; name: string; status: string; conclusion: string | null; title?: string; app?: { id: number } }[];
-  statuses?: { id: number; context: string; state: string; description: string }[];
+  statuses?: { id: number; context: string; state: string; description: string; target_url?: string }[];
   /** GitHub Actions workflow runs on the head; a re-run of failed jobs queues the run again. */
   workflowRuns?: { id: number; name: string; status: string; conclusion: string | null; run_attempt?: number; event?: string; head_branch?: string }[];
   behindBy?: number;
@@ -258,6 +258,12 @@ export function createFakeGithub() {
     reviewRequests: [] as { number: number; commit_id: string; event: string; body: string; comments: { path: string; line: number; side: string; body: string }[] }[],
     /** Workflow runs whose failed jobs GitHub re-ran, by run ID. */
     reruns: [] as number[],
+    /** Branch heads, as `<repositoryId>:<branch>` to the head's SHA; the branch read returns it as `commit.sha`. */
+    branchHeads: new Map<string, string>(),
+    /** Renamed branches, old name to new: a branch read follows the rename, as GitHub's redirect does. */
+    branchRenames: new Map<string, string>(),
+    /** Checks on a commit no PR has as its head, by SHA. */
+    commitChecks: new Map<string, Pick<FakePullRequest, "checkRuns" | "statuses">>(),
     /** Branches deleted through the Git refs API, as `<repositoryId>:<ref>`. */
     deletedBranches: [] as string[],
     /** Called after each issues list page is served, to simulate a change between pages. */
@@ -831,7 +837,7 @@ export function createFakeGithub() {
     }
     match = /^\/repositories\/(\d+)\/commits\/([^/]+)\/(check-runs|status)$/.exec(path);
     if (match) {
-      const pr = pullForSha(Number(match[1]), match[2]);
+      const pr = pullForSha(Number(match[1]), match[2]) ?? state.commitChecks.get(match[2]);
       // Paged like GitHub: at most `per_page` (100) a page, with the total.
       const perPage = Math.min(Number(url.searchParams.get("per_page") ?? 30), 100);
       const page = Number(url.searchParams.get("page") ?? 1);
@@ -909,7 +915,10 @@ export function createFakeGithub() {
     match = /^\/repositories\/(\d+)\/branches\/(.+)$/.exec(path);
     if (match) {
       const contexts = state.requiredChecks.protection;
-      return json(200, { name: decodeURIComponent(match[2]), protected: contexts.length > 0, protection: { required_status_checks: { contexts, checks: contexts.map((context) => ({ context, app_id: null })) } } });
+      const requested = decodeURIComponent(match[2]);
+      const name = state.branchRenames.get(requested) ?? requested;
+      const head = state.branchHeads.get(`${match[1]}:${requested}`);
+      return json(200, { name, ...(head ? { commit: { sha: head } } : {}), protected: contexts.length > 0, protection: { required_status_checks: { contexts, checks: contexts.map((context) => ({ context, app_id: null })) } } });
     }
     match = /^\/repositories\/(\d+)\/rules\/branches\/(.+)$/.exec(path);
     if (match) {

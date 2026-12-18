@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { EventHandler } from "../lib/eventRegistry";
-import { automationRoundsValidator, automationTriggerValidator, conditionsPass, type AutomationTriggerKind } from "../lib/contracts/automations";
+import { automationRoundsValidator, failedCommitValidator, automationTriggerValidator, conditionsPass, type AutomationTriggerKind } from "../lib/contracts/automations";
 import { getIssueById } from "../integrations/github/lib/integrationIssuesRepo";
 import { getPullRequestById } from "../integrations/github/lib/integrationPullRequestsRepo";
 import { getRepositoryLinkById, paginateActiveRepositoryLinksForRepository } from "../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -25,6 +25,11 @@ export const automationsHandler: EventHandler<AutomationTriggerKind> = {
     if (event.subject.kind === "issue") {
       const label = event.type === "issue.labeled" ? { label: event.payload.label } : {};
       await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { triggerKind: event.type, issueId: event.subject.id, eventId: event.eventId, ...label });
+      return;
+    }
+    if (event.type === "commit.checks_failed") {
+      const commit = { repositoryId: event.subject.repositoryId, sha: event.subject.sha, ...event.payload };
+      await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { triggerKind: event.type, commit, eventId: event.eventId });
       return;
     }
     // Most projects have no task Automation: one read spares the job, and a bulk change's schedules.
@@ -82,7 +87,7 @@ export const fanOutTask = internalMutation({
 const LINKS_PER_PAGE = 100;
 
 /**
- * A pull request or issue event. Without `linkId`: one job per link to the repository, so per project that connected
+ * A pull request, issue, or commit event. Without `linkId`: one job per link to the repository, so per project that connected
  * it, a page at a time. With it: one run per active Automation of the link's project.
  */
 export const fanOut = internalMutation({
@@ -93,13 +98,14 @@ export const fanOut = internalMutation({
     issueId: v.optional(v.id("integrationIssues")),
     // Label added to an issue: the label.
     label: v.optional(v.string()),
+    commit: v.optional(failedCommitValidator),
     eventId: v.id("events"),
     linkId: v.optional(v.id("integrationRepositoryLinks")),
     cursor: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { linkId, cursor, pullRequestId, issueId, label, ...rest } = args;
+    const { linkId, cursor, pullRequestId, issueId, label, commit, ...rest } = args;
     if (linkId) {
       const link = await getRepositoryLinkById(ctx, linkId);
       if (link?.status !== "active") return null;
@@ -107,17 +113,19 @@ export const fanOut = internalMutation({
         ? { kind: "pull_request" as const, id: pullRequestId, linkId }
         : issueId
           ? { kind: "issue" as const, id: issueId, linkId, ...(label !== undefined ? { label } : {}) }
-          : null;
+          : commit
+            ? { kind: "commit" as const, ...commit, linkId }
+            : null;
       if (!subject) return null;
       for (const automation of await listActiveAutomationsForTrigger(ctx, link.projectId, args.triggerKind)) {
         await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId: args.eventId, triggerKind: args.triggerKind, subject });
       }
       return null;
     }
-    const row = pullRequestId ? await getPullRequestById(ctx, pullRequestId) : issueId ? await getIssueById(ctx, issueId) : null;
-    if (!row) return null;
-    const page = await paginateActiveRepositoryLinksForRepository(ctx, row.repositoryId, { numItems: LINKS_PER_PAGE, cursor: cursor ?? null });
-    const about = { ...(pullRequestId ? { pullRequestId } : {}), ...(issueId ? { issueId } : {}), ...(label !== undefined ? { label } : {}) };
+    const repositoryId = commit?.repositoryId ?? (pullRequestId ? await getPullRequestById(ctx, pullRequestId) : issueId ? await getIssueById(ctx, issueId) : null)?.repositoryId;
+    if (!repositoryId) return null;
+    const page = await paginateActiveRepositoryLinksForRepository(ctx, repositoryId, { numItems: LINKS_PER_PAGE, cursor: cursor ?? null });
+    const about = { ...(pullRequestId ? { pullRequestId } : {}), ...(issueId ? { issueId } : {}), ...(label !== undefined ? { label } : {}), ...(commit ? { commit } : {}) };
     for (const link of page.page) await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { ...rest, ...about, linkId: link._id });
     if (!page.isDone) await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { ...rest, ...about, cursor: page.continueCursor });
     return null;

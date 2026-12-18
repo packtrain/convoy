@@ -42,6 +42,7 @@ export const TRIGGER_UI: Record<AutomationTriggerKind, { icon: LucideIcon; group
   "issue.opened": { icon: CircleDot, group: "GitHub Issues", when: "an issue opens" },
   "issue.closed": { icon: CircleCheck, group: "GitHub Issues", when: "an issue is closed" },
   "issue.labeled": { icon: Tag, group: "GitHub Issues", when: "a label is added to an issue" },
+  "commit.checks_failed": { icon: CircleX, group: "Checks", when: "checks fail on a branch" },
 };
 
 export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: string }> = {
@@ -49,9 +50,6 @@ export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: s
   create_task: { icon: SquarePlus, does: "create a task" },
   generate_pr_guide: { icon: BookOpen, does: "generate a PR Guide" },
 };
-
-/** Catalog entries a later slice builds, listed disabled with a Soon tag (docs/specs/automations.md#ui). */
-export const PLANNED_TRIGGERS: readonly { label: string; icon: LucideIcon; group: string }[] = [{ label: "Checks failed on a branch", icon: CircleX, group: "Checks" }];
 
 export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }> = {
   repository: { icon: BookMarked },
@@ -66,6 +64,7 @@ export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }
   new_status: { icon: CircleArrowRight },
   old_status: { icon: History },
   added_label: { icon: Tag },
+  branch: { icon: GitBranch },
 };
 
 /** The operator's name in the form; Labels reads "Any of", the single-valued fields "Is". */
@@ -74,11 +73,18 @@ export function operatorLabel(field: AutomationConditionField, operator: Automat
   return labels[operator];
 }
 
-/** The branch phrase for each operator the branch takes; any other is counted as one more condition. */
-const BRANCH_WORDS: Partial<Record<AutomationConditionOperator, (values: readonly string[]) => string>> = {
-  any_of: (values) => `into ${values.join(" or ")}`,
-  starts_with: ([text]) => `into a branch starting with ${text}`,
-  contains: ([text]) => `into a branch containing ${text}`,
+/** The branch phrase for each operator a branch field takes; any other is counted as one more condition. */
+const BRANCH_WORDS: Record<"target_branch" | "branch", Partial<Record<AutomationConditionOperator, (values: readonly string[]) => string>>> = {
+  target_branch: {
+    any_of: (values) => `into ${values.join(" or ")}`,
+    starts_with: ([text]) => `into a branch starting with ${text}`,
+    contains: ([text]) => `into a branch containing ${text}`,
+  },
+  branch: {
+    any_of: (values) => `on ${values.join(" or ")}`,
+    starts_with: ([text]) => `on a branch starting with ${text}`,
+    contains: ([text]) => `on a branch containing ${text}`,
+  },
 };
 
 /** "from In Progress to In Review": the statuses read as words, so they are not counted. */
@@ -88,7 +94,8 @@ const STATUS_WORDS: Record<"old_status" | "new_status", (values: readonly string
 };
 
 /**
- * "When a pull request opens in acme/web into main, start a thread" (docs/specs/automations.md#ui).
+ * "When a pull request opens in acme/web into main, start a thread", "When checks fail in acme/web on main, start a thread"
+ * (docs/specs/automations.md#ui).
  * `repositoryNames` maps ids to `owner/name`; without it the repository is left out of the words.
  */
 export function ruleInWords(
@@ -99,8 +106,8 @@ export function ruleInWords(
 ): string {
   const or = (values: readonly string[]) => values.join(" or ");
   const repository = repositoryNames && conditions.find((condition) => condition.field === "repository");
-  const branch = conditions.find((condition) => condition.field === "target_branch");
-  const branchWords = branch && BRANCH_WORDS[branch.operator];
+  const branch = conditions.find((condition) => condition.field === "target_branch" || condition.field === "branch");
+  const branchWords = branch && BRANCH_WORDS[branch.field as "target_branch" | "branch"][branch.operator];
   const statuses = (["old_status", "new_status"] as const).flatMap((field) => {
     const condition = conditions.find((item) => item.field === field);
     return condition ? [STATUS_WORDS[field](condition.values)] : [];
@@ -114,7 +121,8 @@ export function ruleInWords(
   // "When the label bug is added to an issue": the label reads as words, so it is not counted.
   const added = conditions.find((condition) => condition.field === "added_label");
   const more = conditions.length - phrases.length - (added ? 1 : 0);
-  const event = added ? `the label ${or(added.values)} is added to an issue` : TRIGGER_UI[trigger].when;
+  // "When checks fail on main": the branch takes the place of "on a branch".
+  const event = added ? `the label ${or(added.values)} is added to an issue` : branch?.field === "branch" && branchWords ? "checks fail" : TRIGGER_UI[trigger].when;
   const when = [event, ...phrases].join(" ");
   const extra = more > 0 ? ` and ${more} more ${more === 1 ? "condition passes" : "conditions pass"}` : "";
   // After Create a task, the thread is the new task's.

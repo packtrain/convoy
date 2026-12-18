@@ -51,7 +51,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Feature | What it does | Status |
 | --- | --- | --- |
 | Scheduled thread messages | Schedule a thread message for later from the CLI or MCP, so an agent can wake itself up to check its work. Optionally continue a thread once a Claude or Codex usage limit resets. | In progress |
-| Automations | Set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, or when a task is created or changes status, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other stop after three rounds. | In progress |
+| Automations | Set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, when a task is created or changes status, or when checks fail on a branch, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other through tasks and pull requests stop after three rounds. | In progress |
 | Environments in every project | Enroll a machine once and use it in every project, then set it up or remove it from the web. | In progress |
 | Recurring tasks | Create tasks on a repeating schedule, optionally starting an agent thread on each one, in the thread list or as a background thread. | Next |
 | Team environments | Share a machine that the whole team's agents run on, for unattended work. | Next |

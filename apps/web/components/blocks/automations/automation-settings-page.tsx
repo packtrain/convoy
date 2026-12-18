@@ -24,7 +24,6 @@ import {
   SettingsTwoColumnSection,
 } from "@/components/custom/settings-layout";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { InfoPopover } from "@/components/custom/info-popover";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
 import { Button } from "@/components/ui/button";
@@ -59,7 +58,7 @@ import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
-import { ACTION_UI, PLANNED_TRIGGERS, TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
+import { ACTION_UI, TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
@@ -415,7 +414,7 @@ function AutomationForm({
           <div className="col-span-full space-y-2">
             <div className="flex items-center gap-1">
               <Label>Conditions</Label>
-              <InfoPopover label="About conditions">All that are set must pass. None means every {ABOUT_NOUN[about]}.</InfoPopover>
+              <InfoPopover label="About conditions">All that are set must pass. {about === "commit" ? "None means every branch." : `None means every ${ABOUT_NOUN[about]}.`}</InfoPopover>
             </div>
             <AutomationConditions
               triggerKind={triggerKind}
@@ -649,7 +648,7 @@ function AutomationForm({
 
 type TriggerItem = { value: AutomationTriggerKind; label: string; icon: LucideIcon; group: string };
 
-/** Searchable and grouped, as the list grows with every integration; planned Triggers show disabled with a Soon tag. */
+/** Searchable and grouped, as the list grows with every integration. */
 function TriggerPicker({
   id,
   items,
@@ -666,8 +665,7 @@ function TriggerPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
-  const all: (Omit<TriggerItem, "value"> & { value: AutomationTriggerKind | null })[] = [...items, ...PLANNED_TRIGGERS.map((item) => ({ ...item, value: null }))];
-  const matches = all.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));
+  const matches = items.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));
   const current = items.find((item) => item.value === value);
   return (
     <SheetPopover
@@ -695,20 +693,12 @@ function TriggerPicker({
                   <SearchablePickerItem
                     key={item.label}
                     checked={item.value === value}
-                    disabled={item.value === null}
-                    className="disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
                     onClick={() => {
-                      if (!item.value) return;
                       onChange(item.value);
                       setOpen(false);
                     }}
                   >
                     <IconLabel icon={item.icon}>{item.label}</IconLabel>
-                    {item.value === null ? (
-                      <Badge variant="secondary" className="ml-auto text-xs">
-                        Soon
-                      </Badge>
-                    ) : null}
                   </SearchablePickerItem>
                 ))}
             </div>

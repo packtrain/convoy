@@ -15,8 +15,7 @@ import { getProjectById } from "../../projects/lib/projectsRepo";
 import { getActiveTaskById, getTaskById } from "../../tasks/lib/tasksRepo";
 import type { createTaskResultValidator } from "../../tasks/lib/validators";
 import { errors } from "./errors";
-import { ensureBackLinkLabel, GithubError, githubFetch, isAccessLoss, mintIssueWriteToken, mintRepositoryToken, postBackLink, repoPath, requireConfig } from "./lib/github";
-import { MAX_SYNC_ATTEMPTS, syncRetryDelayMs } from "./lib/constants";
+import { ensureBackLinkLabel, GithubError, githubFetch, isAccessLoss, mintIssueWriteToken, mintRepositoryToken, postBackLink, repoPath, requireConfig, syncRetryWaitMs } from "./lib/github";
 import { getIssueById } from "./lib/integrationIssuesRepo";
 import { automationIssueSubjectValidator, automationRoundsValidator, automationTriggerValidator, issuePassesStoredFields, needsIssueBody, type AutomationIssueRead } from "../../lib/contracts/automations";
 import { getAutomationById } from "../../automations/lib/automationsRepo";
@@ -349,10 +348,12 @@ export const readIssueForAutomation = internalAction({
     } catch (error) {
       if (isAccessLoss(error)) {
         await ctx.scheduler.runAfter(0, internal.integrations.github.sync.confirmRepositoryAccess, { repositoryLinkId: target.repositoryLinkId, expectedGeneration: target.generation });
-      } else if (attempt < MAX_SYNC_ATTEMPTS) {
-        const wait = Math.max(syncRetryDelayMs(attempt), error instanceof GithubError ? (error.retryAfterMs ?? 0) : 0);
-        await ctx.scheduler.runAfter(wait, internal.integrations.github.trackedIssues.readIssueForAutomation, { ...run, attempt: attempt + 1 });
-        return null;
+      } else {
+        const wait = syncRetryWaitMs(attempt, error);
+        if (wait !== null) {
+          await ctx.scheduler.runAfter(wait, internal.integrations.github.trackedIssues.readIssueForAutomation, { ...run, attempt: attempt + 1 });
+          return null;
+        }
       }
       read = { kind: "error", error: errors.AUTOMATION_ISSUE_UNREADABLE };
     }

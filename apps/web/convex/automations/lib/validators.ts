@@ -12,12 +12,18 @@ import {
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
 import { statusValidator } from "../../lib/contracts/validators";
-import { automationIssueReadValidator, automationIssueSubjectValidator, automationPullRequestSubjectValidator, automationRoundsValidator } from "../../lib/contracts/automations";
+import {
+  automationCommitSubjectValidator,
+  automationIssueReadValidator,
+  automationIssueSubjectValidator,
+  automationPullRequestSubjectValidator,
+  automationRoundsValidator,
+} from "../../lib/contracts/automations";
 import { settledReviewThreadValidator } from "../../lib/contracts/github";
 
 /**
- * What an event hands its run: the pull request or issue and the project's link to its repository, or the task with
- * the statuses of a status change and the rounds of the thread or run that caused it, read once by the fan-out.
+ * What an event hands its run: the pull request, issue, or commit and the project's link to its repository, or the task
+ * with the statuses of a status change and the rounds of the thread or run that caused it, read once by the fan-out.
  */
 export const automationEventSubjectValidator = v.union(
   // `reviewThreads` is set once a Generate a PR Guide run read them: the head GitHub had, null when the read failed.
@@ -33,7 +39,8 @@ export const automationEventSubjectValidator = v.union(
     rounds: v.optional(automationRoundsValidator),
   }),
   // `read` is set once a run that needs the issue's body read it.
-  v.object({ ...automationIssueSubjectValidator.fields, read: v.optional(automationIssueReadValidator) })
+  v.object({ ...automationIssueSubjectValidator.fields, read: v.optional(automationIssueReadValidator) }),
+  automationCommitSubjectValidator
 );
 export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
 

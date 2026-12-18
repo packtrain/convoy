@@ -76,6 +76,7 @@ export const TRIGGER_FLAGS = {
   "issue-opened": "issue.opened",
   "issue-closed": "issue.closed",
   "issue-labeled": "issue.labeled",
+  "checks-failed": "commit.checks_failed",
 } as const;
 /** `--do` values, one per Action. */
 export const ACTION_FLAGS = { thread: "start_thread", task: "create_task", guide: "generate_pr_guide" } as const satisfies Record<string, Action["kind"]>;

@@ -11,6 +11,7 @@ import { insertAutomationRun, type AutomationRunInsert } from "./lib/automationR
 import { automationEventSubjectValidator, type AutomationEventSubject } from "./lib/validators";
 import {
   findUnavailable,
+  loadCommitSubject,
   loadIssueSubject,
   loadPullRequestSubject,
   loadTaskSubject,
@@ -133,6 +134,8 @@ function loadSubject(
       return loadIssueSubject(ctx, automation, subject, project);
     case "task":
       return loadTaskSubject(ctx, automation, subject, project);
+    case "commit":
+      return loadCommitSubject(ctx, automation, subject, project);
   }
 }
 

@@ -6,7 +6,7 @@ import { internal } from "../../_generated/api";
 import { getProjectById } from "../../lib/accessRepo";
 import { normalizedIssueValidator, normalizedPullRequestValidator, type IssueState, type PullRequestState } from "../../lib/contracts/github";
 import { GITHUB_HOST, MAX_SYNC_ATTEMPTS, PAGE_SIZE, readGithubAppConfig, syncRetryDelayMs } from "./lib/constants";
-import { GithubError, githubFetch, isAccessLoss, mintRepositoryToken, repoPath, requireConfig } from "./lib/github";
+import { GithubError, githubFetch, isAccessLoss, mintRepositoryToken, repoPath, requireConfig, syncRetryWaitMs } from "./lib/github";
 import { list, normalizeIssue, normalizePullRequest, record, str } from "./lib/parsers";
 import {
   getActiveRepositoryLinkForRepository,
@@ -525,13 +525,10 @@ export const confirmRepositoryAccess = internalAction({
           repositoryLinkId: args.repositoryLinkId,
           expectedGeneration: args.expectedGeneration,
         });
-      } else if ((args.attempt ?? 1) < MAX_SYNC_ATTEMPTS) {
-        const attempt = (args.attempt ?? 1) + 1;
-        const waitMs = Math.max(syncRetryDelayMs(attempt - 1), error instanceof GithubError ? (error.retryAfterMs ?? 0) : 0);
-        await ctx.scheduler.runAfter(waitMs, internal.integrations.github.sync.confirmRepositoryAccess, {
-          ...args,
-          attempt,
-        });
+      } else {
+        const attempt = args.attempt ?? 1;
+        const waitMs = syncRetryWaitMs(attempt, error);
+        if (waitMs !== null) await ctx.scheduler.runAfter(waitMs, internal.integrations.github.sync.confirmRepositoryAccess, { ...args, attempt: attempt + 1 });
       }
     }
     return null;
@@ -570,6 +567,10 @@ export const fanOutWebhook = internalMutation({
           // A fork's PR is found by its head alone; GitHub lists no PRs for it.
           const byNumber = await Promise.all(event.numbers.map((number) => listWatchesForPullRequest(ctx, repository._id, number)));
           await scheduleWatchEvaluations(ctx, [...byNumber.flat(), ...(await listWatchesForHead(ctx, repository._id, event.headSha))]);
+          // Its own job, so its reads cannot hold back the watches' (docs/specs/automations.md#checks-failed-on-a-branch).
+          if (event.failedBranches) {
+            await ctx.scheduler.runAfter(0, internal.integrations.github.branchChecks.scheduleEvaluations, { repositoryId: repository._id, branches: event.failedBranches, headSha: event.headSha });
+          }
           continue;
         }
         if (event.kind === "pullRequest") {

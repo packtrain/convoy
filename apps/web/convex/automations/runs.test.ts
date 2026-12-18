@@ -1638,3 +1638,225 @@ describe("Generate a PR Guide", () => {
     expect(await runsOf(setup)).toHaveLength(1);
   });
 });
+
+// Closest: "pull request opened starts a thread", which starts from a pull request the sync stores; a commit is read from GitHub.
+describe("checks failed on a branch", () => {
+  const SHA = "a5fc3ef104383e7aac76a7c0aebc4fe513c7e991";
+  const onMain: AutomationOptions = { kind: "commit.checks_failed", workspace: "worktree", name: "Fix main", conditions: [{ field: "branch", operator: "any_of", values: ["main"] }] };
+
+  function checkRunWebhook(sha: string, branch: string, conclusion = "failure") {
+    const run = { head_sha: sha, status: "completed", conclusion, completed_at: new Date().toISOString(), pull_requests: [], check_suite: { head_branch: branch } };
+    return { action: "completed", installation: { id: 77 }, repository: { id: REPOSITORY_ID }, check_run: run };
+  }
+
+  /** `main`'s head at SHA, with a failed run, a passing one, Convoy's own failed run, and a failed Vercel status. */
+  function failingMain(github: FakeGithub) {
+    github.state.branchHeads.set(`${REPOSITORY_ID}:main`, SHA);
+    github.state.commitChecks.set(SHA, {
+      checkRuns: [
+        { id: 1, name: "test", status: "completed", conclusion: "failure" },
+        { id: 2, name: "lint", status: "completed", conclusion: "success" },
+        { id: 3, name: "Convoy review", status: "completed", conclusion: "failure", app: { id: 123 } },
+      ],
+      statuses: [{ id: 4, context: "Vercel – web", state: "failure", description: "Build failed", target_url: "https://vercel.com/acme/web/1" }],
+    });
+  }
+
+  const branchReads = (github: FakeGithub) => github.state.requests.filter((request) => request.includes("/branches/")).length;
+
+  test("a failed check on the head starts one thread listing the failed checks; a later failure on that commit starts none", async () => {
+    const setup = await automationProject(onMain);
+    failingMain(setup.github);
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
+    await drain(setup.t, 60_000);
+
+    const [thread] = await threads(setup);
+    expect(await threads(setup)).toHaveLength(1);
+    expect(thread).toMatchObject({ title: "Fix main · main @ a5fc3ef", automationId: setup.automationId, isBackground: true });
+    expect(thread.git?.worktree).toMatchObject({ branch: expect.stringMatching(/^automation\/fix-main-a5fc3ef-[0-9a-z]{4}$/), baseRef: "main", startFromOrigin: true });
+    const text = await setup.t.run(async (run) => (await run.db.query("cliMessageChunks").collect()).map((chunk) => chunk.data).join(""));
+    expect(text).toContain(
+      [
+        "Event: Checks failed on a branch",
+        "Repository: acme/repo-1",
+        "Branch: main",
+        `Commit: a5fc3ef https://github.com/acme/repo-1/commit/${SHA}`,
+        "Failed checks:",
+        "- test https://github.com/runs/1",
+        "- Vercel – web https://vercel.com/acme/web/1",
+        "Other checks on this commit may still be running.",
+      ].join("\n")
+    );
+    expect(text).not.toContain("Convoy review");
+    expect(await setup.t.run((run) => run.db.query("automationRuns").collect())).toMatchObject([
+      { outcome: "ran", threadId: thread._id, aboutLabel: "acme/repo-1 main @ a5fc3ef", about: { kind: "commit", sha: SHA } },
+    ]);
+
+    // A status that fails later on the same commit is read, and the bus drops its event.
+    await signedWebhook(setup.t, "status", { installation: { id: 77 }, repository: { id: REPOSITORY_ID }, sha: SHA, state: "failure", branches: [{ name: "main", commit: { sha: SHA } }] });
+    await drain(setup.t, 60_000);
+    expect(branchReads(setup.github)).toBe(2);
+    expect(await threads(setup)).toHaveLength(1);
+    expect(await setup.t.run((run) => run.db.query("events").collect())).toHaveLength(1);
+  });
+
+  test("a long branch is cut in the title, not in the details; past 10 failed checks the rest are counted, and a same-name status keeps the run's link", async () => {
+    // Over 100 characters: a local run has no worktree base to fit.
+    const branch = `dependabot/npm_and_yarn/${"a".repeat(80)}-beta`;
+    const setup = await automationProject({ kind: "commit.checks_failed", name: "n".repeat(60) });
+    setup.github.state.branchHeads.set(`${REPOSITORY_ID}:${branch}`, SHA);
+    setup.github.state.commitChecks.set(SHA, {
+      checkRuns: Array.from({ length: 11 }, (_, index) => ({ id: index + 1, name: `job ${index + 1}`, status: "completed", conclusion: "failure" })),
+      statuses: [{ id: 50, context: "job 1", state: "failure", description: "" }],
+    });
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, branch));
+    await drain(setup.t, 60_000);
+    const [thread] = await threads(setup);
+    expect(thread.title.length).toBeLessThanOrEqual(120);
+    expect(thread.title).toMatch(/ @ a5fc3ef$/);
+    const text = await setup.t.run(async (run) => (await run.db.query("cliMessageChunks").collect()).map((chunk) => chunk.data).join(""));
+    expect(text).toContain(`Branch: ${branch}\n`);
+    expect(text).toContain("- job 1 https://github.com/runs/1\n");
+    expect(text).toContain("- job 10 https://github.com/runs/10\n- and 1 more\n");
+  });
+
+  test("a read that finds the branch renamed or gone starts nothing, and one that keeps failing gives up after 5 tries", async () => {
+    const setup = await automationProject(onMain);
+    failingMain(setup.github);
+    // GitHub answers a renamed branch's read with the new branch.
+    setup.github.state.branchRenames.set("main", "trunk");
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
+    await drain(setup.t, 60_000);
+    expect(await threads(setup)).toHaveLength(0);
+    setup.github.state.branchRenames.clear();
+
+    setup.github.state.failures.push({ match: /^GET \/repositories\/1\/branches\/main$/, status: 404 });
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
+    await drain(setup.t, 60_000);
+    expect(await threads(setup)).toHaveLength(0);
+    expect((await setup.t.run((run) => run.db.get("integrationRepositoryLinks", setup.repositoryLinkId)))?.status).toBe("active");
+
+    const reads = branchReads(setup.github);
+    setup.github.state.failures.push(...Array.from({ length: 5 }, () => ({ match: /^GET \/repositories\/1\/branches\/main$/, status: 502 })));
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
+    await drain(setup.t, 20 * 60_000);
+    expect(branchReads(setup.github) - reads).toBe(5);
+    expect(await threads(setup)).toHaveLength(0);
+  });
+
+  test("a commit event reads no rounds: a thread on the branch with rounds does not hold the run back", async () => {
+    const setup = await automationProject(onMain);
+    failingMain(setup.github);
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
+    await drain(setup.t, 60_000);
+    const [first] = await threads(setup);
+    // As if the Automation's thread ran on main at its limit, as a local-workspace thread would.
+    await setup.t.run((run) => run.db.patch("cliThreads", first._id, { git: { ...first.git, executionBranch: "main" }, automationRounds: [{ automationId: setup.automationId, count: 3 }], lastActivityAt: Date.now() }));
+    const next = "c".repeat(40);
+    setup.github.state.branchHeads.set(`${REPOSITORY_ID}:main`, next);
+    setup.github.state.commitChecks.set(next, setup.github.state.commitChecks.get(SHA)!);
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(next, "main"));
+    await drain(setup.t, 60_000);
+    expect(await threads(setup)).toHaveLength(2);
+    expect((await threads(setup)).find((thread) => thread._id !== first._id)?.automationRounds).toEqual([{ automationId: setup.automationId, count: 1 }]);
+  });
+
+  test("another branch, a passing check, or a status for a commit that is not the branch's head reads nothing; a head that moved on starts nothing", async () => {
+    const setup = await automationProject(onMain);
+    failingMain(setup.github);
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "feature"));
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main", "success"));
+    await signedWebhook(setup.t, "status", { installation: { id: 77 }, repository: { id: REPOSITORY_ID }, sha: "old", state: "failure", branches: [{ name: "main", commit: { sha: SHA } }] });
+    await drain(setup.t, 60_000);
+    expect(branchReads(setup.github)).toBe(0);
+
+    // The webhook names an old commit; the read finds main's head, whose checks pass.
+    setup.github.state.branchHeads.set(`${REPOSITORY_ID}:main`, "b".repeat(40));
+    setup.github.state.commitChecks.set("b".repeat(40), { checkRuns: [{ id: 5, name: "test", status: "completed", conclusion: "success" }] });
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
+    await drain(setup.t, 60_000);
+    expect(branchReads(setup.github)).toBe(1);
+    expect(await threads(setup)).toHaveLength(0);
+  });
+
+  test("a full status list reads the default branch, which runs only when its head is the status's commit", async () => {
+    const setup = await automationProject(onMain);
+    failingMain(setup.github);
+    const topics = (sha: string) => Array.from({ length: 10 }, (_, index) => ({ name: `topic-${index}`, commit: { sha } }));
+    const status = (sha: string) => ({ installation: { id: 77 }, repository: { id: REPOSITORY_ID, default_branch: "main" }, sha, state: "failure", branches: topics("d".repeat(40)) });
+    // main is red at SHA, but this status is for another commit.
+    await signedWebhook(setup.t, "status", status("d".repeat(40)));
+    await drain(setup.t, 60_000);
+    expect(branchReads(setup.github)).toBe(1);
+    expect(await threads(setup)).toHaveLength(0);
+    // The list left main out, and its head is the status's commit.
+    await signedWebhook(setup.t, "status", status(SHA));
+    await drain(setup.t, 60_000);
+    expect(await threads(setup)).toHaveLength(1);
+  });
+
+  // Closest: "a bulk change of 991 tasks commits…", the task fan-out's transaction limits; this is the checks gate's.
+  test("the gate reads one linked project per transaction, so four projects of large rules fit, and a match in the first is kept", async () => {
+    const setup = await connectedProject(undefined, { transactionLimits: true });
+    const { automationId } = await addAutomation(setup, setup.project._id, onMain);
+    const projects = await setup.t.run(async (run) => {
+      const { _id: linkId, _creationTime: linkTime, ...link } = (await run.db.get("integrationRepositoryLinks", setup.repositoryLinkId))!;
+      const { _id: projectId, _creationTime: projectTime, ...project } = (await run.db.get("projects", setup.project._id))!;
+      void [linkId, linkTime, projectId, projectTime];
+      const added = [setup.project._id];
+      for (let index = 0; index < 3; index++) {
+        const id = await run.db.insert("projects", { ...project, alias: `P${index}` });
+        await run.db.insert("integrationRepositoryLinks", { ...link, projectId: id });
+        added.push(id);
+      }
+      return added;
+    });
+    // 180 rules of 24 KB per project: about 4.3 MB each, 17 MB in all. Only the last project's match release.
+    for (const projectId of projects) {
+      const values = projectId === projects[3] ? ["release"] : ["never"];
+      await setup.t.run(async (run) => {
+        const { _id, _creationTime, ...rule } = (await run.db.get("automations", automationId))!;
+        void [_id, _creationTime];
+        const action = thread(rule.actions[0]);
+        const large = { ...rule, projectId, trigger: { kind: "commit.checks_failed" as const, conditions: [{ field: "branch", operator: "any_of" as const, values }] }, actions: [{ ...action, composer: { ...action.composer, prompt: { displayContent: "€".repeat(8_000) } } }] };
+        for (let index = 0; index < 180; index++) await run.db.insert("automations", large);
+      });
+    }
+    await setup.t.mutation(internal.integrations.github.branchChecks.scheduleEvaluations, { repositoryId: setup.repositoryId, branches: ["main", "release"], headSha: SHA });
+    // Each project's job hands release on to the next; all of it well inside the evaluations' 45 s.
+    await drain(setup.t, 5_000);
+    const evaluations = (await setup.t.run((run) => run.db.system.query("_scheduled_functions").collect())).filter((job) => job.name === "integrations/github/branchChecks:evaluate");
+    expect(evaluations.map((job) => job.args[0])).toEqual([
+      { repositoryId: setup.repositoryId, branch: "main", headSha: SHA },
+      { repositoryId: setup.repositoryId, branch: "release", headSha: SHA },
+    ]);
+  }, 60_000);
+
+  test("a failed read retries with the sync backoff", async () => {
+    const setup = await automationProject(onMain);
+    failingMain(setup.github);
+    setup.github.state.failures.push({ match: /^GET \/repositories\/1\/branches\/main$/, status: 502 }, { match: /^GET \/repositories\/1\/branches\/main$/, status: 502 });
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
+    await drain(setup.t, 60_000);
+    expect(await threads(setup)).toHaveLength(0);
+    // 30 s, then 1 m.
+    await drain(setup.t, 2 * 60_000);
+    expect(await threads(setup)).toHaveLength(1);
+    expect(branchReads(setup.github)).toBe(3);
+  });
+
+  // Closest: "Create a task imports the issue as a task…", whose task comes from the issue; a commit's is named after it.
+  test("Create a task names the task after the branch and commit, links the commit, and the thread starts on it", async () => {
+    const setup = await automationProject({ ...onMain, actions: (thread) => [{ kind: "create_task", listKey: "system:backlog" }, thread] });
+    failingMain(setup.github);
+    await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
+    await drain(setup.t, 60_000);
+    const [task] = await setup.t.run((run) => run.db.query("tasks").collect());
+    expect(task).toMatchObject({ name: "Checks failed on main @ a5fc3ef" });
+    expect(task.externalLinks).toMatchObject([{ kind: "commit", sha: SHA, repo: "acme/repo-1", branch: "main", url: `https://github.com/acme/repo-1/commit/${SHA}` }]);
+    const [thread] = await threads(setup);
+    const [run] = await setup.t.run((ctx) => ctx.db.query("automationRuns").collect());
+    expect(thread).toMatchObject({ title: `Fix main · ${run.taskRef}`, associatedTaskId: task._id });
+    expect(run).toMatchObject({ outcome: "ran", taskId: task._id, threadId: thread._id });
+  });
+});

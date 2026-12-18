@@ -31,7 +31,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}. guide is for the pull request triggers; Convoy writes its prompt from the project's Guide prompt, or from --prompt`)
     .option(
       "--where <condition>",
-      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Issue fields: repository, labels, author, title, description; issue-labeled takes added-label in place of labels and author. Task fields: list, task-type, task-label, new-status, old-status, title, description",
+      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Issue fields: repository, labels, author, title, description; issue-labeled takes added-label in place of labels and author. Task fields: list, task-type, task-label, new-status, old-status, title, description. checks-failed fields: repository, branch",
       // After --no-where the value is false, and the list starts again.
       (value: string, previous: string[] | false | undefined) => [...(Array.isArray(previous) ? previous : []), value]
     )

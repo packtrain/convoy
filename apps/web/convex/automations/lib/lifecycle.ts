@@ -16,6 +16,8 @@ import {
   issueFields,
   issuePassesStoredFields,
   needsIssueBody,
+  commitFields,
+  conditionsPass,
   type AutomationAction,
   type AutomationCondition,
   type AutomationConditionField,
@@ -39,6 +41,7 @@ import { appRoute } from "@/lib/navigation/routes";
 import { href } from "@/lib/navigation/target";
 import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
 import { MAX_EXTERNAL_LINK_TEXT_LENGTH } from "@/lib/tasks/external-links";
+import { THREAD_TITLE_MAX_LENGTH } from "@/lib/threads/constants";
 import { DEFAULT_TASK_TYPE_KEY, getBuiltInTaskTypeKeys, resolveTaskTypeSummary } from "@/lib/tasks/task-types";
 import { ALL_TASK_STATUSES } from "@/lib/tasks/status-policy";
 import { findRepositoryCheckout, findStoredCheckout, getThreadTarget, type ProfilePathEntry } from "../../cli/lib/cliProfilesRepo";
@@ -301,6 +304,7 @@ const WORKTREE_FROM_HEAD: Record<AutomationTriggerKind, boolean> = {
   "issue.opened": false,
   "issue.closed": false,
   "issue.labeled": false,
+  "commit.checks_failed": false,
 };
 
 /** How many of the branch's newest threads a pull request event looks at, and how recently its thread must have run. */
@@ -497,6 +501,82 @@ function issueDetails(automation: Doc<"automations">, issue: Doc<"integrationIss
     `Author: ${issue.author}`,
     ...(labels.length ? [`Labels: ${oneLine(labels.join(", "))}`] : []),
     ...(about.label !== undefined ? [`Label added: ${oneLine(about.label)}`] : []),
+  ].join("\n");
+}
+
+/**
+ * Null drops the event silently: a condition fails, or the project's link no longer holds. The failed checks came with
+ * the event, read when it was emitted (docs/specs/automations.md#checks-failed-on-a-branch).
+ */
+export async function loadCommitSubject(
+  ctx: MutationCtx,
+  automation: Doc<"automations">,
+  subject: Extract<AutomationEventSubject, { kind: "commit" }>,
+  project: Doc<"projects">
+): Promise<AutomationSubject | null> {
+  const fields = commitFields(subject);
+  if (!conditionsPass(automation.trigger.conditions, fields)) return null;
+  const repository = await getRepositoryById(ctx, subject.repositoryId);
+  const link = await getRepositoryLinkById(ctx, subject.linkId);
+  const linked = link?.status === "active" && link.projectId === automation.projectId && link.repositoryId === subject.repositoryId;
+  if (!repository || !linked) return null;
+  const name = `${repository.owner}/${repository.name}`;
+  const short = subject.sha.slice(0, 7);
+  const at = `${subject.branch} @ ${short}`;
+  const url = `https://github.com/${name}/commit/${subject.sha}`;
+  // A long branch is cut in the title, which has a hard limit, and kept whole in the details.
+  const room = Math.max(THREAD_TITLE_MAX_LENGTH - automationThreadTitle(automation.name, ` @ ${short}`).length, 1);
+  const titleAt = `${subject.branch.length > room ? `${subject.branch.slice(0, room - 1)}…` : subject.branch} @ ${short}`;
+  return {
+    about: { kind: "commit", repositoryId: subject.repositoryId, sha: subject.sha },
+    aboutLabel: `${name} ${at}`,
+    fields,
+    // Not known: the branch is often main, which people's threads and the Automation's share (docs/specs/automations.md#the-round-limit).
+    readRounds: async () => undefined,
+    findCheckout: (paths, stored) => findRepositoryCheckout(paths, stored, name),
+    missingCheckout: "checkout",
+    describeThread: async (created) => ({
+      title: automationThreadTitle(automation.name, created?.refId ?? titleAt),
+      details: [commitDetails(automation, subject, { name, url }), ...(await createdTaskLines(ctx, project, created))].join("\n"),
+      attach: created ? { taskId: created.taskId } : {},
+      branchParts: [short],
+      worktreeBase: { baseRef: subject.branch, startFromOrigin: true },
+    }),
+    // "Checks failed on main @ a5fc3ef", with the commit as a link (docs/specs/automations.md#create-a-task).
+    createTask: async (action, rounds) => {
+      const labelId = await liveLabelId(ctx, action, automation.projectId);
+      const created = await ctx.runMutation(internal.tasks.core.createForAutomation, {
+        userId: automation.actingUserId,
+        projectId: automation.projectId,
+        name: `Checks failed on ${at}`,
+        listKey: action.listKey,
+        ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
+        ...(labelId ? { labelId } : {}),
+        tags: [],
+        externalLink: {
+          id: `commit:github:${subject.sha}`,
+          link: { kind: "commit", sha: subject.sha, repo: name, branch: subject.branch.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH), url, title: `Checks failed on ${at}`.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH) },
+        },
+        attribution: automationAttribution(automation),
+        automationRounds: rounds,
+      });
+      return { taskId: created.taskId, refId: created.refId, created: true };
+    },
+  };
+}
+
+function commitDetails(automation: Doc<"automations">, commit: Extract<AutomationEventSubject, { kind: "commit" }>, about: { name: string; url: string }): string {
+  const checks = commit.checks.map((check) => `- ${check.name}${check.url ? ` ${check.url}` : ""}`);
+  return [
+    ...detailsIntro(automation),
+    `Repository: ${about.name}`,
+    // A git ref holds no whitespace, so it is one line already; its whole name, which the title cuts.
+    `Branch: ${commit.branch}`,
+    `Commit: ${commit.sha.slice(0, 7)} ${about.url}`,
+    "Failed checks:",
+    ...checks,
+    ...(commit.more > 0 ? [`- and ${commit.more} more`] : []),
+    "Other checks on this commit may still be running.",
   ].join("\n");
 }
 

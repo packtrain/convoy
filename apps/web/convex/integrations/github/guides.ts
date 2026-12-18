@@ -12,8 +12,7 @@ import { ensure } from "../../lib/shared/ensure";
 import { getUsersByIds } from "../../users/lib/usersRepo";
 import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
 import { errors } from "./errors";
-import { GithubError, githubFetch, githubGraphql, isAccessLoss, mintRepositoryToken, repoPath, requireConfig, toUserError } from "./lib/github";
-import { MAX_SYNC_ATTEMPTS, syncRetryDelayMs } from "./lib/constants";
+import { githubFetch, githubGraphql, isAccessLoss, mintRepositoryToken, repoPath, requireConfig, syncRetryWaitMs, toUserError } from "./lib/github";
 import { list as asList, num, record, str, trustedReviewThreads } from "./lib/parsers";
 import { validateGuide, type GuideRevision } from "./lib/invariants";
 import { completeGuide, deleteGuide, failGuide, getGuideById, getGuideByThreadId, getGuideSteps, hasLiveGuideForHead, listGuidesForPullRequest } from "./lib/integrationPullRequestGuidesRepo";
@@ -443,8 +442,8 @@ export const readReviewThreadsForAutomation = internalAction({
         await ctx.scheduler.runAfter(0, internal.integrations.github.sync.confirmRepositoryAccess, { repositoryLinkId: target.repositoryLinkId, expectedGeneration: target.generation });
         return null;
       }
-      if (attempt < MAX_SYNC_ATTEMPTS) {
-        const wait = Math.max(syncRetryDelayMs(attempt), error instanceof GithubError ? (error.retryAfterMs ?? 0) : 0);
+      const wait = syncRetryWaitMs(attempt, error);
+      if (wait !== null) {
         await ctx.scheduler.runAfter(wait, internal.integrations.github.guides.readReviewThreadsForAutomation, { ...run, attempt: attempt + 1 });
         return null;
       }

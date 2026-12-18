@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 import { attributionValidator } from "./attribution";
 import { statusValidator } from "./validators";
-import { automationRoundsValidator } from "./automations";
+import { automationRoundsValidator, checksFailedPayloadValidator } from "./automations";
 
 const taskSubjectValidator = v.object({ kind: v.literal("task"), id: v.id("tasks") });
 const threadSubjectValidator = v.object({ kind: v.literal("thread"), id: v.id("cliThreads") });
@@ -9,8 +9,9 @@ const pullRequestSubjectValidator = v.object({ kind: v.literal("pull_request"), 
 const issueSubjectValidator = v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") });
 const automationSubjectValidator = v.object({ kind: v.literal("automation"), id: v.id("automations") });
 const artifactSubjectValidator = v.object({ kind: v.literal("artifact"), id: v.id("artifacts") });
+const commitSubjectValidator = v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string() });
 
-/** Subject the event is about. One member per subject kind. */
+/** The subjects a notification can be about, one member per kind. A commit event notifies nobody, so its subject is its event's own. */
 export const eventSubjectValidator = v.union(
   taskSubjectValidator,
   threadSubjectValidator,
@@ -37,6 +38,7 @@ const pullRequestBase = { ...common, subject: pullRequestSubjectValidator };
 const issueBase = { ...common, subject: issueSubjectValidator };
 const automationBase = { ...common, subject: automationSubjectValidator };
 const artifactBase = { ...common, subject: artifactSubjectValidator };
+const commitBase = { ...common, subject: commitSubjectValidator };
 
 // The run's assistant message: the fan-out reads its tail for the
 // notification's reply excerpt. Optional — some wind-down paths (browser
@@ -97,6 +99,8 @@ export const appEventValidator = v.union(
   v.object({ ...issueBase, type: v.literal("issue.closed"), payload: v.object({}) }),
   // One event per label the stored row gained, by name.
   v.object({ ...issueBase, type: v.literal("issue.labeled"), payload: v.object({ label: v.string() }) }),
+  // A branch's head has failed checks, read from GitHub after a check's webhook (docs/specs/automations.md#checks-failed-on-a-branch).
+  v.object({ ...commitBase, type: v.literal("commit.checks_failed"), payload: checksFailedPayloadValidator }),
   // The run limit paused it after `runs` runs; the Acting user is who it ran as then (docs/specs/automations.md#the-run-limit).
   v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) }),
   // The first run skipped because Create a task's List is archived or deleted (docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted).

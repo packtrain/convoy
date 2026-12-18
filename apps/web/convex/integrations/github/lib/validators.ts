@@ -81,6 +81,8 @@ export const verifiedEventValidator = v.object({
       repositoryId: v.number(),
       headSha: v.string(),
       numbers: v.array(v.number()),
+      // The branches whose head this failed check run or status is on, as the payload names them: a routing hint for Checks failed on a branch.
+      failedBranches: v.optional(v.array(v.string())),
     })
   ),
 });

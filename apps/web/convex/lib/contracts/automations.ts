@@ -19,6 +19,7 @@ export const AUTOMATION_TRIGGER_KINDS = [
   "issue.opened",
   "issue.closed",
   "issue.labeled",
+  "commit.checks_failed",
 ] as const;
 export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGER_KINDS)[number];
 
@@ -43,6 +44,8 @@ export const CONDITION_FIELDS = {
   old_status: { label: "Old status", operators: ["any_of"] },
   // Label added to an issue: the label that was added, by name.
   added_label: { label: "Label added", operators: ["any_of"] },
+  // Checks failed on a branch: the branch, by name.
+  branch: { label: "Branch", operators: ["any_of", "starts_with", "contains"] },
 } as const satisfies Record<string, { label: string; operators: readonly AutomationConditionOperator[] }>;
 export type AutomationConditionField = keyof typeof CONDITION_FIELDS;
 
@@ -154,6 +157,18 @@ export const TRIGGER_CATALOG: Record<AutomationTriggerKind, { label: string; abo
       "3. Report what you did in this thread. Do not push a fix or comment on the issue.",
     ].join("\n"),
   },
+  "commit.checks_failed": {
+    label: "Checks failed on a branch",
+    about: "commit",
+    fields: ["repository", "branch"],
+    prompt: [
+      "Checks failed on a branch of this repository. The details are below this prompt.",
+      "",
+      "1. Open each failed check's link from the Failed checks lines below, and read its log, with `gh run view <run id> --log-failed` for a GitHub Actions job.",
+      "2. Read the commit with `git fetch origin <sha>` and `git show <sha>`, with the full SHA at the end of the Commit line's link below, without switching branches, and find the cause.",
+      "3. Report the cause and a fix in this thread. Do not push to the branch.",
+    ].join("\n"),
+  },
 };
 
 /** The Trigger's default prompt, unedited and without slash command refs: a new Trigger swaps it for its own. */
@@ -242,7 +257,8 @@ export const automationRunAsValidator = v.union(v.literal("member"), v.literal("
 export const automationRunAboutValidator = v.union(
   v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") }),
   v.object({ kind: v.literal("task"), id: v.id("tasks") }),
-  v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") })
+  v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") }),
+  v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string() })
 );
 export type AutomationRunAbout = Infer<typeof automationRunAboutValidator>;
 
@@ -295,6 +311,23 @@ export const automationIssueSubjectValidator = v.object({
   // Label added to an issue: the label, by name.
   label: v.optional(v.string()),
 });
+
+/** A failed check as `commit.checks_failed` carries it: one line of its name, and its link when it is an http(s) URL. */
+export const failedCheckValidator = v.object({ name: v.string(), url: v.union(v.string(), v.null()) });
+
+/** What `commit.checks_failed` reports: the branch, and its head's failed checks, the first ones listed and how many more. */
+export const checksFailedPayloadValidator = v.object({ branch: v.string(), checks: v.array(failedCheckValidator), more: v.number() });
+
+/** The commit `commit.checks_failed` is about, and what failed on it. */
+export const failedCommitValidator = v.object({ repositoryId: v.id("integrationRepositories"), sha: v.string(), ...checksFailedPayloadValidator.fields });
+
+/** A commit event's subject for its run: the failed commit and the project's link to its repository. */
+export const automationCommitSubjectValidator = v.object({ kind: v.literal("commit"), ...failedCommitValidator.fields, linkId: v.id("integrationRepositoryLinks") });
+
+/** A commit's values for its Trigger's conditions. */
+export function commitFields(commit: { repositoryId: string; branch: string }): AutomationFieldValues {
+  return { repository: [commit.repositoryId], branch: [commit.branch] };
+}
 
 /** The issue's body GitHub returned, or why the read failed (docs/specs/automations.md#conditions). */
 export const automationIssueReadValidator = v.union(v.object({ kind: v.literal("body"), body: v.string() }), v.object({ kind: v.literal("error"), error: v.string() }));
