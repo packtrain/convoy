@@ -15,6 +15,7 @@ import type { Status as TaskStatus } from "../../lib/tasks/status";
 import { ALL_TASK_STATUSES, CLOSED_TASK_STATUSES } from "../../lib/tasks/status-policy";
 import { DEFAULT_CLOSED_TASKS_LIMIT, MAX_CLOSED_TASKS_LIMIT } from "../lib/constants";
 import { getBuiltInTaskTypeKeys } from "../../lib/tasks/task-types";
+import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "./lib/artifacts/constants";
 
 export type ToolName =
   | "list_projects"
@@ -66,14 +67,14 @@ export type ToolName =
   | "move_tasks_to_list"
   | "delete_task"
   | "run_recurring_task"
-  | "list_task_artifacts"
-  | "get_task_artifact"
-  | "list_task_artifact_versions"
-  | "create_task_artifact"
-  | "update_task_artifact"
-  | "replace_in_task_artifact"
-  | "move_task_artifact"
-  | "delete_task_artifact"
+  | "list_artifacts"
+  | "get_artifact"
+  | "list_artifact_versions"
+  | "create_artifact"
+  | "update_artifact"
+  | "replace_in_artifact"
+  | "move_artifact"
+  | "delete_artifact"
   | "list_artifact_comments"
   | "create_artifact_comment"
   | "reply_to_artifact_comment"
@@ -93,7 +94,20 @@ export type ToolName =
   | "read_pull_request_guide"
   | "rerun_failed_checks"
   | "watch_pull_request"
-  | "unwatch_pull_request";
+  | "unwatch_pull_request"
+  | LegacyArtifactToolName;
+
+/** Lists each artifact tool's old name right after it (docs/specs/mcp-server.md#artifact-tool-names). */
+function withLegacyArtifactTools(tools: ToolDefinition[]): ToolDefinition[] {
+  return tools.flatMap((tool) => {
+    const legacy = (LEGACY_ARTIFACT_TOOL_NAMES as Partial<Record<ToolName, LegacyArtifactToolName>>)[tool.name];
+    if (!legacy) return [tool];
+    return [
+      tool,
+      { ...tool, name: legacy, description: `Old name of ${tool.name}: same input and result. Call ${tool.name} instead.` },
+    ];
+  });
+}
 
 interface ToolDefinition {
   name: ToolName;
@@ -381,7 +395,7 @@ export function getToolDefinitions(
     "A Recurring task is a schedule: at every slot it creates an Occurrence, a new task, as a subtask or in its Create in List. " +
     "Do the work on the Occurrences, not on the Recurring task.";
 
-  return [
+  return withLegacyArtifactTools([
     {
       name: "list_projects",
       description: "List the active (not archived) projects you have access to",
@@ -1634,7 +1648,7 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "list_task_artifacts",
+      name: "list_artifacts",
       description:
         "List document artifacts (markdown or html) of a task, or without taskId the project's own artifacts you can see: the team's and your private ones (most recently updated first, at most 100). " +
         "Most summaries have a plain-text preview, so you can scan artifacts without fetching their content; html uploaded in the app has none.",
@@ -1655,9 +1669,9 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "get_task_artifact",
+      name: "get_artifact",
       description:
-        "Get a specific task artifact by ID, optionally with its comment threads, or one of its earlier versions",
+        "Get a specific artifact by ID, optionally with its comment threads, or one of its earlier versions",
       inputSchema: {
         type: "object",
         properties: {
@@ -1667,7 +1681,7 @@ export function getToolDefinitions(
           },
           versionId: {
             type: "string",
-            description: "A version from list_task_artifact_versions: returns that version's name and content instead of the current ones.",
+            description: "A version from list_artifact_versions: returns that version's name and content instead of the current ones.",
           },
           includeComments: {
             type: "boolean",
@@ -1685,10 +1699,10 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "list_task_artifact_versions",
+      name: "list_artifact_versions",
       description:
         "List an artifact's versions, newest first (at most 100): who wrote each, when, and why (edit, agent, restore). The first is the current content. " +
-        "Read one with get_task_artifact and versionId. Restoring is for people, in the app or the CLI.",
+        "Read one with get_artifact and versionId. Restoring is for people, in the app or the CLI.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1698,7 +1712,7 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "create_task_artifact",
+      name: "create_artifact",
       description:
         "Create a document artifact (markdown or html) on a task, or with project: true an artifact owned by the project. " +
         "Pass the task when the user mentions one; pass project: true for a document that belongs to the whole project, even in a thread that has a task. " +
@@ -1754,7 +1768,7 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "update_task_artifact",
+      name: "update_artifact",
       description:
         "Update an artifact's name/content metadata. Only provided fields are changed.",
       inputSchema: {
@@ -1773,7 +1787,7 @@ export function getToolDefinitions(
             description:
               "New artifact content (the artifact's content type cannot be changed). " +
               "This replaces the whole content: a block someone edited since you read it goes back to your copy. " +
-              "To change part of it, use replace_in_task_artifact.",
+              "To change part of it, use replace_in_artifact.",
           },
           preview: {
             type: "string",
@@ -1795,9 +1809,9 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "replace_in_task_artifact",
+      name: "replace_in_artifact",
       description:
-        "Replace an exact string in a task artifact's content.",
+        "Replace an exact string in an artifact's content.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1824,7 +1838,7 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "move_task_artifact",
+      name: "move_artifact",
       description:
         "Move an artifact to another task in the same project, or to the project with taskId null. It keeps its ID and comments. A task artifact moved to the project is Team, and one moved into a task becomes Team too. A project artifact sent to the project stays as it is, private included.",
       inputSchema: {
@@ -1844,8 +1858,8 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "delete_task_artifact",
-      description: "Delete a task artifact",
+      name: "delete_artifact",
+      description: "Delete an artifact",
       inputSchema: {
         type: "object",
         properties: {
@@ -2450,5 +2464,5 @@ export function getToolDefinitions(
         required: ["threadId"],
       },
     },
-  ];
+  ]);
 }

@@ -165,7 +165,7 @@ copy: the artifact leaves the source task.
   reading the artifacts. A sent pill opens the artifact. The CLI adds one
   `artifact(convoy): <artifactId> <name>` line per artifact before the message
   body. The agent reads the current content with `convoy tasks artifacts get`
-  or `get_task_artifact`, so edits made after sending reach it. Sending
+  or `get_artifact`, so edits made after sending reach it. Sending
   checks that each artifact belongs to the thread's project and that the
   sender can view its tasks. The composer won't send artifacts to a CLI older
   than 0.240.0, which would drop the lines; a warning icon's popover says
@@ -233,14 +233,14 @@ or moving the caret first. Read-only artifacts ignore activation.
 through `editSyncedDocMarkdown`, and the mutation stores the resulting
 Markdown as `content`. Without a doc, writes store the string as before.
 
-- `updateTaskArtifact` with `content` (MCP `update_task_artifact`, CLI
+- `updateTaskArtifact` with `content` (MCP `update_artifact`, CLI
   `update`) is a whole rewrite merged per top-level block. A block someone
   changed after the writer read it goes back to the writer's copy. The tool
   help points at `replace` for part edits. The web panel never sends
   `content`.
-- `replaceInTaskArtifact` (MCP `replace_in_task_artifact`, CLI `replace`)
+- `replaceInTaskArtifact` (MCP `replace_in_artifact`, CLI `replace`)
   matches against the live doc's Markdown, with the same matching rules.
-- `getTaskArtifact` (MCP `get_task_artifact`, CLI `get`) returns the live doc
+- `getTaskArtifact` (MCP `get_artifact`, CLI `get`) returns the live doc
   as Markdown. `getTaskArtifactSafe`, the web panel's subscription, keeps
   returning the read copy, so it doesn't rerun on every step.
 - `create` on `artifactComments` derives an `anchorText` anchor from the same
@@ -675,14 +675,14 @@ The thread route has a second, **host-level** key for the same panel:
 ## MCP Tools
 
 Artifacts are exposed via MCP tools:
-- `list_task_artifacts`
-- `get_task_artifact` — with `versionId`, one of its versions
-- `list_task_artifact_versions` — the artifact's versions ([project-artifacts.md](project-artifacts.md#versions))
-- `create_task_artifact`
-- `update_task_artifact` — Artifact rewrite and metadata updates
-- `replace_in_task_artifact` — Exact string replacement in artifact content
-- `move_task_artifact` — Move an artifact to another task in the same project (`taskId` accepts an ID or a ref)
-- `delete_task_artifact`
+- `list_artifacts`
+- `get_artifact` — with `versionId`, one of its versions
+- `list_artifact_versions` — the artifact's versions ([project-artifacts.md](project-artifacts.md#versions))
+- `create_artifact`
+- `update_artifact` — Artifact rewrite and metadata updates
+- `replace_in_artifact` — Exact string replacement in artifact content
+- `move_artifact` — Move an artifact to another task in the same project (`taskId` accepts an ID or a ref)
+- `delete_artifact`
 
 ## One-shot CLI
 

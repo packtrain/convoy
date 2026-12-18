@@ -5370,14 +5370,14 @@ describe("handleMcpRequest artifact tools", () => {
   });
 
   // docs/specs/project-artifacts.md#mcp. The ref tests above assert a task lookup this case must skip.
-  test("move_task_artifact with taskId null moves to the project without resolving a task", async () => {
+  test.each(["move_artifact", "move_task_artifact"])("%s with taskId null moves to the project without resolving a task", async (name) => {
     const { ctx, runQuery, runMutation } = createActionCtx(null);
 
     const response = await handleMcpRequest(ctx, "sk_user_test", {
       jsonrpc: "2.0",
       id: 23.87,
       method: "tools/call",
-      params: { name: "move_task_artifact", arguments: { artifactId: "artifact_1", taskId: null } },
+      params: { name, arguments: { artifactId: "artifact_1", taskId: null } },
     });
 
     expect(response?.error).toBeUndefined();

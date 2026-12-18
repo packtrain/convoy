@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { MAX_GROUP_CHILDREN } from "@/lib/threads/constants";
 import { getToolDefinitions } from "./tools";
+import { LEGACY_ARTIFACT_TOOL_NAMES } from "./lib/artifacts/constants";
 import { parseRecurrenceInput } from "./lib/tasks/parsers";
 
 describe("MCP tools", () => {
@@ -594,6 +595,17 @@ describe("MCP tools", () => {
       description?: string;
     };
     expect(taskId.description?.toLowerCase()).toContain("ref");
+  });
+
+  it("lists each artifact tool under its new name and, with the same input, its old one", () => {
+    const tools = getToolDefinitions();
+    for (const [name, legacy] of Object.entries(LEGACY_ARTIFACT_TOOL_NAMES)) {
+      const tool = tools.find((t) => t.name === name);
+      const old = tools.find((t) => t.name === legacy);
+      expect(tool?.description).not.toMatch(/task_artifact/);
+      expect(old?.inputSchema).toEqual(tool?.inputSchema);
+      expect(old?.description).toBe(`Old name of ${name}: same input and result. Call ${name} instead.`);
+    }
   });
 
   it("should have correct required fields for get_task_artifact", () => {

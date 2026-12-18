@@ -33,7 +33,7 @@ describe("parseConvoyArtifactToolPart", () => {
     });
   });
 
-  test("project artifacts render without a task ref (create with project: true, list without taskId)", () => {
+  test("project artifacts render without a task ref (create with project: true, list without taskId), under the new names too", () => {
     const part = (toolName: string, input: Record<string, unknown>, output: unknown) =>
       parseConvoyArtifactToolPart({ type: "dynamic-tool", toolName, toolCallId: "call_p", state: "output-available", input, output: textBlocks(output) });
 
@@ -42,6 +42,11 @@ describe("parseConvoyArtifactToolPart", () => {
     expect(created).not.toHaveProperty("taskRef");
     const listed = part("mcp__convoy__list_task_artifacts", {}, [{ _id: "a1", name: "Runbook", contentType: "markdown" }]);
     expect(listed?.artifacts).toEqual([{ id: "a1", name: "Runbook", contentType: "markdown" }]);
+
+    // docs/specs/cli-thread-tool-parts.md: either name renders the same row, on every runtime's naming.
+    expect(part("mcp__convoy__create_artifact", { project: true, name: "Report", contentType: "html" }, "artifact_id_2")).toEqual(created);
+    expect(part("convoy.list_artifacts", {}, [{ _id: "a1", name: "Runbook", contentType: "markdown" }])).toMatchObject({ kind: "list_task_artifacts", artifacts: listed?.artifacts });
+    expect(part("convoy_replace_in_artifact", { artifactId: "a1", oldString: "x", newString: "y" }, { ok: true })).toMatchObject({ kind: "replace_in_task_artifact", action: "Edited artifact", server: "convoy" });
   });
 
   test("get_task_artifact pulls name and content from the output", () => {

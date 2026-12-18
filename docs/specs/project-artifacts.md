@@ -571,27 +571,28 @@ alias for existing scripts.
 
 ## MCP
 
-Extend the existing tools instead of adding a parallel set. Each tool costs
-agent context, and agents already know these names.
+Task and project artifacts share one set of tools. Each is listed under its
+new name and, for existing configs, its old `*_task_artifact*` name
+([mcp-server.md](mcp-server.md#artifact-tool-names)).
 
-- `create_task_artifact`:
+- `create_artifact`:
   - `taskId` becomes optional;
   - adds `project: boolean`, `visibility`, and `preview` (non-Markdown only);
   - follows the agent defaults above.
-- `list_task_artifacts`: without `taskId` it lists the project artifacts the
+- `list_artifacts`: without `taskId` it lists the project artifacts the
   caller can see.
-- `get_task_artifact` adds `versionId`.
-- `update_task_artifact` adds `visibility` and `preview`.
-- `list_task_artifacts` returns `preview` in each summary that has one, so
+- `get_artifact` adds `versionId`.
+- `update_artifact` adds `visibility` and `preview`.
+- `list_artifacts` returns `preview` in each summary that has one, so
   agents can scan artifacts without fetching content.
-- `move_task_artifact`: `taskId: null` moves to the project.
-- OS-2860 shipped `create_task_artifact`'s `project` and `preview`, `preview` on
-  `update_task_artifact`, and the project list, which returns its first 100
+- `move_artifact`: `taskId: null` moves to the project.
+- OS-2860 shipped `create_artifact`'s `project` and `preview`, `preview` on
+  `update_artifact`, and the project list, which returns its first 100
   artifacts. OS-2861 added `visibility` to both, which on create implies
   `project`, and the agent default when neither `taskId` nor `project` is
   passed.
-- New tool: `list_task_artifact_versions { artifactId }`, the first 100
-  versions without content (OS-2864, with `versionId` on `get_task_artifact`).
+- New tool: `list_artifact_versions { artifactId }`, the first 100
+  versions without content (OS-2864, with `versionId` on `get_artifact`).
 - **No MCP tools for pins or restore.** Pinning arranges the sidebar for
   people, and restore is a human decision after reading history. Both stay
   CLI and UI only (hard rule 19 reason).
