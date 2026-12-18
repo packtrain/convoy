@@ -15,7 +15,7 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import { showConvexErrorToast } from "@/lib/errors";
-import { formatRelativeTime } from "@/lib/format-relative-time";
+import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { TimelineThreadRow } from "@/lib/tasks/timeline/rows";
 import { getThreadDisplayStatus } from "@/lib/threads/display-status";
@@ -51,12 +51,26 @@ export function toTimelineThreadRow(thread: PullRequestThread): TimelineThreadRo
  * Fix drafts `prompt` in the composer; its chevron sends it to one of the viewer's own attached threads,
  * since `send` needs ownership and rejects containers.
  */
-export function PullRequestFixButton({ threads, prompt, onDraft }: { threads: PullRequestThread[] | undefined; prompt: string; onDraft: (prompt: string) => void }) {
+export function PullRequestFixButton({
+  threads,
+  prompt,
+  onDraft,
+  label = "Fix",
+  outline = false,
+}: {
+  threads: PullRequestThread[] | undefined;
+  prompt: string;
+  onDraft: (prompt: string) => void;
+  label?: string;
+  /** Merge status's outlined `sm` buttons; the cards use ghost `xs`. */
+  outline?: boolean;
+}) {
   const send = useMutation(api.cli.messages.send);
   const targets = (threads ?? []).filter((thread) => thread.ownerName === undefined && thread.kind === undefined);
+  const variant = outline ? "outline" : "ghost";
   const fix = (
-    <Button size="xs" variant="ghost" onClick={() => onDraft(prompt)}>
-      Fix
+    <Button size={outline ? "sm" : "xs"} variant={variant} onClick={() => onDraft(prompt)}>
+      {label}
     </Button>
   );
   if (!targets.length) return fix;
@@ -65,7 +79,7 @@ export function PullRequestFixButton({ threads, prompt, onDraft }: { threads: Pu
       {fix}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="icon-xs" variant="ghost" aria-label="Send Fix to a thread" title="Send Fix to a thread">
+          <Button size={outline ? "icon-sm" : "icon-xs"} variant={variant} aria-label="Send to a thread" title="Send to a thread">
             <ChevronDown />
           </Button>
         </DropdownMenuTrigger>
@@ -75,8 +89,8 @@ export function PullRequestFixButton({ threads, prompt, onDraft }: { threads: Pu
               key={thread._id}
               onSelect={() =>
                 send({ threadId: thread._id, content: prompt })
-                  .then(() => toast.success(`Sent Fix to ${thread.title || "New thread"}`))
-                  .catch((error) => showConvexErrorToast(error, "Failed to send Fix"))
+                  .then(() => toast.success(`Sent to ${thread.title || "New thread"}`))
+                  .catch((error) => showConvexErrorToast(error, "Failed to send to the thread"))
               }
             >
               {/* Laid out like a sidebar thread row, from fields the subscription already carries. */}
@@ -90,7 +104,7 @@ export function PullRequestFixButton({ threads, prompt, onDraft }: { threads: Pu
                 />
               ) : null}
               <span className="min-w-0 flex-1 truncate">{thread.title || "New thread"}</span>
-              <span className="shrink-0 text-xs text-muted-foreground/70">{formatRelativeTime(thread.lastActivityAt)}</span>
+              <span className="shrink-0 text-xs text-muted-foreground/70">{formatCompactRelativeTime(thread.lastActivityAt)}</span>
               {renderCliIcon(thread.cliType, "size-3.5 shrink-0 text-muted-foreground")}
             </DropdownMenuItem>
           ))}

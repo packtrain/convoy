@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -16,13 +17,13 @@ export function PullRequestChecksCard({
   organizationSlug,
   projectAlias,
   pullRequest,
-  onFix,
+  fix,
 }: {
   projectId: Id<"projects">;
   organizationSlug: string;
   projectAlias: string;
   pullRequest: AttachedPullRequest;
-  onFix?: (failed: FailedCheck[]) => void;
+  fix?: (failed: FailedCheck[]) => ReactNode;
 }) {
   const { owner, name, number } = pullRequest;
   const data = useQuery(api.checks.checklists.getForPullRequest, { projectId, owner, name, number });
@@ -32,7 +33,7 @@ export function PullRequestChecksCard({
       data={data}
       title="Pull request checks"
       projectRoute={{ organizationSlug, projectAlias }}
-      onFix={onFix}
+      fix={fix}
       action={
         <RunPullRequestChecksButton
           projectId={projectId}

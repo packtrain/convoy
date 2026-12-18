@@ -919,7 +919,7 @@ describe("PullRequestReader threads (OS-2193)", () => {
     expect(seeded).toEqual(["Rebase #7 on main, resolve the conflicts, and push."]);
   });
 
-  test("the Conflicts card's Fix menu sends the rebase to one of the viewer's own attached threads", async () => {
+  test("every Fix menu, on the cards and in Merge status, sends its draft to one of the viewer's own attached threads", async () => {
     readOverview.mockResolvedValue({ ...overview, mergeable: "conflicting" });
     sendMessage.mockResolvedValue("message_1");
     const row = { status: "completed", cliType: "codex", createdAt: Date.now(), lastActivityAt: Date.now(), hasUnread: false, isDone: false };
@@ -933,18 +933,43 @@ describe("PullRequestReader threads (OS-2193)", () => {
       { ...row, _id: "thread_2", title: "Teammate's run", ownerName: "Ann" },
       { ...row, _id: "group_1", title: "Group", kind: "group" },
     ];
+    tasks = [{ _id: "task_1", refId: "WEB-12", name: "Search", taskType: { key: "task", name: "Task", icon: "circle", color: "gray" }, isArchived: false }];
+    taskChecks = {
+      checklists: [],
+      checklistId: null,
+      checks: [{ key: "tests", label: "All tests pass", added: false, results: [{ _id: "r1", status: "failed", note: "2 failing", files: [], reportedAt: Date.now() }] }],
+    };
     render(connected());
     const card = await screen.findByRole("region", { name: "Conflicts" });
 
-    fireEvent.pointerDown(within(card).getByRole("button", { name: "Send Fix to a thread" }), { button: 0, pointerType: "mouse" });
+    fireEvent.pointerDown(within(card).getByRole("button", { name: "Send to a thread" }), { button: 0, pointerType: "mouse" });
     // `send` needs ownership and rejects containers, so only the viewer's own thread is offered.
     const items = await screen.findAllByRole("menuitem");
     expect(items).toHaveLength(1);
-    // Each row reads like a sidebar thread row: the task's ref, then the title.
-    expect(items[0].textContent).toMatch(/WEB-12Review #7/);
+    // Each row reads like a sidebar thread row: the task's ref, the title, then the compact time.
+    expect(items[0].textContent).toBe("Type: TaskWEB-12Review #7now");
     fireEvent.click(items[0]);
 
     await waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ threadId: "thread_1", content: "Rebase #7 on main, resolve the conflicts, and push." }));
+    expect(seeded).toEqual([]);
+
+    // The check cards' Fix menus offer the same threads.
+    const sendFrom = async (scope: HTMLElement, index: number, content: string) => {
+      sendMessage.mockClear();
+      fireEvent.pointerDown(within(scope).getAllByRole("button", { name: "Send to a thread" })[index], { button: 0, pointerType: "mouse" });
+      const menu = await screen.findAllByRole("menuitem");
+      expect(menu).toHaveLength(1);
+      fireEvent.click(menu[0]);
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ threadId: "thread_1", content }));
+    };
+    await sendFrom(screen.getByRole("region", { name: "GitHub checks" }), 0, "Fix the failing GitHub checks:\n- lint: 2 errors");
+    await sendFrom(screen.getByRole("region", { name: "WEB-12 evidence" }), 0, "Fix the failed WEB-12 task checks:\n- All tests pass: 2 failing");
+
+    // Merge status: the failing checks row's Fix, then Resolve locally.
+    fireEvent.click(screen.getByRole("button", { name: "Merge status" }));
+    const popover = await screen.findByRole("dialog", { name: "Merge status" });
+    await sendFrom(popover, 0, "Fix the failing GitHub checks:\n- lint: 2 errors");
+    await sendFrom(popover, 1, "Rebase #7 on main, resolve the conflicts, and push.");
     expect(seeded).toEqual([]);
   });
 
@@ -1523,7 +1548,8 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     seeded.length = 0;
     render(connected());
     const popover = await openMergeStatus();
-    fireEvent.click(within(popover).getByRole("button", { name: "Fix" }));
+    // The failing lint check's row has the first Fix.
+    fireEvent.click(within(popover).getAllByRole("button", { name: "Fix" })[1]);
 
     expect(await screen.findByLabelText("Thread composer")).toBeTruthy();
     expect(seeded).toEqual(["Rebase #7 on main, resolve the conflicts, and push."]);

@@ -179,7 +179,10 @@ Merge status popover shows reviews, checks, behind-base, mergeability
 (including GitHub's `UNKNOWN` while it recomputes), and conflicts with a
 Resolve on GitHub link, since resolving conflicts has no API. Where the
 Conflicts card has Fix, the conflicts row also has Resolve locally, which
-opens Overview and drafts the same thread. A conflicting
+opens Overview and drafts the same thread. The failing checks row has a Fix
+that drafts the GitHub checks card's thread, shown while one of GitHub's own
+checks fails. Every Fix in the popover, Resolve locally included, is a split
+button like the Conflicts card's Fix below. A conflicting
 PR also gets a Conflicts card above the check cards, with Fix (a drafted
 "rebase and resolve" thread) and Resolve on GitHub, and the PR list marks it.
 Fix is a split button while the PR has threads of the viewer's own attached:
@@ -204,7 +207,8 @@ checks block only through the merge state GitHub reports.
 
 A check card with a failed row offers Fix. It drafts a thread in the
 Activity composer listing the failed rows and their notes, and the member
-sends it. Activity is the task sidebar's timeline
+sends it. Like the Conflicts card's Fix, it is a split button whose chevron
+sends the draft to one of the viewer's own attached threads. Activity is the task sidebar's timeline
 ([task-timeline.md](task-timeline.md)) over GitHub's conversation: the same
 filter and sort header, commits, reviews, and comments as rows, the threads
 attached to the PR, and the comment or thread composer at the newest end.

@@ -32,7 +32,7 @@ import type { TaskSummary } from "@/convex/lib/contracts/taskSummaries";
 import { AppLink, appRoute, type RouteTarget } from "@/lib/navigation";
 import type { TimelineSortDirection, TimelineThreadRow } from "@/lib/tasks/timeline/rows";
 import { cn } from "@/lib/utils";
-import { checksRollup, GithubCheckList, ROLLUP_ICONS } from "./github-checks";
+import { bulletList, checksRollup, failingChecksPrompt, GithubCheckList, ROLLUP_ICONS } from "./github-checks";
 import { GithubMarkdown } from "./github-markdown";
 import {
   ActivityComment,
@@ -210,11 +210,11 @@ function CommitsCard({ overview }: { overview: PullRequestOverview }) {
 }
 
 /** Only failing and pending rows until the header unfolds the passed ones. Convoy's own runs show in the Pull request checks card. */
-function GithubChecksCard({ overview, onFix }: { overview: PullRequestOverview; onFix?: (text: string) => void }) {
+function GithubChecksCard({ overview, fix }: { overview: PullRequestOverview; fix?: (prompt: string) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const checks = overview.checks.filter((check) => !check.fromConvoy);
   const rollup = checksRollup(checks);
-  const failed = checks.filter((check) => check.state === "failure");
+  const prompt = failingChecksPrompt(checks);
   const rows = open ? checks : checks.filter((check) => check.state !== "success");
   return (
     <FoldCard
@@ -224,13 +224,7 @@ function GithubChecksCard({ overview, onFix }: { overview: PullRequestOverview; 
       label={rollup.passed ? `${rollup.passed} passed checks` : undefined}
       open={open}
       onToggle={() => setOpen(!open)}
-      action={
-        onFix && failed.length ? (
-          <Button size="xs" variant="ghost" onClick={() => onFix(bulletList("Fix the failing GitHub checks:", failed.map((check) => [check.name, check.summary])))}>
-            Fix
-          </Button>
-        ) : null
-      }
+      action={fix && prompt ? fix(prompt) : null}
     >
       {rows.length ? <GithubCheckList checks={rows} className="rounded-none border-0 border-t text-sm" /> : null}
     </FoldCard>
@@ -469,10 +463,6 @@ function Activity({
 }
 
 /** A Fix draft: the ask, then one "- name: note" line per failed row. */
-function bulletList(heading: string, rows: [string, string | undefined][]) {
-  return [heading, ...rows.map(([name, note]) => (note ? `- ${name}: ${note}` : `- ${name}`))].join("\n");
-}
-
 /** A sidebar value under its label; below a 48rem container it is a row with task detail's label column. */
 export function Property({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -641,7 +631,8 @@ export function PullRequestOverviewTab({
         </div>
       )
     : undefined;
-  const fix = onSeed;
+  // Each Fix drafts in the composer; its chevron sends to one of the viewer's own threads.
+  const fixButton = (prompt: string) => <PullRequestFixButton threads={threads} prompt={prompt} onDraft={onSeed} />;
   // A new draft, from Fix here or the header, brings up the thread composer.
   if (seed !== undefined && mode !== "thread") setMode("thread");
   useEffect(() => {
@@ -765,7 +756,7 @@ export function PullRequestOverviewTab({
                 organizationSlug={organizationSlug}
                 projectAlias={projectAlias}
                 pullRequest={pullRequest}
-                onFix={(failed) => fix(bulletList("Fix the failed pull request checks:", failed.map((row) => [row.label, row.note])))}
+                fix={(failed) => fixButton(bulletList("Fix the failed pull request checks:", failed.map((row) => [row.label, row.note])))}
               />
             </section>
           ) : null}
@@ -798,7 +789,7 @@ export function PullRequestOverviewTab({
                   </div>
                   {canFix ? (
                     <div className="ml-auto shrink-0">
-                      <PullRequestFixButton threads={threads} prompt={resolveConflictsPrompt(pr, layers)} onDraft={fix} />
+                      {fixButton(resolveConflictsPrompt(pr, layers))}
                     </div>
                   ) : null}
                   <Button size="xs" variant="ghost" className={cn("shrink-0", !canFix && "ml-auto")} asChild>
@@ -809,7 +800,7 @@ export function PullRequestOverviewTab({
                 </section>
               ) : null}
               <section aria-label="GitHub checks">
-                <GithubChecksCard overview={overview} onFix={canFix ? fix : undefined} />
+                <GithubChecksCard overview={overview} fix={canFix ? fixButton : undefined} />
               </section>
             </>
           ) : null}
@@ -830,7 +821,7 @@ export function PullRequestOverviewTab({
                     task checks
                   </>
                 }
-                onFix={canFix ? (failed) => fix(bulletList(`Fix the failed ${task.refId} task checks:`, failed.map((row) => [row.label, row.note]))) : undefined}
+                fix={canFix ? (failed) => fixButton(bulletList(`Fix the failed ${task.refId} task checks:`, failed.map((row) => [row.label, row.note]))) : undefined}
               />
             </section>
           ))}

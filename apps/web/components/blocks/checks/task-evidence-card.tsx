@@ -5,7 +5,6 @@ import { useQuery } from "convex/react";
 import { ChevronRight, History, Info } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatAbsoluteTime } from "@/lib/format-relative-time";
 import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
@@ -180,14 +179,14 @@ export function ChecksCard({
   data,
   title,
   projectRoute,
-  onFix,
+  fix,
   action,
 }: {
   data: TaskChecks;
   title: ReactNode;
   projectRoute?: ProjectRoute;
-  /** Offered while a check failed: drafts a thread from the failed rows and their notes. */
-  onFix?: (failed: FailedCheck[]) => void;
+  /** The Fix button for the failed rows and their notes, shown while a check failed. */
+  fix?: (failed: FailedCheck[]) => ReactNode;
   /** Sits beside Fix, e.g. Run checks. */
   action?: ReactNode;
 }) {
@@ -219,11 +218,7 @@ export function ChecksCard({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {onFix && failed.length ? (
-            <Button size="xs" variant="ghost" onClick={() => onFix(failed)}>
-              Fix
-            </Button>
-          ) : null}
+          {fix && failed.length ? fix(failed) : null}
           {action}
         </div>
       </div>
@@ -263,14 +258,14 @@ export function TaskEvidenceCard({
   taskId,
   title,
   projectRoute,
-  onFix,
+  fix,
 }: {
   taskId: Id<"tasks">;
   title: ReactNode;
   projectRoute?: ProjectRoute;
-  onFix?: (failed: FailedCheck[]) => void;
+  fix?: (failed: FailedCheck[]) => ReactNode;
 }) {
   const data = useQuery(api.checks.checklists.getForTask, { taskId });
   if (!data || data.checks.length === 0) return null;
-  return <ChecksCard data={data} title={title} projectRoute={projectRoute} onFix={onFix} />;
+  return <ChecksCard data={data} title={title} projectRoute={projectRoute} fix={fix} />;
 }

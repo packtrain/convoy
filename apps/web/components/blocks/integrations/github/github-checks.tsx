@@ -13,6 +13,17 @@ const TITLES: Record<CheckState, string> = {
 const COUNTS: Record<CheckState, string> = { failure: "failing", pending: "pending", success: "successful" };
 
 /** GitHub's rollup: any failure wins, then anything still running. "1 failing and 3 successful checks". */
+/** A Fix draft: the heading, then one bullet per row with its note. */
+export function bulletList(heading: string, rows: [string, string | undefined][]) {
+  return [heading, ...rows.map(([name, note]) => (note ? `- ${name}: ${note}` : `- ${name}`))].join("\n");
+}
+
+/** The GitHub checks Fix draft; null while none of GitHub's own checks fail. */
+export function failingChecksPrompt(checks: GithubCheck[]) {
+  const failed = checks.filter((check) => !check.fromConvoy && check.state === "failure");
+  return failed.length ? bulletList("Fix the failing GitHub checks:", failed.map((check) => [check.name, check.summary])) : null;
+}
+
 export function checksRollup(checks: GithubCheck[]) {
   const count = (state: CheckState) => checks.filter((check) => check.state === state).length;
   const state: CheckState = count("failure") ? "failure" : count("pending") ? "pending" : "success";

@@ -7,10 +7,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import type { RouteTarget } from "@/lib/navigation";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
-import { checksRollup, GithubCheckList } from "./github-checks";
+import { checksRollup, failingChecksPrompt, GithubCheckList } from "./github-checks";
 import type { GithubCommenting } from "./pull-request-comments";
 import { layersMergedWith, MergeButton, MergeConfirmDialog, mergePlan, stuckLayer, UpdateBranchButton, useMergeMethod } from "./pull-request-merge";
 import { StackMap } from "./pull-request-stack";
+import type { AttachedPullRequest } from "@/convex/lib/contracts/github";
+import { PullRequestFixButton, usePullRequestThreads } from "./pull-request-threads";
 import type { PullRequestOverview, PullRequestSummary, PullRequestView } from "./types";
 
 export type ReviewerState = "approved" | "changes_requested" | "commented" | "requested";
@@ -68,6 +70,24 @@ function overallTone(overview: PullRequestOverview, rebaseBlocked: boolean): Ton
   return overview.mergeable === "unknown" || checks === "pending" ? "pending" : "ok";
 }
 
+/** Subscribes to the PR's threads only while the open popover shows a Fix; the Overview shares the same query. */
+function MergeStatusFixButton({
+  label,
+  projectId,
+  pullRequest,
+  prompt,
+  onDraft,
+}: {
+  label: string;
+  projectId: Id<"projects">;
+  pullRequest: AttachedPullRequest;
+  prompt: string;
+  onDraft: (prompt: string) => void;
+}) {
+  const threads = usePullRequestThreads(projectId, pullRequest);
+  return <PullRequestFixButton outline label={label} threads={threads} prompt={prompt} onDraft={onDraft} />;
+}
+
 /**
  * GitHub's merge box: reviews, checks, the stack, behind-base, branch rules,
  * mergeability, and conflicts, then the merge button.
@@ -80,7 +100,7 @@ export function MergeStatus({
   projectId,
   repositoryId,
   commenting,
-  onResolveLocally,
+  fix,
   onBranchUpdated,
   onRefresh,
 }: {
@@ -91,8 +111,8 @@ export function MergeStatus({
   projectId: Id<"projects">;
   repositoryId: string;
   commenting: GithubCommenting;
-  /** Drafts the conflicts Fix thread, also for a branch that can't be rebased; absent when the repository isn't connected here. */
-  onResolveLocally?: () => void;
+  /** Fix for failing checks and conflicts (also a branch that can't be rebased); absent when the repository isn't connected here. */
+  fix?: { pullRequest: AttachedPullRequest; conflictsPrompt: string; onDraft: (prompt: string) => void };
   onBranchUpdated: () => void;
   /** The header's Refresh from GitHub, kept in reach while the popover covers the New changes prompt. */
   onRefresh: () => void;
@@ -108,6 +128,20 @@ export function MergeStatus({
   const rebaseBlocked = plan?.method === "rebase" && overview?.rebaseConflicts === true;
   const tone = overview ? overallTone(overview, rebaseBlocked) : null;
   const Icon = tone ? TONES[tone].icon : Loader2;
+  const checksPrompt = overview ? failingChecksPrompt(overview.checks) : null;
+  const fixButton = (label: string, prompt: string) =>
+    fix ? (
+      <MergeStatusFixButton
+        label={label}
+        projectId={projectId}
+        pullRequest={fix.pullRequest}
+        prompt={prompt}
+        onDraft={(prompt) => {
+          setOpen(false);
+          fix.onDraft(prompt);
+        }}
+      />
+    ) : null;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -134,6 +168,7 @@ export function MergeStatus({
           {reviewsRow(overview, current.author)}
           <StatusRow tone={rollup.state === "success" ? "ok" : rollup.state === "failure" ? "blocked" : "pending"} title={rollup.title} body={rollup.body}>
             {overview.checks.length ? <GithubCheckList checks={overview.checks} className="mt-2" /> : null}
+            {checksPrompt && fix ? <div className="mt-3 flex">{fixButton("Fix", checksPrompt)}</div> : null}
           </StatusRow>
           {below.length ? (
             <StatusRow
@@ -163,18 +198,7 @@ export function MergeStatus({
           ) : overview.mergeable === "conflicting" ? (
             <StatusRow tone="blocked" title="This branch has conflicts that must be resolved" body="Resolve them on GitHub or locally, then push.">
               <div className="mt-3 flex gap-2">
-                {onResolveLocally ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setOpen(false);
-                      onResolveLocally();
-                    }}
-                  >
-                    Resolve locally
-                  </Button>
-                ) : null}
+                {fix ? fixButton("Resolve locally", fix.conflictsPrompt) : null}
                 <Button variant="outline" size="sm" asChild>
                   <a href={`${overview.htmlUrl}/conflicts`} target="_blank" rel="noreferrer">
                     Resolve on GitHub
@@ -189,19 +213,7 @@ export function MergeStatus({
               title="This branch cannot be rebased due to conflicts"
               body={`Rebase it onto ${overview.baseRef} locally and push, or pick another merge method.`}
             >
-              {onResolveLocally ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-3"
-                  onClick={() => {
-                    setOpen(false);
-                    onResolveLocally();
-                  }}
-                >
-                  Fix
-                </Button>
-              ) : null}
+              {fix ? <div className="mt-3 flex">{fixButton("Fix", fix.conflictsPrompt)}</div> : null}
             </StatusRow>
           ) : (
             <StatusRow tone="ok" title="No conflicts with base branch" body="Merging can be performed automatically." />
