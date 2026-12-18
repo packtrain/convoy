@@ -12,11 +12,11 @@ import {
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
 import { statusValidator } from "../../lib/contracts/validators";
-import { automationRoundsValidator } from "../../lib/contracts/automations";
+import { automationIssueReadValidator, automationIssueSubjectValidator, automationRoundsValidator } from "../../lib/contracts/automations";
 
 /**
- * What an event hands its run: the pull request and the project's link to its repository, or the task with the
- * statuses of a status change and the rounds of the thread whose write caused it, read once by the fan-out.
+ * What an event hands its run: the pull request or issue and the project's link to its repository, or the task with
+ * the statuses of a status change and the rounds of the thread or run that caused it, read once by the fan-out.
  */
 export const automationEventSubjectValidator = v.union(
   v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests"), linkId: v.id("integrationRepositoryLinks") }),
@@ -26,7 +26,9 @@ export const automationEventSubjectValidator = v.union(
     oldStatus: v.optional(statusValidator),
     newStatus: v.optional(statusValidator),
     rounds: v.optional(automationRoundsValidator),
-  })
+  }),
+  // `read` is set once a run that needs the issue's body read it.
+  v.object({ ...automationIssueSubjectValidator.fields, read: v.optional(automationIssueReadValidator) })
 );
 export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
 
@@ -79,6 +81,9 @@ export const automationRunReturnValidator = v.object({
   missing: v.optional(automationMissingValidator),
   error: v.optional(v.string()),
   threadId: v.optional(v.id("cliThreads")),
+  /** The task Create a task made or found, and its ref as of the run. */
+  taskId: v.optional(v.id("tasks")),
+  taskRef: v.optional(v.string()),
   /** Who it ran as; absent when that member is gone. */
   actingUserName: v.optional(v.string()),
 });
@@ -95,6 +100,8 @@ export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users"
     ...(row.missing ? { missing: row.missing } : {}),
     ...(row.error ? { error: row.error } : {}),
     ...(row.threadId && row.actingUserId === viewerId ? { threadId: row.threadId } : {}),
+    ...(row.taskId ? { taskId: row.taskId } : {}),
+    ...(row.taskRef ? { taskRef: row.taskRef } : {}),
     ...(actingUserName ? { actingUserName } : {}),
   };
 }

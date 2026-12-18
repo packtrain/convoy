@@ -76,7 +76,7 @@ the same key, the new one is dropped: no row, and no handler sees it.
 
 | Type | Payload | Producers |
 | --- | --- | --- |
-| `task.created` | `{}` | `tasks/core.ts` create |
+| `task.created` | `{ automationRounds? }`: the run's rounds when Create a task made it | `tasks/core.ts` create and `createForAutomation` |
 | `task.status_changed` | `{ oldStatus?, newStatus }` | `tasks/core.ts` update, `tasks/core/bulk.ts` update |
 | `task.assignee_changed` | `{ oldAssigneeId?, newAssigneeId? }` (raw user ids) | `tasks/core.ts` update, `tasks/core/bulk.ts` update |
 | `task.deleted` | `{}` | `tasks/core.ts` remove, `tasks/core/bulk.ts` remove (root tasks only, matching the activity log) |
@@ -87,6 +87,9 @@ the same key, the new one is dropped: no row, and no handler sees it.
 | `pull_request.opened` | `{}`, with the key `pull_request.opened:<pull request id>` | `integrations/github/sync.ts` `commitSync` (a fresh open, non-draft row, or a draft marked ready) |
 | `pull_request.merged` | `{}`, no key | `integrations/github/sync.ts` `commitSync` (a stored open row becomes merged, freshly) |
 | `pull_request.closed` | `{}`, no key: closed without merging | `integrations/github/sync.ts` `commitSync` (a stored open row becomes closed, freshly, unless it closed as a draft) |
+| `issue.opened` | `{}`, with the key `issue.opened:<issue id>` | `integrations/github/sync.ts` `commitSync` (a row first stored open, freshly) |
+| `issue.closed` | `{}`, no key | `integrations/github/sync.ts` `commitSync` (a stored open row becomes completed or not planned, freshly) |
+| `issue.labeled` | `{ label }`, the label's name, no key | `integrations/github/sync.ts` `commitSync` (once per label the row's `syncedLabels` lacked, freshly; a label written in Convoy too, since that write leaves `syncedLabels`) |
 | `automation.paused` | `{ runs, actingUserId }`: the runs it had in the hour, and who it ran as | `automations/runs.ts` `run`, when [the run limit](automations.md#the-run-limit) pauses an Automation |
 | `thread.failed` | `{ messageId? }` | `cli/messages.ts` `fail`, `cli/threads/runControl.ts` `failStreamingChat` (claim release, watchdog, session disconnect, thread delete) and `cancelProcessing` — only when the thread lands in `failed` (not requeued as `pending`) |
 
@@ -105,10 +108,11 @@ self-action suppression.
 
 Events from outside Convoy go through the bus too
 ([ADR 0021](../adr/0021-trigger-events-arrive-on-the-internal-event-bus.md)).
-The GitHub sync emits pull request events where it writes the stored rows,
-with the `pull_request` subject kind, and Automations is registered as the
-second handler (`automations/fanout.ts`). `pull_request.opened`, `.merged`, and `.closed`
-are built; the other types are listed in
+The GitHub sync emits pull request and issue events where it writes the
+stored rows, with the `pull_request` and `issue` subject kinds, and Automations
+is registered as the second handler (`automations/fanout.ts`).
+`pull_request.opened`, `.merged`, and `.closed`, and `issue.opened`, `.closed`,
+and `.labeled` are built; the other types are listed in
 [Automations → GitHub transitions](automations.md#github-transitions).
 Automations also handles `task.created` and `task.status_changed`, next to
 notifications. An ingest dispatches at most 100 events and schedules the rest,

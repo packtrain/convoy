@@ -18,10 +18,10 @@ function outcomeText(run: AutomationRunReturn): string {
   if (run.reason === "unavailable") return run.missing ? `Skipped: ${missingText(run.missing, run.actingUserName)}` : "Skipped";
   if (run.reason === "run_limit") return "Skipped, Runs per hour reached; the automation paused";
   if (run.reason === "round_limit") return "Skipped, round limit reached";
-  return `Failed: ${run.error ?? "the thread did not start"}`;
+  return `Failed: ${run.error ?? "the run did not finish"}`;
 }
 
-/** The Automation's runs, newest first, a page at a time. A thread link shows only for the viewer's own threads. */
+/** The Automation's runs, newest first, a page at a time, with the task a run made. A thread link shows only for the viewer's own threads. */
 export function AutomationRuns({
   automationId,
   organizationSlug,
@@ -47,6 +47,11 @@ export function AutomationRuns({
                 <div className="text-xs text-muted-foreground">{outcomeText(run)}</div>
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
+                {run.taskRef ? (
+                  <AppLink href={appRoute.task(organizationSlug, run.taskRef)} className="underline underline-offset-4 hover:text-foreground">
+                    {run.taskRef}
+                  </AppLink>
+                ) : null}
                 {run.threadId ? (
                   <AppLink href={appRoute.projectThreadDetail(organizationSlug, projectAlias, run.threadId)} className="underline underline-offset-4 hover:text-foreground">
                     Open thread

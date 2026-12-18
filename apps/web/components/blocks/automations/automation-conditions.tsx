@@ -21,6 +21,7 @@ import {
   type AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
 import type { ConditionOptions, TaskConditionOptions } from "@/convex/automations/lib/validators";
+import { BACK_LINK_LABEL_NAME } from "@/convex/lib/contracts/github";
 import { CONDITION_UI, operatorLabel } from "./automation-catalog";
 
 type Option = { value: string; label: string; icon?: ReactNode };
@@ -43,6 +44,8 @@ function optionsFor(field: AutomationConditionField, options: ConditionOptions, 
     task_label: (taskOptions?.labels ?? []).map((label) => ({ value: label.id, label: label.name, icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: label.color }} /> })),
     new_status: STATUS_OPTIONS,
     old_status: STATUS_OPTIONS,
+    // Convoy's own back-link label is never an added label.
+    added_label: names(options.labels.filter((label) => label.toLowerCase() !== BACK_LINK_LABEL_NAME)),
   };
   return byField[field];
 }
@@ -60,6 +63,7 @@ const TYPED: Record<AutomationConditionField, boolean> = {
   task_label: false,
   new_status: false,
   old_status: false,
+  added_label: true,
 };
 
 /**

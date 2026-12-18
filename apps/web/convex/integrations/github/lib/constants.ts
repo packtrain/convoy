@@ -78,3 +78,5 @@ export function githubAuthorizeUrl(config: GithubAppConfig, state: string): stri
   const query = new URLSearchParams({ client_id: config.clientId, redirect_uri: githubCallbackUrl(), state });
   return `${GITHUB_WEB_URL}/login/oauth/authorize?${query}`;
 }
+
+export { BACK_LINK_LABEL_NAME } from "../../../lib/contracts/github";

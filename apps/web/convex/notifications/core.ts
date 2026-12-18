@@ -74,7 +74,7 @@ async function toFeedItems(
     getAccessibleProjectsById(ctx, userId, idsForKind("thread"), ProjectPermission.CLI_THREAD),
     getAccessibleProjectsById(ctx, userId, idsForKind("automation"), ProjectPermission.PROJECT_VIEW),
   ]);
-  const byKind = { task: taskProjectById, thread: threadProjectById, automation: automationProjectById, pull_request: undefined };
+  const byKind = { task: taskProjectById, thread: threadProjectById, automation: automationProjectById, pull_request: undefined, issue: undefined };
   const projectFor = (row: Doc<"notifications">) => byKind[row.subject.kind]?.get(row.projectId);
 
   const withOrg = await join(rows)

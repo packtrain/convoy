@@ -16,7 +16,7 @@ export const listAutomationsCommand = addGlobalOptions(
   await runOneShotCommand(cmd, async ({ client, config }) => {
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
     const automations: Automation[] = await client.query(api.automations.core.list, { projectId });
-    const names = await conditionNamesFor(client, automations, resolveOutputMode(options));
+    const names = await conditionNamesFor(client, automations, resolveOutputMode(options), undefined, { taskTargets: false });
     printOutput(resolveOutputMode(options), automations, (rows) => {
       if (rows.length === 0) console.log(chalk.dim("No automations."));
       for (const row of rows) console.log(formatAutomationRow(row, names));

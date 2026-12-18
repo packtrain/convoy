@@ -103,6 +103,10 @@ export type FakeIssue = {
   conversation?: NonNullable<FakePullRequest["comments"]>;
   /** Raw timeline items, served as GitHub's issue timeline. */
   timeline?: Record<string, unknown>[];
+  /** GitHub's `author_association`; COLLABORATOR when unset. */
+  association?: string;
+  /** Moved to another repository: GitHub answers for it with the new number. */
+  answersAs?: number;
 };
 
 export type FakeRepository = { id: number; owner: string; name: string; private: boolean; admin: boolean; installationId: number };
@@ -163,7 +167,7 @@ export function fakeIssue(number: number, overrides: Partial<FakeIssue> = {}): F
 export function issueJson(issue: FakeIssue) {
   return {
     id: issue.id,
-    number: issue.number,
+    number: issue.answersAs ?? issue.number,
     title: issue.title,
     state: issue.state,
     state_reason: issue.stateReason ?? null,
@@ -174,6 +178,7 @@ export function issueJson(issue: FakeIssue) {
     milestone: issue.milestone ?? null,
     html_url: `https://github.com/acme/issues/${issue.number}`,
     user: { ...githubUser(issue.author), id: fakeUserId(issue.author) },
+    ...association(issue),
     created_at: new Date(issue.createdAt).toISOString(),
     updated_at: new Date(issue.updatedAt).toISOString(),
   };

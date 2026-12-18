@@ -37,14 +37,18 @@ import type { Id } from "@/convex/_generated/dataModel";
 import {
   ACTION_CATALOG,
   TRIGGER_CATALOG,
+  actionFits,
   isDefaultPrompt,
+  type AutomationAction,
   type AutomationActionKind,
+  type CreateTaskAction,
   type AutomationCondition,
   type AutomationAbout,
   type AutomationTriggerKind,
   type StartThreadAction,
 } from "@/convex/lib/contracts/automations";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
+import { AutomationTaskFields, type CreateTaskDraft } from "./automation-task-fields";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
@@ -108,8 +112,9 @@ const DEFAULT_TRIGGER: AutomationTriggerKind = "pull_request.opened";
 
 const ABOUT_NOUN: Record<AutomationAbout, string> = { pull_request: "pull request", issue: "issue", task: "task", commit: "commit" };
 
-function newDraft(): ThreadDraft {
-  return { ...toThreadDraft(null), text: TRIGGER_CATALOG[DEFAULT_TRIGGER].prompt, workspace: "worktree" };
+/** A new thread: its Trigger's default prompt and a worktree per run. */
+function newDraft(trigger: AutomationTriggerKind): ThreadDraft {
+  return { ...toThreadDraft(null), text: TRIGGER_CATALOG[trigger].prompt, workspace: "worktree" };
 }
 
 function AutomationForm({
@@ -135,27 +140,39 @@ function AutomationForm({
   const { canUseThreads } = useProjectPermissions(projectId);
   // Changes compare against the row as the form opened, so another tab's save never reads as a local edit.
   const [initial] = useState(() => {
-    const stored = automation?.actions[0];
+    const thread = automation?.actions.find((action) => action.kind === "start_thread");
+    const task = automation?.actions.find((action) => action.kind === "create_task");
     return {
       name: automation?.name ?? "",
       triggerKind: automation?.trigger.kind ?? DEFAULT_TRIGGER,
       conditions: automation?.trigger.conditions ?? ([] as AutomationCondition[]),
-      actionKind: stored?.kind ?? ("start_thread" as AutomationActionKind),
-      draft: stored ? toThreadDraft(stored.composer) : newDraft(),
-      agentId: stored?.projectAgentId as string | undefined,
-      background: stored?.background ?? true,
+      outsideAuthors: automation?.trigger.outsideAuthors === true,
+      actionKind: automation?.actions[0]?.kind ?? ("start_thread" as AutomationActionKind),
+      draft: thread ? toThreadDraft(thread.composer) : newDraft(automation?.trigger.kind ?? DEFAULT_TRIGGER),
+      agentId: thread?.projectAgentId as string | undefined,
+      background: thread?.background ?? true,
+      task: { listKey: task?.listKey ?? "", taskTypeKey: task?.taskTypeKey, labelId: task?.labelId } as CreateTaskDraft,
+      // Create a task starts no thread until the checkbox asks for one.
+      startThread: task ? thread !== undefined : false,
+      // Only a saved thread has a worktree preference the rescan guard protects.
+      hadThread: thread !== undefined,
     };
   });
   const [name, setName] = useState(initial.name);
   const [triggerKind, setTriggerKind] = useState<AutomationTriggerKind>(initial.triggerKind);
   const [conditions, setConditions] = useState<AutomationCondition[]>(initial.conditions);
+  const [outsideAuthors, setOutsideAuthors] = useState(initial.outsideAuthors);
   const about = TRIGGER_CATALOG[triggerKind].about;
+  const [actionKind, setActionKind] = useState<AutomationActionKind>(initial.actionKind);
+  const [task, setTask] = useState(initial.task);
+  const [startThread, setStartThread] = useState(initial.startThread);
+  const startsThread = actionKind === "start_thread" || startThread;
   // Each read serves one kind of Trigger: a task Trigger names no repository, and a pull request one no List.
   const onRepository = about === "task" ? null : projectId;
-  const conditionOptions = useConditionOptions(onRepository);
+  const conditionOptions = useConditionOptions(onRepository, about === "issue");
   const repositoryNames = useRepositoryNames(onRepository);
-  const taskOptions = useTaskConditionOptions(about === "task" ? projectId : null);
-  const [actionKind, setActionKind] = useState<AutomationActionKind>(initial.actionKind);
+  // Create a task picks a List and a label from the same read.
+  const taskOptions = useTaskConditionOptions(about === "task" || actionKind === "create_task" ? projectId : null);
   const [draft, setDraft] = useState<ThreadDraft>(initial.draft);
   const [agentId, setAgentId] = useState<string | undefined>(initial.agentId);
   const [background, setBackground] = useState(initial.background);
@@ -167,9 +184,8 @@ function AutomationForm({
   const { profiles, isLoading: profilesLoading } = useCliProfiles(projectId, { withModelCatalogs: true });
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, { projectId });
   const hasRepository = useQuery(api.automations.core.hasConnectedRepository, onRepository ? { projectId } : "skip");
-  // A new Automation runs as its creator.
-  const viewer = useQuery(api.users.core.current, automation ? "skip" : {});
-  const runAsUser = automation?.actingUser ?? (viewer ? { name: viewer.name, avatarUrl: viewer.avatarUrl } : null);
+  // A new Automation runs as its creator, and saving a rule edit makes the saver its Acting user.
+  const viewer = useQuery(api.users.core.current, {});
   const create = useMutation(api.automations.core.create);
   const update = useMutation(api.automations.core.update);
   const remove = useMutation(api.automations.core.remove);
@@ -178,7 +194,7 @@ function AutomationForm({
   const draftToStore = isOwnTarget(draft, profiles) && !canHoldWorktree(draft, profiles) ? { ...draft, workspace: undefined } : draft;
   const checkouts = useQuery(
     api.automations.core.checkouts,
-    onRepository && draftToStore.profileId && draftToStore.pathId
+    onRepository && startsThread && draftToStore.profileId && draftToStore.pathId
       ? { projectId, profileId: draftToStore.profileId as Id<"cliProfiles">, pathId: draftToStore.pathId, ...(draftToStore.workspace ? { workspace: draftToStore.workspace } : {}) }
       : "skip"
   );
@@ -186,23 +202,31 @@ function AutomationForm({
   // The user's edits, before the fallback above: a path a rescan turned into a folder is no edit.
   // Swapping an unedited default prompt is the server's on a Trigger change too, so the swap alone is no edit.
   const initialDraft = isDefaultPrompt(toStoredComposer(initial.draft).prompt, initial.triggerKind) ? { ...initial.draft, text: TRIGGER_CATALOG[triggerKind].prompt } : initial.draft;
-  const actionChanged = isNew || threadDraftKey(draft) !== threadDraftKey(initialDraft) || agentId !== initial.agentId || background !== initial.background;
-  const triggerChanged = !isNew && (triggerKind !== initial.triggerKind || JSON.stringify(conditions) !== JSON.stringify(initial.conditions));
+  const threadChanged = threadDraftKey(draft) !== threadDraftKey(initialDraft) || agentId !== initial.agentId || background !== initial.background;
+  const taskChanged = JSON.stringify(task) !== JSON.stringify(initial.task) || startThread !== initial.startThread;
+  const actionChanged = isNew || actionKind !== initial.actionKind || (actionKind === "create_task" && taskChanged) || (startsThread && threadChanged);
+  const keptOutsideAuthors = about === "issue" && outsideAuthors;
+  const triggerChanged =
+    !isNew && (triggerKind !== initial.triggerKind || JSON.stringify(conditions) !== JSON.stringify(initial.conditions) || keptOutsideAuthors !== initial.outsideAuthors);
   const conditionProblem = conditions.some((condition) => !condition.values.some((value) => value.trim())) ? "Pick a value for each condition, or remove it" : null;
   const nameChanged = isNew || name.trim() !== initial.name;
   // Saving the thread makes the saver the Acting user, so it needs their own profile and path.
-  const profileProblem = (actionChanged || triggerChanged) && !profilesLoading && !isOwnTarget(draft, profiles) ? "Pick your CLI profile and path in the composer" : null;
-  const promptProblem = actionChanged && !draft.text.trim() ? "Write a prompt for the thread" : null;
+  const profileProblem =
+    startsThread && (actionChanged || triggerChanged) && !profilesLoading && !isOwnTarget(draft, profiles) ? "Pick your CLI profile and path in the composer" : null;
+  const promptProblem = startsThread && actionChanged && !draft.text.trim() ? "Write a prompt for the thread" : null;
   // A stored worktree path a rescan turned into a folder: an edit must not quietly switch to Work locally.
   const worktreeProblem =
-    actionChanged && !isNew && initial.draft.workspace === "worktree" && draft.workspace === "worktree" && draftToStore.workspace !== "worktree"
+    startsThread && actionChanged && initial.hadThread && initial.draft.workspace === "worktree" && draft.workspace === "worktree" && draftToStore.workspace !== "worktree"
       ? "This path can no longer hold a worktree. Pick a repository path in the composer"
       : null;
+  const listProblem = actionKind === "create_task" && !task.listKey ? "Pick a List for the new task" : null;
   // The Trigger and thread need `CLI_THREAD`; a rename needs managing it (docs/specs/automations.md#permissions).
   const canEditRule = canUseThreads;
   const canRename = isNew ? canEditRule : automation.canManage;
   const readOnly = !canEditRule && !canRename;
   const unchanged = !isNew && !nameChanged && !actionChanged && !triggerChanged;
+  const viewerUser = viewer ? { name: viewer.name, avatarUrl: viewer.avatarUrl } : null;
+  const runAsUser = !automation || actionChanged || triggerChanged ? (viewerUser ?? automation?.actingUser ?? null) : automation.actingUser;
 
   const changeAgent = (next: string | undefined) => {
     const { draft: seededDraft, seeded } = applyAgentSeed(draft, projectAgents ?? [], { from: agentId, to: next });
@@ -211,10 +235,23 @@ function AutomationForm({
     if (seeded) setComposerKey((key) => key + 1);
   };
 
-  const action = (): StartThreadAction => {
+  const threadAction = (): StartThreadAction => {
     // No workflow is picked here, so the stored composer has none.
     return { kind: "start_thread", composer: toStoredComposer(draftToStore), ...(agentId ? { projectAgentId: agentId as Id<"projectAgents"> } : {}), background };
   };
+  // Create a task, then Start a thread on it when the checkbox asks (docs/specs/automations.md#create-a-task).
+  const actions = (): AutomationAction[] => {
+    if (actionKind === "start_thread") return [threadAction()];
+    const created: CreateTaskAction = {
+      kind: "create_task",
+      listKey: task.listKey,
+      ...(task.taskTypeKey ? { taskTypeKey: task.taskTypeKey } : {}),
+      ...(task.labelId ? { labelId: task.labelId as Id<"projectLabels"> } : {}),
+    };
+    return startThread ? [created, threadAction()] : [created];
+  };
+  const actionKinds: AutomationActionKind[] = actionKind === "create_task" && startThread ? ["create_task", "start_thread"] : [actionKind];
+  const trigger = { kind: triggerKind, conditions, ...(keptOutsideAuthors ? { outsideAuthors: true } : {}) };
 
   const save = async () => {
     setSaving(true);
@@ -223,11 +260,11 @@ function AutomationForm({
         await update({
           automationId: automation._id,
           ...(nameChanged ? { name } : {}),
-          ...(triggerChanged ? { trigger: { kind: triggerKind, conditions } } : {}),
-          ...(actionChanged ? { actions: [action()] } : {}),
+          ...(triggerChanged ? { trigger } : {}),
+          ...(actionChanged ? { actions: actions() } : {}),
         });
       } else {
-        await create({ projectId, name, trigger: { kind: triggerKind, conditions }, actions: [action()] });
+        await create({ projectId, name, trigger, actions: actions() });
       }
       navigation.push(listHref);
     } catch (error) {
@@ -260,13 +297,16 @@ function AutomationForm({
   const problem = automation ? automationProblem(automation) : null;
 
   const triggerItems = Object.entries(TRIGGER_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationTriggerKind, label: entry.label, ...TRIGGER_UI[kind as AutomationTriggerKind] }));
-  const actionItems = Object.entries(ACTION_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationActionKind, label: entry.label, icon: ACTION_UI[kind as AutomationActionKind].icon }));
+  // The fit rule: only the Actions the Trigger gives what they need (docs/specs/automations.md#the-fit-rule).
+  const actionItems = (Object.keys(ACTION_CATALOG) as AutomationActionKind[])
+    .filter((kind) => actionFits(kind, triggerKind))
+    .map((kind) => ({ value: kind, label: ACTION_CATALOG[kind].label, icon: ACTION_UI[kind].icon }));
 
   return (
     <SettingsPageContainer className="flex flex-col gap-6">
       <SettingsPageHeader
         title={automation ? automation.name : "New automation"}
-        description={`${ruleInWords(triggerKind, [actionKind], conditions, repositoryNames ?? undefined)}.`}
+        description={`${ruleInWords(triggerKind, actionKinds, conditions, repositoryNames ?? undefined)}.`}
         backLink={{ href: listHref, label: "Back to automations" }}
       />
 
@@ -307,10 +347,17 @@ function AutomationForm({
                   setDraft({ ...draft, text: TRIGGER_CATALOG[next].prompt });
                   setComposerKey((key) => key + 1);
                 }
+                // An Action that no longer fits falls back to Start a thread.
+                if (!actionFits(actionKind, next)) setActionKind("start_thread");
                 setTriggerKind(next);
               }}
               disabled={!canEditRule}
             />
+            {triggerKind === "issue.labeled" ? (
+              <p className="text-xs text-muted-foreground">
+                A label an issue already has when it opens sets nothing off. For those, add an Issue opened automation with a Labels condition.
+              </p>
+            ) : null}
             {hasRepository === false ? (
               <p className="text-xs text-muted-foreground">
                 No repository is connected yet.{" "}
@@ -337,34 +384,66 @@ function AutomationForm({
             />
             {conditionProblem && canEditRule ? <p className="text-xs text-destructive">{conditionProblem}</p> : null}
           </div>
+          {about === "issue" ? (
+            <div className="col-span-full flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="automation-outside-authors">Also run for issues from people outside the repository</Label>
+                <p className="text-sm text-muted-foreground">
+                  Anyone can open an issue in a public repository. A thread started from one reads what a stranger wrote, and a task created from one can set off other automations.
+                </p>
+              </div>
+              <Switch id="automation-outside-authors" className="shrink-0" checked={outsideAuthors} disabled={!canEditRule} onCheckedChange={setOutsideAuthors} />
+            </div>
+          ) : null}
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
-      <SettingsTwoColumnSection title="Do" description={`What Convoy does with the ${ABOUT_NOUN[about]}.`}>
+      <SettingsTwoColumnSection title="Do" description={`What Convoy does with the ${ABOUT_NOUN[about]}. Only the actions that fit this trigger are listed.`}>
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-action">Action</Label>
-            <CatalogSelect id="automation-action" items={actionItems} planned={PLANNED_ACTIONS} value={actionKind} onChange={setActionKind} disabled={!canEditRule} />
+            <CatalogSelect
+              id="automation-action"
+              items={actionItems}
+              planned={PLANNED_ACTIONS.filter((item) => item.needs.includes(about))}
+              value={actionKind}
+              onChange={setActionKind}
+              disabled={!canEditRule}
+            />
           </div>
-          <div className="col-span-full space-y-2">
-            <Label>Thread</Label>
-            <div className={canEditRule ? undefined : "opacity-60"} inert={!canEditRule}>
-              <StoredThreadComposer
-                key={composerKey}
-                projectId={projectId}
-                profiles={profiles}
-                value={draft}
-                onChange={setDraft}
-                projectAgents={projectAgents ?? []}
-                projectAgentId={agentId}
-                onProjectAgentChange={changeAgent}
-                placeholder="Prompt for every thread. Type / to insert a saved prompt."
-              />
+          {actionKind === "create_task" ? (
+            <AutomationTaskFields
+              about={about}
+              value={task}
+              onChange={setTask}
+              options={taskOptions}
+              startThread={startThread}
+              onStartThreadChange={setStartThread}
+              problem={canEditRule ? listProblem : null}
+              disabled={!canEditRule}
+            />
+          ) : null}
+          {startsThread ? (
+            <div className="col-span-full space-y-2">
+              <Label>Thread</Label>
+              <div className={canEditRule ? undefined : "opacity-60"} inert={!canEditRule}>
+                <StoredThreadComposer
+                  key={composerKey}
+                  projectId={projectId}
+                  profiles={profiles}
+                  value={draft}
+                  onChange={setDraft}
+                  projectAgents={projectAgents ?? []}
+                  projectAgentId={agentId}
+                  onProjectAgentChange={changeAgent}
+                  placeholder="Prompt for every thread. Type / to insert a saved prompt."
+                />
+              </div>
+              {(profileProblem ?? worktreeProblem ?? promptProblem) && canEditRule ? (
+                <p className="text-xs text-destructive">{profileProblem ?? worktreeProblem ?? promptProblem}</p>
+              ) : null}
             </div>
-            {(profileProblem ?? worktreeProblem ?? promptProblem) && canEditRule ? (
-              <p className="text-xs text-destructive">{profileProblem ?? worktreeProblem ?? promptProblem}</p>
-            ) : null}
-          </div>
+          ) : null}
           {/* A task names no repository: its thread runs in the composer's path. */}
           {checkouts && checkouts.length > 0 ? (
             <div className="col-span-full space-y-2">
@@ -383,27 +462,29 @@ function AutomationForm({
               </ul>
             </div>
           ) : null}
-          <div className="col-span-full flex items-start justify-between gap-4">
-            <div className="space-y-1">
-              <Label htmlFor="automation-background">Background thread</Label>
-              <p className="text-sm text-muted-foreground">
-                Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
-                <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
-                  Watch Tower
-                </AppLink>{" "}
-                and in{" "}
-                <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
-                  Background threads
-                </AppLink>
-                .
-              </p>
+          {startsThread ? (
+            <div className="col-span-full flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="automation-background">Background thread</Label>
+                <p className="text-sm text-muted-foreground">
+                  Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
+                  <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
+                    Watch Tower
+                  </AppLink>{" "}
+                  and in{" "}
+                  <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
+                    Background threads
+                  </AppLink>
+                  .
+                </p>
+              </div>
+              <Switch id="automation-background" className="shrink-0" checked={background} disabled={!canEditRule} onCheckedChange={setBackground} />
             </div>
-            <Switch id="automation-background" className="shrink-0" checked={background} disabled={!canEditRule} onCheckedChange={setBackground} />
-          </div>
+          ) : null}
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
-      <SettingsTwoColumnSection title="Run as" description="Who the automation acts as when it starts a thread.">
+      <SettingsTwoColumnSection title="Run as" description="Who the automation acts as when it starts a thread or creates a task.">
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-run-as">Run as</Label>
@@ -459,7 +540,16 @@ function AutomationForm({
         </Button>
         <Button
           disabled={
-            readOnly || saving || unchanged || !name.trim() || profileProblem !== null || promptProblem !== null || worktreeProblem !== null || conditionProblem !== null || ((actionChanged || triggerChanged) && profilesLoading)
+            readOnly ||
+            saving ||
+            unchanged ||
+            !name.trim() ||
+            profileProblem !== null ||
+            promptProblem !== null ||
+            worktreeProblem !== null ||
+            conditionProblem !== null ||
+            listProblem !== null ||
+            (startsThread && (actionChanged || triggerChanged) && profilesLoading)
           }
           onClick={() => void save()}
         >

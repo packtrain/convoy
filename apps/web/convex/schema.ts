@@ -912,6 +912,9 @@ export default defineSchema({
     missing: v.optional(automationMissingValidator),
     error: v.optional(v.string()), // a `failed` skip's error
     threadId: v.optional(v.id("cliThreads")),
+    // The task Create a task made, or the one already tracking the issue, with its ref as of the run.
+    taskId: v.optional(v.id("tasks")),
+    taskRef: v.optional(v.string()),
     // Who it ran as, so the runs list links a thread only for its owner without reading the thread.
     actingUserId: v.optional(v.id("users")),
   }).index("by_automationId", ["automationId"]),
@@ -1940,6 +1943,9 @@ export default defineSchema({
     trackedTasks: v.optional(v.array(trackedTaskValidator)),
     // PRs an agent linked, mirrored from integrationIssuePullRequests (docs/specs/github-issues.md#linked-pull-requests).
     linkedPullRequests: v.optional(v.array(linkedPullRequestValidator)),
+    // The label names as the sync last read them; Convoy's label writes leave them, so the sync alone sees a label added
+    // (docs/specs/automations.md#github-transitions). Absent on rows synced before: `labels` stands in.
+    syncedLabels: v.optional(v.array(v.string())),
   })
     .index("by_repositoryId_and_number", ["repositoryId", "number"])
     .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"])

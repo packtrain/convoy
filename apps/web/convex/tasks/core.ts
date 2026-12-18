@@ -3,7 +3,13 @@ import { mutation, query, internalMutation, internalQuery } from "../_generated/
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { paginationOptsValidator } from "convex/server";
-import { v, ConvexError } from "convex/values";
+import { v, ConvexError, type ObjectType } from "convex/values";
+import { automationAttributionValidator, type Attribution } from "../lib/contracts/attribution";
+import { automationRoundsValidator, type AutomationRounds } from "../lib/contracts/automations";
+import { parsePersistedTaskListKey } from "../lib/contracts/taskListKeys";
+import { BACKLOG_SYSTEM_LIST } from "../../lib/task-lists/system-lists";
+import { getUserById } from "../users/lib/usersRepo";
+import { getProjectById } from "../projects/lib/projectsRepo";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { statusValidator, priorityValidator, exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
 import {
@@ -39,7 +45,6 @@ import { resolveOptionalProjectTaskList } from "./lib/lists/resolution";
 import { logTaskActivity } from "./lib/activity/logger";
 import { emitEvent, emitEvents } from "../lib/events";
 import type { AppEvent } from "../lib/contracts/appEvents";
-import type { Attribution } from "../lib/contracts/attribution";
 import { toTaskRecurrenceSummary } from "../lib/contracts/recurrences";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { REF_QUERY_REGEX, MAX_REFS_PER_CALL } from "./lib/constants";
@@ -104,7 +109,7 @@ import { deleteCheckResultsByTask } from "../checks/lib/checkResultsRepo";
 import { deleteAgentThreadWorkByTask, listAgentThreadWorkByTask } from "./lib/agentThreadWorkRepo";
 import { toAgentThreadWorkEntry } from "../lib/contracts/agentThreadWork";
 import { deleteStorageIfUnreferenced } from "../lib/storageRepo";
-import { applyAndLogExternalLinkOp } from "./lib/externalLinks";
+import { applyAndLogExternalLinkOp, normalizeExternalLinkInput } from "./lib/externalLinks";
 import { taskExternalLinkInputValidator, taskExternalLinkValidator } from "../lib/contracts/taskExternalLinks";
 
 export const listTypes = query({
@@ -529,137 +534,187 @@ export const getByRefs = query({
   },
 });
 
+const createTaskArgs = {
+  projectId: v.id("projects"),
+  parentId: v.optional(v.id("tasks")), // Optional parent task for subtasks
+  clientId: v.string(),
+  name: v.string(),
+  taskTypeKey: v.optional(v.string()),
+  description: v.optional(v.string()),
+  priority: priorityValidator,
+  dueDate: v.optional(v.number()),
+  status: statusValidator,
+  listId: v.optional(v.string()),
+  listRef: v.optional(v.string()),
+  assigneeId: v.optional(assigneeIdInputValidator),
+  delegatedToAgentId: v.optional(v.union(v.id("projectAgents"), v.null())),
+  tags: v.array(v.string()),
+  labelId: v.optional(v.id("projectLabels")),
+  sectionId: v.optional(v.id("taskSections")),
+  rank: v.optional(v.string()),
+  apiKey: v.optional(v.string()),
+  ...attributionTokenArgs,
+};
+
 export const create = mutation({
-  args: {
-    projectId: v.id("projects"),
-    parentId: v.optional(v.id("tasks")), // Optional parent task for subtasks
-    clientId: v.string(),
-    name: v.string(),
-    taskTypeKey: v.optional(v.string()),
-    description: v.optional(v.string()),
-    priority: priorityValidator,
-    dueDate: v.optional(v.number()),
-    status: statusValidator,
-    listId: v.optional(v.string()),
-    listRef: v.optional(v.string()),
-    assigneeId: v.optional(assigneeIdInputValidator),
-    delegatedToAgentId: v.optional(v.union(v.id("projectAgents"), v.null())),
-    tags: v.array(v.string()),
-    labelId: v.optional(v.id("projectLabels")),
-    sectionId: v.optional(v.id("taskSections")),
-    rank: v.optional(v.string()),
-    apiKey: v.optional(v.string()),
-    ...attributionTokenArgs,
-  },
+  args: createTaskArgs,
   returns: createTaskResultValidator,
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_CREATE);
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    const splitArgs = applyAutoSetOwner({
-      splitArgs: { assigneeId: resolveMeAssignee(args.assigneeId, user._id), delegatedToAgentId: args.delegatedToAgentId },
-      currentAssigneeId: undefined,
-      actingUserId: user._id,
-    });
-    await assertAssignableProjectAgent(ctx, args.projectId, splitArgs.delegatedToAgentId);
-    assertProjectAllowsStatus(project, args.status);
-    const taskTypeKey = resolveTaskTypeKey(args.taskTypeKey);
-    validateTaskTypeKey(taskTypeKey);
-    if (args.labelId) {
-      await assertLabelInProject(ctx, args.projectId, args.labelId);
-    }
-    const listFilter = await resolveOptionalProjectTaskList(ctx, args);
-    if ((args.listId || args.listRef) && !listFilter) {
-      throw new ConvexError(errors.LIST_NOT_FOUND);
-    }
-    let listKey: string | undefined = listFilter?.listKey;
-    // Validate parent if provided
-    let parentTask: Doc<"tasks"> | null = null;
-    if (args.parentId) {
-      parentTask = await getActiveTaskById(ctx, args.parentId);
-      if (!parentTask) {
-        throw new ConvexError(errors.PARENT_TASK_NOT_FOUND);
-      }
-      if (parentTask.projectId !== args.projectId) {
-        throw new ConvexError(errors.PARENT_TASK_DIFFERENT_PROJECT);
-      }
-      if (parentTask.isArchived) {
-        throw new ConvexError(errors.SUBTASK_UNDER_ARCHIVED);
-      }
-      if (listKey && parentTask.listKey !== listKey) {
-        throw new ConvexError(errors.SUBTASK_LIST_MUST_MATCH_PARENT);
-      }
-      if (!listKey && parentTask.listKey) {
-        listKey = parentTask.listKey;
-      }
-    }
-
-    if (!listKey) {
-      listKey = getDefaultListKey(project);
-    }
-    if (args.sectionId) {
-      ensure(args.parentId).isNull(errors.SECTION_SUBTASK);
-      await assertSectionInList(ctx, { projectId: args.projectId, listKey, sectionId: args.sectionId });
-    }
-    // Auto-generate rank if not provided: append to the end of the List
-    let rank = args.rank;
-    if (!rank) {
-      rank = await getAppendRankForList(ctx, args.projectId, listKey);
-    }
-
-    // Reserve a single ref number from the project's dedicated counter (OS-934).
-    const refNumber = await reserveTaskRefNumbers(ctx, project._id, 1);
-
-    const description = normalizeTaskDescription(args.description);
-    const searchText = buildTaskSearchText(project.alias, {
-      refNumber,
-      name: args.name,
-      description,
-      tags: args.tags,
-    });
-    const taskId = await insertTask(ctx, {
-      projectId: args.projectId,
-      parentId: args.parentId,
-      taskTypeKey,
-      clientId: args.clientId,
-      refNumber: refNumber,
-      name: args.name,
-      description,
-      searchText,
-      priority: args.priority,
-      dueDate: args.dueDate,
-      status: args.status,
-      listKey,
-      ...(hasAssigneeSplitUpdate(splitArgs)
-        ? resolveAssigneeSplit({ assigneeId: undefined, delegatedToAgentId: undefined }, splitArgs)
-        : {}),
-      tags: args.tags,
-      labelId: args.labelId,
-      sectionId: args.sectionId,
-      rank,
-      createdBy: user._id,
-      createdAttribution: attribution,
-    });
-    await logTaskActivity.created(ctx, { taskId, userId: user._id, attribution });
-    await emitEvent(ctx, {
-      type: "task.created",
-      actorUserId: user._id,
-      attribution,
-      projectId: args.projectId,
-      subject: { kind: "task", id: taskId },
-      payload: {},
-    });
-
-    return {
-      taskId,
-      projectId: args.projectId,
-      organizationId: project.organizationId,
-      projectAlias: project.alias,
-      refNumber,
-      refId: `${project.alias}-${refNumber}`,
-    };
+    return insertCreatedTask(ctx, { user, project, attribution }, args);
   },
 });
+
+/**
+ * A task an Automation creates as its Acting user, with an attribution that names it and the run's rounds on its
+ * `task.created` event (docs/specs/automations.md#create-a-task). The run checked the Acting user's `TASK_CREATE`.
+ */
+export const createForAutomation = internalMutation({
+  args: {
+    userId: v.id("users"),
+    projectId: v.id("projects"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    listKey: v.string(),
+    taskTypeKey: v.optional(v.string()),
+    labelId: v.optional(v.id("projectLabels")),
+    tags: v.array(v.string()),
+    externalLink: v.optional(v.object({ id: v.string(), link: taskExternalLinkInputValidator })),
+    attribution: automationAttributionValidator,
+    automationRounds: automationRoundsValidator,
+  },
+  returns: createTaskResultValidator,
+  handler: async (ctx, args) => {
+    const { userId, attribution, automationRounds, externalLink, listKey, ...task } = args;
+    const user = await getUserById(ctx, userId);
+    const project = await getProjectById(ctx, args.projectId);
+    if (!user || !project) throw new Error(`Acting user ${userId} or project ${args.projectId} not found`);
+    const listId = listKey === BACKLOG_SYSTEM_LIST.listKey ? BACKLOG_SYSTEM_LIST.ref : (parsePersistedTaskListKey(listKey) ?? listKey);
+    const now = Date.now();
+    const externalLinks = externalLink ? [{ ...normalizeExternalLinkInput(externalLink.link), id: externalLink.id, createdAt: now, updatedAt: now }] : undefined;
+    return insertCreatedTask(ctx, { user, project, attribution, automationRounds, externalLinks }, { ...task, listId, clientId: crypto.randomUUID(), priority: "None", status: Status.TODO });
+  },
+});
+
+/** The create path after its checks: `create` for the caller, `createForAutomation` for an Automation's Acting user. */
+async function insertCreatedTask(
+  ctx: MutationCtx,
+  writer: {
+    user: Doc<"users">;
+    project: Doc<"projects">;
+    attribution?: Attribution;
+    automationRounds?: AutomationRounds;
+    externalLinks?: Doc<"tasks">["externalLinks"];
+  },
+  args: Omit<ObjectType<typeof createTaskArgs>, "apiKey" | "attributionToken">
+) {
+  const { user, project, attribution } = writer;
+  const splitArgs = applyAutoSetOwner({
+    splitArgs: { assigneeId: resolveMeAssignee(args.assigneeId, user._id), delegatedToAgentId: args.delegatedToAgentId },
+    currentAssigneeId: undefined,
+    actingUserId: user._id,
+  });
+  await assertAssignableProjectAgent(ctx, args.projectId, splitArgs.delegatedToAgentId);
+  assertProjectAllowsStatus(project, args.status);
+  const taskTypeKey = resolveTaskTypeKey(args.taskTypeKey);
+  validateTaskTypeKey(taskTypeKey);
+  if (args.labelId) {
+    await assertLabelInProject(ctx, args.projectId, args.labelId);
+  }
+  const listFilter = await resolveOptionalProjectTaskList(ctx, args);
+  if ((args.listId || args.listRef) && !listFilter) {
+    throw new ConvexError(errors.LIST_NOT_FOUND);
+  }
+  let listKey: string | undefined = listFilter?.listKey;
+  // Validate parent if provided
+  let parentTask: Doc<"tasks"> | null = null;
+  if (args.parentId) {
+    parentTask = await getActiveTaskById(ctx, args.parentId);
+    if (!parentTask) {
+      throw new ConvexError(errors.PARENT_TASK_NOT_FOUND);
+    }
+    if (parentTask.projectId !== args.projectId) {
+      throw new ConvexError(errors.PARENT_TASK_DIFFERENT_PROJECT);
+    }
+    if (parentTask.isArchived) {
+      throw new ConvexError(errors.SUBTASK_UNDER_ARCHIVED);
+    }
+    if (listKey && parentTask.listKey !== listKey) {
+      throw new ConvexError(errors.SUBTASK_LIST_MUST_MATCH_PARENT);
+    }
+    if (!listKey && parentTask.listKey) {
+      listKey = parentTask.listKey;
+    }
+  }
+
+  if (!listKey) {
+    listKey = getDefaultListKey(project);
+  }
+  if (args.sectionId) {
+    ensure(args.parentId).isNull(errors.SECTION_SUBTASK);
+    await assertSectionInList(ctx, { projectId: args.projectId, listKey, sectionId: args.sectionId });
+  }
+  // Auto-generate rank if not provided: append to the end of the List
+  let rank = args.rank;
+  if (!rank) {
+    rank = await getAppendRankForList(ctx, args.projectId, listKey);
+  }
+
+  // Reserve a single ref number from the project's dedicated counter (OS-934).
+  const refNumber = await reserveTaskRefNumbers(ctx, project._id, 1);
+
+  const description = normalizeTaskDescription(args.description);
+  const searchText = buildTaskSearchText(project.alias, {
+    refNumber,
+    name: args.name,
+    description,
+    tags: args.tags,
+  });
+  const taskId = await insertTask(ctx, {
+    projectId: args.projectId,
+    parentId: args.parentId,
+    taskTypeKey,
+    clientId: args.clientId,
+    refNumber: refNumber,
+    name: args.name,
+    description,
+    searchText,
+    priority: args.priority,
+    dueDate: args.dueDate,
+    status: args.status,
+    listKey,
+    ...(hasAssigneeSplitUpdate(splitArgs)
+      ? resolveAssigneeSplit({ assigneeId: undefined, delegatedToAgentId: undefined }, splitArgs)
+      : {}),
+    tags: args.tags,
+    labelId: args.labelId,
+    sectionId: args.sectionId,
+    rank,
+    createdBy: user._id,
+    createdAttribution: attribution,
+    ...(writer.externalLinks ? { externalLinks: writer.externalLinks } : {}),
+  });
+  await logTaskActivity.created(ctx, { taskId, userId: user._id, attribution });
+  await emitEvent(ctx, {
+    type: "task.created",
+    actorUserId: user._id,
+    attribution,
+    projectId: args.projectId,
+    subject: { kind: "task", id: taskId },
+    payload: writer.automationRounds ? { automationRounds: writer.automationRounds } : {},
+  });
+
+  return {
+    taskId,
+    projectId: args.projectId,
+    organizationId: project.organizationId,
+    projectAlias: project.alias,
+    refNumber,
+    refId: `${project.alias}-${refNumber}`,
+  };
+}
 
 type TaskUpdateArgs = {
   id: Id<"tasks">;

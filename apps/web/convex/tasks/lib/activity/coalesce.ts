@@ -40,5 +40,6 @@ export function isSameWriter(a: Attribution | undefined, b: Attribution | undefi
 
 function writerKey(attribution: Attribution | undefined): string {
   if (!attribution) return "member";
+  if (attribution.kind === "automation") return `automation:${attribution.automationId}`;
   return attribution.kind === "thread" ? `thread:${attribution.messageId}` : `mcpClient:${attribution.clientName ?? ""}`;
 }

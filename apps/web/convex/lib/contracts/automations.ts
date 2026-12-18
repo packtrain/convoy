@@ -1,5 +1,7 @@
 import { v, type Infer } from "convex/values";
+import type { Doc } from "../../_generated/dataModel";
 import { storedComposerValidator } from "./storedComposer";
+import { isTrustedAuthor } from "./github";
 
 // Stored Automation shapes and the two catalogs (docs/specs/automations.md#the-catalog).
 // The stored shape is wider than v1's UI, so conditions and chains need no migration.
@@ -8,7 +10,16 @@ import { storedComposerValidator } from "./storedComposer";
 export type AutomationAbout = "pull_request" | "issue" | "task" | "commit";
 
 /** Trigger kinds, named as their bus events. Each arrives in its spec slice. */
-export const AUTOMATION_TRIGGER_KINDS = ["pull_request.opened", "pull_request.merged", "pull_request.closed", "task.created", "task.status_changed"] as const;
+export const AUTOMATION_TRIGGER_KINDS = [
+  "pull_request.opened",
+  "pull_request.merged",
+  "pull_request.closed",
+  "task.created",
+  "task.status_changed",
+  "issue.opened",
+  "issue.closed",
+  "issue.labeled",
+] as const;
 export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGER_KINDS)[number];
 
 export const AUTOMATION_CONDITION_OPERATORS = ["any_of", "all_of", "contains", "starts_with", "ends_with"] as const;
@@ -30,11 +41,15 @@ export const CONDITION_FIELDS = {
   task_label: { label: "Label", operators: ["any_of"] },
   new_status: { label: "New status", operators: ["any_of"] },
   old_status: { label: "Old status", operators: ["any_of"] },
+  // Label added to an issue: the label that was added, by name.
+  added_label: { label: "Label added", operators: ["any_of"] },
 } as const satisfies Record<string, { label: string; operators: readonly AutomationConditionOperator[] }>;
 export type AutomationConditionField = keyof typeof CONDITION_FIELDS;
 
 /** The fields the pull request Triggers' conditions test. */
 const PULL_REQUEST_FIELDS = ["repository", "target_branch", "labels", "author", "title", "description"] as const;
+/** The fields the issue Triggers' conditions test; Label added to an issue tests the added label instead of the labels and author. */
+const ISSUE_FIELDS = ["repository", "labels", "author", "title", "description"] as const;
 /** The fields the task Triggers' conditions test; Task status changed adds the statuses. */
 const TASK_FIELDS = ["list", "task_type", "task_label", "title", "description"] as const;
 
@@ -103,6 +118,42 @@ export const TRIGGER_CATALOG: Record<AutomationTriggerKind, { label: string; abo
       "3. Report what you did in this thread.",
     ].join("\n"),
   },
+  "issue.opened": {
+    label: "Issue opened",
+    about: "issue",
+    fields: ISSUE_FIELDS,
+    prompt: [
+      "An issue was opened in this repository. The details are below this prompt.",
+      "",
+      "1. Read the issue with `gh issue view <link> --comments`, with the link from the Issue line below.",
+      "2. Find where in the code the problem lies, and what a fix would take.",
+      "3. Report what you find in this thread. Do not push a fix or comment on the issue.",
+    ].join("\n"),
+  },
+  "issue.closed": {
+    label: "Issue closed",
+    about: "issue",
+    fields: ISSUE_FIELDS,
+    prompt: [
+      "An issue was closed in this repository. The details are below this prompt.",
+      "",
+      "1. Read the issue with `gh issue view <link> --comments`, with the link from the Issue line below.",
+      "2. Find out how it was resolved, and whether anything it asked for is still left to do.",
+      "3. Report what you find in this thread. Do not reopen the issue.",
+    ].join("\n"),
+  },
+  "issue.labeled": {
+    label: "Label added to an issue",
+    about: "issue",
+    fields: ["repository", "added_label", "title", "description"],
+    prompt: [
+      "A label was added to an issue in this repository. The details are below this prompt.",
+      "",
+      "1. Read the issue with `gh issue view <link> --comments`, with the link from the Issue line below.",
+      "2. Do the work the label asks for.",
+      "3. Report what you did in this thread. Do not push a fix or comment on the issue.",
+    ].join("\n"),
+  },
 };
 
 /** The Trigger's default prompt, unedited and without slash command refs: a new Trigger swaps it for its own. */
@@ -110,18 +161,25 @@ export function isDefaultPrompt(prompt: { displayContent: string; composerDocume
   return !prompt.composerDocument && prompt.displayContent.trim() === TRIGGER_CATALOG[trigger].prompt;
 }
 
-export const AUTOMATION_ACTION_KINDS = ["start_thread"] as const;
+export const AUTOMATION_ACTION_KINDS = ["start_thread", "create_task"] as const;
 export type AutomationActionKind = (typeof AUTOMATION_ACTION_KINDS)[number];
 
-/** `needs: null` takes any event; the Action attaches whatever the event is about. */
-export const ACTION_CATALOG: Record<AutomationActionKind, { label: string; needs: readonly AutomationAbout[] | null }> = {
-  start_thread: { label: "Start a thread", needs: null },
+/** `needs: null` takes any event; the Action attaches whatever the event is about. `adds` is what it hands the Action after it. */
+export const ACTION_CATALOG: Record<AutomationActionKind, { label: string; needs: readonly AutomationAbout[] | null; adds: AutomationAbout | null }> = {
+  start_thread: { label: "Start a thread", needs: null, adds: null },
+  create_task: { label: "Create a task", needs: ["pull_request", "issue", "commit"], adds: "task" },
 };
 
-/** The fit rule: the Action needs nothing, or needs what the Trigger is about. */
-export function actionFits(action: AutomationActionKind, trigger: AutomationTriggerKind): boolean {
+/** The fit rule: the Action needs nothing, or what the Trigger is about or an earlier Action added (docs/specs/automations.md#the-fit-rule). */
+export function actionFits(action: AutomationActionKind, trigger: AutomationTriggerKind, earlier: readonly AutomationActionKind[] = []): boolean {
   const { needs } = ACTION_CATALOG[action];
-  return needs === null || needs.includes(TRIGGER_CATALOG[trigger].about);
+  const has = [TRIGGER_CATALOG[trigger].about, ...earlier.flatMap((kind) => ACTION_CATALOG[kind].adds ?? [])];
+  return needs === null || needs.some((about) => has.includes(about));
+}
+
+/** v1's Actions: one, or Create a task followed by Start a thread on the new task. */
+export function isAllowedActionList(kinds: readonly AutomationActionKind[]): boolean {
+  return kinds.length === 1 || (kinds.length === 2 && kinds[0] === "create_task" && kinds[1] === "start_thread");
 }
 
 export const automationConditionValidator = v.object({
@@ -152,7 +210,16 @@ export const startThreadActionValidator = v.object({
 });
 export type StartThreadAction = Infer<typeof startThreadActionValidator>;
 
-export const automationActionValidator = v.union(startThreadActionValidator);
+/** The task's List by list key (`list:<id>` or `system:backlog`); without a type or label, the issue import's or the default. */
+export const createTaskActionValidator = v.object({
+  kind: v.literal("create_task"),
+  listKey: v.string(),
+  taskTypeKey: v.optional(v.string()),
+  labelId: v.optional(v.id("projectLabels")),
+});
+export type CreateTaskAction = Infer<typeof createTaskActionValidator>;
+
+export const automationActionValidator = v.union(startThreadActionValidator, createTaskActionValidator);
 export type AutomationAction = Infer<typeof automationActionValidator>;
 
 /** `member` is the Acting user; `project` arrives with the service account (OS-2921). */
@@ -161,7 +228,8 @@ export const automationRunAsValidator = v.union(v.literal("member"), v.literal("
 /** The thing an event was about, kept on its run. */
 export const automationRunAboutValidator = v.union(
   v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") }),
-  v.object({ kind: v.literal("task"), id: v.id("tasks") })
+  v.object({ kind: v.literal("task"), id: v.id("tasks") }),
+  v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") })
 );
 export type AutomationRunAbout = Infer<typeof automationRunAboutValidator>;
 
@@ -174,9 +242,9 @@ export type AutomationRounds = Infer<typeof automationRoundsValidator>;
 
 /**
  * What an `unavailable` skip found gone. `checkout`: no path on the profile is a checkout of the event's repository.
- * `path`: a task run's stored path is gone from the profile, or can no longer hold a worktree.
+ * `path`: a task run's stored path is gone from the profile, or can no longer hold a worktree. `list`: Create a task's List is gone.
  */
-export const AUTOMATION_MISSING = ["acting_user", "cli_profile", "agent", "checkout", "path"] as const;
+export const AUTOMATION_MISSING = ["acting_user", "cli_profile", "agent", "checkout", "path", "list"] as const;
 export type AutomationMissing = (typeof AUTOMATION_MISSING)[number];
 
 export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"));
@@ -198,3 +266,68 @@ export const automationRunWindowValidator = v.object({ startedAt: v.number(), co
 /** Runs per hour when the project sets none. */
 export const DEFAULT_RUNS_PER_HOUR = 100;
 export const MAX_RUNS_PER_HOUR = 10_000;
+
+/** An issue event's subject for its run: the issue and the project's link to its repository (docs/specs/automations.md#github-transitions). */
+export const automationIssueSubjectValidator = v.object({
+  kind: v.literal("issue"),
+  id: v.id("integrationIssues"),
+  linkId: v.id("integrationRepositoryLinks"),
+  // Label added to an issue: the label, by name.
+  label: v.optional(v.string()),
+});
+
+/** The issue's body GitHub returned, or why the read failed (docs/specs/automations.md#conditions). */
+export const automationIssueReadValidator = v.union(v.object({ kind: v.literal("body"), body: v.string() }), v.object({ kind: v.literal("error"), error: v.string() }));
+export type AutomationIssueRead = Infer<typeof automationIssueReadValidator>;
+
+/** An issue run needs the issue's body, which Convoy does not store: a description condition tests it, or Create a task imports it. */
+export function needsIssueBody(rule: { trigger: Pick<AutomationTrigger, "conditions">; actions: readonly { kind: AutomationActionKind }[] }): boolean {
+  return rule.trigger.conditions.some((condition) => condition.field === "description") || rule.actions.some((action) => action.kind === "create_task");
+}
+
+/** How each operator tests an event's values, lowercased, against the condition's. */
+const MATCHES: Record<AutomationConditionOperator, (has: readonly string[], wanted: readonly string[]) => boolean> = {
+  any_of: (has, wanted) => wanted.some((item) => has.includes(item)),
+  all_of: (has, wanted) => wanted.every((item) => has.includes(item)),
+  contains: (has, [text = ""]) => has.some((item) => item.includes(text)),
+  starts_with: (has, [text = ""]) => has.some((item) => item.startsWith(text)),
+  ends_with: (has, [text = ""]) => has.some((item) => item.endsWith(text)),
+};
+
+/** Every condition passes. Matching ignores case; text is plain, no patterns (docs/specs/automations.md#conditions). */
+export function conditionsPass(conditions: readonly AutomationCondition[], fields: AutomationFieldValues): boolean {
+  return conditions.every(({ field, operator, values }) => {
+    const value = fields[field as AutomationConditionField];
+    if (value === undefined) return false;
+    const has = (typeof value === "string" ? [value] : value).map((item) => item.toLowerCase());
+    return MATCHES[operator](has, values.map((item) => item.toLowerCase()));
+  });
+}
+
+/** What the conditions read of a stored issue. */
+type StoredIssue = Pick<Doc<"integrationIssues">, "repositoryId" | "labels" | "author" | "title" | "authorAssociation" | "authorIsBot">;
+
+/** An issue's values for its Trigger's conditions. The description is the body GitHub returned, when it was read. */
+export function issueFields(issue: StoredIssue, label: string | undefined, body: string | undefined): AutomationFieldValues {
+  return {
+    repository: [issue.repositoryId],
+    labels: issue.labels.map((item) => item.name),
+    author: [issue.author],
+    title: issue.title,
+    ...(body !== undefined ? { description: body } : {}),
+    added_label: label !== undefined ? [label] : [],
+  };
+}
+
+/**
+ * Rule 4 and every condition but the description, which only GitHub's copy of the issue can answer: what the run and
+ * a waiting body read both check before a read (docs/specs/automations.md#conditions).
+ */
+export function issuePassesStoredFields(
+  rule: { trigger: Pick<AutomationTrigger, "conditions" | "outsideAuthors"> },
+  issue: StoredIssue,
+  label: string | undefined
+): boolean {
+  if (!rule.trigger.outsideAuthors && !isTrustedAuthor({ association: issue.authorAssociation, isBot: issue.authorIsBot === true })) return false;
+  return conditionsPass(rule.trigger.conditions.filter((condition) => condition.field !== "description"), issueFields(issue, label, undefined));
+}

@@ -21,6 +21,7 @@ const convexClient = vi.hoisted(() => ({
     if (ref === "taskConditionOptions" && reads.taskOptions === "pending") return new Promise(() => {});
     if (ref === "taskConditionOptions" && reads.taskOptions === "failed") throw new Error("Too many bytes read");
     if (ref === "taskConditionOptions") return { lists: [{ key: "list:now", ref: "NOW", name: "Now" }], labels: [{ id: "label_1", name: "UI", color: "#00f" }] };
+    if (ref === "issueConditionOptions") return { targetBranches: [], labels: ["bug", "convoy"], authors: ["octocat"] };
     if (reads.failOptions) throw new Error("Too many bytes read");
     return { targetBranches: ["main", "release"], labels: ["bug"], authors: ["octocat"] };
   },
@@ -35,7 +36,7 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
     args === "skip"
       ? undefined
-      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, checkouts: [{ repository: "acme/web", checkout: "web" }] } as Record<string, unknown>)[ref],
+      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
   useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "setPaused" ? setPausedMock : vi.fn()),
 }));
 vi.mock("@/convex/_generated/api", () => ({
@@ -53,6 +54,7 @@ vi.mock("@/convex/_generated/api", () => ({
         remove: "remove",
         setPaused: "setPaused",
         conditionOptions: "conditionOptions",
+        issueConditionOptions: "issueConditionOptions",
         taskConditionOptions: "taskConditionOptions",
         repositories: "repositories",
         runs: "runs",
@@ -68,7 +70,14 @@ vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
 vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  StoredThreadComposer: () => null,
+  StoredThreadComposer: ({ value, onChange }: { value: { text: string }; onChange: (next: object) => void }) => (
+    <div>
+      <div data-testid="composer-prompt">{value.text}</div>
+      <button type="button" onClick={() => onChange({ ...value, profileId: "profile_1", pathId: "folder_1" })}>
+        Pick the folder
+      </button>
+    </div>
+  ),
 }));
 
 const composer = { prompt: { displayContent: "Review it." }, profileId: "profile_1", pathId: "path_1", workspace: "worktree", cliType: "claude-code" };
@@ -171,9 +180,10 @@ describe("AutomationSettingsPage", () => {
     fireEvent.click(screen.getByLabelText("Trigger"));
     expect(screen.getByText("Pull requests")).toBeTruthy();
     expect(screen.getByText("GitHub Issues")).toBeTruthy();
-    const planned = screen.getByRole("button", { name: /Issue opened/ }) as HTMLButtonElement;
+    const planned = screen.getByRole("button", { name: /Checks failed on a branch/ }) as HTMLButtonElement;
     expect(planned.disabled).toBe(true);
     expect(planned.textContent).toContain("Soon");
+    expect((screen.getByRole("button", { name: /Issue opened/ }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: "merged" } });
     expect(screen.queryByRole("button", { name: /Issue opened/ })).toBeNull();
@@ -202,6 +212,99 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByText("When a pull request is closed without merging, start a thread.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", trigger: { kind: "pull_request.closed", conditions: [] } });
+  });
+
+  // Closest: "picking another Trigger swaps in its default prompt…", which keeps Start a thread; here the Action changes.
+  test("an issue Trigger offers Create a task and the outside authors switch; Create a task with the checkbox saves both Actions; a task Trigger falls back to Start a thread", async () => {
+    live.automation = { ...stored, trigger: { kind: "issue.labeled", conditions: [] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.click(screen.getByLabelText("Also run for issues from people outside the repository"));
+    const action = screen.getByRole("combobox", { name: "Action" });
+    fireEvent.keyDown(action, { key: "Enter" });
+    // A Guide needs a pull request, so it is not offered, not even as Soon.
+    expect(screen.queryByRole("option", { name: /Generate a PR Guide/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("option", { name: "Create a task" }));
+    // No thread until the checkbox asks for one, and Save waits for a List.
+    expect(screen.queryByLabelText("Background thread")).toBeNull();
+    expect(screen.getByText("Pick a List for the new task")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    const list = await screen.findByRole("combobox", { name: "List" });
+    fireEvent.keyDown(list, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Now" }));
+    fireEvent.click(screen.getByLabelText("Start a thread on the new task"));
+    expect(screen.getByLabelText("Background thread")).toBeTruthy();
+    expect(screen.getByText("When a label is added to an issue, create a task and start a thread on it.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({
+      automationId: "auto_1",
+      trigger: { kind: "issue.labeled", conditions: [], outsideAuthors: true },
+      actions: [{ kind: "create_task", listKey: "list:now" }, { kind: "start_thread", composer, background: true }],
+    });
+
+    // A task has nothing to create a task from: the Action falls back, and the switch is gone.
+    fireEvent.click(screen.getByLabelText("Trigger"));
+    fireEvent.click(screen.getByRole("button", { name: /Task created/ }));
+    expect(screen.queryByLabelText("Also run for issues from people outside the repository")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Action" }).textContent).toContain("Start a thread");
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
+    expect(screen.queryByRole("option", { name: "Create a task" })).toBeNull();
+  });
+
+  // Closest: the test above, which starts from a thread; a stored task-only rule has none to seed from.
+  test("a task-only rule's new thread starts from its own Trigger's prompt, and an edit shows the viewer under Run as", async () => {
+    live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] }, actions: [{ kind: "create_task", listKey: "list:now" }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByLabelText("Run as").textContent).toContain("Alice");
+    fireEvent.click(screen.getByLabelText("Start a thread on the new task"));
+    expect(screen.getByTestId("composer-prompt").textContent).toBe(TRIGGER_CATALOG["issue.opened"].prompt);
+    // Saving the rule makes the viewer the member it runs as.
+    expect(screen.getByLabelText("Run as").textContent).toContain("Bob");
+    fireEvent.click(screen.getByLabelText("Start a thread on the new task"));
+    expect(screen.getByLabelText("Run as").textContent).toContain("Alice");
+  });
+
+  // Closest: "a stored worktree path that became a multi-repo folder…", whose thread was saved; this one is new.
+  test("a first thread added to a task-only rule on a folder saves as local work, with no rescan warning", () => {
+    live.paths = [{ id: "path_1", kind: "repo" }, { id: "folder_1" }, { id: "child", kind: "repo", parentPathId: "folder_1" }];
+    live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] }, actions: [{ kind: "create_task", listKey: "list:now" }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.click(screen.getByLabelText("Start a thread on the new task"));
+    fireEvent.click(screen.getByRole("button", { name: "Pick the folder" }));
+    expect(screen.queryByText(/can no longer hold a worktree/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    live.paths = [{ id: "path_1", kind: "repo" }];
+  });
+
+  // Closest: "a task Trigger picks statuses and Lists…", which opens a value picker; here one value is left out.
+  test("Label added offers the issues' labels but not Convoy's own back-link label", async () => {
+    live.automation = { ...stored, trigger: { kind: "issue.labeled", conditions: [] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Add condition" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Label added" }));
+    fireEvent.click(screen.getByLabelText("Label added values"));
+    expect(await screen.findByRole("button", { name: "bug" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "convoy" })).toBeNull();
+  });
+
+  test("Generate a PR Guide shows as Soon for a pull request Trigger only", () => {
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
+    expect(screen.getByRole("option", { name: /Generate a PR Guide/ }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("a failed List read names no List deleted and says the Lists did not load", async () => {
+    reads.taskOptions = "failed";
+    live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] }, actions: [{ kind: "create_task", listKey: "list:now" }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "List" }).textContent).toBe("Unknown List"));
+    expect(screen.getByText("Could not load the Lists and labels. Reload the page to try again.")).toBeTruthy();
+    cleanup();
+    live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Create a task" }));
+    await waitFor(() => expect(screen.getByText("Could not load the Lists and labels. Reload the page to try again.")).toBeTruthy());
   });
 
   test("lists where each repository's pull requests run", () => {

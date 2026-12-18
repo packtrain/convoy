@@ -127,6 +127,8 @@ export function normalizeIssue(raw: unknown): NormalizedIssue | null {
     commentCount: typeof issue.comments === "number" ? issue.comments : 0,
     providerCreatedAt: Date.parse(str(issue.created_at)),
     providerUpdatedAt: Date.parse(str(issue.updated_at)),
+    ...(typeof issue.author_association === "string" ? { authorAssociation: issue.author_association } : {}),
+    ...(issue.user && record(issue.user).type === "Bot" ? { authorIsBot: true as const } : {}),
   };
 }
 
