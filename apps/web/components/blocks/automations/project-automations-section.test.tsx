@@ -64,6 +64,14 @@ describe("ProjectAutomationsSection", () => {
     // The warning sits on the name's line, after the Paused badge (OS-2801 user review).
     const nameLine = screen.getByText("Paused after 100 runs in an hour").closest("[data-automation-problem]")!.parentElement!;
     expect(nameLine.textContent).toBe("LimitedPausedPaused after 100 runs in an hour");
+    // Below sm the triangle takes the Trigger icon's place and the text stays for screen readers only (OS-2801 user review).
+    const link = screen.getByText("Limited").closest("a")!;
+    expect(link.querySelector("[data-automation-tile-warning]")!.getAttribute("class")).toContain("sm:hidden");
+    expect(link.querySelector("[data-automation-tile-trigger]")!.getAttribute("class")).toContain("max-sm:hidden");
+    expect(screen.getByText("Paused after 100 runs in an hour").closest("[data-automation-problem]")!.getAttribute("class")).toContain("max-sm:sr-only");
+    const quiet = screen.getByText("Ran").closest("a")!;
+    expect(quiet.querySelector("[data-automation-tile-warning]")).toBeNull();
+    expect(quiet.querySelector("[data-automation-tile-trigger]")!.getAttribute("class") ?? "").not.toContain("hidden");
     expect(screen.getByRole("switch", { name: "Run Ran" })).toBeTruthy();
     expect(row("Gone")).toContain("Alice can no longer run this automation in this project");
     expect(row("Failed")).toContain("The last run failed");

@@ -1278,7 +1278,9 @@ The list:
   contoso/convoy into main, start a thread · ran 2 hours ago".
 - A problem takes the last result's place. It sits on line one after the
   name and any Paused badge, with a warning icon. The name and the warning
-  both truncate, so a narrow row never pushes the switch off. A
+  both truncate, so a narrow row never pushes the switch off. Below the
+  `sm` breakpoint the warning icon takes the Trigger icon's place and the
+  text stays for screen readers only; the Automation's page shows it. A
   `failed` last run is one too: "The last run failed". The row reads the
   Automation's own `lastRun` and `pauseReason`, plus `goneList` from one read
   of the project's Lists

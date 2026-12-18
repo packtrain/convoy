@@ -150,16 +150,18 @@ function AutomationRow({
         href={href}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
+        {/* Below sm a warning takes the Trigger icon's place and its text is for screen readers only. */}
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-          <Icon className="size-4" />
+          <Icon data-automation-tile-trigger className={problem ? "size-4 max-sm:hidden" : "size-4"} aria-hidden="true" />
+          {problem ? <AlertTriangle data-automation-tile-warning className="size-4 text-warning sm:hidden" aria-hidden="true" /> : null}
         </span>
         <span className="min-w-0 flex-1">
-          {/* The name and the warning both truncate, so a narrow row never pushes the switch off. */}
+          {/* On sm and up the name and the warning both truncate, so the switch stays on the row. */}
           <span className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 truncate text-sm font-medium">{automation.name}</span>
             {automation.paused ? <Badge variant="outline" className="shrink-0">Paused</Badge> : null}
             {problem ? (
-              <span data-automation-problem title={problem} className="flex min-w-0 items-center gap-1 text-xs text-warning">
+              <span data-automation-problem title={problem} className="flex min-w-0 items-center gap-1 text-xs text-warning max-sm:sr-only">
                 <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">{problem}</span>
               </span>
