@@ -47,6 +47,11 @@ Table `events` (`convex/schema.ts`), defined as the discriminated union
   `{ kind: "thread", id: v.id("cliThreads") }`, and artifact events
   `{ kind: "artifact", id: v.id("artifacts") }` — so an impossible pairing
   (a thread event with a task subject) fails both compilation and validation.
+- `emittedAt` (`v.optional(v.number())`): `emitEvents` stamps it with the
+  producer mutation's `Date.now()`. Each emit schedules its own ingest, so
+  separate emits can dispatch out of order. A handler that keeps only the
+  newest event compares `emittedAt` (notification coalescing does). Optional
+  because ingests scheduled before the field existed lack it.
 - Payloads are minimal — ids and status literals only. Handlers load documents
   for anything richer. No denormalized names (events are short-lived, unlike
   the activity log).
@@ -140,6 +145,9 @@ producer.
   inside the ingest mutation. A throwing handler is caught and logged
   (`console.error` with the handler's stable `name`); remaining handlers still
   run. No retries.
+- **Order only within one emit**: a batch dispatches in array order, but two
+  emits are two scheduled ingests with no order between them. Use
+  `emittedAt` when order matters.
 - **Caught handler errors do not roll back that handler's earlier writes**
   (same transaction) — handlers must tolerate partial effects.
 - **Workpool seam**: `dispatchToHandlers` (`convex/lib/eventRegistry.ts`) is

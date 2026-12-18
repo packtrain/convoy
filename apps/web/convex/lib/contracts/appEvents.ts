@@ -29,6 +29,8 @@ const common = {
   projectId: v.optional(v.id("projects")),
   // What must be handled once: ingest drops an event whose key a stored event holds (docs/specs/internal-event-bus.md#event-keys).
   key: v.optional(v.string()),
+  // Stamped by `emitEvents`; coalescing keeps the newer write's row (OS-3089). Optional for jobs scheduled before it.
+  emittedAt: v.optional(v.number()),
 };
 // Per-kind bases so an impossible pairing (a thread event with a task
 // subject) is rejected at compile and validation time.

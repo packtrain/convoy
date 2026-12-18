@@ -13,7 +13,10 @@ export async function emitEvents(ctx: MutationCtx, events: AppEvent[]): Promise<
   // Dispatch is the table's only reader, so event types with no registered
   // handler are dropped here — zero scheduled functions and zero rows until a
   // consumer registers. Don't build anything that queries `events` directly.
-  const consumed = events.filter((event) => handlersFor(event.type).length > 0);
+  const emittedAt = Date.now();
+  const consumed = events
+    .filter((event) => handlersFor(event.type).length > 0)
+    .map((event) => ({ ...event, emittedAt }));
   if (consumed.length === 0) {
     return;
   }
