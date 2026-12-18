@@ -320,7 +320,7 @@ function AnnotatorContent({
     setSavedSignature(marksSignature({ shapes, frames, whole }));
     onSave({ shapes, frames, whole }, size);
   };
-  const navButton = "absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent";
+  const navButton = "absolute top-1/2 cursor-pointer disabled:cursor-default z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent";
   const navTitle = unsaved ? `${saveLabel} first, or undo your marks` : undefined;
 
   return (
@@ -372,7 +372,7 @@ function AnnotatorContent({
               aria-pressed={tool === t}
               title={`${label} — ${key}`}
               onClick={() => setTool(t)}
-              className={cn("relative flex size-8 items-center justify-center rounded-md", tool === t ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}
+              className={cn("relative flex size-8 cursor-pointer items-center justify-center rounded-md", tool === t ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}
             >
               <Icon className="size-4" />
               <span aria-hidden="true" className="absolute right-0.5 bottom-0.5 text-[9px] leading-none text-muted-foreground">
@@ -425,7 +425,7 @@ function AnnotatorContent({
           ) : null}
         </div>
       </div>
-      <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className="absolute top-3 right-3 z-10 flex size-10 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white">
+      <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className="absolute top-3 right-3 cursor-pointer z-10 flex size-10 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white">
         <X className="size-5" strokeWidth={1.75} />
       </button>
       {onPrev ? (
