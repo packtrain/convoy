@@ -525,8 +525,81 @@ Storage, the prompt line, pills, and the drop are in
   in the message text.
 - Dropped from this slice: Send to thread from the artifact menu, and sending
   a project artifact's open comments to a thread. The artifact sidebar with
-  its own thread composer and past threads is
-  [OS-3074](/o/opensana/OS?task=OS-3074).
+  its own thread composer and past threads is described
+  [below](#artifact-sidebar).
+
+### Artifact sidebar
+
+OS-3074. The artifact full page gets a details sidebar like the task page's
+Properties: the artifact's details, a composer that starts a thread with the
+artifact attached, and the threads about it. Mockup:
+`/playground/artifact-sidebar`.
+
+**A thread's artifact.** `cliThreads.attachedArtifactId` (optional) names the
+artifact a thread is about. The first message that carries artifacts fills
+it with its first artifact, and nothing replaces it later. Other artifacts in
+that message or later ones stay only in `cliMessages.artifacts`. The send
+mutation that checks `artifactIds` (`requireMessageArtifacts`) sets it, so a
+new thread's first message and a reply in an older thread work the same way.
+A fork copies it, as it copies `attachedPullRequest` and `attachedIssue`. The
+field is optional and nothing is backfilled: threads from before it simply
+don't list. Widening change, no upgrade stop.
+
+The index is `by_project_attachedArtifactId_deleted_lastActivity`
+(`[projectId, attachedArtifactId, isDeleted, lastActivityAt]`), project-led
+like the PR and Issue ones, so it finds every member's threads. A message
+can only reference an artifact of the thread's own project, so `projectId`
+is always the artifact's project.
+
+**Which threads list.** `listByAttachedArtifact` reads the index and filters
+like `listByAttachedPullRequest` (`listVisibleAttachedThreads`): your own
+threads, and teammates' threads shared with you, with the owner's name. A
+shared thread opens read-only. A teammate's thread that isn't shared with you
+doesn't appear, so its title never reaches you. Newest activity first, at
+most 100 rows. The query returns nothing when the caller can't read the
+artifact (`getReadableArtifact`), so a private artifact's threads list only
+for its owner. Unlike the PR and Issue queries it takes `apiKey`, for the CLI.
+A deleted artifact lists nothing; its threads keep the ID.
+
+**Layout.** On a wide page the sidebar is a docked 28rem rail beside the
+document with its own scroll. A Details button in the artifact header hides
+and shows it. On a narrow page (mobile) the document fills the page and
+Details opens the same content in a drawer
+([narrow layouts](../guidelines/frontend-development.md#narrow-layouts)).
+This slice is the full page only. The task sidebar's artifact panel, which is
+already narrow, gets the Details button and the drawer later.
+
+**Details.** Label and value rows, like the task's Properties:
+
+- Type: Markdown or HTML.
+- Owner: the creator (`createdBy`).
+- Visibility: project artifacts only. A task artifact is always the team's.
+- Task: task artifacts only, from the task the page already loads.
+- Updated: "2h ago by Pavlo". The name is `updatedBy`, the person, also for
+  an agent's write; which agent wrote it is recorded, not shown
+  ([agent-attribution.md](agent-attribution.md)). An agent write shows the
+  agent avatar, as elsewhere. Clicking the row opens version history.
+
+There is no version count. Nothing stores it, and counting means reading
+every `artifactVersions` row of the artifact, a number that grows with every
+edit. The History button already opens the list.
+
+**Composer.** `TaskThreadComposer` with the artifact's pill locked, as it
+locks a task, PR, or Issue pill. Its draft is keyed `artifact:<id>`. It
+offers no workflows, because a run would drop the artifact. Sending starts
+the thread with the artifact in its first message, which fills
+`attachedArtifactId`, and the new thread tops the list.
+
+**Reads.** One subscription, `listByAttachedArtifact`. Like the PR list it
+reruns when one of the listed threads changes. Owner, Updated, and the task
+come from the artifact and task the page already subscribes to, plus one
+user read for each of `createdBy` and `updatedBy`.
+
+**CLI.** `convoy artifacts threads <id>` lists the same threads: ID, status,
+owner name on a teammate's thread, and title, newest first. Starting a thread
+about an artifact needs no new command, because a message names the artifact
+by ID. No MCP tool: an agent with the ID can already read the artifact, and
+nothing so far needs the list without a shell.
 
 ## Agent defaults
 
@@ -584,6 +657,7 @@ alias for existing scripts.
 - `versions <id>`, `restore <id> --version <versionId>` (OS-2864). `get
   --version` prints that version's name and content.
 - `delete <id>`
+- `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
 
 ## MCP
 
