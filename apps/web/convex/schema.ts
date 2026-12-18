@@ -716,7 +716,7 @@ export default defineSchema({
     // referencing tasks, including soft-deleted and archived ones.
     .index("by_project_and_labelId", ["projectId", "labelId"])
     .index("by_project_and_isDeleted_and_status_and_closedAt", ["projectId", "isDeleted", "status", "closedAt"])
-    .index("by_sectionId", ["sectionId"])
+    .index("by_sectionId_and_rank", ["sectionId", "rank"])
     .searchIndex("search_text", {
       searchField: "searchText",
       filterFields: ["projectId", "isDeleted", "isArchived", "status", "assigneeId", "delegatedToAgentId", "listKey"],

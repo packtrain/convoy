@@ -448,6 +448,7 @@ Get tasks by refs (e.g. `convoy tasks refs ABC-1 ABC-2`). Supports
 | `--tags <tag...>` | Tags (repeat and/or comma-separate) |
 | `--list <list>` | List ID or bare List ref |
 | `--label <label>` | Label ID or exact name |
+| `--section <section>` | Section ID or exact name (case-insensitive) in the task's List; the task goes to its end. Not with `--parent-id` |
 
 ### `convoy tasks update <taskId>`
 
@@ -492,13 +493,19 @@ at a position in their List. The tasks keep the order you list them in.
 | `--top-level` | Make the tasks top-level |
 | `--after <task>` | Place the tasks right after this task, under its parent |
 | `--before <task>` | Place the tasks right before this task, under its parent |
-| `--first` | Place the tasks first in the group from `--parent` or `--top-level`, or in their current group |
+| `--first` | Place the tasks first in the group from `--parent` or `--top-level`, or in their current group; with `--section`, at the top of the section |
+| `--section <section>` | Make the tasks top-level at the end of this section. Section ID or exact name (case-insensitive) in the tasks' List; `none` for No section |
 
 Pass at least one flag. `--after` and `--before` can't be combined with
 `--parent` or `--top-level`, because the anchor task sets the parent. With only
 `--parent` or `--top-level`, the tasks go to the end of that group. The tasks
 must be in the same List, and archived tasks can't be placed. To move tasks to
 another List, use `move-to-list`.
+
+`--section` takes only `--first`: the section sets the parent and the place. A
+name two sections share fails with both IDs; pass one of them. An empty
+section, and `none`, put the tasks at the end of the List, or the top with
+`--first`. `convoy sections list` shows a List's sections.
 
 ### `convoy tasks move-to-list <tasks...>`
 

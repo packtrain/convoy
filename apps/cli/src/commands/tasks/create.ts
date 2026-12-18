@@ -9,6 +9,7 @@ import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 import { resolveLabelId } from "../labels/resolve.js";
+import { resolveSectionId } from "../sections/resolve.js";
 import {
   LIST_OPTION_DESCRIPTION,
   parseOptionalDueDate,
@@ -33,6 +34,7 @@ interface CreateTaskOptions extends OutputOptions {
   tags?: string[];
   list?: string;
   label?: string;
+  section?: string;
 }
 
 export const createTaskCommand = addGlobalOptions(
@@ -51,6 +53,7 @@ export const createTaskCommand = addGlobalOptions(
       .option("--tags <tag...>", "Tags (repeat and/or comma-separate values)")
       .option("--list <list>", LIST_OPTION_DESCRIPTION)
       .option("--label <label>", "Label ID or exact name")
+      .option("--section <section>", "Section ID or exact name in the task's List; the task goes to its end")
   )
 ).action(async (options: CreateTaskOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
@@ -64,6 +67,8 @@ export const createTaskCommand = addGlobalOptions(
     const tags = parseOptionalTags(options.tags) ?? [];
     const listId = parseOptionalListIdentifier(options.list);
     const labelId = options.label ? await resolveLabelId(client, projectId, options.label) : undefined;
+    if (options.section !== undefined && options.parentId) throw new Error("Subtasks follow their parent's section: drop --section or --parent-id.");
+    const section = options.section !== undefined ? await resolveSectionId(client, projectId, listId, options.section) : undefined;
 
     const createArgs = {
       projectId,
@@ -81,6 +86,7 @@ export const createTaskCommand = addGlobalOptions(
       tags,
       ...(listId !== undefined && { listId }),
       ...(labelId !== undefined && { labelId }),
+      ...(section && { sectionId: section.id }),
     } as Omit<FunctionArgs<typeof api.tasks.core.create>, "apiKey">;
 
     const createResult = await client.mutation(api.tasks.core.create, { ...createArgs, ...threadAttributionArgs() });

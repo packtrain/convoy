@@ -1341,6 +1341,10 @@ export function getToolDefinitions(
             ...labelIdSchema,
             description: `${labelIdSchema.description} Optional.`,
           },
+          section: {
+            type: "string",
+            description: "Section ID or exact name (case-insensitive) in the task's List; the task goes to its end. Not with parentId.",
+          },
           recurrence: {
             type: "object",
             description: "Make the task repeat. Needs every and timezone; not with parentId.",
@@ -1556,7 +1560,7 @@ export function getToolDefinitions(
     {
       name: "move_task",
       description:
-        "Move tasks to a new parent or to top-level, or place them after or before a task, or first in their group. Accepts task IDs or refs (e.g. 'ABC-5'). Stays in the tasks' List; use move_tasks_to_list to change List.",
+        "Move tasks to a new parent or to top-level, or place them after or before a task, first in their group, or into a section. Accepts task IDs or refs (e.g. 'ABC-5'). Stays in the tasks' List; use move_tasks_to_list to change List.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1582,6 +1586,11 @@ export function getToolDefinitions(
           beforeTaskId: {
             type: "string",
             description: "Place right before this task, as its siblings.",
+          },
+          section: {
+            type: ["string", "null"],
+            description:
+              "Section ID or exact name (case-insensitive) in the tasks' List, or null for No section. Makes the tasks top-level at the section's end; with afterTaskId null, at its top. Not with parentId or a task in afterTaskId or beforeTaskId.",
           },
           projectId: {
             type: "string",

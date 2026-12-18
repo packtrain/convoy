@@ -9034,6 +9034,60 @@ describe("task sections against the real queries", () => {
   });
 });
 
+describe("task sections against the real queries: assigning", () => {
+  test("an agent creates and moves tasks into a section by ID or name, and back to No section", async () => {
+    const { project, asUser, call } = await realCtx();
+    const projectId = project._id;
+    const launch = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Launch" });
+    const dupes = [await asUser.mutation(api.tasks.sections.create, { projectId, name: "Dup" }), await asUser.mutation(api.tasks.sections.create, { projectId, name: "dup" })];
+    const sectionOf = async (taskId: unknown) => (parseToolContentJson(await call("get_task", { taskId })) as { section: unknown }).section;
+    const created = (response: Awaited<ReturnType<typeof call>>) => (parseToolContentJson(response) as { taskId: string }).taskId;
+
+    const shipIt = created(await call("create_task", { name: "Ship it", section: "  launch " }));
+    expect(await sectionOf(shipIt)).toEqual({ id: launch, name: "Launch" });
+    const loose = created(await call("create_task", { name: "Loose" }));
+    const other = created(await call("create_task", { name: "Other", section: launch }));
+
+    expect((await call("move_task", { taskIds: [loose], section: "LAUNCH" }))?.error).toBeUndefined();
+    expect(await sectionOf(loose)).toEqual({ id: launch, name: "Launch" });
+    const listed = parseToolContentJson(await call("list_tasks", {})) as Array<{ _id: string }>;
+    expect(listed.map((task) => task._id)).toEqual([shipIt, other, loose]);
+
+    expect((await call("move_task", { taskId: other, section: null, afterTaskId: null }))?.error).toBeUndefined();
+    expect(await sectionOf(other)).toBeNull();
+
+    expect(JSON.stringify(await call("move_task", { taskId: loose, section: "Dup" }))).toContain(`${dupes[0]}, ${dupes[1]}`);
+    expect(JSON.stringify(await call("move_task", { taskId: loose, section: "Nope" }))).toContain('section \\"Nope\\" is not in this List');
+    expect(JSON.stringify(await call("create_task", { name: "Sub", parentId: shipIt, section: "Launch" }))).toContain("Subtasks follow their parent's section");
+    expect(JSON.stringify(await call("move_task", { taskId: loose, section: "Launch", parentId: null }))).toContain("the section sets the place");
+  });
+});
+
+describe("task sections: name matching", () => {
+  test("matches a section name the same under every locale", async () => {
+    const { ctx, runMutation } = createActionCtx((ref: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "tasks/core:getById") return { _id: "task_1", projectId: "project_123", list: { type: "list", id: "list_now", ref: "NOW" } };
+      if (name === "tasks/sections:list") return [{ _id: "sec_a", name: "iğdir", color: null, rank: "0|a" }, { _id: "sec_b", name: "ığdır", color: null, rank: "0|b" }];
+      return null;
+    });
+    const toLocaleLowerCase = String.prototype.toLocaleLowerCase;
+    // A Turkish server: the default locale lowercases "I" to dotless "ı".
+    const spy = vi.spyOn(String.prototype, "toLocaleLowerCase").mockImplementation(function (this: string) {
+      return toLocaleLowerCase.call(this, "tr-TR");
+    });
+    try {
+      const response = await handleMcpRequest(ctx, "sk_user_test", {
+        jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "move_task", arguments: { taskId: "task_1", section: "IĞDIR" } },
+      });
+      expect(response?.error).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ sectionId: "sec_a" });
+  });
+});
+
 describe("task sections in get_tasks", () => {
   test("resolves a section ID only in the task's own List", async () => {
     const task = (id: string, listId: string) => ({

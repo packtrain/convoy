@@ -41,6 +41,7 @@ export const errors = {
   MOVE_POSITION_REQUIRED: "Pass a parent or a position",
   MOVE_ONE_POSITION: "Pass only one of after or before",
   MOVE_ANCHOR_SETS_PARENT: "A position next to a task can't also name a parent: that task already sets the parent",
+  MOVE_SECTION_SETS_PLACE: "A section move can't also name a task or a parent: the section sets the place",
   MOVE_FIRST_MIXED_GROUPS: "The tasks come from different groups. Name a parent or top-level",
   MOVE_TARGET_OTHER_LIST: "Tasks can only be placed within their own List",
   MOVE_TARGET_INSIDE_MOVED: "Cannot place tasks next to or under one of the tasks being moved",

@@ -2,7 +2,7 @@ import { api } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import type { ActionCtx } from "../../../_generated/server";
 import { is } from "@/lib/type-guards";
-import { should } from "../../lib/should";
+import { should, throwInvalidParams } from "../../lib/should";
 import type { ToolHandler } from "../context";
 
 function listSections(ctx: ActionCtx, apiKey: string, projectId: Id<"projects">, listRef: string | undefined) {
@@ -33,6 +33,44 @@ export async function withTaskSections<T>(ctx: ActionCtx, apiKey: string, tasks:
     const name = list ? names.get(`${list.projectId}/${list.listRef}/${String(task.sectionId)}`) : undefined;
     return { ...task, section: name === undefined ? null : { id: task.sectionId, name } };
   });
+}
+
+const normalizeSectionName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** A section ID or exact name (case-insensitive) in one List; `null` (No section) and `undefined` pass through. */
+export async function resolveTaskSectionId(
+  ctx: ActionCtx,
+  apiKey: string,
+  list: { projectId: Id<"projects">; listRef: string | undefined },
+  identifier: string | null | undefined
+): Promise<Id<"taskSections"> | null | undefined> {
+  if (identifier === null || identifier === undefined) return identifier;
+  const sections = await listSections(ctx, apiKey, list.projectId, list.listRef);
+  const byId = sections.find((section) => section._id === identifier);
+  if (byId) return byId._id;
+  const matches = sections.filter((section) => normalizeSectionName(section.name) === normalizeSectionName(identifier));
+  if (matches.length > 1) {
+    throwInvalidParams(`section "${identifier}" matches ${matches.length} sections: ${matches.map((section) => section._id).join(", ")}. Pass an ID`);
+  }
+  if (matches.length === 0) {
+    throwInvalidParams(`section "${identifier}" is not in this List (use list_task_sections for discovery)`);
+  }
+  return matches[0]._id;
+}
+
+/** `resolveTaskSectionId` in the List of `taskId`, which the tasks being moved share. */
+export async function resolveTaskSectionIdForTask(
+  ctx: ActionCtx,
+  apiKey: string,
+  taskId: Id<"tasks">,
+  identifier: string | null | undefined
+): Promise<Id<"taskSections"> | null | undefined> {
+  if (identifier === null || identifier === undefined) return identifier;
+  const task = await ctx.runQuery(api.tasks.core.getById, { id: taskId, apiKey });
+  if (!task) throwInvalidParams("Task not found");
+  if (task.list?.type === "removed") throwInvalidParams("The task's List was deleted");
+  const listRef = task.list ? (task.list.type === "list" ? task.list.id : task.list.ref) : undefined;
+  return resolveTaskSectionId(ctx, apiKey, { projectId: task.projectId, listRef }, identifier);
 }
 
 export const handleListTaskSections: ToolHandler = async ({ ctx, apiKey, args, getProjectId }) => {

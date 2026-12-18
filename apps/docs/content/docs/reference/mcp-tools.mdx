@@ -577,6 +577,7 @@ Create a task (or subtask) in a project.
 | `delegatedToAgentId` | `string` \| `null` | No | Project agent ID executing the task. `null` clears delegation. |
 | `tags` | `string[]` | No | Default `[]`. |
 | `label` | `string` | No | Label ID or exact label name. |
+| `section` | `string` | No | Section ID or exact name (case-insensitive) in the task's List. The task goes to the end of that section. Not with `parentId`. |
 | `recurrence` | object | No | Makes the task recurring; see below. Not with `parentId`. |
 
 Assignment is split into two fields: `assigneeId` is the human owner
@@ -819,7 +820,8 @@ URLs must be http(s). Tasks hold at most 20 links.
 ### `move_task`
 
 Move tasks under a new parent or back to top-level, or place them after or
-before a task, or first in their group. The tasks stay in their List.
+before a task, first in their group, or into a section. The tasks stay in
+their List.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -828,10 +830,14 @@ before a task, or first in their group. The tasks stay in their List.
 | `parentId` | `string` \| `null` | No | New parent ref or ID; `null` for top-level. Alone, the tasks go to the end of that group. |
 | `afterTaskId` | `string` \| `null` | No | Place right after this task, under its parent. `null` places the tasks first in the group. |
 | `beforeTaskId` | `string` | No | Place right before this task, under its parent. |
+| `section` | `string` \| `null` | No | Section ID or exact name (case-insensitive) in the tasks' List; `null` for No section. The tasks become top-level at the end of that section, or at its top with `afterTaskId: null`. |
 | `projectId` | `string` | When using bare refs without URL-configured project | |
 
-Pass at least one of `parentId`, `afterTaskId` or `beforeTaskId`, and at most
-one of `afterTaskId` / `beforeTaskId`. A task in `afterTaskId` or
+Pass at least one of `parentId`, `afterTaskId`, `beforeTaskId` or `section`, and at most
+one of `afterTaskId` / `beforeTaskId`. `section` can't be combined with
+`parentId` or a task in `afterTaskId` / `beforeTaskId`. A name two sections
+share is rejected with both IDs; pass one of them. An empty section, and No
+section, put the tasks at the end (or top) of the List. A task in `afterTaskId` or
 `beforeTaskId` can't be combined with `parentId`, because that task sets the
 parent. The tasks must be in the same List, and archived tasks can't be
 placed. Returns `{ taskIds, parentId }`. LexoRank generation stays

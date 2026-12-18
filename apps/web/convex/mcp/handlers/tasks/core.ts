@@ -34,7 +34,7 @@ import {
   type McpTaskResources,
 } from "../../lib/tasks/resources";
 import { resolveProjectLabelId } from "./labels";
-import { withTaskSections } from "./sections";
+import { resolveTaskSectionId, resolveTaskSectionIdForTask, withTaskSections } from "./sections";
 import { resolveChecklistId } from "../checks";
 import type { ToolHandler, ToolResult } from "../context";
 import { buildRecurrenceWrite, getRecurrenceDetail, recurrenceWriteError, writeRecurrence } from "./recurrences";
@@ -241,6 +241,9 @@ export const handleCreateTask: ToolHandler = async ({
     labelIdentifier,
     "label"
   );
+  const sectionIdentifier = should.beOptionalString(args, "section");
+  if (parentId && sectionIdentifier !== undefined) throwInvalidParams("Subtasks follow their parent's section: drop section or parentId");
+  const sectionId = await resolveTaskSectionId(ctx, apiKey, { projectId, listRef: listId }, sectionIdentifier);
   const recurrenceInput = parseRecurrenceInput(args, "recurrence");
   if (recurrenceInput === null) throwInvalidParams("recurrence must be an object");
   const recurrence = recurrenceInput && (await buildRecurrenceWrite(ctx, apiKey, { projectId, parentId }, recurrenceInput));
@@ -264,6 +267,7 @@ export const handleCreateTask: ToolHandler = async ({
     tags,
     ...(listId ? { listId } : {}),
     ...(labelId !== undefined ? { labelId } : {}),
+    ...(sectionId ? { sectionId } : {}),
     apiKey,
     attributionToken,
   });
@@ -451,9 +455,11 @@ export const handleMoveTask: ToolHandler = async ({
   const parentId = idFor("parentId", parentIdentifier);
   const afterTaskId = idFor("afterTaskId", afterIdentifier);
   const beforeTaskId = idFor("beforeTaskId", beforeIdentifier);
+  const sectionId = await resolveTaskSectionIdForTask(ctx, apiKey, taskIds[0], should.beNullableString(args, "section"));
 
   return ctx.runMutation(api.tasks.core.move.toPosition, {
     taskIds,
+    ...(sectionId !== undefined && { sectionId }),
     ...(parentId !== undefined && { parentId }),
     ...(afterTaskId !== undefined && { afterTaskId }),
     ...(beforeTaskId !== undefined && beforeTaskId !== null && { beforeTaskId }),

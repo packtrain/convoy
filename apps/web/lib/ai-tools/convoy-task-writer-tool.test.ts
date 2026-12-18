@@ -104,6 +104,9 @@ describe("parseConvoyTaskWriterToolPart", () => {
     expect(placed({ taskId: "OS-1250", beforeTaskId: "OS-12" })?.detail).toBe("before OS-12");
     expect(placed({ taskId: "OS-1250", afterTaskId: null })?.detail).toBe("to the top");
     expect(placed({ taskId: "OS-1250", afterTaskId: null })?.refId).toBe("OS-1250");
+    expect(placed({ taskId: "OS-1250", section: "Launch" })?.detail).toBe("to section Launch");
+    expect(placed({ taskId: "OS-1250", section: "Launch", afterTaskId: null })?.detail).toBe("to the top of section Launch");
+    expect(placed({ taskId: "OS-1250", section: null })?.detail).toBe("to No section");
 
     const multi = placed({ taskIds: ["OS-1", "OS-2", "OS-3"], afterTaskId: "OS-12" });
     expect(multi?.refId).toBeUndefined();

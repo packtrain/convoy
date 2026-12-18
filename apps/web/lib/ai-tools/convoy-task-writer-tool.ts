@@ -256,6 +256,10 @@ export function parseConvoyTaskWriterToolPart(
 
 /** move_task's placement as row text (docs/specs/cli-thread-tool-parts.md). */
 function describeMovePlacement(input: Record<string, unknown>): string | undefined {
+  if (input.section !== undefined) {
+    const section = typeof input.section === "string" ? `section ${input.section}` : "No section";
+    return input.afterTaskId === null ? `to the top of ${section}` : `to ${section}`;
+  }
   if (typeof input.afterTaskId === "string") return `after ${input.afterTaskId}`;
   if (input.afterTaskId === null) return "to the top";
   if (typeof input.beforeTaskId === "string") return `before ${input.beforeTaskId}`;

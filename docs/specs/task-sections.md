@@ -106,8 +106,8 @@ backgrounds on top.
 
 ## CLI and MCP
 
-OS-3052. Agents read sections today; assigning and managing them come in
-OS-3102 and OS-3103.
+OS-3052. Agents read sections (OS-3101) and assign tasks to them (OS-3102);
+managing sections comes in OS-3103.
 
 - `convoy tasks list` / `get` and MCP `list_tasks` / `get_task` / `get_tasks`
   give each root task `section: { id, name } | null`. Subtasks get `null`.
@@ -133,7 +133,33 @@ OS-3102 and OS-3103.
   the call. The CLI then prints flat and leaves `section` out, rather than
   reporting No section; other errors still fail the command.
 
+### Assigning a section
+
+- `convoy tasks move <tasks...> --section <section> [--first]` and MCP
+  `move_task` with `section` make 1–25 tasks top-level at the end of the
+  section, or its top with `--first` (MCP `afterTaskId: null`), in the order
+  given. `none` (MCP `null`) means No section.
+- `--section` rejects `--after`, `--before`, `--parent` and `--top-level`
+  (MCP: `parentId` and a task in `afterTaskId` / `beforeTaskId`): the section
+  sets the parent and the place.
+- An empty section, and No section, put the tasks at the end of the List's
+  top-level tasks, or the top with `--first`. In section grouping that is the
+  end or top of the group.
+- `convoy tasks create --section <section>` and MCP `create_task` with
+  `section` create a root task at the end of the section. Not with a parent.
+- `<section>` is a section ID or exact name, matched case-insensitively after
+  trimming, in the tasks' List. A name two sections share fails with both
+  IDs. A name only another List has fails as "not in this List".
+- The CLI and the MCP handler resolve the name with one `tasks.sections.list`
+  call; `move` reads the first task first (`getById`) to find its List.
+  `none` reads neither.
+- `tasks.core.move.toPosition` takes `sectionId` (`Id | null`). It reads the
+  section with one `db.get`, then walks index `tasks.by_sectionId_and_rank`
+  from the chosen end to the first active root that is not being moved.
+  Archived and deleted rows keep their `sectionId`, so the walk skips them.
+
 ## Not covered
 
-A per-row "Move to section" menu item, section activity history, assigning a
-section and managing sections from the CLI or MCP (OS-3102, OS-3103).
+A per-row "Move to section" menu item, section activity history,
+`tasks update --section` (use `move --section`), and managing sections from
+the CLI or MCP (OS-3103).

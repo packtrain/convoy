@@ -439,7 +439,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `update_task` | Update task fields | Sometimes** |
 | `update_task_link` | Upsert or delete one external link (commit/branch/PR/URL) on a task | Sometimes** |
 | `replace_in_task_description` | Replace an exact string in a task description's Markdown, merged into the live document | Sometimes** |
-| `move_task` | Move a task to a new parent or to top-level | Sometimes** |
+| `move_task` | Move tasks to a new parent or to top-level, next to a task, or into a section | Sometimes** |
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
 | `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
@@ -1088,6 +1088,7 @@ The task detail shape matches `get_task`, except `isArchived` is retained so cal
 | `delegatedToAgentId` | string \| null | No | — | Project agent ID executing the task; `null` clears delegation |
 | `tags` | string[] | No | `[]` | Tag strings |
 | `label` | string | No | — | Label ID or exact label name |
+| `section` | string | No | — | Section ID or exact name in the task's List; the task goes to its end. Not with `parentId` ([task-sections.md](task-sections.md#cli-and-mcp)) |
 | `recurrence` | object | No | — | Makes the task a Recurring task; fields below. Needs `every` and `timezone`, and cannot go with `parentId` |
 
 `recurrence` holds the flags of `convoy tasks recurrence set` as JSON
@@ -1260,10 +1261,13 @@ Semantics:
 | `parentId` | string \| null | No | Target parent document ID/ref, or `null` for top-level |
 | `afterTaskId` | string \| null | No | Place after this task; `null` places first in the group |
 | `beforeTaskId` | string | No | Place before this task |
+| `section` | string \| null | No | Section ID or exact name in the tasks' List, or `null` for No section; top-level at its end, or its top with `afterTaskId: null` |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
-Pass at least one of `parentId`, `afterTaskId` or `beforeTaskId`, and at most
-one of `afterTaskId` / `beforeTaskId`. A task ID in `afterTaskId` or
+Pass at least one of `parentId`, `afterTaskId`, `beforeTaskId` or `section`, and at most
+one of `afterTaskId` / `beforeTaskId`. `section` rejects `parentId` and a task
+in `afterTaskId` / `beforeTaskId`
+([task-sections.md](task-sections.md#cli-and-mcp)). A task ID in `afterTaskId` or
 `beforeTaskId` rejects `parentId`, because the anchor task sets the group.
 `afterTaskId: null` matches the CLI's `--first`. Archived tasks are rejected.
 Refs resolve in one `getByRefs` call per 25. Placement rules:
