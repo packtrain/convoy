@@ -29,7 +29,11 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 - The list searches the **selected working directory** of the composer
   (threads page, task sidebar, and existing-thread
   composers). No file rows when no profile/path is resolved or the agent is
-  **offline**; with no attachment, artifact or model rows either, `@` stays plain text.
+  **offline**. The Artifacts section still applies offline: for a searchable
+  or empty query it shows "Searching artifacts…" or "No artifacts found" and
+  keeps the menu open. Only when no section applies (no attachment or model
+  rows, and a query with nothing to search, like `@./`) does `@` stay plain
+  text.
 - Arrow keys navigate, Enter/Tab select, Escape dismisses — identical to the
   slash-command menu. Losing editor focus dismisses it too, on the same terms
   (`docs/specs/slash-commands.md` → Composer Behavior). While a newer query is
@@ -37,6 +41,10 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
   Files section shows from the first keystroke: until rows arrive it holds a
   "Searching files…" row with a spinner, or "No files found", so arriving
   files don't shift the attachments, artifacts and models around them.
+  Enter and Tab wait while the open menu has nothing to pick, or while a
+  section above the highlighted row is still searching; Shift+Enter (Enter on
+  touch) still adds a line. The rules are in
+  [project-artifacts.md](project-artifacts.md#threads).
 - Selection replaces the `@query` token with a blue pill (same accent as
   slash-command pills) displaying `@path`, plus a trailing space. The pill is
   atomic (deleted as a unit).
@@ -111,8 +119,9 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
 - `@` in a new-thread composer with a connected agent lists repo files;
   typing narrows with basename matches first.
 - Enter inserts a blue `@path` pill; the sent message contains plain `@path`.
-- `@` with the agent offline lists only attachments, artifacts and models;
-  with none, it stays plain text.
+- `@` with the agent offline lists only attachments, artifacts and models.
+  `@zzz` shows "No artifacts found" and Enter does nothing until Escape;
+  `@./` with no attachment or model rows stays plain text.
 - Slash commands still work; `/` and `@` menus never show simultaneously.
 - Backspace deletes a pill atomically.
 

@@ -311,14 +311,16 @@ settings sub-sidebar pattern (`docs/specs/app-sidebar.md`):
   The page opens the comments rail on that comment's thread, shows it even
   when resolved, and leaves a viewed older version. Once the thread shows,
   the current doc shows, and the rail's placement matches the editor's own
-  (so the rail's order is final), it scrolls the thread's card into view and
-  then the highlight,
+  (so the rail's order is final), it scrolls the thread's card into view,
+  moves keyboard focus to it (once per link), and then scrolls the highlight,
   going back to rich text first from Markdown source. A second link into the
   same thread scrolls the card again, and so does the live editor replacing
   a read copy. Both the open
   rail and the resolved filter are for that visit only: the saved
   preferences stay. Back to a URL without `comment`, then Forward, applies it
-  again. Rows whose feed
+  again. A link to a deleted comment opens the rail with no thread active and
+  shows the toast "This comment was deleted." On mobile the page ends above the floating nav,
+  so the target card isn't under it. Rows whose feed
   item lacks `orgSlug`/`projectAlias` (recipient lost project access) keep
   the actor/verb/time line but replace the task ref + title with an italic
   "No access" placeholder and are not clickable; their mark-read toolbar

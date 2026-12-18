@@ -383,6 +383,8 @@ interface ThreadComposerTiptapInputProps {
   attachedTaskId?: Id<"tasks">;
   /** Attaches an artifact picked from `@`; absent where the composer takes no artifacts (OS-2865). */
   onSelectArtifact?: (artifact: CliMessageArtifact) => void;
+  /** The draft's artifact pills, which the `@` menu marks as attached. */
+  attachedArtifactIds?: readonly string[];
 }
 
 interface AttachmentDisplayItem {
@@ -412,7 +414,7 @@ function getAttachmentPresentation({ file, pending }: AttachmentDisplayItem) {
   };
 }
 
-function ThreadComposerTiptapInput({ projectId, organizationId, attachedTaskId, onSelectArtifact, ...props }: ThreadComposerTiptapInputProps) {
+function ThreadComposerTiptapInput({ projectId, organizationId, attachedTaskId, onSelectArtifact, attachedArtifactIds, ...props }: ThreadComposerTiptapInputProps) {
   if (!organizationId) {
     return <ThreadComposerTiptapInputBase {...props} slashCommands={[]} />;
   }
@@ -424,6 +426,7 @@ function ThreadComposerTiptapInput({ projectId, organizationId, attachedTaskId, 
       projectId={projectId}
       attachedTaskId={attachedTaskId}
       onSelectArtifact={onSelectArtifact}
+      attachedArtifactIds={attachedArtifactIds}
     />
   );
 }
@@ -433,6 +436,7 @@ function ThreadComposerTiptapInputWithCatalog({
   organizationId,
   attachedTaskId,
   onSelectArtifact,
+  attachedArtifactIds,
   ...props
 }: Omit<ThreadComposerTiptapInputProps, "organizationId"> & {
   organizationId: Id<"organizations">;
@@ -465,7 +469,7 @@ function ThreadComposerTiptapInputWithCatalog({
   };
 
   const pullRequestMentions = usePullRequestMentions(projectId, organizationId);
-  const artifactMentions = useArtifactMentions({ projectId, organizationId, taskId: attachedTaskId, onSelect: onSelectArtifact });
+  const artifactMentions = useArtifactMentions({ projectId, organizationId, taskId: attachedTaskId, onSelect: onSelectArtifact, attachedIds: attachedArtifactIds });
 
   return (
     <ThreadComposerTiptapInputBase
@@ -499,7 +503,7 @@ function ThreadComposerTiptapInputBase({
   getPromptEditHref,
   pullRequestMentions,
   artifactMentions,
-}: Omit<ThreadComposerTiptapInputProps, "organizationId" | "projectId" | "attachedTaskId" | "onSelectArtifact"> & {
+}: Omit<ThreadComposerTiptapInputProps, "organizationId" | "projectId" | "attachedTaskId" | "onSelectArtifact" | "attachedArtifactIds"> & {
   slashCommands: ComponentProps<typeof PromptInputTiptapTextarea>["slashCommands"];
   getPromptEditHref?: ComponentProps<typeof PromptInputTiptapTextarea>["getPromptEditHref"];
   pullRequestMentions?: PullRequestMentions;
@@ -905,7 +909,8 @@ function AttachmentsDisplay({
   attachedArtifacts: CliMessageArtifact[];
   onRemoveArtifact?: (artifactId: Id<"artifacts">) => void;
   /** The selected profile's CLI is too old to read the artifact lines. */
-  artifactsBlocked: boolean;
+  /** Why the CLI can't take the artifact pills, or null when it can. */
+  artifactsBlocked: string | null;
   annotationProfile?: { appVersion?: string };
   pendingAttachments: ThreadComposerPendingAttachment[];
   onAttachmentsChange?: (files: (FileUIPart & { id: string })[]) => void;
@@ -1065,7 +1070,7 @@ function AttachmentsDisplay({
       <SendBlockedWarning
         reasons={[
           issueBlocked ? `Update the Convoy CLI to ${ATTACHED_ISSUE_MIN_CLI_VERSION} to send an issue.` : null,
-          artifactsBlocked ? `Update the Convoy CLI to ${MESSAGE_ARTIFACTS_MIN_CLI_VERSION} to send artifacts.` : null,
+          artifactsBlocked,
           annotations.block,
         ]}
       />
@@ -1330,7 +1335,13 @@ function ThreadComposerContent({
   const selectedPath = selectedProfile?.paths.find((path) => path.id === selectorsProps.pathId);
   // An older CLI drops the issue line, so an issue-only message would reach the agent empty.
   const issueBlocked = attachedIssue !== null && selectedProfile !== undefined && !supportsAttachedIssue(selectedProfile.appVersion);
-  const artifactsBlocked = attachedArtifacts.length > 0 && selectedProfile !== undefined && !supportsMessageArtifacts(selectedProfile.appVersion);
+  // An offline CLI reports no version, so it gets "connect" rather than "update".
+  const artifactsBlocked =
+    attachedArtifacts.length === 0 || selectedProfile === undefined || supportsMessageArtifacts(selectedProfile.appVersion)
+      ? null
+      : selectedProfile.appVersion
+        ? `Update the Convoy CLI to ${MESSAGE_ARTIFACTS_MIN_CLI_VERSION} to send artifacts.`
+        : `Connect a Convoy CLI ${MESSAGE_ARTIFACTS_MIN_CLI_VERSION} or later to send artifacts${isAttachedArtifactsRemovable ? ", or remove them to send now" : ""}.`;
   const workspaceSummary = readOnlyWorkspace ?? (selectedPath ? {
     kind: selectedPath.kind === "worktree" ? "worktree" as const : "local" as const,
     branch: selectedPath.kind === "worktree" ? selectedPath.branch : undefined,
@@ -1634,6 +1645,7 @@ function ThreadComposerContent({
                   modelMentions={modelMentions}
                   attachedTaskId={attachedTask?._id ?? threadTaskId ?? undefined}
                   onSelectArtifact={acceptsArtifacts ? attachArtifact : undefined}
+                  attachedArtifactIds={attachedArtifacts.map((artifact) => artifact.artifactId)}
                   mentionApiRef={mentionApiRef}
                   textareaPlaceholder={textareaPlaceholder}
                   textareaDisabled={textareaDisabled}
@@ -1694,7 +1706,7 @@ function ThreadComposerContent({
                       <ThreadComposerSubmitControl
                         annotationProfile={selectedProfile}
                         isSubmitting={isSubmitting}
-                        submitDisabled={submitDisabled || issueBlocked || artifactsBlocked}
+                        submitDisabled={submitDisabled || issueBlocked || artifactsBlocked !== null}
                         hasBlockingAttachmentState={hasBlockingAttachmentState}
                         hasAttachedTask={attachedTask !== null || attachedPullRequest !== null || attachedIssue !== null || attachedArtifacts.length > 0}
                         hasExtraQueuedContent={extraAttachmentPills != null}

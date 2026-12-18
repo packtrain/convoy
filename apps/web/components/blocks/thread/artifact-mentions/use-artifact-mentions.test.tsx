@@ -54,6 +54,8 @@ describe("buildArtifactMentionItems", () => {
     const project = [row("x1", "Budget"), row("x2", "Opus release notes")];
     expect(buildArtifactMentionItems("opus", { project }).map((item) => item.name)).toEqual(["Opus release notes"]);
     expect(buildArtifactMentionItems("./", { project })).toEqual([]);
+    // CR round 1: a query with nothing to search lists nothing, even a name that contains it.
+    expect(buildArtifactMentionItems("./", { task: [row("t1", "./setup")] })).toEqual([]);
     expect(buildArtifactMentionItems("notes opus", { project }).map((item) => item.name)).toEqual(["Opus release notes"]);
     expect(buildArtifactMentionItems("", { project })).toHaveLength(2);
   });
@@ -61,6 +63,12 @@ describe("buildArtifactMentionItems", () => {
   test("stops at the row cap", () => {
     const task = Array.from({ length: MAX_ARTIFACT_MENTION_ROWS + 3 }, (_, index) => row(`t${index}`, `Doc ${index}`));
     expect(buildArtifactMentionItems("", { task, project: [row("x1", "Doc x")] })).toHaveLength(MAX_ARTIFACT_MENTION_ROWS);
+    // CR round 1: attached rows yield their slots to rows Enter can still attach.
+    const attached = new Set(task.slice(0, MAX_ARTIFACT_MENTION_ROWS).map((item) => item._id));
+    const items = buildArtifactMentionItems("", { task }, attached);
+    expect(items).toHaveLength(MAX_ARTIFACT_MENTION_ROWS);
+    expect(items.slice(0, 3).map((item) => [item.name, item.isAttached])).toEqual([["Doc 8", false], ["Doc 9", false], ["Doc 10", false]]);
+    expect(items.at(-1)?.isAttached).toBe(true);
   });
 });
 
@@ -93,20 +101,31 @@ describe("useArtifactMentions while a search is pending", () => {
       listProjectArtifacts: { page: [row("x1", "Budget", "team"), row("x2", "Opus spec", "team")], isDone: true, continueCursor: "" },
     };
     const { result } = renderHook(() =>
-      useArtifactMentions({ projectId, organizationId: "org_1" as Id<"organizations">, taskId: undefined, onSelect: vi.fn() })
+      useArtifactMentions({ projectId, organizationId: "org_1" as Id<"organizations">, taskId: undefined, onSelect: vi.fn(), attachedIds: ["x1"] })
     );
     act(() => result.current?.setQuery(""));
-    expect(result.current?.items.map((item) => item.name)).toEqual(["Budget", "Opus spec"]);
+    // Attached rows go last, so the highlight starts on one Enter can attach.
+    expect(result.current?.items.map((item) => [item.name, item.isAttached])).toEqual([["Opus spec", false], ["Budget", true]]);
+    expect(result.current?.status).toBe("done");
 
     debounce.held = true;
     act(() => result.current?.setQuery("opus"));
     // Still the unsearched page: the filter goes by what was typed, not by the debounced search.
     expect(convex.projectArgs.at(-1)).not.toHaveProperty("search");
     expect(result.current?.items.map((item) => item.name)).toEqual(["Opus spec"]);
+    // UX round 1: the composer holds Enter while a search is pending.
+    act(() => result.current?.setQuery("zzz"));
+    expect(result.current?.items).toEqual([]);
+    expect(result.current?.status).toBe("searching");
 
     debounce.held = false;
+    convex.data.listProjectArtifacts = { page: [], isDone: true, continueCursor: "" };
+    act(() => result.current?.setQuery("zzzz"));
+    expect(result.current?.status).toBe("done");
+
     act(() => result.current?.setQuery("./"));
     expect(convex.projectArgs.at(-1)).toBe("skip");
     expect(result.current?.items).toEqual([]);
+    expect(result.current?.status).toBeNull();
   });
 });

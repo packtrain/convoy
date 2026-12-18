@@ -491,7 +491,21 @@ Storage, the prompt line, pills, and the drop are in
   Until you move, the first row is highlighted. The section shows at most 8 rows. Picking one removes the `@query` text and attaches the
   artifact as a pill, the same as dropping a task or project artifact on the
   composer: a repeat does nothing, an eleventh shows the 10-artifact toast,
-  and an older CLI gets the existing warning. The section is absent wherever
+  and an older CLI gets the existing warning. A row already attached says
+  "Attached" with a check instead of its source hint, and sorts to the end
+  of the section before the 8-row cap, so the highlight starts on a row
+  Enter can attach and attached rows never crowd one out.
+
+  Like Files, the section holds its place while its lists load: with no rows
+  yet it shows "Searching artifacts…", then "No artifacts found", and it keeps
+  the menu open with the agent offline. Enter and Tab wait instead of sending
+  the raw `@query` or committing a lower row while the open menu has nothing
+  to pick, or while a section above the highlighted row (Artifacts or Files)
+  has no rows yet and is still searching. A row the user moved to with the
+  arrow keys still wins while it shows, Shift+Enter (Enter on touch) still
+  adds a line, and Escape closes the menu so Enter sends. A query with
+  nothing to search (`@./`) shows no section, even when an artifact's name
+  contains it. The section is absent wherever
   the composer takes no artifact drops (edit-resend, disabled attach
   controls).
 - **Private artifacts** appear only to their owner: the queries hide other

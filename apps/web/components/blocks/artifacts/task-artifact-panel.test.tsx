@@ -715,6 +715,8 @@ describe("TaskArtifactPanel", () => {
     expect(card?.getAttribute("data-comment-id")).toBe("comment_1");
     expect(card?.className).toContain("bg-accent/40");
     await waitFor(() => expect(scrolled).toEqual(expect.arrayContaining(["rail:comment_1", "editor:comment_1"])));
+    // UX round 1: keyboard focus follows the link to the card.
+    expect(document.activeElement).toBe(card);
     // The saved rail and filter stay as they were.
     expect(JSON.parse(localStorage.getItem("task-artifact-comment-prefs")!)).toMatchObject({ isOpen: false, showResolved: false });
 
@@ -732,6 +734,26 @@ describe("TaskArtifactPanel", () => {
     rerender(renderFocused(undefined));
     rerender(renderFocused("comment_reply"));
     expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+  });
+
+  // UX round 1. Closest: the focused reply test above, whose comment exists.
+  test("a link to a deleted comment opens the rail and says the comment is gone", async () => {
+    commentMocks.threads = [OPEN_THREAD];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+    const info = vi.spyOn(toast, "info");
+    onTestFinished(() => info.mockRestore());
+
+    const { rerender } = render(renderFocused("comment_gone"));
+    expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+    expect(info).toHaveBeenCalledWith("This comment was deleted.");
+    rerender(renderFocused("comment_gone"));
+    expect(info).toHaveBeenCalledTimes(1);
+
+    // CR round 1: after a live link, a deleted one leaves no card active.
+    rerender(renderFocused("comment_1"));
+    await waitFor(() => expect(document.querySelector('[data-comment-id="comment_1"]')?.className).toContain("bg-accent/40"));
+    rerender(renderFocused("comment_gone_2"));
+    await waitFor(() => expect(document.querySelector('[data-comment-id="comment_1"]')?.className).not.toContain("bg-accent/40"));
   });
 
   test("a focused general comment scrolls its rail card once anchors have their places", async () => {
@@ -794,9 +816,14 @@ describe("TaskArtifactPanel", () => {
     render(renderFocused("comment_1"));
     await waitFor(() => expect(scrolled).toEqual(["rail:comment_1"]));
 
+    // CR round 1: the replacement scrolls again but leaves focus where the reader moved it.
+    const elsewhere = document.body.appendChild(document.createElement("textarea"));
+    onTestFinished(() => elsewhere.remove());
+    elsewhere.focus();
     liveEditorMocks.stageDoc = "Live doc text here.";
     act(() => liveEditorMocks.advance!());
     await waitFor(() => expect(scrolled).toContain("editor:comment_1"));
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   test("an old link's card doesn't scroll again when another comment is picked or the composer opens", async () => {

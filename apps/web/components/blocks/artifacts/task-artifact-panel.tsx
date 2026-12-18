@@ -296,6 +296,7 @@ function TaskArtifactPanelContent({
   const floatComments = compact || dockedCommentsWidth < minCommentsWidth;
   const {
     threads,
+    isLoading: commentsLoading,
     createComment,
     createReply,
     updateComment,
@@ -438,9 +439,10 @@ function TaskArtifactPanelContent({
   );
 
   // The rail scrolls a thread's card on each request.
-  const [railScroll, setRailScroll] = useState<{ id: Id<"artifactComments">; seq: number } | null>(null);
+  // `focus` also moves keyboard focus to the card, as after a notification's link.
+  const [railScroll, setRailScroll] = useState<{ id: Id<"artifactComments">; seq: number; focus?: boolean } | null>(null);
   const scrollRailTo = useCallback(
-    (id: Id<"artifactComments">) => setRailScroll((previous) => ({ id, seq: (previous?.seq ?? 0) + 1 })),
+    (id: Id<"artifactComments">, focus = false) => setRailScroll((previous) => ({ id, seq: (previous?.seq ?? 0) + 1, focus })),
     []
   );
 
@@ -498,17 +500,27 @@ function TaskArtifactPanelContent({
   const focusedRootId = focusedThread?.root._id;
   const focusedResolved = focusedThread?.root.status === "resolved";
   const appliedFocusRef = useRef<string | undefined>(undefined);
-  const focusRequestRef = useRef<{ id: Id<"artifactComments">; resolved: boolean; editor: Editor | null; wasActive: boolean } | null>(null);
+  const focusRequestRef = useRef<{ id: Id<"artifactComments">; resolved: boolean; editor: Editor | null; wasActive: boolean; focused: boolean } | null>(null);
   useEffect(() => {
     // Back to a URL without one: going Forward applies it again.
     if (!focusCommentId) appliedFocusRef.current = undefined;
-    if (!focusedRootId || appliedFocusRef.current === focusCommentId) return;
+    if (!focusCommentId || appliedFocusRef.current === focusCommentId) return;
+    if (!focusedRootId) {
+      // A deleted comment: show the ones left, and say why none is picked.
+      if (commentsLoading || isHtml) return;
+      appliedFocusRef.current = focusCommentId;
+      focusRequestRef.current = null;
+      setActiveCommentId(null);
+      openComments(false);
+      toast.info("This comment was deleted.");
+      return;
+    }
     appliedFocusRef.current = focusCommentId;
     if (focusedResolved) setShowResolvedState(true);
     setActiveCommentId(focusedRootId);
     openComments(false);
-    focusRequestRef.current = { id: focusedRootId, resolved: focusedResolved, editor: null, wasActive: false };
-  }, [focusCommentId, focusedRootId, focusedResolved, openComments]);
+    focusRequestRef.current = { id: focusedRootId, resolved: focusedResolved, editor: null, wasActive: false, focused: false };
+  }, [focusCommentId, focusedRootId, focusedResolved, openComments, commentsLoading, isHtml]);
   // Scroll once the thread is active and shown, the current doc shows, and the rail's placement copy matches this
   // editor's, so the rail's order is final. Once per editor, so the live editor replacing a read copy scrolls again;
   // picking another comment ends it.
@@ -530,7 +542,9 @@ function TaskArtifactPanelContent({
     });
     if (!synced) return;
     request.editor = liveEditor;
-    scrollRailTo(request.id);
+    // Focus once per link: a replacement editor scrolls again but leaves focus where the reader put it.
+    scrollRailTo(request.id, !request.focused);
+    request.focused = true;
     if (placement.get(request.id)) revealHighlight(request.id);
   });
 
@@ -806,7 +820,8 @@ function ArtifactPanelFrame({
     return (
       <div
         data-testid="task-artifact-panel-frame"
-        className="flex h-svh min-h-0 flex-col bg-background"
+        // Ends above the floating mobile nav, like the drawer, so it covers neither the editor nor the comments.
+        className={cn("flex h-svh min-h-0 flex-col bg-background", isMobile && "pb-(--mobile-nav-clearance)")}
       >
         {children}
       </div>

@@ -456,6 +456,8 @@ export function PromptInputTiptapTextarea({
   const fileResults = fileMentionEnabled ? fileSearch.files : NO_FILES;
   const isFileSearchLoading = fileSearch.isLoading;
   const fileResultsRef = useRef(fileResults);
+  const isFileSearchingRef = useRef(false);
+  useLayoutEffect(() => { isFileSearchingRef.current = fileMentionEnabled && isFileSearchLoading; }, [fileMentionEnabled, isFileSearchLoading]);
   const modelMentionsRef = useRef(modelMentions);
   const pullRequestQuery = suggestion?.kind === "pullRequest" ? suggestion.query : null;
   const setPullRequestQuery = pullRequestMentions?.setQuery;
@@ -657,6 +659,22 @@ export function PromptInputTiptapTextarea({
           fileMenuChoiceRef.current = { query: currentSuggestion.query, key: fileKeys[next] };
           setFileMenuChoice(fileMenuChoiceRef.current);
           return true;
+        }
+        // An open `@` menu with nothing to pick, or still searching a section above the highlighted row, holds Enter
+        // and Tab rather than send the raw query or commit a lower row. A row the user moved to that still shows
+        // wins, a line break still breaks, and Escape closes the menu.
+        if (currentSuggestion?.kind === "file" && isMenuOpenRef.current && (event.key === "Enter" || event.key === "Tab")) {
+          const choice = fileMenuChoiceRef.current;
+          const index = fileMenuActiveIndex(fileKeys, choice, currentSuggestion.query);
+          const moved = choice?.query === currentSuggestion.query && fileKeys.includes(choice.key);
+          const searchingAbove =
+            (artifactMentionsRef.current?.status === "searching" && artifactItems.length === 0 && index >= attachmentItems.length) ||
+            (isFileSearchingRef.current && fileResultsRef.current.length === 0 && index >= attachmentItems.length + artifactItems.length);
+          const lineBreak = event.key === "Enter" && (event.shiftKey || window.matchMedia?.("(pointer: coarse)").matches);
+          if (menuLength === 0 ? !lineBreak : searchingAbove && !moved) {
+            event.preventDefault();
+            return true;
+          }
         }
         if (currentSuggestion && menuLength > 0) {
           switch (event.key) {
@@ -933,6 +951,7 @@ export function PromptInputTiptapTextarea({
   const attachmentItems = suggestion?.kind === "file" ? matchAttachments(pickableAttachments, suggestion.query) : [];
   const modelItems = suggestion?.kind === "file" ? matchModelMentions(modelMentions, suggestion.query) : [];
   const artifactItems = suggestion?.kind === "file" ? artifactMentions?.items ?? [] : [];
+  const artifactStatus = suggestion?.kind === "file" ? artifactMentions?.status ?? null : null;
   const pullRequestItems = suggestion?.kind === "pullRequest" ? pullRequestMentions?.items ?? [] : [];
   const fileRowOffset = attachmentItems.length + artifactItems.length;
   // Artifact and file rows arrive late and search reorders them, so the `@` menu tracks the chosen row, not its position.
@@ -958,17 +977,20 @@ export function PromptInputTiptapTextarea({
   // Each section heading, and the Files status row, takes about one row.
   const headingRows =
     suggestion?.kind === "file"
-      ? Number(attachmentItems.length > 0) + Number(artifactItems.length > 0) + Number(modelItems.length > 0) + (fileMentionEnabled ? 1 + Number(fileResults.length === 0) : 0)
+      ? Number(attachmentItems.length > 0) +
+        (artifactItems.length > 0 ? 1 : artifactStatus !== null ? 2 : 0) +
+        Number(modelItems.length > 0) +
+        (fileMentionEnabled ? 1 + Number(fileResults.length === 0) : 0)
       : 0;
   const suggestionPosition = getSuggestionPosition(suggestion, menuItemCount + headingRows);
 
   // An empty catalog shows nothing rather than an empty menu: a composer with no
   // Prompts, Skills, or agent commands has nothing to suggest behind `/`.
-  // With the agent offline, `@` lists only attachments, artifacts and models, and closes when none match.
+  // With the agent offline, `@` lists only attachments, artifacts and models; Artifacts holds it open while it applies.
   // `#` opens only once the project has an open PR in a connected repository.
   const isMenuOpen =
     suggestion !== null &&
-    (suggestion.kind === "file" ? fileMentionEnabled || menuItemCount > 0 : suggestion.kind === "pullRequest" ? pullRequestMentions?.isAvailable === true : slashCommands.length > 0);
+    (suggestion.kind === "file" ? fileMentionEnabled || menuItemCount > 0 || artifactStatus !== null : suggestion.kind === "pullRequest" ? pullRequestMentions?.isAvailable === true : slashCommands.length > 0);
   useLayoutEffect(() => { isMenuOpenRef.current = isMenuOpen; });
   const slashPreview = useSlashCommandPreview(isMenuOpen && suggestion?.kind === "slash" ? slashItems : null);
   const suggestionMenu =
@@ -1018,6 +1040,7 @@ export function PromptInputTiptapTextarea({
             ) : null}
             <ArtifactMentionRows
               items={artifactItems}
+              status={artifactStatus}
               rowOffset={attachmentItems.length}
               activeIndex={activeRow}
               activeItemRef={activeItemRef}

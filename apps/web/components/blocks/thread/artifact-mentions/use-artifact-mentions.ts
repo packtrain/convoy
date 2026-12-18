@@ -17,6 +17,8 @@ export interface ArtifactMentionItem {
   /** Which list it came from: the attached task's, the project's pins, or the project's own. */
   source: "task" | "pinned" | "project";
   isPrivate: boolean;
+  /** Already a pill on the draft. */
+  isAttached?: boolean;
 }
 
 export type ArtifactMentions = NonNullable<ReturnType<typeof useArtifactMentions>>;
@@ -24,29 +26,36 @@ export type ArtifactMentions = NonNullable<ReturnType<typeof useArtifactMentions
 /** The `@` menu's Artifacts section stops here (docs/specs/project-artifacts.md#threads). */
 export const MAX_ARTIFACT_MENTION_ROWS = 8;
 
+/** The server searches letter and digit runs only, like the Artifacts page; `@./` has nothing to search. */
+const isSearchable = (query: string) => /[\p{L}\p{N}]/u.test(query);
+
 /**
  * Task artifacts, then pins, then project artifacts, each once, whose name contains every query word.
- * Project rows filter too: a previous search's page shows until the next one arrives.
+ * Project rows filter too: a previous search's page shows until the next one arrives. Attached rows go
+ * last, before the cap, so the highlight starts on a row Enter can attach.
  */
 export function buildArtifactMentionItems(
   query: string,
-  { task = [], pinned = [], project = [] }: { task?: readonly ArtifactRow[]; pinned?: readonly ArtifactRow[]; project?: readonly ArtifactRow[] }
+  { task = [], pinned = [], project = [] }: { task?: readonly ArtifactRow[]; pinned?: readonly ArtifactRow[]; project?: readonly ArtifactRow[] },
+  attached: ReadonlySet<string> = new Set()
 ): ArtifactMentionItem[] {
+  if (query.trim() !== "" && !isSearchable(query)) return [];
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (row: ArtifactRow) => words.every((word) => row.name.toLowerCase().includes(word));
   const seen = new Set<Id<"artifacts">>();
   const items: ArtifactMentionItem[] = [];
   const add = (rows: readonly ArtifactRow[], source: ArtifactMentionItem["source"]) => {
     for (const row of rows) {
-      if (items.length >= MAX_ARTIFACT_MENTION_ROWS || seen.has(row._id)) continue;
+      if (seen.has(row._id)) continue;
       seen.add(row._id);
-      items.push({ artifactId: row._id, name: row.name, contentType: row.contentType, source, isPrivate: row.visibility === "private" });
+      const isAttached = attached.has(row._id);
+      items.push({ artifactId: row._id, name: row.name, contentType: row.contentType, source, isPrivate: row.visibility === "private", isAttached });
     }
   };
   add(task.filter(matches), "task");
   add(pinned.filter(matches), "pinned");
   add(project.filter(matches), "project");
-  return items;
+  return [...items.filter((item) => !item.isAttached), ...items.filter((item) => item.isAttached)].slice(0, MAX_ARTIFACT_MENTION_ROWS);
 }
 
 /**
@@ -58,23 +67,28 @@ export function useArtifactMentions({
   organizationId,
   taskId,
   onSelect,
+  attachedIds = [],
 }: {
   projectId: Id<"projects"> | undefined;
   organizationId: Id<"organizations">;
   taskId: Id<"tasks"> | undefined;
   onSelect: ((artifact: CliMessageArtifact) => void) | undefined;
+  attachedIds?: readonly string[];
 }) {
   const [query, setQuery] = useState<string | null>(null);
   const active = query !== null && projectId !== undefined && onSelect !== undefined;
-  // The server searches letter and digit runs only, like the Artifacts page; `@./` has nothing to search.
-  const searchable = query !== null && /[\p{L}\p{N}]/u.test(query);
+  const searchable = query !== null && isSearchable(query);
   const search = useDebounce(searchable ? query.trim() : "", 200);
   const task = useQuery(api.artifacts.artifacts.listTaskArtifactsByTask, active && taskId ? { taskId } : "skip");
   // The sidebar holds the same subscription, so this adds no reads.
   const pinnedEntries = useQuery(api.artifacts.artifacts.listPinnedArtifactsForOrganization, active ? { organizationId } : "skip");
   const pinned = pinnedEntries?.find((entry) => entry.projectId === projectId)?.artifacts;
-  // A search reads up to 200 summaries: skip it when task and pinned matches fill the section, or there's no word to search.
-  const sectionFull = active && buildArtifactMentionItems(query, { task, pinned }).length >= MAX_ARTIFACT_MENTION_ROWS;
+  // A string key, so a new array with the same pills keeps the rows.
+  const attachedKey = attachedIds.join(",");
+  const attached = useMemo(() => new Set(attachedKey.split(",")), [attachedKey]);
+  // A search reads up to 200 summaries: skip it when task and pinned rows Enter can attach fill the section, or there's no word to search.
+  const sectionFull =
+    active && buildArtifactMentionItems(query, { task, pinned }, attached).filter((item) => !item.isAttached).length >= MAX_ARTIFACT_MENTION_ROWS;
   const needsProject = active && !sectionFull && (searchable || query.trim() === "");
   const projectPage = useQuery(
     api.artifacts.artifacts.listProjectArtifacts,
@@ -83,8 +97,14 @@ export function useArtifactMentions({
   // A new search keeps the last rows until its own arrive, so the menu doesn't flicker per keystroke.
   const project = useLastResolvedValue({ cacheKey: projectId ? `artifact-mentions:${projectId}` : null, enabled: active, value: projectPage?.page });
   const items = useMemo(
-    () => (active ? buildArtifactMentionItems(query, { task, pinned, project }) : []),
-    [active, query, task, pinned, project]
+    () => (active ? buildArtifactMentionItems(query, { task, pinned, project }, attached) : []),
+    [active, query, task, pinned, project, attached]
   );
-  return useMemo(() => (onSelect ? { items, setQuery, select: onSelect } : null), [items, onSelect]);
+  // The section shows for a searchable or empty query: "searching" until every list it needs has answered.
+  const pending =
+    (taskId !== undefined && task === undefined) ||
+    pinnedEntries === undefined ||
+    (needsProject && (projectPage === undefined || search !== (searchable ? query.trim() : "")));
+  const status: "searching" | "done" | null = !active || (!needsProject && !sectionFull) ? null : pending ? "searching" : "done";
+  return useMemo(() => (onSelect ? { items, status, setQuery, select: onSelect } : null), [items, status, onSelect]);
 }

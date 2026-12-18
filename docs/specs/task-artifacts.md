@@ -169,7 +169,9 @@ copy: the artifact leaves the source task.
   checks that each artifact belongs to the thread's project and that the
   sender can view its tasks. The composer won't send artifacts to a CLI older
   than 0.240.0, which would drop the lines; a warning icon's popover says
-  to update. A message with artifacts is never
+  to update. A CLI with no known version (an offline one reports none) is
+  asked to connect a 0.240.0 or later CLI, or to remove the artifacts when
+  the pills can be removed (not in edit-resend). A message with artifacts is never
   sent as a raw runtime command. The CLI folds line breaks in a name to
   spaces, so a name can't forge another header line.
 - Edit and resend keeps the message's artifacts: the edit form shows them as

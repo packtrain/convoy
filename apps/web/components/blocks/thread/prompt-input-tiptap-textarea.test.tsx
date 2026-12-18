@@ -3,7 +3,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { SlashCommandCatalogItem } from "@/lib/slash-commands/composer";
 import { buildSkillComposerItems } from "@/lib/slash-commands/composer";
@@ -52,8 +52,8 @@ function connectRepository() {
 }
 
 const opusArtifact = { artifactId: "a1" as Id<"artifacts">, name: "Opus plan", contentType: "markdown" as const, isPrivate: false };
-function artifactMentions(items: ArtifactMentionItem[]) {
-  return { items, setQuery: vi.fn(), select: vi.fn() };
+function artifactMentions(items: ArtifactMentionItem[], status: "searching" | "done" | null = "done") {
+  return { items, status, setQuery: vi.fn(), select: vi.fn() };
 }
 
 const routerPush = vi.fn();
@@ -519,7 +519,10 @@ describe("PromptInputTiptapTextarea", () => {
 
   // OS-2865. Closest: the offline models test, which checks a pill lands in the text; an artifact lands outside it.
   test("attaches an artifact picked from @ and removes the @query, with the agent offline", async () => {
-    const mentions = artifactMentions([{ ...opusArtifact, source: "task", isPrivate: true }]);
+    const mentions = artifactMentions([
+      { ...opusArtifact, source: "task", isPrivate: true },
+      { ...opusArtifact, artifactId: "a2" as Id<"artifacts">, name: "Opus notes", source: "pinned", isAttached: true },
+    ]);
     const onChange = vi.fn();
     const { textbox, editor } = await renderComposer({
       fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: false },
@@ -532,13 +535,91 @@ describe("PromptInputTiptapTextarea", () => {
     const row = await screen.findByRole("button", { name: /Opus plan/ });
     expect(row.textContent).toBe("Opus planTask");
     expect(within(row).getByLabelText("Private")).toBeDefined();
+    // UX round 1: a pill already on the draft says so instead of its source.
+    expect(screen.getByRole("button", { name: /Opus notes/ }).textContent).toBe("Opus notesAttached");
     fireEvent.keyDown(textbox, { key: "Enter" });
 
     expect(mentions.select).toHaveBeenCalledWith({ artifactId: "a1", name: "Opus plan" });
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("read "));
   });
 
-  // OS-2865 round 2. Closest: the test above, which has its artifact rows before any key is pressed.
+  // UX round 1. Closest: the offline pick test above, which has rows; this one has none yet, and the CLI is offline.
+  test("holds Enter while the artifact search is pending, then says nothing matched", async () => {
+    const requestSubmit = vi.spyOn(HTMLFormElement.prototype, "requestSubmit").mockImplementation(() => {});
+    onTestFinished(() => requestSubmit.mockRestore());
+    const props = { placeholder: "Ask", fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: false } };
+    const searching = artifactMentions([], "searching");
+    const { rerender } = render(
+      <form>
+        <PromptInputTiptapTextarea {...props} artifactMentions={searching} />
+        <button type="submit">Send</button>
+      </form>
+    );
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+    act(() => {
+      textbox.editor?.commands.insertContent("read @zzz");
+    });
+    expect((await screen.findByText("Searching artifacts…")).closest("[data-artifact-suggestions]")).not.toBeNull();
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(requestSubmit).not.toHaveBeenCalled();
+
+    rerender(
+      <form>
+        <PromptInputTiptapTextarea {...props} artifactMentions={{ ...searching, status: "done" }} />
+        <button type="submit">Send</button>
+      </form>
+    );
+    expect(await screen.findByText("No artifacts found")).toBeDefined();
+    // UX round 2: an open menu with nothing to pick holds Enter too; Escape closes it, then Enter sends.
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(requestSubmit).not.toHaveBeenCalled();
+    // CR round 1: Shift+Enter still adds a line.
+    fireEvent.keyDown(textbox, { key: "Enter", shiftKey: true });
+    expect(JSON.stringify(textbox.editor?.getJSON())).toContain('"hardBreak"');
+    expect(requestSubmit).not.toHaveBeenCalled();
+    fireEvent.keyDown(textbox, { key: "Escape" });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(requestSubmit).toHaveBeenCalled();
+  });
+
+  // UX round 2. Closest: the test above, whose menu has no other rows; here models match while artifacts search.
+  test("doesn't pick a model while artifacts are still searching, unless the user moved to it", async () => {
+    const searching = artifactMentions([], "searching");
+    const { textbox, editor } = await renderComposer({ modelMentions: getModelMentions(), artifactMentions: searching });
+    act(() => {
+      editor.commands.insertContent("ask @opus");
+    });
+    await screen.findByRole("button", { name: /Claude Opus 5Claude Code/ });
+    fireEvent.keyDown(textbox, { key: "Tab" });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(editor.getText()).toBe("ask @opus");
+
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    await vi.waitFor(() => expect(editor.getText()).toContain("Claude Opus 5"));
+    expect(editor.getText()).not.toContain("Claude Opus 5.5");
+  });
+
+  // CR round 1. Closest: the test above, whose chosen row stays; here it disappears while artifacts still search.
+  test("a chosen row that disappears no longer counts as a choice while artifacts search", async () => {
+    const props = { placeholder: "Ask", modelMentions: getModelMentions() };
+    const listed = artifactMentions([{ ...opusArtifact, source: "project" }], "searching");
+    const { rerender } = render(<PromptInputTiptapTextarea {...props} artifactMentions={listed} />);
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+    act(() => {
+      textbox.editor?.commands.insertContent("ask @opus");
+    });
+    await screen.findByRole("button", { name: /Opus plan/ });
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+    fireEvent.keyDown(textbox, { key: "ArrowUp" });
+
+    rerender(<PromptInputTiptapTextarea {...props} artifactMentions={{ ...listed, items: [] }} />);
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: /Opus plan/ })).toBeNull());
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(textbox.editor?.getText()).toBe("ask @opus");
+  });
+
+  // OS-2865 round 2. Closest: the pick test above, which has its artifact rows before any key is pressed.
   test("keeps a model the user moved to when artifact rows arrive above it", async () => {
     const props = { placeholder: "Ask", modelMentions: getModelMentions() };
     const pending = artifactMentions([]);

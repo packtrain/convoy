@@ -638,6 +638,32 @@ describe("ThreadComposer", () => {
     expect(screen.getByText("Update the Convoy CLI to 0.240.0 to send artifacts.")).toBeTruthy();
   });
 
+  // UX round 1. Closest: the test above; an offline CLI reports no version, so "Update" would be wrong.
+  test("artifacts on a CLI with no known version ask for a connected CLI, or removing them", () => {
+    render(
+      <ThreadComposer projectId={"project_1" as Id<"projects">} onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={selectorsWithCli(undefined)} />
+    );
+    dropArtifact("artifact_1", "Spec");
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
+    expect(screen.getByText("Connect a Convoy CLI 0.240.0 or later to send artifacts, or remove them to send now.")).toBeTruthy();
+  });
+
+  // CR round 1. Closest: the test above; edit-resend locks the pills, so "remove them" would be wrong.
+  test("locked artifacts on a CLI with no known version only ask for a connected CLI", () => {
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        initialAttachedArtifacts={[{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }]}
+        isAttachedArtifactsRemovable={false}
+        selectorsProps={selectorsWithCli(undefined)}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
+    expect(screen.getByText("Connect a Convoy CLI 0.240.0 or later to send artifacts.")).toBeTruthy();
+  });
+
   test("a removed pull request is not sent", async () => {
     const onSubmit = vi.fn();
     render(
