@@ -389,7 +389,7 @@ describe("QuestionCard tabs", () => {
     ).toBeTruthy();
   });
 
-  test("bounds the question body so a long option set cannot grow the host", () => {
+  test("fills the main row and scrolls long options above the pinned action", () => {
     const manyOptions = Array.from({ length: 12 }, (_, index) => ({
       label: `Option ${index}`,
       description: `Description ${index}`,
@@ -400,12 +400,10 @@ describe("QuestionCard tabs", () => {
 
     const { container } = render(<InteractionRequestCards threadId={threadId} />);
 
-    // These cards sit outside the scrolling conversation, so nothing upstream
-    // bounds them: unbounded, they push the mini preview's fixed-height column
-    // past the viewport and clamp the composer.
+    expect(screen.getByRole("region", { name: "Pending requests" }).classList.contains("row-start-1")).toBe(true);
     const scroller = container.querySelector(".overflow-y-auto");
     expect(scroller).toBeTruthy();
-    expect(scroller?.className).toMatch(/max-h-/);
+    expect(scroller?.className).not.toMatch(/max-h-/);
     expect(scroller?.contains(screen.getByLabelText("Option 11"))).toBe(true);
 
     // Send must stay outside the scroller — pushed offscreen, the question
@@ -699,6 +697,7 @@ describe("Pending request stack", () => {
     rerender(<InteractionRequestCards threadId={threadId} />);
     expect(screen.getByRole("group", { name: "Pending request: Run command" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "3 pending requests" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Pending requests" }).classList.contains("row-start-1")).toBe(false);
     expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /send answers/i })).toBeNull();
   });

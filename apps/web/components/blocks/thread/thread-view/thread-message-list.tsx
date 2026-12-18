@@ -915,7 +915,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     <div
       ref={layoutBodyRef}
       data-testid="thread-detail-layout-body"
-      className="flex min-h-0 min-w-0"
+      className="col-start-1 row-start-1 flex min-h-0 min-w-0 [&:has(~[data-question-panel])]:invisible"
     >
       <Conversation className="min-h-0 flex-1" ref={conversationRef}>
         {/* `data-thread-print-root`: the subtree Cmd/Ctrl+P copies out to print
