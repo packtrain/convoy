@@ -1,6 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
+import { X } from "lucide-react";
 import { usePaginatedQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -38,6 +39,7 @@ export function ArtifactVersionsRail({
   onSelect,
   headerHeight,
   headerClassName,
+  onClose,
   style,
   className,
 }: {
@@ -47,6 +49,8 @@ export function ArtifactVersionsRail({
   headerHeight?: number;
   /** Beside a viewed version's banner, the header takes its background so the two read as one strip. */
   headerClassName?: string;
+  /** Shows a close button, for mobile, where the rail covers the editor. */
+  onClose?: () => void;
   style?: CSSProperties;
   className?: string;
 }) {
@@ -56,6 +60,11 @@ export function ArtifactVersionsRail({
     <aside aria-label="Version history" style={style} className={cn("flex min-h-0 flex-col bg-background", className)}>
       <div className={cn("flex shrink-0 items-center border-b border-border px-3 text-sm font-medium", headerClassName)} style={{ height: headerHeight ?? 44 }}>
         Version history
+        {onClose && (
+          <Button variant="ghost" size="icon-sm" className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground" aria-label="Close version history" onClick={onClose}>
+            <X />
+          </Button>
+        )}
       </div>
       <ol className="min-h-0 flex-1 overflow-y-auto py-1">
         {status === "LoadingFirstPage" ? (

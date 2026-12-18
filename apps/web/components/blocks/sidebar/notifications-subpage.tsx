@@ -1,7 +1,7 @@
 "use client";
 
 import { NOTIFICATION_TYPES } from "@/convex/lib/contracts/notifications";
-import { Zap } from "lucide-react";
+import { FileText, Zap } from "lucide-react";
 import { notificationTarget } from "@/components/blocks/notifications/notification-target";
 import * as React from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
@@ -78,8 +78,54 @@ function notificationVerb(item: NotificationFeedItem): React.ReactNode {
       return "is waiting for your input";
     case "automation.paused":
       return `was paused after ${item.snapshot.automationRuns ?? "too many"} runs in an hour`;
+    case "artifact.commented":
+      return "commented on";
     default:
       return assertNever(item.type);
+  }
+}
+
+/** The row's third line: what the notification is about. */
+function notificationSubject(item: NotificationFeedItem): React.ReactNode {
+  switch (item.subject.kind) {
+    case "task":
+      return (
+        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm font-medium text-sidebar-foreground">
+          <TaskRefWithType
+            refId={item.snapshot.taskRef ?? ""}
+            taskType={resolveTaskTypeSummary(item.snapshot.taskTypeKey)}
+            typeVariant="icon"
+            className="shrink-0"
+            refClassName="text-xs text-muted-foreground"
+            refInteractive={false}
+          />
+          <span className="truncate">{item.snapshot.taskTitle}</span>
+        </div>
+      );
+    case "thread":
+      return (
+        <div className="mt-1 min-w-0 text-sm">
+          <div className="truncate font-medium text-sidebar-foreground">{item.snapshot.threadTitle}</div>
+          {item.snapshot.threadMessage !== undefined && (
+            <p className="mt-0.5 line-clamp-2 text-muted-foreground">{item.snapshot.threadMessage}</p>
+          )}
+        </div>
+      );
+    case "automation":
+      return <p className="mt-0.5 text-sm text-muted-foreground">Open it to resume.</p>;
+    case "artifact":
+      return (
+        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm font-medium text-sidebar-foreground">
+          <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">{item.snapshot.artifactName}</span>
+        </div>
+      );
+    // GitHub events never notify.
+    case "pull_request":
+    case "issue":
+      return null;
+    default:
+      return assertNever(item.subject);
   }
 }
 
@@ -263,30 +309,7 @@ function NotificationRow({
         <div className={cn("mt-0.5 text-sm", isRunFailure(item) ? "text-destructive" : "text-muted-foreground")}>
           {notificationVerb(item)}
         </div>
-        {href === null ? (
-          <p className="mt-0.5 text-sm italic text-muted-foreground">No access</p>
-        ) : item.subject.kind === "automation" ? (
-          <p className="mt-0.5 text-sm text-muted-foreground">Open it to resume.</p>
-        ) : item.subject.kind === "thread" ? (
-          <div className="mt-1 min-w-0 text-sm">
-            <div className="truncate font-medium text-sidebar-foreground">{item.snapshot.threadTitle}</div>
-            {item.snapshot.threadMessage !== undefined && (
-              <p className="mt-0.5 line-clamp-2 text-muted-foreground">{item.snapshot.threadMessage}</p>
-            )}
-          </div>
-        ) : (
-          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm font-medium text-sidebar-foreground">
-            <TaskRefWithType
-              refId={item.snapshot.taskRef ?? ""}
-              taskType={resolveTaskTypeSummary(item.snapshot.taskTypeKey)}
-              typeVariant="icon"
-              className="shrink-0"
-              refClassName="text-xs text-muted-foreground"
-              refInteractive={false}
-            />
-            <span className="truncate">{item.snapshot.taskTitle}</span>
-          </div>
-        )}
+        {href === null ? <p className="mt-0.5 text-sm italic text-muted-foreground">No access</p> : notificationSubject(item)}
       </div>
     </>
   );

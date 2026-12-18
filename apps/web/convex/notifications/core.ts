@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { NOTIFICATION_TYPES } from "../lib/contracts/notifications";
+import type { NotificationType } from "../lib/contracts/notifications";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -36,8 +36,19 @@ import {
   takeUnreadByUserInOrg,
 } from "./lib/notificationsRepo";
 
-/** Types a tab from before the client sent `renders` can draw; anything newer reaches only tabs that list it. */
-const UNLISTED_RENDERS: ReadonlySet<string> = new Set(NOTIFICATION_TYPES.filter((type) => type !== "automation.paused"));
+/** Types a tab from before the client sent `renders` can draw, frozen; anything newer reaches only tabs that list it. */
+const UNLISTED_RENDERS: ReadonlySet<string> = new Set<NotificationType>([
+  "task.created",
+  "task.status_changed",
+  "task.completed",
+  "task.assignee_changed",
+  "task.deleted",
+  "task.archived",
+  "task.comment_added",
+  "thread.completed",
+  "thread.failed",
+  "thread.waiting_input",
+]);
 
 /** The rows the calling tab can draw (docs/specs/notifications.md#inbox-api-convexnotificationscorets). */
 function drawable(rows: Doc<"notifications">[], renders: string[] | undefined): Doc<"notifications">[] {
@@ -68,13 +79,21 @@ async function toFeedItems(
   const idsForKind = (kind: Doc<"notifications">["subject"]["kind"]) => [
     ...new Set(rows.filter((row) => row.subject.kind === kind).map((row) => row.projectId)),
   ];
-  // Automation rows link to its page in settings (PROJECT_VIEW).
-  const [taskProjectById, threadProjectById, automationProjectById] = await Promise.all([
-    getAccessibleProjectsById(ctx, userId, idsForKind("task"), ProjectPermission.TASK_VIEW),
+  // Automation rows link to its page in settings (PROJECT_VIEW). Artifact rows open the artifact page, which needs
+  // TASK_VIEW like a task; its own visibility is not read here (docs/specs/notifications.md#artifact-comments).
+  const [taskViewProjectById, threadProjectById, automationProjectById] = await Promise.all([
+    getAccessibleProjectsById(ctx, userId, [...new Set([...idsForKind("task"), ...idsForKind("artifact")])], ProjectPermission.TASK_VIEW),
     getAccessibleProjectsById(ctx, userId, idsForKind("thread"), ProjectPermission.CLI_THREAD),
     getAccessibleProjectsById(ctx, userId, idsForKind("automation"), ProjectPermission.PROJECT_VIEW),
   ]);
-  const byKind = { task: taskProjectById, thread: threadProjectById, automation: automationProjectById, pull_request: undefined, issue: undefined };
+  const byKind = {
+    task: taskViewProjectById,
+    artifact: taskViewProjectById,
+    thread: threadProjectById,
+    automation: automationProjectById,
+    pull_request: undefined,
+    issue: undefined,
+  };
   const projectFor = (row: Doc<"notifications">) => byKind[row.subject.kind]?.get(row.projectId);
 
   const withOrg = await join(rows)

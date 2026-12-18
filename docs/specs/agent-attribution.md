@@ -214,7 +214,7 @@ A thread on a CLI older than 0.201.0 gets no supplied server, so its MCP
 writes read "MCP client for Alice" while its `convoy` commands read the
 agent. Upgrading the CLI fixes it.
 
-**Reads.** `get_task`, `list_artifact_comments` and `get_task_artifact`
+**Reads.** `get_task`, `list_artifact_comments` and `get_artifact`
 (MCP), and `convoy tasks get --comments`, print an agent's comment author as
 "GPT-5.5 for Sam". One function builds the label: `getAuthorLabel` in
 `convex/cli/lib/runtimes/registry.ts`, beside the runtime and model labels.

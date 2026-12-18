@@ -61,6 +61,25 @@ test.each([
   cleanup();
 });
 
+// The catalog path (an organizationId) subscribes to Convex; these tests only read what the `@` artifacts hook gets.
+vi.mock("convex/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("convex/react")>()),
+  useQuery: () => undefined,
+  useAction: () => vi.fn(),
+  useMutation: () => vi.fn(),
+}));
+const artifactMentionsArgs = vi.hoisted(() => [] as Array<{ taskId?: string }>);
+vi.mock("./artifact-mentions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./artifact-mentions")>();
+  return {
+    ...actual,
+    useArtifactMentions: (args: Parameters<typeof actual.useArtifactMentions>[0]) => {
+      artifactMentionsArgs.push(args);
+      return actual.useArtifactMentions(args);
+    },
+  };
+});
+
 vi.mock("@tanstack/react-hotkeys", () => ({
   useHotkey: () => {},
 }));
@@ -196,6 +215,7 @@ vi.mock("@/components/blocks/thread/thread-task-selector-dialog", () => ({
 }));
 
 vi.mock("@/components/blocks/integrations", () => ({
+  usePullRequestSearch: () => ({ active: false, loading: false, results: [], failures: [], error: null }),
   AttachedPullRequestPill: ({ pullRequest, onRemove }: { pullRequest: { ref: string }; onRemove?: () => void }) => (
     <button type="button" onClick={onRemove}>Remove {pullRequest.ref}</button>
   ),
@@ -618,6 +638,32 @@ describe("ThreadComposer", () => {
     expect(screen.getByText("Update the Convoy CLI to 0.240.0 to send artifacts.")).toBeTruthy();
   });
 
+  // UX round 1. Closest: the test above; an offline CLI reports no version, so "Update" would be wrong.
+  test("artifacts on a CLI with no known version ask for a connected CLI, or removing them", () => {
+    render(
+      <ThreadComposer projectId={"project_1" as Id<"projects">} onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={selectorsWithCli(undefined)} />
+    );
+    dropArtifact("artifact_1", "Spec");
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
+    expect(screen.getByText("Connect a Convoy CLI 0.240.0 or later to send artifacts, or remove them to send now.")).toBeTruthy();
+  });
+
+  // CR round 1. Closest: the test above; edit-resend locks the pills, so "remove them" would be wrong.
+  test("locked artifacts on a CLI with no known version only ask for a connected CLI", () => {
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        initialAttachedArtifacts={[{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }]}
+        isAttachedArtifactsRemovable={false}
+        selectorsProps={selectorsWithCli(undefined)}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
+    expect(screen.getByText("Connect a Convoy CLI 0.240.0 or later to send artifacts.")).toBeTruthy();
+  });
+
   test("a removed pull request is not sent", async () => {
     const onSubmit = vi.fn();
     render(
@@ -681,6 +727,28 @@ describe("ThreadComposer", () => {
   });
 
   // Closest: the locked PR test below, which has no drop or Send state to check.
+  // OS-2865. Closest: the drop tests above, which never reach the `@` hook: it needs an organization.
+  test("the `@` artifacts lead with the draft's task, else the thread's task", () => {
+    const props = {
+      projectId: "project_1" as Id<"projects">,
+      organizationId: "org_1" as Id<"organizations">,
+      onSubmit: vi.fn(),
+      textareaPlaceholder: "Ask",
+      threadTaskId: "task_thread" as Id<"tasks">,
+      selectorsProps: selectorsWithCli(ARTIFACT_MIN_CLI),
+    };
+    const { rerender } = render(<ThreadComposer {...props} />);
+    expect(artifactMentionsArgs.at(-1)?.taskId).toBe("task_thread");
+    rerender(
+      <ThreadComposer
+        {...props}
+        key="draft"
+        initialAttachedTask={{ _id: "task_draft" as Id<"tasks">, refId: "OS-2", name: "Draft", taskType: { key: "task", name: "Task", color: "#888" } } as never}
+      />
+    );
+    expect(artifactMentionsArgs.at(-1)?.taskId).toBe("task_draft");
+  });
+
   test("locked artifacts have no remove action, refuse drops, and alone enable Send (OS-3036)", () => {
     render(
       <ThreadComposer

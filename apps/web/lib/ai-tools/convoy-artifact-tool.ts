@@ -6,6 +6,7 @@ import {
   parseMcpToolName,
 } from "@/lib/ai-tools/mcp-tool";
 import { isRecord } from "@/lib/type-guards";
+import { LEGACY_ARTIFACT_TOOL_NAMES } from "@/convex/mcp/lib/artifacts/constants";
 
 export type ConvoyArtifactToolKind =
   | "create_task_artifact"
@@ -188,10 +189,11 @@ export function parseConvoyArtifactToolPart(
   if (!isDynamicToolUIPart(part)) return null;
 
   const name = parseMcpToolName(part.toolName);
-  if (!name || !isConvoyMcpTool(name) || !ARTIFACT_KINDS.has(name.tool)) {
-    return null;
-  }
-  const kind = name.tool as ConvoyArtifactToolKind;
+  if (!name || !isConvoyMcpTool(name)) return null;
+  // Kinds use the old names; the new ones render the same row.
+  const tool = (LEGACY_ARTIFACT_TOOL_NAMES as Record<string, string>)[name.tool] ?? name.tool;
+  if (!ARTIFACT_KINDS.has(tool)) return null;
+  const kind = tool as ConvoyArtifactToolKind;
 
   const input = "input" in part ? part.input : undefined;
   if (!isRecord(input)) return null;

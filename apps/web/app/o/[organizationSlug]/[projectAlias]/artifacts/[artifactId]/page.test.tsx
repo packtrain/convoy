@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { appRoute, href } from "@/lib/navigation";
 import ArtifactFullPage from "./page";
@@ -31,7 +31,10 @@ vi.mock("@/lib/navigation", async (importOriginal) => ({
     projectAlias: "ABC",
     artifactId: "artifact_1",
   }),
+  useNavigationLocation: () => ({ pathname: "/o/acme/ABC/artifacts/artifact_1", search: navigationLocation.search, hash: "" }),
 }));
+
+const navigationLocation = vi.hoisted(() => ({ search: "" }));
 
 const markdownArtifact = {
   _id: "artifact_1",
@@ -79,6 +82,18 @@ describe("ArtifactFullPage", () => {
         taskRefId: "ABC-42",
       })
     );
+  });
+
+  test("a notification's ?comment= opens the panel on that comment", () => {
+    useTaskArtifactMock.mockReturnValue(markdownArtifact);
+    navigationLocation.search = "?comment=comment_7";
+    onTestFinished(() => {
+      navigationLocation.search = "";
+    });
+
+    render(<ArtifactFullPage />);
+
+    expect(taskArtifactPanelMock).toHaveBeenCalledWith(expect.objectContaining({ focusCommentId: "comment_7" }));
   });
 
   test("targets the artifact over the task sidebar on the project view as back link", () => {

@@ -43,8 +43,9 @@ Table `events` (`convex/schema.ts`), defined as the discriminated union
   system/CLI-originated events), `projectId` (`v.optional(v.id("projects"))` —
   always set by current producers), `subject`, `type` (literal) and a
   per-type `payload`. The subject kind is encoded per union member — task
-  events carry `{ kind: "task", id: v.id("tasks") }` and thread events
-  `{ kind: "thread", id: v.id("cliThreads") }` — so an impossible pairing
+  events carry `{ kind: "task", id: v.id("tasks") }`, thread events
+  `{ kind: "thread", id: v.id("cliThreads") }`, and artifact events
+  `{ kind: "artifact", id: v.id("artifacts") }` — so an impossible pairing
   (a thread event with a task subject) fails both compilation and validation.
 - Payloads are minimal — ids and status literals only. Handlers load documents
   for anything richer. No denormalized names (events are short-lived, unlike
@@ -91,6 +92,7 @@ the same key, the new one is dropped: no row, and no handler sees it.
 | `issue.closed` | `{}`, no key | `integrations/github/sync.ts` `commitSync` (a stored open row becomes completed or not planned, freshly) |
 | `issue.labeled` | `{ label }`, the label's name, no key | `integrations/github/sync.ts` `commitSync` (once per label the row's `syncedLabels` lacked, freshly; a label written in Convoy too, since that write leaves `syncedLabels`) |
 | `automation.paused` | `{ runs, actingUserId }`: the runs it had in the hour, and who it ran as | `automations/runs.ts` `run`, when [the run limit](automations.md#the-run-limit) pauses an Automation |
+| `artifact.commented` | `{ commentId }`: the new root or reply | `artifacts/artifactComments.ts` `create` and `reply`, project artifacts only ([notifications](notifications.md#artifact-comments)) |
 | `thread.failed` | `{ messageId? }` | `cli/messages.ts` `fail`, `cli/threads/runControl.ts` `failStreamingChat` (claim release, watchdog, session disconnect, thread delete) and `cancelProcessing` — only when the thread lands in `failed` (not requeued as `pending`) |
 
 `messageId` is the run's assistant message (`cliMessages`): the notifications
@@ -123,7 +125,7 @@ limits. The producer still schedules one ingest, whatever the count. It reads th
 
 Out of scope (add when a consumer needs them): restore/unarchive, priority,
 due date, label, list, parent, delegation, name/description edits, attachments,
-artifacts.
+artifact create, edit, and delete.
 
 Adding a type = one union member in `appEventValidator` + one emit call at the
 producer.

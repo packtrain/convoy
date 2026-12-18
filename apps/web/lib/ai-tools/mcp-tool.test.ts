@@ -86,10 +86,16 @@ describe("isConvoyMcpTool", () => {
 
 describe("formatMcpToolTitle", () => {
   test("humanizes snake_case", () => {
-    expect(formatMcpToolTitle("get_task")).toBe("Get task");
-    expect(formatMcpToolTitle("set_artifact_comment_status")).toBe(
+    expect(formatMcpToolTitle({ server: "convoy", tool: "get_task" })).toBe("Get task");
+    expect(formatMcpToolTitle({ server: "convoy", tool: "set_artifact_comment_status" })).toBe(
       "Set artifact comment status"
     );
+  });
+
+  test("titles an old Convoy artifact tool name by its new name, and leaves other servers alone", () => {
+    expect(formatMcpToolTitle({ server: "convoy-dev", tool: "list_task_artifact_versions" })).toBe("List artifact versions");
+    expect(formatMcpToolTitle({ server: "convoy", tool: "list_artifact_versions" })).toBe("List artifact versions");
+    expect(formatMcpToolTitle({ server: "jira", tool: "list_task_artifact_versions" })).toBe("List task artifact versions");
   });
 });
 

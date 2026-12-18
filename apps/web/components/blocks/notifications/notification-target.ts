@@ -15,6 +15,8 @@ export function notificationTarget(item: TargetItem) {
       return appRoute.projectThreadDetail(orgSlug, projectAlias, subject.id);
     case "automation":
       return appRoute.projectAutomationDetail(orgSlug, projectAlias, subject.id);
+    case "artifact":
+      return appRoute.projectArtifact(orgSlug, projectAlias, subject.id, item.snapshot.artifactCommentId);
     // GitHub events go to Automations only and never notify.
     case "pull_request":
     case "issue":

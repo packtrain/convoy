@@ -131,9 +131,14 @@ search can also re-attach a deleted snippet to another copy of it elsewhere.
   in `task-sidebar-overlay.tsx` (`ARTIFACT_RESIZE_BOUNDS`, `SidebarResizeHandle`).
   When collapsed the panel is **fully hidden** (no strip) — a comment icon with a
   count badge in the artifact panel header toggles it open. Mobile: the same
-  header toggle opens a full-width comments section stacked under the editor
-  inside the existing artifact bottom `Drawer` (no resize handle), and the
-  drawer ends above the floating mobile nav. Compact
+  header toggle opens the comments over the whole editor area, below the
+  artifact header, like the task details drawer (no resize handle). The
+  header stays visible, and its toggle closes them, as does a close (X)
+  button in the Comments header. Version history covers the editor the same
+  way, with its own close button, and picking a version closes it. On
+  phones the header's save-status slot takes no width until a save starts,
+  so the name gets the room. The artifact
+  drawer and the full page end above the floating mobile nav. Compact
   artifact panel (thread-workspace sidebar): the rail floats over the editor's
   right edge as an overlay (no resize handle, capped at 85% of the panel) —
   a docked column would squeeze the editor to nothing in a narrow sidebar.
@@ -273,7 +278,7 @@ resolve` (CLI). Each block leads with `# `-prefixed technical metadata and the
 ```
 # comment id: <id>          ← the id an agent needs to resolve the comment
 # lines: <start>-<end>      ← 1-based lines of the artifact `content` string
-                              (as returned by get_task_artifact / `convoy
+                              (as returned by get_artifact / `convoy
                               tasks artifacts get`); a single line renders as
                               just "<n>"; omitted when the snippet can't be
                               located in the source (locateAnchorLines)
@@ -290,7 +295,7 @@ that quote.
 Resolved comments are never included, regardless of the rail's filter state.
 The message is composed when a destination is picked. In the Tiptap editor,
 lines come from the live doc serialized as Markdown, which is what
-`get_task_artifact` returns; the read copy can lag it by a snapshot.
+`get_artifact` returns; the read copy can lag it by a snapshot.
 
 Frontend hook `lib/artifacts/hooks/use-artifact-comments.ts` paralleling
 `use-task-comments.ts` (`usePaginatedQuery`, `PAGE_SIZE`, create/update/delete +
@@ -304,7 +309,7 @@ optimistic layer required for v1, matching task comments).
 Agents read, write, reply to, and resolve artifact comments through MCP tools
 (`list_artifact_comments`, `create_artifact_comment`,
 `reply_to_artifact_comment`, `set_artifact_comment_status`, and
-`get_task_artifact` with `includeComments`) — contracts in
+`get_artifact` with `includeComments`) — contracts in
 `docs/specs/mcp-server.md`. The `convoy` CLI mirrors them under
 `convoy tasks artifacts comments list|add|reply|resolve|unresolve` and
 `convoy tasks artifacts get --comments [--comments-status]`.
@@ -331,7 +336,9 @@ Agents read, write, reply to, and resolve artifact comments through MCP tools
 - HTML Artifact comments.
 - Nested replies (replies-to-replies).
 - Comment-level (non-artifact) or cross-artifact comments.
-- Comment activity in task history / notifications (revisit after v1).
+- Comment activity in task history, and notifications for comments on task
+  artifacts (revisit after v1). Project artifact comments notify:
+  [notifications.md](notifications.md#artifact-comments).
 
 ## Manual Verification
 
@@ -354,7 +361,7 @@ mobile drawer and the full page. Also check:
 6. Resolve a comment → dimmed; toggle the filter → hidden; un-resolve → back.
 7. As a non-author member: can resolve/un-resolve; cannot edit; cannot delete
    others'. As admin: can delete others'.
-8. Trigger an agent `replace_in_task_artifact` that removes commented text,
+8. Trigger an agent `replace_in_artifact` that removes commented text,
    and one whose `oldString` is exactly the quoted text → the comment detaches
    without being lost.
 9. Click the "+" in the rail header → composer opens focused, no quoted

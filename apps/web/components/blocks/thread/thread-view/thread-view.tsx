@@ -824,6 +824,7 @@ export function ThreadView({
         showContextWindowMeter: true,
         costThreadId: chat._id,
         costTaskId: chat.associatedTask?._id ?? null,
+        threadTaskId: chat.associatedTask?._id ?? null,
         usageLimits,
         goal: chat.metadata?.goal,
         onClearGoal: () => void handleClearGoal(),

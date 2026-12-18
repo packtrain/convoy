@@ -1,11 +1,14 @@
 import { v } from "convex/values";
-import { mutation, query } from "../_generated/server";
+import { mutation, query, type MutationCtx } from "../_generated/server";
 import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasAuthorizedProjectPermission } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { join } from "../lib/shared/join";
 import { getUsersByIds } from "../users/lib/usersRepo";
+import { emitEvent } from "../lib/events";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { Attribution } from "../lib/contracts/attribution";
 import { errors } from "./errors";
 import { errors as taskErrors } from "../tasks/errors";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
@@ -31,6 +34,28 @@ import {
 // once and artifacts hold dozens of comments, not thousands. Paginate if a
 // real artifact ever approaches this.
 const MAX_COMMENTS_PER_ARTIFACT = 1000;
+
+/**
+ * Team project artifacts only: a task artifact's comments notify nobody yet, and a private one's only its owner writes
+ * (docs/specs/notifications.md#artifact-comments).
+ */
+async function emitArtifactCommented(
+  ctx: MutationCtx,
+  artifact: Doc<"artifacts">,
+  commentId: Id<"artifactComments">,
+  actorUserId: Id<"users">,
+  attribution: Attribution | undefined
+) {
+  if (artifact.taskId || artifact.visibility === "private") return;
+  await emitEvent(ctx, {
+    type: "artifact.commented",
+    actorUserId,
+    attribution,
+    projectId: artifact.projectId,
+    subject: { kind: "artifact", id: artifact._id },
+    payload: { commentId },
+  });
+}
 
 /**
  * All comments for an artifact (roots and replies, oldest first), enriched
@@ -131,18 +156,14 @@ export const create = mutation({
       ensure(anchor.text.trim().length).gte(1, errors.ARTIFACT_COMMENT_ANCHOR_REQUIRED);
     }
 
-    return insertArtifactComment(
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const commentId = await insertArtifactComment(
       ctx,
-      {
-        artifactId: args.artifactId,
-        projectId: artifact.projectId,
-        taskId: artifact.taskId,
-        content,
-        anchor,
-        attribution: await verifyThreadContext(args.attributionToken, user._id),
-      },
+      { artifactId: args.artifactId, projectId: artifact.projectId, taskId: artifact.taskId, content, anchor, attribution },
       user._id
     );
+    await emitArtifactCommented(ctx, artifact, commentId, user._id, attribution);
+    return commentId;
   },
 });
 
@@ -167,18 +188,14 @@ export const reply = mutation({
     const content = args.content.trim();
     ensure(content.length).gte(1, errors.ARTIFACT_COMMENT_CONTENT_REQUIRED);
 
-    return insertArtifactComment(
+    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const commentId = await insertArtifactComment(
       ctx,
-      {
-        artifactId: parent.artifactId,
-        projectId: artifact.projectId,
-        taskId: artifact.taskId,
-        content,
-        parentId: args.parentId,
-        attribution: await verifyThreadContext(args.attributionToken, user._id),
-      },
+      { artifactId: parent.artifactId, projectId: artifact.projectId, taskId: artifact.taskId, content, parentId: args.parentId, attribution },
       user._id
     );
+    await emitArtifactCommented(ctx, artifact, commentId, user._id, attribution);
+    return commentId;
   },
 });
 

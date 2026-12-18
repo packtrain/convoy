@@ -43,8 +43,8 @@ export function ThreadComposerTaskDropZone({
   const acceptedKind = (dataTransfer: DataTransfer): DropKind | null => {
     if (!projectId) return null;
     if (!taskDropDisabled && dragHasTasksForProject(dataTransfer, projectId)) return "task";
-    // Task artifacts only, until project artifact mentions land (docs/specs/project-artifacts.md#threads).
-    if (onDropArtifact && dragHasArtifactForProject(dataTransfer, projectId, "task")) return "artifact";
+    // Task and project artifacts alike (docs/specs/project-artifacts.md#threads).
+    if (onDropArtifact && dragHasArtifactForProject(dataTransfer, projectId)) return "artifact";
     return null;
   };
 

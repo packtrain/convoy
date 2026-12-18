@@ -123,9 +123,10 @@ vi.mock("@/components/blocks/artifacts/artifact-comments/send-comments-to-thread
 
 // The rail and the version view have their own test; here only how the panel mounts them.
 vi.mock("@/components/blocks/artifacts/artifact-versions", () => ({
-  ArtifactVersionsRail: ({ onSelect, className }: { onSelect: (version: { _id: string } | null) => void; className?: string }) => (
+  ArtifactVersionsRail: ({ onSelect, onClose, className }: { onSelect: (version: { _id: string } | null) => void; onClose?: () => void; className?: string }) => (
     <aside aria-label="Version history" className={className}>
       <button type="button" onClick={() => onSelect({ _id: "version_1" })}>Older version</button>
+      {onClose && <button type="button" onClick={onClose}>Close version history</button>}
     </aside>
   ),
   ArtifactVersionView: ({ canRestore, onBack }: { canRestore: boolean; onBack: () => void }) => (
@@ -146,6 +147,8 @@ const liveEditorMocks = vi.hoisted(() => ({
   // Toolbar heights of the editors the stub hands over in turn (skeleton, then read copy, then live); `advance` moves on.
   toolbarHeights: null as number[] | null,
   advance: null as (() => void) | null,
+  // Markdown of the editor `advance` hands over, as when the live editor replaces a read copy.
+  stageDoc: null as string | null,
 }));
 vi.mock("@/components/blocks/artifacts/artifact-editor", async () => {
   const { useEffect, useRef, useState } = await import("react");
@@ -169,7 +172,11 @@ vi.mock("@/components/blocks/artifacts/artifact-editor", async () => {
       // As TaskDescriptionEditor does: the toolbar mounts with its editor, which reaches `onEditor` from an effect.
       useEffect(() => {
         if (stage < 0 || !ref.current) return;
-        const editor = new Editor({ element: ref.current, extensions: ARTIFACT_SCHEMA_EXTENSIONS });
+        const editor = new Editor({
+          element: ref.current,
+          extensions: ARTIFACT_SCHEMA_EXTENSIONS,
+          ...(liveEditorMocks.stageDoc === null ? {} : { content: artifactContentCodec().parse(liveEditorMocks.stageDoc) }),
+        });
         onEditor?.(editor);
         return () => editor.destroy();
       }, [onEditor, stage]);
@@ -230,6 +237,7 @@ describe("TaskArtifactPanel", () => {
     liveEditorMocks.editor.mockReset();
     liveEditorMocks.realDoc = null;
     liveEditorMocks.toolbarHeights = null;
+    liveEditorMocks.stageDoc = null;
     // Comment prefs (rail open state) persist in localStorage between tests.
     localStorage.clear();
   });
@@ -651,6 +659,190 @@ describe("TaskArtifactPanel", () => {
         endOffset: 19,
       })
     );
+  });
+
+  /**
+   * Records each scrolled comment as `editor:<id>`, `hidden-editor:<id>`, or `rail:<id>`, plus the rail's card order at
+   * that moment. jsdom has neither scrollIntoView nor CSS.escape.
+   */
+  function recordScrolls() {
+    const scrolled: string[] = [];
+    const railOrders: string[][] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      const id = this.closest("[data-comment-id]")?.getAttribute("data-comment-id");
+      const inEditor = this.closest("[data-task-description-editor]");
+      scrolled.push(`${inEditor ? (this.closest(".hidden") ? "hidden-editor" : "editor") : "rail"}:${id}`);
+      if (!inEditor) {
+        railOrders.push(
+          [...document.querySelectorAll("[data-comment-id]")]
+            .filter((element) => !element.closest("[data-task-description-editor]"))
+            .map((element) => element.getAttribute("data-comment-id")!)
+        );
+      }
+    };
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+      vi.unstubAllGlobals();
+    });
+    return { scrolled, railOrders };
+  }
+
+  function renderFocused(focusCommentId: string | undefined) {
+    return (
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_live"
+        focusCommentId={focusCommentId}
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+  }
+
+  // New: the highlight test above starts from a closed rail and a click; these start from the inbox's link.
+  test("a focused reply opens the rail on its resolved thread for this visit only, and scrolls the card and the highlight", async () => {
+    liveEditorMocks.realDoc = "Intro.\n\nLive doc text here.";
+    localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: false, showResolved: false }));
+    const reply = { ...OPEN_THREAD.root, _id: "comment_reply", content: "Done", anchor: undefined, status: undefined };
+    commentMocks.threads = [{ root: { ...OPEN_THREAD.root, status: "resolved" }, replies: [reply] }];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "Read copy", contentType: "markdown" });
+    const { scrolled } = recordScrolls();
+
+    const { rerender } = render(renderFocused("comment_reply"));
+
+    expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+    const card = screen.getByText("Done").closest("[data-comment-id]");
+    expect(card?.getAttribute("data-comment-id")).toBe("comment_1");
+    expect(card?.className).toContain("bg-accent/40");
+    await waitFor(() => expect(scrolled).toEqual(expect.arrayContaining(["rail:comment_1", "editor:comment_1"])));
+    // UX round 1: keyboard focus follows the link to the card.
+    expect(document.activeElement).toBe(card);
+    // The saved rail and filter stay as they were.
+    expect(JSON.parse(localStorage.getItem("task-artifact-comment-prefs")!)).toMatchObject({ isOpen: false, showResolved: false });
+
+    // A second link into the same thread, with the rail still open, scrolls its card again.
+    const railScrolls = () => scrolled.filter((entry) => entry === "rail:comment_1").length;
+    const before = railScrolls();
+    rerender(renderFocused("comment_1"));
+    await waitFor(() => expect(railScrolls()).toBe(before + 1));
+
+    // Closing the rail sticks through live updates; Back (no comment) then Forward opens it again.
+    fireEvent.click(screen.getByRole("button", { name: "Hide comments" }));
+    commentMocks.threads = [...commentMocks.threads];
+    rerender(renderFocused("comment_1"));
+    expect(screen.queryByRole("button", { name: "Hide comments" })).toBeNull();
+    rerender(renderFocused(undefined));
+    rerender(renderFocused("comment_reply"));
+    expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+  });
+
+  // UX round 1. Closest: the focused reply test above, whose comment exists.
+  test("a link to a deleted comment opens the rail and says the comment is gone", async () => {
+    commentMocks.threads = [OPEN_THREAD];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+    const info = vi.spyOn(toast, "info");
+    onTestFinished(() => info.mockRestore());
+
+    const { rerender } = render(renderFocused("comment_gone"));
+    expect(screen.getByRole("button", { name: "Hide comments" })).toBeDefined();
+    expect(info).toHaveBeenCalledWith("This comment was deleted.");
+    rerender(renderFocused("comment_gone"));
+    expect(info).toHaveBeenCalledTimes(1);
+
+    // CR round 1: after a live link, a deleted one leaves no card active.
+    rerender(renderFocused("comment_1"));
+    await waitFor(() => expect(document.querySelector('[data-comment-id="comment_1"]')?.className).toContain("bg-accent/40"));
+    rerender(renderFocused("comment_gone_2"));
+    await waitFor(() => expect(document.querySelector('[data-comment-id="comment_1"]')?.className).not.toContain("bg-accent/40"));
+  });
+
+  test("a focused general comment scrolls its rail card once anchors have their places", async () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    // Older than the anchored thread, so it sorts first until the editor places the anchor.
+    const general = { ...OPEN_THREAD, root: { ...OPEN_THREAD.root, _id: "comment_2", content: "Overall?", anchor: undefined, createdAt: 0 } };
+    commentMocks.threads = [OPEN_THREAD, general];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+    const { scrolled, railOrders } = recordScrolls();
+
+    render(renderFocused("comment_2"));
+    await waitFor(() => expect(scrolled).toContain("rail:comment_2"));
+    expect(scrolled.filter((entry) => entry.includes("editor:"))).toEqual([]);
+    expect(railOrders).toEqual([["comment_1", "comment_2"]]);
+  });
+
+  test("a focused comment over an older version, or arriving in Markdown source, scrolls the visible rich text", async () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+    const { scrolled } = recordScrolls();
+    const { rerender } = render(renderFocused(undefined));
+    await waitFor(() => expect(liveEditorMocks.editor).toHaveBeenCalled());
+
+    pickAction("Version history");
+    fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    expect(screen.getByTestId("version-view")).toBeDefined();
+    commentMocks.threads = [OPEN_THREAD];
+    rerender(renderFocused("comment_1"));
+    await waitFor(() => expect(scrolled).toContain("editor:comment_1"));
+    expect(screen.queryByTestId("version-view")).toBeNull();
+    expect(scrolled.filter((entry) => entry.startsWith("hidden-editor:"))).toEqual([]);
+
+    // The thread and its link land together while the reader is in Markdown source.
+    const third = { ...OPEN_THREAD, root: { ...OPEN_THREAD.root, _id: "comment_3", content: "Here?", anchor: { ...OPEN_THREAD.root.anchor, text: "text", startOffset: 9, endOffset: 13 } } };
+    pickAction("Markdown source");
+    commentMocks.threads = [OPEN_THREAD, third];
+    rerender(renderFocused("comment_3"));
+    await waitFor(() => expect(liveEditorMocks.editor).toHaveBeenLastCalledWith(expect.objectContaining({ sourceMode: false })));
+    await waitFor(() => expect(scrolled).toContain("editor:comment_3"));
+  });
+
+  test("a resolved link opened with the rail already open and resolved threads hidden scrolls its highlight", async () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    localStorage.setItem("task-artifact-comment-prefs", JSON.stringify({ isOpen: true, showResolved: false }));
+    commentMocks.threads = [{ root: { ...OPEN_THREAD.root, status: "resolved" }, replies: [] }];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+    const { scrolled } = recordScrolls();
+    const { rerender } = render(renderFocused(undefined));
+    await waitFor(() => expect(liveEditorMocks.editor).toHaveBeenCalled());
+
+    rerender(renderFocused("comment_1"));
+    await waitFor(() => expect([...scrolled].sort()).toEqual(["editor:comment_1", "rail:comment_1"]));
+  });
+
+  test("when the live editor replaces a read copy that lacked the quote, the link scrolls the new highlight", async () => {
+    liveEditorMocks.realDoc = "Other text.";
+    commentMocks.threads = [OPEN_THREAD];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+    const { scrolled } = recordScrolls();
+    render(renderFocused("comment_1"));
+    await waitFor(() => expect(scrolled).toEqual(["rail:comment_1"]));
+
+    // CR round 1: the replacement scrolls again but leaves focus where the reader moved it.
+    const elsewhere = document.body.appendChild(document.createElement("textarea"));
+    onTestFinished(() => elsewhere.remove());
+    elsewhere.focus();
+    liveEditorMocks.stageDoc = "Live doc text here.";
+    act(() => liveEditorMocks.advance!());
+    await waitFor(() => expect(scrolled).toContain("editor:comment_1"));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  test("an old link's card doesn't scroll again when another comment is picked or the composer opens", async () => {
+    liveEditorMocks.realDoc = "Live doc text here.";
+    const general = { ...OPEN_THREAD, root: { ...OPEN_THREAD.root, _id: "comment_2", content: "Overall?", anchor: undefined, createdAt: 2 } };
+    commentMocks.threads = [OPEN_THREAD, general];
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_live", name: "Plan", content: "hello", contentType: "markdown" });
+    const { scrolled } = recordScrolls();
+    render(renderFocused("comment_1"));
+    await waitFor(() => expect(scrolled).toContain("rail:comment_1"));
+    const linkScrolls = scrolled.filter((entry) => entry === "rail:comment_1").length;
+
+    fireEvent.click(screen.getByText("Overall?"));
+    fireEvent.click(screen.getByRole("button", { name: "Hide comments" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    expect(scrolled.filter((entry) => entry === "rail:comment_1")).toHaveLength(linkScrolls);
   });
 
   // Not the mouse selection test: a touch selection never fires mouseup on the editor.
@@ -1275,6 +1467,45 @@ describe("TaskArtifactPanel", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // On mobile the rails cover the editor, so a picked version would sit behind history.
+  test("on mobile, the comments and history rails cover the editor and picking a version closes history", () => {
+    useIsMobileMock.mockReturnValue(true);
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    render(<TaskArtifactPanel selectedArtifactId="artifact_1" fullPage onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
+
+    pickAction("Version history");
+    const history = screen.getByRole("complementary", { name: "Version history" });
+    expect(history.className).toContain("inset-0");
+    fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+    expect(screen.getByTestId("version-view")).toBeDefined();
+  });
+
+  // They cover the editor, so each needs its own way out.
+  test("on mobile, the comments and history rails have a close button; desktop has none", () => {
+    useIsMobileMock.mockReturnValue(true);
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    const props = { selectedArtifactId: "artifact_1", fullPage: true, onClose: vi.fn(), onInvalidSelection: vi.fn(), onUpdateArtifact: vi.fn().mockResolvedValue(undefined) };
+    const { unmount } = render(<TaskArtifactPanel {...props} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close comments" }));
+    expect(screen.getByRole("button", { name: "Show comments" })).toBeDefined();
+    pickAction("Version history");
+    fireEvent.click(screen.getByRole("button", { name: "Close version history" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+    // The empty save-status slot gives its width to the name on phones.
+    expect(screen.getByRole("status").className).toContain("max-md:hidden");
+    unmount();
+
+    useIsMobileMock.mockReturnValue(false);
+    render(<TaskArtifactPanel {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+    pickAction("Version history");
+    expect(screen.queryByRole("button", { name: "Close comments" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close version history" })).toBeNull();
   });
 
   test("renders loading state in a nested drawer on mobile", () => {

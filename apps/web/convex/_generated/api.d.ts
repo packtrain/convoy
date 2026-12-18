@@ -306,6 +306,7 @@ import type * as mcp_handlers_tasks_recurrences from "../mcp/handlers/tasks/recu
 import type * as mcp_handlers_threads from "../mcp/handlers/threads.js";
 import type * as mcp_jsonhttp from "../mcp/jsonhttp.js";
 import type * as mcp_jsonrpc from "../mcp/jsonrpc.js";
+import type * as mcp_lib_artifacts_constants from "../mcp/lib/artifacts/constants.js";
 import type * as mcp_lib_artifacts_formatters from "../mcp/lib/artifacts/formatters.js";
 import type * as mcp_lib_organizations_resolution from "../mcp/lib/organizations/resolution.js";
 import type * as mcp_lib_projects_resolution from "../mcp/lib/projects/resolution.js";
@@ -754,6 +755,7 @@ declare const fullApi: ApiFromModules<{
   "mcp/handlers/threads": typeof mcp_handlers_threads;
   "mcp/jsonhttp": typeof mcp_jsonhttp;
   "mcp/jsonrpc": typeof mcp_jsonrpc;
+  "mcp/lib/artifacts/constants": typeof mcp_lib_artifacts_constants;
   "mcp/lib/artifacts/formatters": typeof mcp_lib_artifacts_formatters;
   "mcp/lib/organizations/resolution": typeof mcp_lib_organizations_resolution;
   "mcp/lib/projects/resolution": typeof mcp_lib_projects_resolution;

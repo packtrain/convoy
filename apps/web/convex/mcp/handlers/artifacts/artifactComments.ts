@@ -21,7 +21,7 @@ function toReplySummary(comment: ArtifactCommentListItem) {
 
 /**
  * Fetch an artifact's comments grouped into threads (roots with flat replies).
- * Shared by list_artifact_comments and get_task_artifact's includeComments.
+ * Shared by list_artifact_comments and get_artifact's includeComments.
  */
 export async function fetchArtifactCommentThreads(
   ctx: ActionCtx,

@@ -121,9 +121,9 @@ export function TaskArtifactPanelHeader({
       {/* Baseline alignment keeps the task ref's text level with the name input's. */}
       <div className="flex min-w-0 flex-1 items-baseline gap-2 pr-2">
         {isHtml ? (
-          <FileCode className="size-4 self-center text-muted-foreground" />
+          <FileCode className="size-4 shrink-0 self-center text-muted-foreground" />
         ) : (
-          <FileText className="size-4 self-center text-muted-foreground" />
+          <FileText className="size-4 shrink-0 self-center text-muted-foreground" />
         )}
         <input
           type="text"
@@ -155,7 +155,8 @@ export function TaskArtifactPanelHeader({
       <div className="flex items-center gap-1">
         <div
           aria-live="polite"
-          className="w-18 py-2 text-xs text-muted-foreground"
+          // Phones give the idle slot's width to the name.
+          className={cn("w-18 py-2 text-xs text-muted-foreground", !disabled && saveState === "idle" && "max-md:hidden")}
           role="status"
         >
           {/* No spinner slot for the read-only cue, so it gets the whole cell. */}
