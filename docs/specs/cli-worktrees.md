@@ -96,7 +96,8 @@ and retry re-attempts creation.
   (`baseRef` ignored).
 - Otherwise a new branch is created from `baseRef` → repo default branch
   (`origin/HEAD`) → `HEAD`. With `startFromOrigin`, the CLI fetches and bases
-  on `origin/<baseRef>`; fetch failure fails creation (retryable).
+  on `origin/<baseRef>`; fetch failure fails creation (retryable). A `baseRef`
+  of `origin/<branch>` is read as `<branch>`, since agents often send it that way.
 - Location (v1, not configurable): sibling folder
   `<repoDirname>/<repoName>-worktrees/<branch-with-slashes-as-dashes>`.
 - The path it returns is the folder's realpath, the spelling `git worktree

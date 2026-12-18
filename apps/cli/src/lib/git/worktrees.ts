@@ -213,6 +213,8 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
 
   let baseRef = input.baseRef ?? (await getDefaultBranch(parentPath)) ?? "HEAD";
   if (input.startFromOrigin && baseRef !== "HEAD") {
+    // Agents often send `origin/main`; the fetch needs the remote's branch name.
+    baseRef = baseRef.replace(/^origin\//, "");
     await runGit(parentPath, ["fetch", "origin", baseRef], {
       timeoutMs: 120_000,
     });

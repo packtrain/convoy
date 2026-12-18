@@ -182,6 +182,14 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
     expect(await createWorktree({ parentPath: repo, branch: "feat/x" })).toEqual({ path: created.path, reused: true });
   });
 
+  it("fetches origin's branch when baseRef already names it as origin/<branch>", async () => {
+    await runGit(root, ["init", "--bare", "-b", "main", join(root, "origin.git")]);
+    await runGit(repo, ["remote", "add", "origin", join(root, "origin.git")]);
+    await runGit(repo, ["push", "-q", "origin", "main"]);
+    const created = await createWorktree({ parentPath: repo, branch: "feat/o", baseRef: "origin/main", startFromOrigin: true });
+    expect(created.baseRef).toBe("origin/main");
+  });
+
   it("attaches an existing branch at the path discovery lists", async () => {
     await runGit(repo, ["branch", "feat/y"]);
     expect(await createWorktree({ parentPath: repo, branch: "feat/y" })).toEqual({ path: await listed("feat/y"), reused: false });

@@ -2191,7 +2191,7 @@ export function getToolDefinitions(
               },
               baseRef: {
                 type: "string",
-                description: "Branch or ref to start from. Defaults to the repo's current HEAD.",
+                description: "Branch or ref to start from, e.g. main (not origin/main; use startFromOrigin). Defaults to the repo's current HEAD.",
               },
               startFromOrigin: {
                 type: "boolean",
