@@ -12,20 +12,22 @@ it("spawns the worker as this account with a trimmed environment, the runtimes' 
   const worker = join(dir, "worker.mjs");
   writeFileSync(worker, `let input = ""; process.stdin.on("data", c => { input += c; if (input.includes("\\n")) {
     console.log(JSON.stringify({ env: process.env, cwd: process.cwd(), frame: JSON.parse(input) })); process.exit(0); } });`);
-  const previous = { ...process.env };
-  Object.assign(process.env, { PATH: `/opt/homebrew/bin:${process.env.PATH}`, SECRET_TOKEN: "leak", TERM: "xterm",
-    CODEX_HOME: "/home/node/.codex-local", CLAUDE_CONFIG_DIR: "/home/node/.claude", CONVOY_ANTIGRAVITY_EXECUTABLE: "/opt/agy/custom-agy",
-    // Status and sign-in honor these, so the worker must launch the same executables (CR1 #15).
-    CONVOY_CLAUDE_EXECUTABLE: "bin/my-claude", CONVOY_CODEX_EXECUTABLE: "/opt/codex/codex" });
+  vi.stubEnv("PATH", `/opt/homebrew/bin:${process.env.PATH}`);
+  vi.stubEnv("SECRET_TOKEN", "leak");
+  vi.stubEnv("TERM", "xterm");
+  vi.stubEnv("CODEX_HOME", "/home/node/.codex-local");
+  vi.stubEnv("CLAUDE_CONFIG_DIR", "/home/node/.claude");
+  vi.stubEnv("CONVOY_ANTIGRAVITY_EXECUTABLE", "/opt/agy/custom-agy");
+  // Status and sign-in honor these, so the worker must launch the same executables (CR1 #15).
+  vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", "bin/my-claude");
+  vi.stubEnv("CONVOY_CODEX_EXECUTABLE", "/opt/codex/codex");
   let output = "";
-  try {
-    const child = spawnSharedWorker({ key: "a", identity: "a".repeat(64), path: "/code/a",
-      config: { convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a", mode: "shared" } }, worker, []);
-    child.stdout!.on("data", (chunk: Buffer) => { output += chunk; });
-    await new Promise(resolve => child.once("close", resolve));
-  } finally { process.env = previous; }
+  const child = spawnSharedWorker({ key: "a", identity: "a".repeat(64), path: "/code/a",
+    config: { convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a", mode: "shared" } }, worker, []);
+  child.stdout!.on("data", (chunk: Buffer) => { output += chunk; });
+  await new Promise(resolve => child.once("close", resolve));
   const result = JSON.parse(output);
-  expect(Object.keys(result.env).filter(key => !key.startsWith("__CF")).sort()).toEqual(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE", "HOME", "LANG", "PATH", "TERM"].filter(key => key !== "LANG" || previous.LANG));
+  expect(Object.keys(result.env).filter(key => !key.startsWith("__CF")).sort()).toEqual(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE", "HOME", "LANG", "PATH", "TERM"].filter(key => key !== "LANG" || process.env.LANG));
   expect(result.env.CODEX_HOME).toBe("/home/node/.codex-local");
   // The worker runs in /, so a relative override is made absolute against the caller's folder.
   expect(result.env.CONVOY_CLAUDE_EXECUTABLE).toBe(resolve("bin/my-claude"));

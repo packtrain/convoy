@@ -15,8 +15,7 @@ concurrency:
 jobs:
   web:
     name: Web lint, types, tests
-    # Pinned: the 26.04 image fails the shared-login test (OS-3082).
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -43,8 +42,7 @@ jobs:
 
   cli:
     name: CLI lint, tests
-    # Pinned: the 26.04 image fails the shared-login test (OS-3082).
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
