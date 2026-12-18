@@ -11,7 +11,6 @@ import {
   TEXT_OPERATORS,
   TRIGGER_CATALOG,
   actionFits,
-  conditionsPass,
   isAllowedActionList,
   isDefaultPrompt,
   issueFields,
@@ -21,15 +20,17 @@ import {
   type AutomationCondition,
   type AutomationConditionField,
   type AutomationFieldValues,
+  pullRequestFields,
+  pullRequestPassesStoredFields,
   type AutomationMissing,
   type AutomationRounds,
   type AutomationRunAbout,
   type AutomationTrigger,
   type AutomationTriggerKind,
   type CreateTaskAction,
-  type StartThreadAction,
+  type ThreadAction,
 } from "../../lib/contracts/automations";
-import { attachedIssueUrl, attachedPullRequestUrl, isTrustedAuthor } from "../../lib/contracts/github";
+import { attachedIssueUrl, attachedPullRequestUrl, toAttachedPullRequest } from "../../lib/contracts/github";
 import type { Status } from "@/lib/tasks/status";
 import { parsePersistedTaskListKey } from "../../lib/contracts/taskListKeys";
 import { taskDescriptionToMarkdown } from "../../lib/contracts/taskDescription";
@@ -42,7 +43,10 @@ import { DEFAULT_TASK_TYPE_KEY, getBuiltInTaskTypeKeys, resolveTaskTypeSummary }
 import { ALL_TASK_STATUSES } from "@/lib/tasks/status-policy";
 import { findRepositoryCheckout, findStoredCheckout, getThreadTarget, type ProfilePathEntry } from "../../cli/lib/cliProfilesRepo";
 import { listNewestThreadsOnBranch } from "../../cli/threads/lib/cliThreadsRepo";
-import { getPullRequestById } from "../../integrations/github/lib/integrationPullRequestsRepo";
+import { getPullRequestById, listStackPullRequests } from "../../integrations/github/lib/integrationPullRequestsRepo";
+import { hasLiveGuideForHead } from "../../integrations/github/lib/integrationPullRequestGuidesRepo";
+import { getGuidePrompt } from "../../integrations/github/lib/integrationGuidePromptsRepo";
+import { guidePrompt } from "@/lib/github/guide-prompt";
 import { getIssueById } from "../../integrations/github/lib/integrationIssuesRepo";
 import { getRepositoryById } from "../../integrations/github/lib/integrationRepositoriesRepo";
 import { getRepositoryLinkById } from "../../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -78,6 +82,8 @@ export function requireValidRule(trigger: AutomationTrigger, actions: Automation
       ensure(action.taskTypeKey === undefined || getBuiltInTaskTypeKeys().includes(action.taskTypeKey)).isTrue(errors.automationTaskTypeUnknown(action.taskTypeKey ?? ""));
       return;
     }
+    // Its prompt is the Guide run's, built when it runs.
+    if (action.kind === "generate_pr_guide") return;
     const { prompt } = action.composer;
     ensure(prompt.displayContent.trim()).notEq("", errors.AUTOMATION_PROMPT_REQUIRED);
     // The document repeats the text in JSON with its refs, so it gets four times the room.
@@ -139,22 +145,25 @@ const KNOWN_VALUES: Partial<Record<AutomationConditionField, readonly string[]>>
   task_type: getBuiltInTaskTypeKeys(),
 };
 
-/** The Start a thread Action's profile is the caller's own in the project, and its agent is the project's. */
-export async function requireOwnThreadAction(
+/** A thread Action's profile is the caller's own in the project, and its agent is the project's. A Guide stores no prompt. */
+export async function requireOwnThreadAction<A extends ThreadAction>(
   ctx: MutationCtx,
-  action: StartThreadAction,
+  action: A,
   target: { userId: Id<"users">; projectId: Id<"projects"> }
-): Promise<StartThreadAction> {
+): Promise<A> {
   const { composer } = action;
   const { problem, worktreeParent } = await getThreadTarget(ctx, { actingUserId: target.userId, projectId: target.projectId, thread: composer });
   ensure(problem !== "profile").isTrue(errors.AUTOMATION_PROFILE_NOT_OWNED);
   ensure(problem !== "path").isTrue(errors.AUTOMATION_PATH_NOT_FOUND);
   ensure(composer.workspace !== "worktree" || worktreeParent).isTrue(errors.AUTOMATION_WORKTREE_PATH);
-  if (action.projectAgentId) {
+  // A Guide run detaches HEAD, so it never runs in the member's own checkout.
+  ensure(action.kind !== "generate_pr_guide" || composer.workspace === "worktree").isTrue(errors.AUTOMATION_GUIDE_WORKTREE);
+  if (action.kind === "start_thread" && action.projectAgentId) {
     const agent = await getProjectAgentById(ctx, action.projectAgentId);
     ensure(agent !== null && !agent.isDeleted && agent.projectId === target.projectId).isTrue(errors.AUTOMATION_AGENT_NOT_FOUND);
   }
-  return { ...action, composer: { ...composer, cliType: composer.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } };
+  const prompt = action.kind === "generate_pr_guide" ? { displayContent: "" } : composer.prompt;
+  return { ...action, composer: { ...composer, prompt, cliType: composer.cliType ?? DEFAULT_FALLBACK_CLI_TYPE } };
 }
 
 /** Create a task's List is one of the project's active Lists or Backlog, and its label the project's. */
@@ -181,24 +190,12 @@ export async function findUnavailable(ctx: QueryCtx | MutationCtx, automation: D
     }
     // The stored path may be gone: the checkout match picks the path, so only the profile is checked here.
     if ((await getThreadTarget(ctx, { ...automation, thread: action.composer })).problem === "profile") return "cli_profile";
-    if (action.projectAgentId) {
+    if (action.kind === "start_thread" && action.projectAgentId) {
       const agent = await getProjectAgentById(ctx, action.projectAgentId);
       if (!agent || agent.isDeleted) return "agent";
     }
   }
   return null;
-}
-
-/** A pull request's values for its Trigger's conditions. The repository is matched by id, so a rename breaks nothing. */
-export function pullRequestFields(pullRequest: Doc<"integrationPullRequests">): AutomationFieldValues {
-  return {
-    repository: [pullRequest.repositoryId],
-    target_branch: [pullRequest.baseRef],
-    labels: pullRequest.labels,
-    author: [pullRequest.author],
-    title: pullRequest.title,
-    description: pullRequest.description,
-  };
 }
 
 const TITLE_MAX = 100;
@@ -257,13 +254,18 @@ export type AutomationSubject = {
   /** The rounds of the thread that caused the event; none when a person did or no thread is found. */
   readRounds: () => Promise<AutomationRounds | undefined>;
   /** The checkout on the Acting user's profile the thread runs in, or null for none, which skips as `missingCheckout`. */
-  findCheckout: (paths: readonly ProfilePathEntry[], stored: StartThreadAction["composer"]) => ProfilePathEntry | null;
+  findCheckout: (paths: readonly ProfilePathEntry[], stored: ThreadAction["composer"]) => ProfilePathEntry | null;
   missingCheckout: Extract<AutomationMissing, "checkout" | "path">;
   /** After Create a task, the thread is the new task's too. */
   describeThread: (created: CreatedTask | null) => Promise<AutomationThreadSpec>;
   /** Create a task, as a subtransaction; absent where the fit rule allows none. */
   createTask?: (action: CreateTaskAction, rounds: AutomationRounds) => Promise<CreatedTask>;
+  /** Generate a PR Guide's run: its prompt and revision; absent where the fit rule allows none. */
+  describeGuide?: () => Promise<AutomationGuideSpec>;
 };
+
+/** A Guide run's prompt, the head it writes for, and the project's Guide prompt it was built with (null: the default). */
+export type AutomationGuideSpec = { prompt: string; headSha: string; instructions: string | null };
 
 /** A fork's branch is not on the remote, and a merged or closed one's may be deleted: those start from the target branch. A task and an issue have no branch. */
 const WORKTREE_FROM_HEAD: Record<AutomationTriggerKind, boolean> = {
@@ -329,16 +331,19 @@ export async function loadPullRequestSubject(
   automation: Doc<"automations">,
   subject: Extract<AutomationEventSubject, { kind: "pull_request" }>,
   project: Doc<"projects">
-): Promise<AutomationSubject | null> {
+): Promise<AutomationSubject | typeof NEEDS_REVIEW_THREADS_READ | null> {
   const pullRequest = await getPullRequestById(ctx, subject.id);
-  if (!pullRequest || !isTrustedAuthor({ association: pullRequest.authorAssociation, isBot: pullRequest.authorIsBot === true })) return null;
-  // Checked here too, so an event that matches nothing reads no repository or link.
+  // Rule 4 and the conditions, checked here too, so an event that matches nothing reads no repository or link.
+  if (!pullRequest || !pullRequestPassesStoredFields(automation, pullRequest)) return null;
   const fields = pullRequestFields(pullRequest);
-  if (!conditionsPass(automation.trigger.conditions, fields)) return null;
   const repository = await getRepositoryById(ctx, pullRequest.repositoryId);
   const link = await getRepositoryLinkById(ctx, subject.linkId);
   const linked = link?.status === "active" && link.projectId === automation.projectId && link.repositoryId === pullRequest.repositoryId;
   if (!repository || !linked) return null;
+  const guides = automation.actions.some((action) => action.kind === "generate_pr_guide");
+  // A commit with a Guide, ready or being written, gets no second one (docs/specs/automations.md#generate-a-pr-guide).
+  if (guides && (await hasLiveGuideForHead(ctx, automation.projectId, pullRequest))) return null;
+  if (guides && !subject.reviewThreads) return NEEDS_REVIEW_THREADS_READ;
   const name = `${repository.owner}/${repository.name}`;
   const url = attachedPullRequestUrl({ ...repository, number: pullRequest.number });
   const fromHead = WORKTREE_FROM_HEAD[automation.trigger.kind] && !pullRequest.fromFork;
@@ -376,8 +381,26 @@ export async function loadPullRequestSubject(
       });
       return { taskId: created.taskId, refId: created.refId, created: true };
     },
+    // The prompt the Generate guide button seeds, with the project's Guide prompt and the review threads the run read.
+    describeGuide: async () => {
+      const instructions = await getGuidePrompt(ctx, automation.projectId);
+      const layers = pullRequest.stack ? (await listStackPullRequests(ctx, pullRequest.repositoryId, pullRequest.stack.id)).map(({ number, title }) => ({ number, title })) : [];
+      const prompt = guidePrompt({
+        pullRequest: toAttachedPullRequest({ owner: repository.owner, name: repository.name, number: pullRequest.number }),
+        baseSha: pullRequest.baseSha,
+        headSha: pullRequest.headSha,
+        ...(instructions ? { instructions } : {}),
+        layers,
+        // Threads read at another head may be settled there and not here.
+        settledThreads: subject.reviewThreads?.headSha === pullRequest.headSha ? subject.reviewThreads.settled : [],
+      });
+      return { prompt, headSha: pullRequest.headSha, instructions };
+    },
   };
 }
+
+/** The run needs the pull request's review threads, which Convoy does not store: it reads them, then runs again with them. */
+export const NEEDS_REVIEW_THREADS_READ = "needs_review_threads_read";
 
 /** The run needs the issue's body, which Convoy does not store: it reads it, then runs again with it. */
 export const NEEDS_ISSUE_READ = "needs_issue_read";
@@ -527,22 +550,32 @@ export function nextAutomationRounds(rounds: AutomationRounds = [], automationId
   return rounds.length >= MAX_ROUND_AUTOMATIONS ? null : [...rounds, { automationId, count: 1 }];
 }
 
-/** Start a thread in `pathId`: as the Acting user, with what the event is about attached, its details under the prompt, and its rounds. */
+/**
+ * Start a thread in `pathId`: as the Acting user, with what the event is about attached, its details under the prompt, and its rounds.
+ * With `guide`, it is a background Guide run with the Guide's prompt in place of the stored one and the details.
+ */
 export async function startAutomationThread(
   ctx: MutationCtx,
   automation: Doc<"automations">,
-  action: StartThreadAction,
-  run: { pathId: string; thread: AutomationThreadSpec; rounds: AutomationRounds; eventId: Id<"events"> }
+  action: ThreadAction,
+  run: { pathId: string; thread: AutomationThreadSpec; rounds: AutomationRounds; eventId: Id<"events">; guide?: AutomationGuideSpec }
 ): Promise<Id<"cliThreads">> {
-  const { pathId, thread } = run;
+  const { pathId, thread, guide } = run;
   const { composer } = action;
   const prompt = composer.prompt.displayContent.trim();
   const worktree =
-    composer.workspace === "worktree" ? { parentPathId: pathId, branch: automationBranchName(automation, thread.branchParts, run.eventId), ...thread.worktreeBase } : undefined;
+    composer.workspace === "worktree"
+      ? {
+          parentPathId: pathId,
+          branch: automationBranchName(automation, thread.branchParts, run.eventId),
+          // A Guide checks out the pull request at its commit itself, so it starts from the checkout's HEAD, not the PR's branch.
+          ...(guide ? {} : thread.worktreeBase),
+        }
+      : undefined;
   return ctx.runMutation(internal.cli.threads.core.createForAutomation, {
     userId: automation.actingUserId,
     automationId: automation._id,
-    background: action.background,
+    background: action.kind === "start_thread" ? action.background : true,
     automationRounds: run.rounds,
     profileId: composer.profileId,
     pathId,
@@ -550,11 +583,12 @@ export async function startAutomationThread(
     cliMode: composer.mode,
     cliModel: composer.cliModel,
     cliEffort: composer.cliEffort,
-    ...(action.projectAgentId ? { projectAgentId: action.projectAgentId } : {}),
+    ...(action.kind === "start_thread" && action.projectAgentId ? { projectAgentId: action.projectAgentId } : {}),
     ...(worktree ? { worktree } : {}),
     ...thread.attach,
     title: thread.title,
-    content: prompt ? `${prompt}\n\n${thread.details}` : thread.details,
-    composerDocument: composer.prompt.composerDocument,
+    ...(guide
+      ? { content: guide.prompt, pullRequestGuide: { headSha: guide.headSha, ...(guide.instructions ? { guidePrompt: guide.instructions } : {}) } }
+      : { content: prompt ? `${prompt}\n\n${thread.details}` : thread.details, composerDocument: composer.prompt.composerDocument }),
   });
 }

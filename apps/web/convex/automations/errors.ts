@@ -15,6 +15,7 @@ export const errors = {
   AUTOMATION_PROFILE_NOT_OWNED: "Pick your own CLI profile in this project",
   AUTOMATION_PATH_NOT_FOUND: "That working path is not on the CLI profile",
   AUTOMATION_WORKTREE_PATH: "A new worktree needs a repository path",
+  AUTOMATION_GUIDE_WORKTREE: "A Guide runs in a new worktree, since its agent checks out the pull request. Pick New worktree on a repository path",
   AUTOMATION_AGENT_NOT_FOUND: "Project agent not found",
   AUTOMATION_PROMPT_REQUIRED: "Write a prompt for the thread",
   automationPromptTooLong: (max: number) => `The prompt must be at most ${max.toLocaleString("en-US")} characters`,

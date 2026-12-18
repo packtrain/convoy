@@ -295,7 +295,7 @@ async function requireRule(
   // Create a task runs as the saver too, so it needs their `TASK_CREATE`.
   if (actions.some((action) => action.kind === "create_task")) await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_CREATE);
   const checked = async (action: AutomationAction): Promise<AutomationAction> => {
-    if (action.kind === "start_thread") return requireOwnThreadAction(ctx, action, { userId: principal.userId, projectId });
+    if (action.kind !== "create_task") return requireOwnThreadAction(ctx, action, { userId: principal.userId, projectId });
     await requireTaskAction(ctx, action, projectId);
     return action;
   };
@@ -374,7 +374,7 @@ export const update = mutation({
           .map((action) =>
             action.kind === "create_task"
               ? action.listKey
-              : [action.composer.profileId, action.composer.pathId, action.composer.workspace ?? "local", action.projectAgentId ?? ""].join(" ")
+              : [action.composer.profileId, action.composer.pathId, action.composer.workspace ?? "local", (action.kind === "start_thread" && action.projectAgentId) || ""].join(" ")
           )
           .join();
       const retargeted =

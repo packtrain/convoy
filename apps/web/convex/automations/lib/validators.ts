@@ -12,14 +12,19 @@ import {
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
 import { statusValidator } from "../../lib/contracts/validators";
-import { automationIssueReadValidator, automationIssueSubjectValidator, automationRoundsValidator } from "../../lib/contracts/automations";
+import { automationIssueReadValidator, automationIssueSubjectValidator, automationPullRequestSubjectValidator, automationRoundsValidator } from "../../lib/contracts/automations";
+import { settledReviewThreadValidator } from "../../lib/contracts/github";
 
 /**
  * What an event hands its run: the pull request or issue and the project's link to its repository, or the task with
  * the statuses of a status change and the rounds of the thread or run that caused it, read once by the fan-out.
  */
 export const automationEventSubjectValidator = v.union(
-  v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests"), linkId: v.id("integrationRepositoryLinks") }),
+  // `reviewThreads` is set once a Generate a PR Guide run read them: the head GitHub had, null when the read failed.
+  v.object({
+    ...automationPullRequestSubjectValidator.fields,
+    reviewThreads: v.optional(v.object({ headSha: v.union(v.string(), v.null()), settled: v.array(settledReviewThreadValidator) })),
+  }),
   v.object({
     kind: v.literal("task"),
     id: v.id("tasks"),

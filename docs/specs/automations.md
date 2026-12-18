@@ -902,12 +902,39 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
   Action stores no prompt. In the form, a line that links to Settings → Pull
   requests takes the text field's place, and the rest of the composer stays.
 - No run starts for a commit that already has a Guide, ready or being
-  written, whoever requested it.
+  written, whoever requested it. The event is dropped with no run row, as a
+  condition that fails drops it, and before the GitHub read. A Failed guide
+  does not count. The check looks at the pull request's 20 newest Guides.
+- Before it starts the thread, the run reads the pull request's review
+  threads from GitHub (`guides.readReviewThreadsForAutomation`), so the
+  prompt lists the settled ones, as the Guide tab's does. It keeps only the
+  threads whose first comment is from the repository's people or an App
+  ([rule 4](#rules-every-event-passes)): a stranger's comment on a member's
+  pull request never reaches an unattended run. Threads read at another head
+  than the stored one are left out, since a thread outdated there may still
+  apply.
+- A failed read retries with the sync backoff, then the Guide is written
+  without the threads, as the Guide tab writes it when the Overview fails. A
+  read that finds the repository's access lost drops the event; only the
+  pull request's REST read tells that, since GraphQL reports an error it
+  cannot name as a 422. A thread whose first comment has no author, such as
+  a deleted account's, is left out. Before each
+  attempt, the read stops when the Automation is paused, its conditions no
+  longer pass, or the commit got a Guide meanwhile; an edit that drops the
+  Guide lets the run go ahead without the read.
+- The thread is the Guide run's: a background thread, with no Project agent
+  and no event details under the prompt. The prompt names the pull request.
+- It always runs in a new worktree: its agent checks out the pull request
+  and detaches HEAD, which must not happen in the checkout the member works
+  in. Saving refuses Work locally, and the form shows a fixed Worktree in
+  place of the workspace picker. The worktree starts from the checkout's HEAD, not the
+  pull request's branch: the prompt checks the pull request out at its commit,
+  so a branch deleted after a merge, or named in a way a worktree base refuses,
+  does not stop the run.
 - A run that cannot write its Guide shows as a Failed guide on the pull
   request's Guide tab.
-- `guidePrompt` moves from `components/blocks/integrations/github/` to
-  shared code under `apps/web/lib/`, which the browser and Convex both
-  import.
+- `guidePrompt` lives in `apps/web/lib/github/guide-prompt.ts`, which the
+  browser and Convex both import.
 - Team environments' automatic Guides are this Action with Run as Project.
   OS-2921 builds the service account and its grant, and OS-2922 is done when
   this Automation works with Run as Project. No second mechanism is built.
@@ -969,7 +996,10 @@ convoy automations limit [<runsPerHour>]
   `task-status-changed`, `issue-opened`, `issue-closed`, `issue-labeled`, or
   `checks-failed`. Each arrives in its Trigger's slice.
 - `--do` takes `thread`, `task`, or `guide`. A pair that does not fit is
-  refused with the server's message.
+  refused with the server's message. `--do guide` refuses `--prompt`,
+  `--prompt-file`, `--agent`, `--foreground`, and `--workspace local`. On
+  `update`, a thread's profile and runtime carry over to a Guide, and a
+  Guide's to a thread, which gets its Trigger's default prompt.
 - `--where` is one condition and repeats. On `update` the `--where` flags
   replace the stored conditions, and `--no-where` drops them all. `field=value` passes when the
   field is the value, `field=a,b` when it is one of them, `labels=a+b` when
@@ -1067,9 +1097,8 @@ the other conditions ("and 2 more conditions pass").
   type selector is, because both lists grow with every integration. Triggers
   are grouped by what they are about: Pull requests, GitHub Issues, Tasks,
   and Checks. Until their slice lands, the
-  Triggers and Actions of later slices are listed after the built ones,
-  disabled, with a Soon tag; a planned Action that would not fit the Trigger
-  is left out. With no conditions, the Conditions area shows
+  Triggers of later slices are listed after the built ones, disabled, with a
+  Soon tag. With no conditions, the Conditions area shows
   centered "No conditions" text with "Add condition" under it; the
   rule that all set conditions must pass sits behind an info icon on the
   Conditions label. "Add condition" lists the fields of
@@ -1122,7 +1151,7 @@ Backend:
 |---|---|
 | `convex/automations/` | The `automations` and `automationRuns` tables with their repos, the two catalogs and the fit rule, the callables the UI and CLI use, the bus handler, and the run |
 | `convex/lib/contracts/` | The Trigger and Action unions, the new bus event types, the stored composer validator, and the Automation attribution kind |
-| `convex/integrations/github/` | Emitting pull request and issue events from `commitSync`, the issue read and the Tracked issue import for an Automation run (`trackedIssues.ts` `readIssueForAutomation`, `trackForAutomation`), and from slice 7 the checks evaluation |
+| `convex/integrations/github/` | Emitting pull request and issue events from `commitSync`, the issue read and the Tracked issue import for an Automation run (`trackedIssues.ts` `readIssueForAutomation`, `trackForAutomation`), the review-thread read for Generate a PR Guide (`guides.ts` `readReviewThreadsForAutomation`), and from slice 7 the checks evaluation |
 | `convex/cli/threads/core.ts` | `createForAutomation`, the threads domain's entry for an Automation, and the thread's rounds |
 | `convex/cli/threads/groups.ts` | An agent's spawned thread copies its spawner's rounds |
 | `convex/tasks/` | `core.ts` `createForAutomation`, the internal entry that creates a task for an Automation |
@@ -1225,7 +1254,7 @@ app, with a test repository.
    "Start a thread on the new task" checkbox, the outside authors switch,
    and the picker that hides Actions that do not fit. Verify: label an issue and see a task in the
    chosen List with a thread on it.
-6. **Generate a PR Guide.** The Action, with the Guide prompt builder moved to
+6. **Generate a PR Guide.** Built. The Action, with the Guide prompt builder moved to
    shared code as the first commit. Verify: open a pull request and see a
    Guide on its Guide tab.
 7. **Checks failed on a branch.** The Trigger, with its GitHub read. Verify:

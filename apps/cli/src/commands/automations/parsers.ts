@@ -28,7 +28,9 @@ export type StartThreadAction = {
   background: boolean;
 };
 export type CreateTaskAction = { kind: "create_task"; listKey: string; taskTypeKey?: string; labelId?: Id<"projectLabels"> };
-type Action = StartThreadAction | CreateTaskAction;
+/** Its prompt is the Guide run's, built when it runs, so the stored one is empty. */
+export type GeneratePrGuideAction = { kind: "generate_pr_guide"; composer: StartThreadAction["composer"] };
+type Action = StartThreadAction | CreateTaskAction | GeneratePrGuideAction;
 export type Automation = {
   _id: Id<"automations">;
   projectId: Id<"projects">;
@@ -76,7 +78,7 @@ export const TRIGGER_FLAGS = {
   "issue-labeled": "issue.labeled",
 } as const;
 /** `--do` values, one per Action. */
-export const ACTION_FLAGS = { thread: "start_thread", task: "create_task" } as const satisfies Record<string, Action["kind"]>;
+export const ACTION_FLAGS = { thread: "start_thread", task: "create_task", guide: "generate_pr_guide" } as const satisfies Record<string, Action["kind"]>;
 
 /** The Triggers the outside authors switch is for. */
 export function isIssueTrigger(kind: Trigger["kind"]): boolean {
@@ -257,6 +259,8 @@ export async function resolveTaskTargets(
 /** The flags that change a thread: on a Create a task automation they need `--start-thread` or a stored thread. */
 const THREAD_FLAGS = ["prompt", "promptFile", "profileId", "pathId", "cliType", "cliModel", "cliEffort", "cliMode", "workspace", "agent", "foreground"] as const;
 const TASK_FLAGS = ["list", "taskType", "label", "startThread"] as const;
+/** The thread flags a Guide run has no use for: Convoy writes its prompt, and it runs in the background without an agent. */
+const NOT_GUIDE_FLAGS = ["prompt", "promptFile"] as const;
 const anySet = (flags: AutomationFlags, names: readonly (keyof AutomationFlags)[]) => names.some((name) => flags[name] !== undefined);
 
 /** JSON with object keys sorted, since Convex returns fields in its own order. */
@@ -278,10 +282,28 @@ export function buildActions(
 ): Action[] | undefined {
   const storedThread = stored?.find((action): action is StartThreadAction => action.kind === "start_thread");
   const storedTask = stored?.find((action): action is CreateTaskAction => action.kind === "create_task");
+  const storedGuide = stored?.find((action): action is GeneratePrGuideAction => action.kind === "generate_pr_guide");
   const kind = flags.do ? parseActionKind(flags.do) : (stored?.[0]?.kind ?? "start_thread");
+  if (kind === "generate_pr_guide") {
+    if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");
+    // --no-agent and --no-foreground ask for what a Guide already is.
+    if (anySet(flags, NOT_GUIDE_FLAGS) || typeof flags.agent === "string" || flags.foreground === true) {
+      throw new Error("--prompt, --prompt-file, --agent, and --foreground are not for --do guide: Convoy writes the Guide's prompt.");
+    }
+    if (flags.workspace !== undefined && flags.workspace !== "worktree") throw new Error("A Guide runs in a new worktree, since its agent checks out the pull request.");
+    if (stored && !flags.do && !anySet(flags, THREAD_FLAGS)) return undefined;
+    // A thread's profile and runtime carry over to a Guide.
+    const from = (storedGuide ?? storedThread)?.composer;
+    const composer = buildThreadComposer(flags, from ?? null).thread ?? from;
+    if (!composer) throw new Error("--profile-id and --path-id are required.");
+    return unlessUnchanged([{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" }, workspace: "worktree" } }], stored);
+  }
+  // A Guide's profile, workspace, and runtime carry over to a thread; the server gives it the Trigger's prompt.
+  const fromGuide: StartThreadAction | undefined = storedGuide && { kind: "start_thread", composer: storedGuide.composer, background: true };
+  const seed = storedThread ?? fromGuide;
   const thread = () =>
-    storedThread
-      ? (buildStartThreadAction(flags, storedThread, resolved.agentId) ?? storedThread)
+    seed
+      ? (buildStartThreadAction(flags, seed, resolved.agentId) ?? seed)
       : requireThread(buildStartThreadAction({ ...flags, workspace: flags.workspace ?? "worktree" }, undefined, resolved.agentId));
   if (kind === "start_thread") {
     if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");

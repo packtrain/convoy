@@ -22,7 +22,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type {
-  AutomationAbout,
   AutomationActionKind,
   AutomationCondition,
   AutomationConditionField,
@@ -48,13 +47,11 @@ export const TRIGGER_UI: Record<AutomationTriggerKind, { icon: LucideIcon; group
 export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: string }> = {
   start_thread: { icon: MessageSquarePlus, does: "start a thread" },
   create_task: { icon: SquarePlus, does: "create a task" },
+  generate_pr_guide: { icon: BookOpen, does: "generate a PR Guide" },
 };
 
 /** Catalog entries a later slice builds, listed disabled with a Soon tag (docs/specs/automations.md#ui). */
 export const PLANNED_TRIGGERS: readonly { label: string; icon: LucideIcon; group: string }[] = [{ label: "Checks failed on a branch", icon: CircleX, group: "Checks" }];
-
-/** `needs` applies the fit rule to them too (docs/specs/automations.md#the-fit-rule). */
-export const PLANNED_ACTIONS: readonly { label: string; icon: LucideIcon; needs: readonly AutomationAbout[] }[] = [{ label: "Generate a PR Guide", icon: BookOpen, needs: ["pull_request"] }];
 
 export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }> = {
   repository: { icon: BookMarked },

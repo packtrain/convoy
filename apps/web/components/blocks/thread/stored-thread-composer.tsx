@@ -149,6 +149,7 @@ export function canHoldWorktree(draft: Pick<ThreadDraft, "profileId" | "pathId">
 }
 
 const NOOP_SUBMIT = () => {};
+const WORKTREE_ONLY = { kind: "worktree" as const };
 
 /**
  * The real thread composer in config mode, as Workflow Prompt steps use it (workflow-step-prompt-composer.tsx),
@@ -165,6 +166,8 @@ export function StoredThreadComposer({
   onProjectAgentChange,
   onWorkflowChange,
   placeholder,
+  promptReplacement,
+  worktreeOnly = false,
 }: {
   projectId: Id<"projects">;
   profiles: WorkingDirectorySelectorProfile[];
@@ -175,6 +178,10 @@ export function StoredThreadComposer({
   onProjectAgentChange: (projectAgentId: string | undefined) => void;
   onWorkflowChange?: (workflow: ComposerWorkflowSelection | null) => void;
   placeholder: string;
+  /** Shown in place of the prompt, for an Action whose prompt Convoy builds. */
+  promptReplacement?: React.ReactNode;
+  /** The Action always runs in a new worktree, so there is no workspace to pick. */
+  worktreeOnly?: boolean;
 }) {
   const orgProject = useOptionalCurrentOrgProject();
   // Seeded once on mount; the editor owns the content afterwards.
@@ -197,6 +204,9 @@ export function StoredThreadComposer({
       onComposerDocumentChange={(document) => patch({ document })}
       hideAttachmentTools
       hideSubmit
+      inputReplacement={promptReplacement}
+      // The summary would read the repository path as Work locally.
+      readOnlyWorkspace={worktreeOnly ? WORKTREE_ONLY : undefined}
       workflowSelector={
         orgProject?.projectAlias && onWorkflowChange ? (
           <WorkflowSelector
@@ -219,7 +229,7 @@ export function StoredThreadComposer({
         onProjectAgentChange,
       }}
       workspaceSelector={
-        canHoldWorktree(value, profiles) ? (
+        canHoldWorktree(value, profiles) && !worktreeOnly ? (
           <WorkspacePreferenceSelector value={value.workspace ?? "local"} disabled={false} onChange={(workspace) => patch({ workspace })} />
         ) : null
       }

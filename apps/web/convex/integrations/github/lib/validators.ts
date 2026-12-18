@@ -14,6 +14,7 @@ import {
   pullRequestStateValidator,
   repositoryLinkStatusValidator,
   repositorySyncStatusValidator,
+  settledReviewThreadValidator,
 } from "../../../lib/contracts/github";
 
 /** What a repository-scoped number names: a PR or an issue. */
@@ -447,9 +448,7 @@ export const pullRequestOverviewValidator = v.object({
   /** Inline comments on the diff; `line` is where it was left, even once outdated. */
   reviewComments: v.array(pullRequestReviewCommentValidator),
   /** Resolved and outdated review threads, which the Guide prompt lists so a Guide doesn't raise them again. */
-  settledThreads: v.array(
-    v.object({ path: v.string(), line: v.union(v.number(), v.null()), resolved: v.boolean(), outdated: v.boolean(), author: v.string(), body: v.string() })
-  ),
+  settledThreads: v.array(settledReviewThreadValidator),
   assignees: v.array(assigneeValidator),
   milestone: v.union(v.object({ title: v.string(), url: v.string() }), v.null()),
 });

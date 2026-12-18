@@ -161,13 +161,14 @@ export function isDefaultPrompt(prompt: { displayContent: string; composerDocume
   return !prompt.composerDocument && prompt.displayContent.trim() === TRIGGER_CATALOG[trigger].prompt;
 }
 
-export const AUTOMATION_ACTION_KINDS = ["start_thread", "create_task"] as const;
+export const AUTOMATION_ACTION_KINDS = ["start_thread", "create_task", "generate_pr_guide"] as const;
 export type AutomationActionKind = (typeof AUTOMATION_ACTION_KINDS)[number];
 
 /** `needs: null` takes any event; the Action attaches whatever the event is about. `adds` is what it hands the Action after it. */
 export const ACTION_CATALOG: Record<AutomationActionKind, { label: string; needs: readonly AutomationAbout[] | null; adds: AutomationAbout | null }> = {
   start_thread: { label: "Start a thread", needs: null, adds: null },
   create_task: { label: "Create a task", needs: ["pull_request", "issue", "commit"], adds: "task" },
+  generate_pr_guide: { label: "Generate a PR Guide", needs: ["pull_request"], adds: null },
 };
 
 /** The fit rule: the Action needs nothing, or what the Trigger is about or an earlier Action added (docs/specs/automations.md#the-fit-rule). */
@@ -219,7 +220,17 @@ export const createTaskActionValidator = v.object({
 });
 export type CreateTaskAction = Infer<typeof createTaskActionValidator>;
 
-export const automationActionValidator = v.union(startThreadActionValidator, createTaskActionValidator);
+/** The Guide run the Generate guide button starts; the prompt is built at run time, so the stored one is empty (docs/specs/automations.md#generate-a-pr-guide). */
+export const generatePrGuideActionValidator = v.object({
+  kind: v.literal("generate_pr_guide"),
+  composer: storedComposerValidator,
+});
+export type GeneratePrGuideAction = Infer<typeof generatePrGuideActionValidator>;
+
+/** The Actions that start a thread from a stored composer. */
+export type ThreadAction = StartThreadAction | GeneratePrGuideAction;
+
+export const automationActionValidator = v.union(startThreadActionValidator, createTaskActionValidator, generatePrGuideActionValidator);
 export type AutomationAction = Infer<typeof automationActionValidator>;
 
 /** `member` is the Acting user; `project` arrives with the service account (OS-2921). */
@@ -267,6 +278,13 @@ export const automationRunWindowValidator = v.object({ startedAt: v.number(), co
 export const DEFAULT_RUNS_PER_HOUR = 100;
 export const MAX_RUNS_PER_HOUR = 10_000;
 
+/** A pull request event's subject for its run: the pull request and the project's link to its repository. */
+export const automationPullRequestSubjectValidator = v.object({
+  kind: v.literal("pull_request"),
+  id: v.id("integrationPullRequests"),
+  linkId: v.id("integrationRepositoryLinks"),
+});
+
 /** An issue event's subject for its run: the issue and the project's link to its repository (docs/specs/automations.md#github-transitions). */
 export const automationIssueSubjectValidator = v.object({
   kind: v.literal("issue"),
@@ -306,6 +324,24 @@ export function conditionsPass(conditions: readonly AutomationCondition[], field
 
 /** What the conditions read of a stored issue. */
 type StoredIssue = Pick<Doc<"integrationIssues">, "repositoryId" | "labels" | "author" | "title" | "authorAssociation" | "authorIsBot">;
+
+/** Rule 4 and the conditions, on the stored pull request: whether its event can still run the Automation. */
+export function pullRequestPassesStoredFields(automation: { trigger: Pick<AutomationTrigger, "conditions"> }, pullRequest: Doc<"integrationPullRequests">): boolean {
+  const trusted = isTrustedAuthor({ association: pullRequest.authorAssociation, isBot: pullRequest.authorIsBot === true });
+  return trusted && conditionsPass(automation.trigger.conditions, pullRequestFields(pullRequest));
+}
+
+/** A pull request's values for its Trigger's conditions. The repository is matched by id, so a rename breaks nothing. */
+export function pullRequestFields(pullRequest: Doc<"integrationPullRequests">): AutomationFieldValues {
+  return {
+    repository: [pullRequest.repositoryId],
+    target_branch: [pullRequest.baseRef],
+    labels: pullRequest.labels,
+    author: [pullRequest.author],
+    title: pullRequest.title,
+    description: pullRequest.description,
+  };
+}
 
 /** An issue's values for its Trigger's conditions. The description is the body GitHub returned, when it was read. */
 export function issueFields(issue: StoredIssue, label: string | undefined, body: string | undefined): AutomationFieldValues {
