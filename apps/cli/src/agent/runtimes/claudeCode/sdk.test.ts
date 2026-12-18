@@ -602,7 +602,9 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     const { createQuery, calls } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
     const runner = createClaudeCodeRunner({ createQuery });
     const config = mkdtempSync(join(tmpdir(), "convoy-claude-store-"));
-    vi.stubEnv("CLAUDE_CONFIG_DIR", store === "missing" ? config : join(process.cwd(), "package.json"));
+    // A file where the projects folder belongs fails with ENOTDIR on every platform.
+    if (store === "unreadable") writeFileSync(join(config, "projects"), "");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", config);
     try {
       const run = drain(runner.execute(process.cwd(), "follow up", {
         threadId: "thread_test", cliType: "claude-code",
