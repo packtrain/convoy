@@ -13,7 +13,7 @@ import { GUIDE_PROMPT_MAX } from "@/convex/lib/contracts/github";
 import { hasProjectPermission, ProjectPermission } from "@/lib/authz/permissions";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
-import { DEFAULT_GUIDE_INSTRUCTIONS } from "./guide-prompt";
+import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
 
 const TITLE = "Guide prompt";
 const DESCRIPTION = "How agents write pull request Guides in this project. Convoy always adds the pull request, the checkout, and the format.";

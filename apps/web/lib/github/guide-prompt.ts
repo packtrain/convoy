@@ -1,4 +1,4 @@
-import type { PullRequestOverview } from "./types";
+import type { PullRequestOverview } from "@/convex/integrations/github/lib/validators";
 import { GUIDE_ATTENTION_KINDS, GUIDE_MAX_QUESTIONS, GUIDE_MAX_STEPS, type AttachedPullRequest } from "@/convex/lib/contracts/github";
 
 /** How to split and write a Guide; a project's Guide prompt replaces it (docs/specs/github-integration.md → Prompt). */

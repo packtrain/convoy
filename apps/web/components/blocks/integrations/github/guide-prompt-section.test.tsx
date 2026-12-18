@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
-import { DEFAULT_GUIDE_INSTRUCTIONS } from "./guide-prompt";
+import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
 import { GuidePromptSection } from "./guide-prompt-section";
 
 const state = vi.hoisted(() => ({ stored: null as string | null, role: "project-admin" as string }));
