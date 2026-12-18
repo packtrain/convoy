@@ -58,7 +58,7 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | Enter / Space             | Collapsed workflow rail button focused                           | Expand and pin the run rail, focus its Pin/Unpin toggle             |
 | Escape                    | Workflow run rail focused                                        | Close the rail and restore focus to its collapsed button           |
 | Shift + K / Shift + J     | Pull request reader on a stack Layer (no editable field focused)  | Open the Layer above / below                                      |
-| V / N / A / D             | Image annotator (no comment box focused)                          | Select, Note, Arrow or Draw tool ([spec](cli-thread-image-annotations.md#keyboard)) |
+| V / N / A / R / F / D     | Image annotator (no comment box focused)                          | Select, Note, Arrow, Rectangle, Filled rectangle or Draw tool ([spec](cli-thread-image-annotations.md#keyboard)) |
 | Cmd/Ctrl + Z / Backspace  | Image annotator (no comment box focused)                          | Undo / delete the selected mark                                   |
 | Left / Right              | Image annotator (no unsaved marks, no comment box focused)        | Previous / next image in the message                              |
 | Escape                    | Image annotator                                                   | Close the comment box, then close                                 |

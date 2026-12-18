@@ -57,6 +57,10 @@ test("the viewer opens with its tools ready; tool keys never reach the page's ow
   render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={onClose} />);
   const arrow = await screen.findByRole("button", { name: /Arrow/ });
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "a" });
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "r" });
+  expect(screen.getByRole("button", { name: "Rectangle" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "f" });
+  expect(screen.getByRole("button", { name: "Filled rectangle" }).getAttribute("aria-pressed")).toBe("true");
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "n" });
 
   expect(screen.getByRole("button", { name: /Note/ }).getAttribute("aria-pressed")).toBe("true");
@@ -154,4 +158,32 @@ test("a new arrow far from the other marks scrolls its own new crop into view", 
   await new Promise((resolve) => requestAnimationFrame(resolve));
 
   expect(scrolled).toEqual(["1"]);
+});
+
+test("a filled rectangle is drawn corner to corner and saved; a note added before it still paints on top", async () => {
+  stubImage();
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
+  Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
+  Object.assign(Element.prototype, { setPointerCapture: () => {} });
+  const onSave = vi.fn();
+  const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 150, y: 150 }, comment: "secret" }] };
+
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} saveLabel="Save" onSave={onSave} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Filled rectangle" }));
+  const svg = document.querySelector("svg")!;
+  fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(svg, { clientX: 300, clientY: 200 });
+  fireEvent.pointerUp(svg, { clientX: 300, clientY: 200 });
+
+  const painted = [...svg.querySelectorAll("rect, text")].map((el) => el.tagName);
+  expect(painted.at(-1)).toBe("text");
+  // Selected, it shows a handle on every corner, 30% smaller than the old 11px ones.
+  fireEvent.pointerDown(svg.querySelector("g rect")!, { clientX: 200, clientY: 150 });
+  fireEvent.pointerUp(svg, { clientX: 200, clientY: 150 });
+  const handles = [...svg.querySelectorAll("[data-handle]")];
+  expect(handles.map((h) => `${h.getAttribute("cx")},${h.getAttribute("cy")}`).sort()).toEqual(["100,100", "100,200", "300,100", "300,200"]);
+  expect(handles[0]!.getAttribute("r")).toBe("7.7");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(onSave.mock.calls[0]![0].shapes.at(-1)).toMatchObject({ kind: "rect", from: { x: 100, y: 100 }, to: { x: 300, y: 200 }, filled: true });
 });

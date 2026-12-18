@@ -512,6 +512,7 @@ const annotationPointValidator = v.object({ x: v.number(), y: v.number() });
 export const imageAnnotationMarkValidator = v.union(
   v.object({ kind: v.literal("note"), n: v.number(), x: v.number(), y: v.number(), comment: v.string() }),
   v.object({ kind: v.literal("arrow"), from: annotationPointValidator, to: annotationPointValidator }),
+  v.object({ kind: v.literal("rect"), from: annotationPointValidator, to: annotationPointValidator, filled: v.boolean() }),
   v.object({ kind: v.literal("pen"), points: v.array(annotationPointValidator) })
 );
 export type ImageAnnotationMark = Infer<typeof imageAnnotationMarkValidator>;

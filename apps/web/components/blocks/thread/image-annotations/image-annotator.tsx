@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, MousePointer2, PenLine, Trash2, Undo2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, MousePointer2, PenLine, Square, Trash2, Undo2, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Spinner } from "@/components/custom/spinner";
 import {
@@ -33,7 +33,7 @@ import {
   moveShape,
   newMarkId,
   overlaps,
-  type ArrowEnd,
+  type Handle,
   type Band,
   type ImageSize,
   type Marks,
@@ -41,11 +41,14 @@ import {
   type Shape,
 } from "./model";
 
-type Tool = "select" | "note" | "arrow" | "pen";
-const TOOLS: { tool: Tool; label: string; key: string; icon: typeof MapPin }[] = [
+type Tool = "select" | "note" | "arrow" | "rect" | "filled" | "pen";
+const FilledSquare = (props: { className?: string }) => <Square fill="currentColor" {...props} />;
+const TOOLS: { tool: Tool; label: string; key: string; icon: ComponentType<{ className?: string }> }[] = [
   { tool: "select", label: "Select", key: "V", icon: MousePointer2 },
   { tool: "note", label: "Note", key: "N", icon: MapPin },
   { tool: "arrow", label: "Arrow", key: "A", icon: ArrowUpRight },
+  { tool: "rect", label: "Rectangle", key: "R", icon: Square },
+  { tool: "filled", label: "Filled rectangle", key: "F", icon: FilledSquare },
   { tool: "pen", label: "Draw", key: "D", icon: PenLine },
 ];
 /** The annotator portals out of a composer pill, but React events still bubble to the composer's form and handlers. */
@@ -156,7 +159,7 @@ function AnnotatorContent({
   const [draft, setDraft] = useState<Shape | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** `fresh`: a note placed by this press, already on the undo stack. */
-  const [drag, setDrag] = useState<{ id: string; from: Point; orig: Shape; moved: boolean; end?: ArrowEnd; fresh?: boolean } | null>(null);
+  const [drag, setDrag] = useState<{ id: string; from: Point; orig: Shape; moved: boolean; handle?: Handle; fresh?: boolean } | null>(null);
   /** The note whose comment box is open; set on pointer up, only when the press didn't drag. */
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -220,13 +223,13 @@ function AnnotatorContent({
   };
 
   // Any tool can grab an existing shape; a click without movement just selects it.
-  const onShapePointerDown = (id: string, e: ReactPointerEvent<SVGElement>, end?: ArrowEnd) => {
+  const onShapePointerDown = (id: string, e: ReactPointerEvent<SVGElement>, handle?: Handle) => {
     const orig = shapes.find((s) => s.id === id);
     if (!orig) return;
     svgRef.current?.setPointerCapture(e.pointerId);
     deselect();
     setSelectedId(id);
-    setDrag({ id, from: toPoint(e), orig, moved: false, end });
+    setDrag({ id, from: toPoint(e), orig, moved: false, handle });
   };
   const onFrameEdgeDown = (index: number, edge: keyof Band, e: ReactPointerEvent<Element>) => {
     svgRef.current?.setPointerCapture(e.pointerId);
@@ -250,7 +253,8 @@ function AnnotatorContent({
     }
     deselect();
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDraft(tool === "arrow" ? { kind: "arrow", id: newMarkId(), from: at, to: at } : { kind: "pen", id: newMarkId(), points: [at] });
+    const id = newMarkId();
+    setDraft(tool === "pen" ? { kind: "pen", id, points: [at] } : tool === "arrow" ? { kind: "arrow", id, from: at, to: at } : { kind: "rect", id, from: at, to: at, filled: tool === "filled" });
   };
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     const box = scrollRef.current?.getBoundingClientRect();
@@ -277,12 +281,12 @@ function AnnotatorContent({
         if (!drag.fresh) checkpoint();
         setDrag({ ...drag, moved: true });
       }
-      const d = clampMove(drag.orig, dx, dy, size, drag.end);
-      setShapes((s) => s.map((x) => (x.id === drag.id ? moveShape(drag.orig, d.dx, d.dy, drag.end) : x)));
+      const d = clampMove(drag.orig, dx, dy, size, drag.handle);
+      setShapes((s) => s.map((x) => (x.id === drag.id ? moveShape(drag.orig, d.dx, d.dy, drag.handle) : x)));
       return;
     }
     if (!draft) return;
-    setDraft(draft.kind === "arrow" ? { ...draft, to: at } : draft.kind === "pen" ? { ...draft, points: [...draft.points, at] } : draft);
+    setDraft(draft.kind === "pen" ? { ...draft, points: [...draft.points, at] } : draft.kind === "note" ? draft : { ...draft, to: at });
   };
   const onPointerUp = () => {
     if (drag && !drag.moved && drag.orig.kind === "note") {
@@ -291,7 +295,7 @@ function AnnotatorContent({
       setOpenNoteId(drag.id);
     }
     // A click without a drag leaves no stray dot or zero-length arrow.
-    const long = draft ? (draft.kind === "arrow" ? Math.hypot(draft.to.x - draft.from.x, draft.to.y - draft.from.y) > 20 * k : draft.kind === "pen" && draft.points.length > 2) : false;
+    const long = !draft || draft.kind === "note" ? false : draft.kind === "pen" ? draft.points.length > 2 : Math.hypot(draft.to.x - draft.from.x, draft.to.y - draft.from.y) > 20 * k;
     const next = draft && long ? [...shapes, draft] : shapes;
     const moved = drag?.moved ? shapes.find((x) => x.id === drag.id) : long ? draft : null;
     if (moved) {

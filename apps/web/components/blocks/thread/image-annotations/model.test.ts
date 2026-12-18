@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { arrowHead, cropsFor, markScale, fromStoredMarks, marksSignature, newMarkId, notesInCrop, toStoredMarks, type Shape } from "./model";
+import { arrowHead, cropsFor, markScale, fromStoredMarks, marksSignature, moveShape, newMarkId, notesInCrop, toStoredMarks, type Shape } from "./model";
 
 const note = (id: string, y: number, comment = ""): Shape => ({ kind: "note", id, at: { x: 100, y }, comment });
 const tall = { width: 1200, height: 6000 };
@@ -33,6 +33,11 @@ describe("cropsFor", () => {
     const [crop] = cropsFor(tall, { shapes: [arrow], frames: [{ y0: 499, y1: 700 }] });
     expect(crop!.y0).toBeLessThanOrEqual(490);
   });
+
+  test("a rectangle's crop holds both its edges and its stroke, whichever corner it was drawn from", () => {
+    const rect: Shape = { kind: "rect", id: "r", from: { x: 100, y: 1400 }, to: { x: 600, y: 1000 }, filled: false };
+    expect(cropsFor(tall, { shapes: [rect], frames: [{ y0: 1000, y1: 1400 }] })).toEqual([{ y0: 698, y1: 1702 }]);
+  });
 });
 
 test("an arrowhead is a quarter of a short arrow and stops growing at 20px (at 1200px wide)", () => {
@@ -41,6 +46,13 @@ test("an arrowhead is a quarter of a short arrow and stops growing at 20px (at 1
   expect(arrowHead(from, { x: 60, y: 0 }, 1)).toBe(15);
   expect(arrowHead(from, { x: 900, y: 0 }, 1)).toBe(20);
   expect(arrowHead(from, { x: 900, y: 0 }, 2)).toBe(40);
+});
+
+test("a rectangle's corner handle moves that corner's x and y, which can come from different drawn corners; an arrow's moves its end", () => {
+  const rect: Shape = { kind: "rect", id: "r", from: { x: 0, y: 0 }, to: { x: 100, y: 50 }, filled: false };
+  expect(moveShape(rect, 10, 5, { x: "from", y: "to" })).toMatchObject({ from: { x: 10, y: 0 }, to: { x: 100, y: 55 } });
+  const arrow: Shape = { kind: "arrow", id: "a", from: { x: 0, y: 0 }, to: { x: 100, y: 50 } };
+  expect(moveShape(arrow, 10, 5, { x: "to", y: "to" })).toMatchObject({ from: { x: 0, y: 0 }, to: { x: 110, y: 55 } });
 });
 
 test("marks grow with a wide image but never shrink below their 1200px size", () => {
@@ -53,12 +65,14 @@ describe("stored marks", () => {
     const shapes: Shape[] = [
       note("a", 10.4, "  first "),
       { kind: "pen", id: "p", points: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }, { x: 10, y: 0 }, { x: 11, y: 0 }] },
+      { kind: "rect", id: "r", from: { x: 300.6, y: 40 }, to: { x: 200, y: 90 }, filled: true },
       note("b", 500),
     ];
     const stored = toStoredMarks(shapes);
     expect(stored).toEqual([
       { kind: "note", n: 1, x: 100, y: 10, comment: "first" },
       { kind: "pen", points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 10, y: 0 }, { x: 11, y: 0 }] },
+      { kind: "rect", from: { x: 301, y: 40 }, to: { x: 200, y: 90 }, filled: true },
       { kind: "note", n: 2, x: 100, y: 500, comment: "" },
     ]);
     const marks = { shapes, frames: [{ y0: 0, y1: 300 }] };

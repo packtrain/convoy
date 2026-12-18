@@ -7,11 +7,14 @@ import {
   DOT_RING,
   INK,
   PEN_STROKE,
+  FILLED_RADIUS,
+  RECT_STROKE,
   annotatedName,
   arrowHead,
   arrowHeadPoints,
   cropsFor,
   markScale,
+  rectBox,
   shaftEnd,
   toStoredMarks,
   type AnnotationOriginal,
@@ -42,6 +45,17 @@ function drawMarks(c: CanvasRenderingContext2D, marks: ImageAnnotation["marks"],
       c.beginPath();
       m.points.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
       c.stroke();
+    } else if (m.kind === "rect") {
+      const { x, y, width, height } = rectBox(m.from, m.to);
+      c.beginPath();
+      if (m.filled) {
+        c.roundRect(x, y, width, height, FILLED_RADIUS * k);
+        c.fill();
+      } else {
+        c.lineWidth = RECT_STROKE * k;
+        c.rect(x, y, width, height);
+        c.stroke();
+      }
     } else if (m.kind === "arrow") {
       const head = arrowHead(m.from, m.to, k);
       const end = shaftEnd(m.from, m.to, head);
