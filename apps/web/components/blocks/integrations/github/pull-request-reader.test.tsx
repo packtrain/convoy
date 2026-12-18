@@ -767,6 +767,7 @@ describe("PullRequestReader overview", () => {
     expect(await screen.findByText("Commits: 1")).toBeTruthy();
     expect(screen.getByText("GitHub checks: 1/2")).toBeTruthy();
     expect(screen.getByLabelText("lint failed")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open lint on GitHub" }).getAttribute("href")).toBe("https://github.com/runs/2");
     expect(screen.queryByLabelText("test passed")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show 1 passed checks" }));
     expect(screen.getByLabelText("test passed")).toBeTruthy();
