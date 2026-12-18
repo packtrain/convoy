@@ -107,9 +107,20 @@ its raw ID or its exact name (case-insensitive).
 |---|---|---|---|
 | `projectId` | `string` | When not URL-configured | |
 
+### `list_task_sections`
+
+List a List's sections in board order, empty ones included. Returns
+`{ sections: [{ _id, name, color }] }`; `color` is `null` when unset.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | When not URL-configured | |
+| `listId` | `string` | No | Raw List ID or bare List ref. Default: the project's default List. |
+
 ### `list_tasks`
 
-List tasks in a project.
+List tasks in a project. Each row has `section: { id, name } | null`; a
+subtask's is `null`, since it follows its root task's section.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -171,7 +182,8 @@ Get a single task by document ID or ref.
 Returns the task with its `description` as Markdown, plus its `externalLinks` (commits, branches, PRs, URLs —
 see `update_task_link`), artifact summaries, attached file metadata (with
 download URLs), the latest up to 50 comments, and direct subtask
-summaries (each with `subtaskCount`). Task and subtask payloads include
+summaries (each with `subtaskCount`). A root task has
+`section: { id, name } | null`. Task and subtask payloads include
 both `assignee` (the human owner) and `delegatedToAgent` (the executing
 agent) projections. When the project has Checklists, the task also has
 `checklist` (`{ _id, name }`, or `null` for no checks) and `checks`

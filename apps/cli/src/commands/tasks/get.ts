@@ -10,7 +10,7 @@ import {
   type OutputOptions,
 } from "../../lib/output.js";
 import { parseOptionalCommentsLimit } from "./parsers.js";
-import { fetchRichTask } from "./hydrate.js";
+import { fetchRichTask, withSections } from "./hydrate.js";
 import {
   formatAgentThreadWorkLine,
   formatArtifactSummaryLine,
@@ -42,12 +42,13 @@ export const getTaskCommand = addGlobalOptions(
     const outputMode = resolveOutputMode(options);
     const commentLimit = parseOptionalCommentsLimit(options.comments);
     const id = await resolveTaskIdForCommand({ client, config, cmd, taskIdOrRef: taskId, org: options.org });
-    const task = await fetchRichTask(client, id, {
+    const richTask = await fetchRichTask(client, id, {
       commentLimit,
     });
-    if (!task) {
+    if (!richTask) {
       throw new Error("Task not found or not accessible.");
     }
+    const [task] = await withSections(client, [richTask]);
     // The task carries the rule; the next slot lives on the Recurrence.
     const recurrence = task.recurrence
       ? ((await client.query(api.tasks.recurrences.core.get, { taskId: task._id })) ?? undefined)
@@ -58,6 +59,9 @@ export const getTaskCommand = addGlobalOptions(
       console.log(`  ID: ${value._id}`);
       console.log(`  Status: ${value.status}`);
       console.log(`  Priority: ${value.priority}`);
+      if (!value.parentId && value.section !== undefined) {
+        console.log(`  Section: ${value.section ? `${value.section.name} (${value.section.id})` : "No section"}`);
+      }
       console.log(`  Assignee: ${value.assignee?.name ?? "Unassigned"}`);
       if (value.delegatedToAgent) {
         console.log(`  Delegated to: ${value.delegatedToAgent.name}`);

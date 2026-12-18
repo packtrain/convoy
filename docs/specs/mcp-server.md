@@ -402,6 +402,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `create_task_label` | Create a project label | Yes* |
 | `update_task_label` | Rename/recolor a project label | Yes* |
 | `delete_task_label` | Delete a label, resolving referencing tasks | Yes* |
+| `list_task_sections` | List a List's sections (id, name, color) in board order | Yes* |
 | `list_checks` | List the project's check catalog | Yes* |
 | `get_checks` | The Checks that apply to a task or a thread, with status | Yes* |
 | `create_check` | Add a Check to the catalog | Yes* |
@@ -652,6 +653,17 @@ Returns `{ labels: [{ _id, name, color }] }` in rank (board-column) order.
 Requires `task:view`. Label identifiers accepted by other tools are raw label
 IDs or exact label names, matched case- and whitespace-insensitively.
 
+#### list_task_sections
+
+| Param | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| `projectId` | string | No* | — | Project ID |
+| `listId` | string | No | default List | Raw List ID, bare List ref, or `BACKLOG` |
+
+Returns `{ sections: [{ _id, name, color }] }` in rank order, empty sections
+included; `color` is `null` when unset. Requires `task:view`. See
+[task-sections.md](task-sections.md#cli-and-mcp).
+
 #### create_task_label
 
 | Param | Type | Required | Default | Description |
@@ -735,6 +747,7 @@ Each task row is an MCP summary with only:
 - `assignee` (hydrated human owner) and `delegatedToAgent` (hydrated executing agent) — see the split assignment model under `create_task`
 - `tags`
 - `labelId` (resolve names/colors via `list_task_labels`)
+- `section: { id, name } | null` on every row; subtasks get `null` ([task-sections.md](task-sections.md#cli-and-mcp))
 - `closedAt` when set ([task-closed-at.md](task-closed-at.md))
 - `taskType: { key, name }`
 - `externalLinks` only when `includeLinks: true`
@@ -973,8 +986,8 @@ with a better `oldString`. Failures come back as an MCP error result carrying:
 | `since` | string | No | — | Inclusive ISO-8601 lower bound on `closedAt` |
 | `until` | string | No | — | Exclusive ISO-8601 upper bound on `closedAt` |
 
-Calls `tasks.core.listClosed` and returns the `list_tasks` summary shape, newest
-`closedAt` first. Covers every List, archived tasks and subtasks. Tasks closed
+Calls `tasks.core.listClosed` and returns the `list_tasks` summary shape,
+without `section`, newest `closedAt` first. Covers every List, archived tasks and subtasks. Tasks closed
 before `closedAt` tracking shipped are not returned. Unparseable dates, open
 statuses and out-of-range limits return `-32602 Invalid params`. Full rules:
 [task-closed-at.md](task-closed-at.md).
@@ -1007,6 +1020,7 @@ Returns the task plus:
 - `commentsHasMore`: boolean indicating whether older comments exist beyond the returned 50
 - `subtasks`: direct child tasks with basic fields (`_id`, `refId`, `name`, `status`, `priority`, `assignee`, `delegatedToAgent`, `dueDate`, `subtaskCount`). Use `get_task` on a subtask's `_id` to retrieve its full details and nested subtasks.
 - resolved `taskType: { key, name }`
+- `section: { id, name } | null` in place of the raw `sectionId`; subtasks get `null`
 - `checklist` and `checks`, when the project has Checklists or the task
   has Check results: the Checklist in effect as `{ _id, name }` (`null` for
   no checks) and the derived rows as `[{ key, label, status, note?,

@@ -8985,20 +8985,84 @@ describe("attach_issue_to_thread", () => {
 });
 
 // New block: no test above drives a Recurring task, and these need the real `set`, `remove` and `runNow`.
+/** The MCP handler on an API key, running the real queries and mutations. */
+async function realCtx() {
+  const testCtx = createTestContext();
+  const { user, project, asUser, t } = await testCtx.setupProject();
+  const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "MCP repeat", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+  const ctx = {
+    runQuery: (ref: Parameters<typeof t.query>[0], args: Parameters<typeof t.query>[1]) => t.query(ref, args),
+    runMutation: (ref: Parameters<typeof t.mutation>[0], args: Parameters<typeof t.mutation>[1]) => t.mutation(ref, args),
+  } as unknown as ActionCtx;
+  const url = `${BASE_URL}?project=${project._id}`;
+  const call = (name: string, args: Record<string, unknown>) =>
+    handleMcpRequest(ctx, key, { jsonrpc: "2.0", id: name, method: "tools/call", params: { name, arguments: args } }, url);
+  return { testCtx, user, project, asUser, t, call };
+}
+
+describe("task sections against the real queries", () => {
+  test("an agent lists a List's sections, empty ones included, and reads each root task's section", async () => {
+    const { project, asUser, call } = await realCtx();
+    const projectId = project._id;
+    const launch = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Launch", color: "#ef4444" });
+    const empty = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Later" });
+    const create = (name: string, extra: Record<string, unknown> = {}) =>
+      asUser.mutation(api.tasks.core.create, { projectId, clientId: crypto.randomUUID(), name, priority: "None", status: "To Do", tags: [], ...extra });
+    await create("Loose");
+    const { taskId: rootId } = await create("Ship it", { sectionId: launch });
+    await create("Write notes", { parentId: rootId });
+
+    expect(parseToolContentJson(await call("list_task_sections", {}))).toEqual({
+      sections: [
+        { _id: launch, name: "Launch", color: "#ef4444" },
+        { _id: empty, name: "Later", color: null },
+      ],
+    });
+
+    const listed = parseToolContentJson(await call("list_tasks", {})) as Array<{ name: string; section?: unknown }>;
+    expect(Object.fromEntries(listed.map((task) => [task.name, task.section]))).toEqual({
+      Loose: null,
+      "Ship it": { id: launch, name: "Launch" },
+      "Write notes": null,
+    });
+
+    const detail = parseToolContentJson(await call("get_task", { taskId: rootId })) as Record<string, unknown>;
+    expect(detail.section).toEqual({ id: launch, name: "Launch" });
+    expect(detail).not.toHaveProperty("sectionId");
+    const batch = parseToolContentJson(await call("get_tasks", { identifiers: [rootId] })) as { results: Array<{ task: Record<string, unknown> }> };
+    expect(batch.results[0]?.task.section).toEqual({ id: launch, name: "Launch" });
+  });
+});
+
+describe("task sections in get_tasks", () => {
+  test("resolves a section ID only in the task's own List", async () => {
+    const task = (id: string, listId: string) => ({
+      _id: id, projectId: "project_123", refId: `ABC-${id}`, name: id, parentId: null, sectionId: "section_launch",
+      list: { type: "list", id: listId, ref: listId.toUpperCase(), name: listId },
+    });
+    const { ctx } = createActionCtx((ref: unknown, args: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === "tasks/core:getByRefs") return { results: [{ ref: "ABC-1", task: task("1", "list_now") }, { ref: "ABC-2", task: task("2", "list_next") }] };
+      if (name === "tasks/sections:list") {
+        return isRecord(args) && args.listRef === "list_next" ? [{ _id: "section_launch", name: "Launch", color: null, rank: "0|a" }] : [];
+      }
+      if (name === "checks/checklists:getForTask") return null;
+      return name === "tasks/comments:listByTask" ? EMPTY_PAGE : [];
+    });
+
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "get_tasks", arguments: { identifiers: ["ABC-1", "ABC-2"], projectId: "project_123" } },
+    });
+
+    const { results } = parseToolContentJson(response) as { results: Array<{ task: { section: unknown } }> };
+    expect(results.map((result) => result.task.section)).toEqual([null, { id: "section_launch", name: "Launch" }]);
+  });
+});
+
 describe("recurring tasks against the real mutations", () => {
-  async function realCtx() {
-    const testCtx = createTestContext();
-    const { user, project, asUser, t } = await testCtx.setupProject();
-    const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "MCP repeat", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
-    const ctx = {
-      runQuery: (ref: Parameters<typeof t.query>[0], args: Parameters<typeof t.query>[1]) => t.query(ref, args),
-      runMutation: (ref: Parameters<typeof t.mutation>[0], args: Parameters<typeof t.mutation>[1]) => t.mutation(ref, args),
-    } as unknown as ActionCtx;
-    const url = `${BASE_URL}?project=${project._id}`;
-    const call = (name: string, args: Record<string, unknown>) =>
-      handleMcpRequest(ctx, key, { jsonrpc: "2.0", id: name, method: "tools/call", params: { name, arguments: args } }, url);
-    return { testCtx, user, project, asUser, t, call };
-  }
 
   test("an agent makes a task repeat, runs it, pauses it, lists it, and removes the repeat", async () => {
     const { call, t } = await realCtx();

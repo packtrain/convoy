@@ -327,6 +327,7 @@ both steps.
 | `lists create` | Create a project List |
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
 | `labels list` | List project labels (in board-column order) |
+| `sections list` | List a List's sections in board order |
 | `prompts list` | List project or organization prompts |
 | `prompts create` | Create a prompt |
 | `prompts update <promptId>` | Update a prompt |
@@ -370,6 +371,12 @@ as an alias.
 | `--include-links` | Print each task's external links in text output |
 | `--recurring` | Only recurring tasks, from every List unless `--list` is given. Their subtasks and occurrences are not listed; use `tasks get` or `tasks occurrences` |
 
+When the List has sections, text output groups its tasks under section
+headings in board order: "No section" first, then each section by rank, with
+subtasks under their root's section. `--archived` and `--recurring` print flat.
+In `--json`, each root task has `section: { id, name } | null`; subtasks have
+`null`.
+
 A recurring task's row ends with its rule, e.g.
 `[recurring: every 1w on mon at 09:00 Europe/Berlin]`. `tasks search` marks it
 the same way.
@@ -400,8 +407,8 @@ tasks included.
 ### `convoy tasks get <taskId>`
 
 Get a task with external links, artifacts, files, subtasks, and optional
-comments (`--comments <n>`, 1–50). Text output prints `Assignee:` (the human
-owner) and, when the task is delegated, `Delegated to:` (the executing
+comments (`--comments <n>`, 1–50). Text output prints `Section:` for a root
+task, `Assignee:` (the human owner) and, when the task is delegated, `Delegated to:` (the executing
 agent). The description prints as Markdown under `Description:`, and
 `--json` returns it as Markdown too. Write it back with
 `convoy tasks update <taskId> --description "<markdown>"`, or change one part
@@ -1063,6 +1070,22 @@ soft-deleted and archived tasks) in one mutation.
 
 Label reordering is not exposed on the CLI — board-column order is managed in
 the web UI.
+
+## Sections
+
+A section is a named, ordered part of one List. Sections in different Lists
+are unrelated, even with the same name.
+
+### `convoy sections list`
+
+List a List's sections in board order, empty ones included, with ID, name
+and color.
+
+| Flag | Purpose |
+|---|---|
+| `--list <list>` | List ID or bare List ref (default: the project's default List) |
+
+Supports `--output <text|json>` and `--org <org>`.
 
 ## Task links
 

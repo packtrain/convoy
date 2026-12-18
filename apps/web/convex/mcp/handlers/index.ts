@@ -64,6 +64,7 @@ import {
   handleUpdateTaskLabel,
   handleDeleteTaskLabel,
 } from "./tasks/labels";
+import { handleListTaskSections } from "./tasks/sections";
 import {
   handleCreateCheck,
   handleCreateChecklist,
@@ -102,6 +103,7 @@ const PRIMARY_HANDLERS: Record<Exclude<ToolName, LegacyArtifactToolName>, ToolHa
   create_task_list: handleCreateTaskList,
   update_task_list: handleUpdateTaskList,
   list_task_labels: handleListTaskLabels,
+  list_task_sections: handleListTaskSections,
   create_task_label: handleCreateTaskLabel,
   update_task_label: handleUpdateTaskLabel,
   delete_task_label: handleDeleteTaskLabel,

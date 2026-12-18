@@ -20,6 +20,7 @@ import { tasksCommand } from "./commands/tasks/index.js";
 import { issuesCommand } from "./commands/issues/index.js";
 import { listsCommand } from "./commands/lists/index.js";
 import { labelsCommand } from "./commands/labels/index.js";
+import { sectionsCommand } from "./commands/sections/index.js";
 import { taskTypesCommand } from "./commands/task-types/index.js";
 import { projectAgentsCommand } from "./commands/project-agents/index.js";
 import { agentCommand } from "./commands/agent/index.js";
@@ -78,6 +79,7 @@ export function registerCommands(program: Command): void {
   program.addCommand(projectCommand);
   program.addCommand(listsCommand);
   program.addCommand(labelsCommand);
+  program.addCommand(sectionsCommand);
   program.addCommand(taskTypesCommand);
   program.addCommand(projectAgentsCommand);
   program.addCommand(agentCommand);

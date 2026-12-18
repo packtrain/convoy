@@ -27,6 +27,7 @@ export type ToolName =
   | "create_task_label"
   | "update_task_label"
   | "delete_task_label"
+  | "list_task_sections"
   | "list_checks"
   | "get_checks"
   | "create_check"
@@ -612,6 +613,18 @@ export function getToolDefinitions(
           },
         },
         required: ["labelId"],
+      },
+    },
+    {
+      name: "list_task_sections",
+      description:
+        "List a List's sections (id, name, color) in board order, empty ones included. A root task's `section` in list_tasks and get_task names one of these.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
+        },
       },
     },
     {

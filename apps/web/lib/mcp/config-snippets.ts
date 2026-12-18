@@ -10,6 +10,7 @@ export const CODEX_APPROVAL_TOOLS = [
   "create_task_label",
   "update_task_label",
   "delete_task_label",
+  "list_task_sections",
   "list_checks",
   "get_checks",
   "create_check",

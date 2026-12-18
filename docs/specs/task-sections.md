@@ -104,7 +104,36 @@ Row colors reach rows through `TaskTable`'s `getRowStyle`, applied to the
 positioned row wrapper, so hovered and selected rows keep their own
 backgrounds on top.
 
+## CLI and MCP
+
+OS-3052. Agents read sections today; assigning and managing them come in
+OS-3102 and OS-3103.
+
+- `convoy tasks list` / `get` and MCP `list_tasks` / `get_task` / `get_tasks`
+  give each root task `section: { id, name } | null`. Subtasks get `null`.
+  `null` also covers a `sectionId` the task's List doesn't know. MCP drops the
+  raw `sectionId` from task detail; the CLI's JSON keeps it.
+- Names come from `tasks.sections.list`, read by the CLI or the MCP handler.
+  `listByProject` and `getById`, which the web subscribes to, are unchanged.
+  JSON and MCP read once per List that holds a sectioned root task, so
+  without one there is no extra call.
+- `convoy tasks list` text output reads the listed List's sections once and,
+  when it has any, groups the tasks under section headings: "No section"
+  first, then sections by rank, a subtask under its root's section. Empty
+  groups are left out. When `--status` filters out a subtask's root, one more
+  unfiltered `listByProject` call finds it; the root stays hidden. If a
+  listed task is missing from that second read, the reads disagree and the
+  output prints flat.
+  `--archived` and `--recurring` span Lists and print flat, with no sections
+  read.
+- `convoy sections list [--list <list>]` and MCP `list_task_sections`
+  (`listId`) list the List's sections in rank order, empty ones included:
+  ID, name and color. Both default to the project's default List.
+- A backend that predates the `apiKey` arg on `tasks.sections.list` rejects
+  the call. The CLI then prints flat and leaves `section` out, rather than
+  reporting No section; other errors still fail the command.
+
 ## Not covered
 
-A per-row "Move to section" menu item, section activity history, MCP tools for
-sections.
+A per-row "Move to section" menu item, section activity history, assigning a
+section and managing sections from the CLI or MCP (OS-3102, OS-3103).

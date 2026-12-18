@@ -34,6 +34,7 @@ import {
   type McpTaskResources,
 } from "../../lib/tasks/resources";
 import { resolveProjectLabelId } from "./labels";
+import { withTaskSections } from "./sections";
 import { resolveChecklistId } from "../checks";
 import type { ToolHandler, ToolResult } from "../context";
 import { buildRecurrenceWrite, getRecurrenceDetail, recurrenceWriteError, writeRecurrence } from "./recurrences";
@@ -70,7 +71,7 @@ export const handleListTasks: ToolHandler = async ({
     ...(recurring ? { recurring } : {}),
     apiKey,
   });
-  return projectTaskListResult(result, { includeLinks });
+  return projectTaskListResult(await withTaskSections(ctx, apiKey, result), { includeLinks });
 };
 
 export const handleListClosedTasks: ToolHandler = async ({
@@ -146,8 +147,9 @@ export const handleGetTask: ToolHandler = async ({
     apiKey,
   });
   if (!isTaskRecordWithId(task)) return task;
+  const [sectioned] = await withTaskSections(ctx, apiKey, [task]);
   const [enriched, recurrence] = await Promise.all([
-    enrichTaskWithResources(ctx, apiKey, task),
+    enrichTaskWithResources(ctx, apiKey, sectioned),
     getRecurrenceDetail(ctx, apiKey, task),
   ]);
   return { ...projectDetailedTask(enriched, { keepArchived: false }), ...recurrence };
@@ -171,8 +173,10 @@ export const handleGetTasks: ToolHandler = async ({
     string,
     Promise<Record<string, unknown> & McpTaskResources>
   >();
+  const sectionedTasks = await withTaskSections(ctx, apiKey, lookupResults.map((item) => item.task));
   const enrichedResults = await Promise.all(
-    lookupResults.map(async (item) => {
+    lookupResults.map(async (lookup, index) => {
+      const item = { ...lookup, task: sectionedTasks[index] };
       if (!isTaskRecordWithId(item.task)) {
         return item;
       }

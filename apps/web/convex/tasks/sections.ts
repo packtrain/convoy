@@ -46,10 +46,10 @@ async function requireSection(ctx: QueryCtx, sectionId: Id<"taskSections">) {
 
 /** Sections of one List in rank order. */
 export const list = query({
-  args: { projectId: v.id("projects"), listRef: v.optional(v.string()) },
+  args: { projectId: v.id("projects"), listRef: v.optional(v.string()), apiKey: v.optional(v.string()) },
   returns: v.array(taskSectionValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
     if (!auth) return [];
     const access = await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW);
     if (!access) return [];

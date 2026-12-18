@@ -1,6 +1,6 @@
 {
   "name": "@useconvoy/cli",
-  "version": "0.254.1",
+  "version": "0.255.0",
   "description": "CLI agent for Convoy",
   "license": "Apache-2.0",
   "homepage": "https://docs.convoy.build/docs/cli/install",

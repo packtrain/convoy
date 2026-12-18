@@ -39,6 +39,7 @@ const CONVOY_TOOL_NAMES = {
   create_task_label: true,
   update_task_label: true,
   delete_task_label: true,
+  list_task_sections: true,
   list_checks: true,
   get_checks: true,
   create_check: true,
