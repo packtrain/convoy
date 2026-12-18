@@ -41,9 +41,10 @@ profile and agent, and send a message. Run `convoy connect` to reconnect later.
 
 See [CLI setup](https://docs.convoy.build/docs/cli/setup-and-connect) for details.
 
-Convoy is developed and tested on macOS. Linux and Windows should work but get
-less testing. If something breaks on your platform, issues and pull requests are
-welcome.
+Convoy is developed and tested on macOS. Linux should work but gets less
+testing. Native Windows support is in progress; see
+[Windows](https://docs.convoy.build/docs/cli#windows) for what is verified so far.
+If something breaks on your platform, issues and pull requests are welcome.
 
 ## Features and roadmap
 

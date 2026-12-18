@@ -44,6 +44,8 @@ export interface ChunkFlushBufferOptions {
   secrets?: readonly string[];
   flushIntervalMs?: number;
   maxBufferBytes?: number;
+  /** Called once, when a send fails for good; a quiet producer may never check `failure`. */
+  onFailure?: () => void;
 }
 
 export interface ChunkFlushBuffer {
@@ -177,7 +179,9 @@ export function createChunkFlushBuffer(
 
     inFlight = sendWithRetry(chunks)
       .catch((error) => {
-        failure ??= error instanceof Error ? error : new Error(String(error));
+        if (failure) return;
+        failure = error instanceof Error ? error : new Error(String(error));
+        options.onFailure?.();
       })
       .finally(() => {
         inFlight = null;

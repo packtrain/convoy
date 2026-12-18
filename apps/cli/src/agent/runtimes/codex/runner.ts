@@ -1,6 +1,8 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
+import { signalProcessTree } from "../../sdk/runtime/process-group.js";
+import type { ResolvedExecutable } from "../../sdk/types.js";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import {
   RunnerExecutionError,
@@ -107,10 +109,7 @@ export function extractCodexContinuationId(value: unknown): string | null {
     : null;
 }
 
-export async function resolveCodexExecutablePath(): Promise<{
-  command: string;
-  source: string;
-}> {
+export async function resolveCodexExecutablePath(): Promise<ResolvedExecutable> {
   const configured = process.env[CODEX_EXECUTABLE_ENV]?.trim();
   return resolveExecutable("codex", {
     ...(configured ? { executablePath: configured } : {}),
@@ -130,22 +129,6 @@ export function buildCodexSubprocessEnv(threadId: string, threadContext?: string
 
 const isWindows = process.platform === "win32";
 
-/**
- * npm installs wrap the native codex binary in a JS launcher; killing only
- * the wrapper (especially with SIGKILL, which it cannot forward) orphans
- * the native process. Signal the whole process group instead.
- */
-export function killCodexProcess(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (!isWindows && typeof child.pid === "number") {
-    try {
-      process.kill(-child.pid, signal);
-      return;
-    } catch {
-      // Group may already be gone; fall through to a direct kill.
-    }
-  }
-  child.kill(signal);
-}
 
 function debugLog(kind: string, payload: string): void {
   if (getDebugLevel() < 1) {
@@ -161,26 +144,19 @@ function formatStderrTail(stderrTail: string[]): string {
 export function createCodexRunner(runnerOptions?: {
   sandbox?: RunnerSandboxOptions;
 }): CliRuntimeRunner {
-  let activeChild: ChildProcess | null = null;
-  let aborted = false;
-  let forceKillTimer: NodeJS.Timeout | null = null;
+  let runtimeExited: Promise<void> = Promise.resolve();
+  // On Windows a tree kill outlives the wrapper's exit; shutdown waits for every run's.
+  const pendingKills = new Set<Promise<void>>();
+  // Cancels the active run; a run abandoned at a yield keeps its own flag, timer and child.
+  let stopActiveRun: (() => void) | null = null;
   // The processor may abandon the generator mid-yield after an unrelated
   // error, so abort() must also run the per-run cleanup (watchdog, reader)
   // that the generator's own finally would otherwise handle.
   let cleanupActiveRun: (() => void) | null = null;
 
   const abort = (): void => {
-    aborted = true;
     cleanupActiveRun?.();
-    const child = activeChild;
-    if (!child || child.exitCode !== null || child.signalCode !== null) {
-      return;
-    }
-    killCodexProcess(child, "SIGTERM");
-    forceKillTimer = setTimeout(() => {
-      killCodexProcess(child, "SIGKILL");
-    }, ABORT_FORCE_KILL_MS);
-    forceKillTimer.unref?.();
+    stopActiveRun?.();
   };
 
   return {
@@ -189,7 +165,6 @@ export function createCodexRunner(runnerOptions?: {
       prompt: string,
       options: RunnerExecutionOptions
     ): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
-      aborted = false;
       // A branch must fork its parent's session, which only the app-server transport can (OS-2073).
       // No continuation on the error: the failed reply must not claim the parent's session as its own.
       if (options.forkTurnId) {
@@ -216,7 +191,22 @@ export function createCodexRunner(runnerOptions?: {
           { continuationId: options.continuationId }
         );
       }
-      const executable = await resolveCodexExecutablePath();
+      // Per run, before the first await: a Stop during the lookup holds even if the runner starts another run.
+      let aborted = false;
+      let terminate: (() => void) | undefined = undefined;
+      const stopThisRun = (): void => {
+        aborted = true;
+        terminate?.();
+      };
+      stopActiveRun = stopThisRun;
+      let executable: ResolvedExecutable;
+      try {
+        executable = await resolveCodexExecutablePath();
+        if (aborted) throw new RunnerExecutionError("Codex run aborted", { continuationId: options.continuationId });
+      } catch (error) {
+        if (stopActiveRun === stopThisRun) stopActiveRun = null;
+        throw aborted ? new RunnerExecutionError("Codex run aborted", { continuationId: options.continuationId }) : error;
+      }
       const args = buildCodexExecArgs({
         cliMode: options.cliMode,
         runModel: options.resolvedCliModel,
@@ -227,15 +217,57 @@ export function createCodexRunner(runnerOptions?: {
       });
       debugLog("spawn", `${executable.command} ${args.join(" ")}`);
 
-      const child = spawn(executable.command, args, {
+      const child = spawn(executable.command, [...executable.args, ...args], {
         cwd: workingDirectory,
         env: buildCodexSubprocessEnv(options.threadId, options.threadContext),
         stdio: ["pipe", "pipe", "pipe"],
         // Own process group so aborts can kill the wrapper and the native
-        // binary together (see killCodexProcess).
+        // binary together (see signalProcessTree).
         detached: !isWindows,
       });
-      activeChild = child;
+      // One tree kill per run: Stop, its force timer, the idle watchdog and run end share it.
+      const track = (kill: Promise<void>): Promise<void> => {
+        pendingKills.add(kill);
+        void kill.finally(() => pendingKills.delete(kill));
+        return kill;
+      };
+      let killing: Promise<void> | undefined;
+      const killTree = (): Promise<void> => (killing ??= track(signalProcessTree(child, "SIGKILL")));
+      const exited = new Promise<void>((resolve) => {
+        child.once("exit", () => resolve());
+        child.once("error", () => { if (child.pid === undefined) resolve(); });
+      });
+      runtimeExited = exited;
+      // On POSIX the group goes when Codex does: a descendant holding stdout would otherwise keep the run open.
+      const swept = exited.then(() => (isWindows || child.pid === undefined ? undefined : killTree()));
+      const stdoutLines = child.stdout ? createInterface({ input: child.stdout }) : null;
+      // A process outside the killed tree (an exited Windows root's children, a new POSIX session) can hold a pipe.
+      const releasePipes = (): void => {
+        stdoutLines?.close();
+        child.stdin?.destroy();
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      };
+      let forceKillTimer: NodeJS.Timeout | undefined;
+      let terminating = false;
+      terminate = (): void => {
+        if (terminating || child.pid === undefined) return;
+        terminating = true;
+        // Whichever comes first, Codex exiting or this call, the run ends once Codex is gone.
+        void exited.then(releasePipes);
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        // Windows has no graceful signal: any signal ends the tree.
+        if (isWindows) {
+          void killTree();
+          return;
+        }
+        // Tracked until the group is gone, so shutdown waits even for a run whose generator was abandoned.
+        void track(swept);
+        void signalProcessTree(child, "SIGTERM");
+        forceKillTimer = setTimeout(() => void killTree(), ABORT_FORCE_KILL_MS);
+        forceKillTimer.unref?.();
+        void exited.then(() => clearTimeout(forceKillTimer));
+      };
 
       const stderrTail: string[] = [];
       if (child.stderr) {
@@ -277,14 +309,12 @@ export function createCodexRunner(runnerOptions?: {
       const idleWatchdog = setInterval(() => {
         if (Date.now() - lastOutputAt > IDLE_TIMEOUT_MS) {
           idleTimedOut = true;
-          killCodexProcess(child, "SIGKILL");
+          clearInterval(idleWatchdog);
+          void killTree();
+          void exited.then(releasePipes);
         }
       }, IDLE_CHECK_INTERVAL_MS);
       idleWatchdog.unref?.();
-
-      const stdoutLines = child.stdout
-        ? createInterface({ input: child.stdout })
-        : null;
 
       const cleanupRun = (): void => {
         clearInterval(idleWatchdog);
@@ -293,7 +323,7 @@ export function createCodexRunner(runnerOptions?: {
           cleanupActiveRun = null;
         }
       };
-      cleanupActiveRun = cleanupRun;
+      if (stopActiveRun === stopThisRun) cleanupActiveRun = cleanupRun;
 
       try {
         if (stdoutLines) {
@@ -377,16 +407,12 @@ export function createCodexRunner(runnerOptions?: {
         );
       } finally {
         cleanupRun();
-        if (forceKillTimer) {
-          clearTimeout(forceKillTimer);
-          forceKillTimer = null;
-        }
-        if (child.exitCode === null && child.signalCode === null) {
-          killCodexProcess(child, "SIGKILL");
-        }
-        if (activeChild === child) {
-          activeChild = null;
-        }
+        clearTimeout(forceKillTimer);
+        // Also after a clean exit: a tool call's descendants must not outlive the run.
+        void killTree();
+        // A generator closed early leaves its reader done; a process outside the tree may still hold the pipes.
+        void exited.then(releasePipes);
+        if (stopActiveRun === stopThisRun) stopActiveRun = null;
       }
     },
 
@@ -394,6 +420,8 @@ export function createCodexRunner(runnerOptions?: {
 
     async shutdown(): Promise<void> {
       abort();
+      await runtimeExited;
+      await Promise.all(pendingKills);
     },
   };
 }

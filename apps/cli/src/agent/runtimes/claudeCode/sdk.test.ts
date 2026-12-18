@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Options as ClaudeAgentOptions, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { RunnerExecutionError } from "../contracts.js";
 import { buildProviderKeyEnv } from "../../../lib/config/provider-keys.js";
+import { isRunning } from "../../../__tests__/test-helpers.js";
 
 const { resolveExecutableMock } = vi.hoisted(() => ({
   resolveExecutableMock: vi.fn(
@@ -14,6 +15,7 @@ const { resolveExecutableMock } = vi.hoisted(() => ({
       config?: { executablePath?: string }
     ) => ({
       command: config?.executablePath ?? "/mock/claude",
+      args: [] as string[],
       source: config?.executablePath ? ("configured" as const) : ("path" as const),
     })
   ),
@@ -23,11 +25,75 @@ vi.mock("../../sdk/adapters/executable-resolution.js", () => ({
   resolveExecutable: resolveExecutableMock,
 }));
 
+/** Holds settings-folder creation open while `current` is pending, so a test can stop the run meanwhile. */
+const privateDirGate = vi.hoisted(() => ({ current: undefined as Promise<void> | undefined, waiting: false, made: undefined as string | undefined }));
+vi.mock("../../../lib/paths.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../lib/paths.js")>();
+  return {
+    ...actual,
+    makePrivateTempDir: async (prefix: string) => {
+      const dir = await actual.makePrivateTempDir(prefix);
+      privateDirGate.made = dir;
+      if (privateDirGate.current) {
+        privateDirGate.waiting = true;
+        await privateDirGate.current;
+        privateDirGate.waiting = false;
+      }
+      return dir;
+    },
+  };
+});
+
+/** Holds a tree kill open while `current` is pending, then ends the root as the helper would. */
+const killGate = vi.hoisted(() => ({ current: undefined as Promise<void> | undefined, calls: 0 }));
+vi.mock("../../sdk/runtime/process-group.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../sdk/runtime/process-group.js")>();
+  return {
+    ...actual,
+    killProcessGroup: async (...args: Parameters<typeof actual.killProcessGroup>) => {
+      killGate.calls += 1;
+      if (!killGate.current) return actual.killProcessGroup(...args);
+      await killGate.current;
+      args[0].kill("SIGKILL");
+    },
+  };
+});
+
+/** Fails the first removal of a settings folder and holds the retry while `current` is pending. */
+const removalGate = vi.hoisted(() => ({ failFirst: false, current: undefined as Promise<void> | undefined, retried: false }));
+const settingsPath = (target: unknown) => String(target).includes("convoy-claude-settings-");
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  const rmSync: typeof actual.rmSync = (target, options) => {
+    if (removalGate.failFirst && settingsPath(target)) throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+    return actual.rmSync(target, options);
+  };
+  return { ...actual, default: { ...actual, rmSync }, rmSync };
+});
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const rm: typeof actual.rm = async (target, options) => {
+    if (removalGate.current && settingsPath(target)) {
+      removalGate.retried = true;
+      await removalGate.current;
+      removalGate.failFirst = false;
+    }
+    return actual.rm(target, options);
+  };
+  return { ...actual, default: { ...actual, rm }, rm };
+});
+
 import { createClaudeCodeRunner } from "./runner.js";
 import { PLAN_MODE_SYSTEM_PROMPT } from "./prompts.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
 
 const IDENTITY_LINE = threadIdentityInstruction("thread_test");
+// Windows ignores mode bits; the folder's access rules keep the file private there (paths.test.ts).
+const FILE_MODE = process.platform === "win32" ? expect.any(Number) : 0o600;
+// Windows reads the temp folder's access rules through PowerShell, about 1 s idle and more under a parallel suite.
+const ACL_TIMEOUT = 30_000;
+// Every run with settings pays that check, so a test with several runs needs more than the default 5 s there.
+if (process.platform === "win32") vi.setConfig({ testTimeout: ACL_TIMEOUT });
 
 type QueryParams = {
   prompt: string | AsyncIterable<SDKUserMessage>;
@@ -52,6 +118,8 @@ type FakeQueryBehavior = {
   runtimeScript?: string;
   /** Never end the stream after `messages` — models a session gone silent. */
   stallAfterMessages?: boolean;
+  /** Spawn with the query's abort signal, as the real SDK does, so abort() terminates the runtime at once. */
+  forwardAbort?: boolean;
   /** Messages built from the first prompt frame, streamed after `messages`. */
   messagesForPrompt?: (frame: SDKUserMessage) => SDKMessage[];
 };
@@ -87,7 +155,8 @@ function createQueryMock(behavior: FakeQueryBehavior = {}) {
       if (behavior.spawnRuntime) {
         child = params.options?.spawnClaudeCodeProcess?.({
           command: process.execPath, args: ["-e", behavior.runtimeScript ?? "process.stdin.resume(); process.stdin.on('end', () => process.exit(0));"],
-          cwd: process.cwd(), env: process.env, signal: new AbortController().signal,
+          cwd: process.cwd(), env: process.env,
+          signal: behavior.forwardAbort ? params.options!.abortController!.signal : new AbortController().signal,
         });
       }
       for (const line of behavior.emitStderr ?? []) {
@@ -226,25 +295,248 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("abort kills the runtime's whole process group", async () => {
-    // The runtime starts a tool process in its own group and records the tool's pid.
-    const pidFile = join(tmpdir(), `convoy-claude-tool-${process.pid}-${Date.now()}`);
-    const runtimeScript = `const c=require('child_process').spawn('sleep',['300'],{stdio:'ignore'});require('fs').writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setInterval(()=>{},1e3)`;
-    const mock = createQueryMock({ spawnRuntime: true, runtimeScript, messages: [SESSION_MESSAGE], stallAfterMessages: true });
+  // Windows has no process groups: Stop must end the tree there too, not skip (OS-2984).
+  it("abort ends the runtime's child and grandchild, spares a concurrent run's, and the next run starts", async () => {
+    // A minute's lifetime, so a failed test leaves nothing running for long (CR2 #8).
+    const tree = (pidFile: string) => `const { spawn } = require('child_process');
+      const child = spawn(process.execPath, ['-e', ${JSON.stringify(`const g=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},6e4)'],{stdio:'ignore'});require('fs').writeFileSync(process.argv[1],String(g.pid));setTimeout(()=>{},6e4)`)}, ${JSON.stringify(pidFile + ".grandchild")}], { stdio: 'ignore' });
+      require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(child.pid)); setTimeout(() => {}, 6e4);`;
+    const pids = async (pidFile: string) => {
+      await expect.poll(() => [pidFile, `${pidFile}.grandchild`].every((file) => existsSync(file) && readFileSync(file, "utf8").length > 0), { timeout: 10_000 }).toBe(true);
+      return [readFileSync(pidFile, "utf8"), readFileSync(`${pidFile}.grandchild`, "utf8")].map(Number);
+    };
+    const start = (pidFile: string) => {
+      const mock = createQueryMock({ spawnRuntime: true, runtimeScript: tree(pidFile), messages: [SESSION_MESSAGE], stallAfterMessages: true });
+      const runner = createClaudeCodeRunner({ createQuery: mock.createQuery });
+      const execution = runner.execute(process.cwd(), "hello", { cliType: "claude-code", threadId: "thread_test" });
+      return { mock, runner, execution };
+    };
+    const rootPid = (mock: ReturnType<typeof createQueryMock>) => (mock.child() as unknown as ChildProcess).pid!;
+    const folder = mkdtempSync(join(tmpdir(), "cv-claude-tree-"));
+    const stopped = start(join(folder, "stopped"));
+    const other = start(join(folder, "other"));
+    const all: number[] = [];
+    try {
+      await Promise.all([stopped.execution.next(), other.execution.next()]);
+      all.push(rootPid(stopped.mock), rootPid(other.mock));
+      const [stoppedPids, otherPids] = await Promise.all([pids(join(folder, "stopped")), pids(join(folder, "other"))]);
+      all.push(...stoppedPids, ...otherPids);
+      stopped.runner.abort();
+      await stopped.execution.return({});
+      await expect.poll(() => [...stoppedPids, rootPid(stopped.mock)].some(isRunning), { timeout: 15_000 }).toBe(false);
+      expect([...otherPids, rootPid(other.mock)].every(isRunning)).toBe(true);
+
+      const next = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+      const again = createClaudeCodeRunner({ createQuery: next.createQuery });
+      await expect(drain(again.execute(process.cwd(), "again", { cliType: "claude-code", threadId: "thread_test" }))).resolves.toMatchObject({ result: { continuationId: "session-123" } });
+      other.runner.abort();
+      await other.execution.return({});
+      await expect.poll(() => otherPids.some(isRunning), { timeout: 15_000 }).toBe(false);
+    } finally {
+      // PIDs a partial setup recorded too.
+      for (const file of readdirSync(folder)) all.push(Number(readFileSync(join(folder, file), "utf8")));
+      for (const pid of all) if (pid && isRunning(pid)) process.kill(pid, "SIGKILL");
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  // The SDK's abort signal terminates the runtime at once; the tree must be listed before that (CR1 open question).
+  it.runIf(process.platform === "win32")("a hard abort ends a child that left the runtime's job before the SDK ends the runtime", async () => {
+    const pidFile = join(mkdtempSync(join(tmpdir(), "cv-claude-orphan-")), "pid");
+    const runtimeScript = `const c=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},6e4)'],{stdio:'ignore',detached:true});require('fs').writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setTimeout(()=>{},6e4)`;
+    const mock = createQueryMock({ spawnRuntime: true, forwardAbort: true, runtimeScript, messages: [SESSION_MESSAGE], stallAfterMessages: true });
     const runner = createClaudeCodeRunner({ createQuery: mock.createQuery });
     const execution = runner.execute(process.cwd(), "hello", { cliType: "claude-code", threadId: "thread_test" });
-    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     let pid = 0;
     try {
       await execution.next();
-      await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0, { timeout: 3_000 }).toBe(true);
+      await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0, { timeout: 10_000 }).toBe(true);
       pid = Number(readFileSync(pidFile, "utf8"));
       runner.abort();
-      await expect.poll(() => alive(pid), { timeout: 3_000 }).toBe(false);
+      await expect.poll(() => isRunning(pid), { timeout: 15_000 }).toBe(false);
     } finally {
-      if (pid && alive(pid)) process.kill(pid, "SIGKILL");
+      if (pid && isRunning(pid)) process.kill(pid, "SIGKILL");
+      await execution.return({});
+      rmSync(dirname(pidFile), { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  // The processor's Stop on a lost claim: abort, return the iterator, shut down (thread-processor.ts, CR2 #3).
+  it("on Windows, teardown and shutdown wait for one tree kill before ending Claude Code's input", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    let release!: () => void;
+    killGate.current = new Promise<void>((resolve) => { release = resolve; });
+    killGate.calls = 0;
+    const mock = createQueryMock({ spawnRuntime: true, messages: [SESSION_MESSAGE], stallAfterMessages: true });
+    const runner = createClaudeCodeRunner({ createQuery: mock.createQuery });
+    const execution = runner.execute(process.cwd(), "hello", { cliType: "claude-code", threadId: "thread_test" });
+    try {
+      await execution.next();
+      runner.abort();
+      const returned = execution.return({});
+      let stopped = false;
+      const shutdown = runner.shutdown().then(() => { stopped = true; });
+      runner.abort();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(killGate.calls).toBe(1);
+      expect(mock.closeMock).not.toHaveBeenCalled();
+      expect(stopped).toBe(false);
+      release();
+      await Promise.all([returned, shutdown]);
+      expect(mock.closeMock).toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      killGate.current = undefined;
       mock.child()?.kill("SIGKILL");
-      rmSync(pidFile, { force: true });
+    }
+  });
+
+  // An interactive Stop interrupts first; returning the run meanwhile left no kill to wait for (CR3 #3).
+  it("on Windows, returning an interactive run before its interrupt ends still kills the tree before ending input", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    let release!: () => void;
+    killGate.current = new Promise<void>((resolve) => { release = resolve; });
+    killGate.calls = 0;
+    const mock = createQueryMock({ spawnRuntime: true, messages: [SESSION_MESSAGE], stallAfterMessages: true });
+    mock.interruptMock.mockReturnValue(new Promise(() => {}));
+    const runner = createClaudeCodeRunner({ createQuery: mock.createQuery });
+    const execution = runner.execute(process.cwd(), "hello", { cliType: "claude-code", threadId: "thread_test", interactionBridge: { request: vi.fn(), cancel: vi.fn() } });
+    try {
+      await execution.next();
+      runner.abort();
+      expect(mock.interruptMock).toHaveBeenCalled();
+      const returned = execution.return({});
+      let stopped = false;
+      const shutdown = runner.shutdown().then(() => { stopped = true; });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(killGate.calls).toBe(1);
+      expect(mock.closeMock).not.toHaveBeenCalled();
+      expect(stopped).toBe(false);
+      release();
+      await Promise.all([returned, shutdown]);
+      expect(mock.closeMock).toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      killGate.current = undefined;
+      mock.child()?.kill("SIGKILL");
+    }
+  });
+
+  // A steered turn ends the input on its result, which could come while a hard Stop's kill runs (CR3 #4).
+  it("on Windows, a steered result during a hard Stop leaves the input open until the tree kill ends", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    let release!: () => void;
+    killGate.current = new Promise<void>((resolve) => { release = resolve; });
+    killGate.calls = 0;
+    let deliver!: () => void;
+    const delivered = new Promise<void>((resolve) => { deliver = resolve; });
+    let child: ChildProcess | undefined;
+    let inputEnded = false;
+    const closeMock = vi.fn();
+    const createQuery = vi.fn((params: QueryParams): Query => {
+      async function* stream(): AsyncGenerator<SDKMessage, void> {
+        child = params.options!.spawnClaudeCodeProcess!({ command: process.execPath, args: ["-e", "setTimeout(() => {}, 6e4)"], cwd: process.cwd(), env: process.env, signal: new AbortController().signal }) as unknown as ChildProcess;
+        yield SESSION_MESSAGE;
+        await delivered;
+        yield SUCCESS_RESULT;
+        await new Promise<never>(() => {});
+      }
+      void (async () => {
+        for await (const frame of params.prompt as AsyncIterable<SDKUserMessage>) void frame;
+        inputEnded = true;
+      })();
+      return Object.assign(stream(), { close: closeMock, interrupt: vi.fn().mockRejectedValue(new Error("control channel closed")) }) as unknown as Query;
+    });
+    const runner = createClaudeCodeRunner({ createQuery });
+    const execution = runner.execute(process.cwd(), "hello", { cliType: "claude-code", threadId: "thread_test", steerEnabled: true });
+    try {
+      await execution.next();
+      expect(runner.steer?.({ prompt: "more", inputFormat: "prompt" })).toBe(true);
+      runner.abort();
+      const run = drain(execution).catch(() => undefined);
+      await vi.waitFor(() => expect(killGate.calls).toBe(1));
+      deliver();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(inputEnded).toBe(false);
+      release();
+      await run;
+      await vi.waitFor(() => expect(inputEnded).toBe(true));
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      killGate.current = undefined;
+      child?.kill("SIGKILL");
+    }
+  });
+
+  // A consumer can stop after a yield without returning the iterator, so finally never runs (CR3 #5).
+  it("shutdown removes the settings of a stopped run whose iterator was never returned", async () => {
+    const mock = createQueryMock({ spawnRuntime: true, messages: [SESSION_MESSAGE], stallAfterMessages: true });
+    const runner = createClaudeCodeRunner({ createQuery: mock.createQuery, claudeProviderEnv: { CLAUDE_CODE_USE_BEDROCK: "1" } });
+    const execution = runner.execute(process.cwd(), "hello", { cliType: "claude-code", threadId: "thread_test" });
+    try {
+      await execution.next();
+      const dir = dirname(mock.calls[0]!.options!.extraArgs!.settings!);
+      runner.abort();
+      await runner.shutdown();
+      expect(existsSync(dir)).toBe(false);
+    } finally {
+      mock.child()?.kill("SIGKILL");
+    }
+  }, ACL_TIMEOUT);
+
+  // The processor runs queued turns on one runner, and the last turn's Claude Code may still be exiting (CR2 #4).
+  it("a Stop while the next turn prepares launches nothing and leaves the previous turn's process alone", async () => {
+    const mock = createQueryMock({ spawnRuntime: true, runtimeScript: "setTimeout(() => {}, 6e4)", messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+    const runner = createClaudeCodeRunner({ createQuery: mock.createQuery });
+    await drain(runner.execute(process.cwd(), "first", { cliType: "claude-code", threadId: "thread_test" }));
+    const previous = mock.child() as unknown as ChildProcess;
+    let release!: () => void;
+    const resolved = new Promise<void>((resolve) => { release = resolve; });
+    resolveExecutableMock.mockImplementationOnce(async () => {
+      await resolved;
+      return { command: "/mock/claude", args: [], source: "path" as const };
+    });
+    try {
+      const next = drain(runner.execute(process.cwd(), "second", { cliType: "claude-code", threadId: "thread_test" }));
+      next.catch(() => {});
+      await vi.waitFor(() => expect(resolveExecutableMock).toHaveBeenCalledTimes(2));
+      runner.abort();
+      release();
+      await expect(next).rejects.toThrow("stopped before launch");
+      expect(mock.createQuery).toHaveBeenCalledTimes(1);
+      expect(isRunning(previous.pid!)).toBe(true);
+    } finally {
+      previous.kill("SIGKILL");
+    }
+  });
+
+  // Foreground connect exits right after shutdown, which would cut a pending retry short (CR2 #6).
+  it("shutdown waits for a settings folder removal retried after Claude Code exits", async () => {
+    let release!: () => void;
+    removalGate.current = new Promise<void>((resolve) => { release = resolve; });
+    removalGate.failFirst = true;
+    removalGate.retried = false;
+    const mock = createQueryMock({ spawnRuntime: true, messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+    const runner = createClaudeCodeRunner({ createQuery: mock.createQuery, claudeProviderEnv: { CLAUDE_CODE_USE_BEDROCK: "1" } });
+    try {
+      await drain(runner.execute(process.cwd(), "hello", { cliType: "claude-code", threadId: "thread_test" }));
+      const dir = dirname(mock.calls[0]!.options!.extraArgs!.settings!);
+      let stopped = false;
+      const shutdown = runner.shutdown().then(() => { stopped = true; });
+      mock.child()!.stdin.end();
+      await vi.waitFor(() => expect(removalGate.retried).toBe(true), { timeout: ACL_TIMEOUT });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(stopped).toBe(false);
+      release();
+      await shutdown;
+      expect(existsSync(dir)).toBe(false);
+    } finally {
+      removalGate.current = undefined;
+      removalGate.failFirst = false;
+      mock.child()?.kill("SIGKILL");
     }
   });
 
@@ -310,7 +602,9 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     const { createQuery, calls } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
     const runner = createClaudeCodeRunner({ createQuery });
     const config = mkdtempSync(join(tmpdir(), "convoy-claude-store-"));
-    vi.stubEnv("CLAUDE_CONFIG_DIR", store === "missing" ? config : join(process.cwd(), "package.json"));
+    // A file where the projects folder belongs fails with ENOTDIR on every platform.
+    if (store === "unreadable") writeFileSync(join(config, "projects"), "");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", config);
     try {
       const run = drain(runner.execute(process.cwd(), "follow up", {
         threadId: "thread_test", cliType: "claude-code",
@@ -377,7 +671,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     expect(calls[0]?.options?.env).not.toHaveProperty("CONVOY_CLAUDE_PROVIDER_ENV");
     const settings = calls[0]?.options?.extraArgs?.settings;
     expect(settings).not.toContain("tok-secret");
-    expect(settingsFiles).toEqual([{ path: settings, content: JSON.stringify({ env: providerEnv }), mode: 0o600 }]);
+    expect(settingsFiles).toEqual([{ path: settings, content: JSON.stringify({ env: providerEnv }), mode: FILE_MODE }]);
     expect(existsSync(settings!)).toBe(false);
   });
 
@@ -428,29 +722,107 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
           },
         },
       }),
-      mode: 0o600,
+      mode: FILE_MODE,
     }]);
     expect(existsSync(mcpConfig!)).toBe(false);
   });
 
-  it("names the settings folder after its process and sweeps folders a dead CLI left behind (OS-2016)", async () => {
+  it("names the settings folder after its process and sweeps only folders a dead CLI left behind (OS-2016, OS-2984)", async () => {
     const deadPid = spawnSync(process.execPath, ["-e", ""]).pid;
-    const dead = join(tmpdir(), `convoy-claude-settings-${deadPid}-test`);
-    const live = join(tmpdir(), `convoy-claude-settings-${process.pid}-test`);
-    mkdirSync(dead, { recursive: true });
-    mkdirSync(live, { recursive: true });
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "cv-sweep-")));
+    for (const name of ["TMPDIR", "TMP", "TEMP"]) vi.stubEnv(name, base);
+    const folder = (name: string, files: string[] = ["settings.json"]) => {
+      const dir = join(base, name);
+      mkdirSync(dir);
+      for (const file of files) writeFileSync(join(dir, file), "{}");
+      return dir;
+    };
+    const dead = folder(`convoy-claude-settings-${deadPid}-a1B2c3`, ["settings.json", "mcp.json"]);
+    const live = folder(`convoy-claude-settings-${process.pid}-d4E5f6`);
+    const unrelated = folder(`convoy-claude-settings-x${deadPid}-g7H8i9`);
+    // A name that only starts like Convoy's (CR2 #7), and one Convoy could have made holding someone's files (CR1 #4).
+    const backup = folder(`convoy-claude-settings-${deadPid}-backup-old`);
+    const foreign = folder(`convoy-claude-settings-${deadPid}-j1K2l3`, ["settings.json", "notes.txt"]);
+    const target = folder("convoy-claude-link-target");
+    const linked = join(base, `convoy-claude-settings-${deadPid}-m4N5o6`);
+    symlinkSync(target, linked, "junction");
     try {
       const { createQuery, calls } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
       const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: { CLAUDE_CODE_USE_BEDROCK: "1" } });
-      expect(existsSync(dead)).toBe(false);
-      expect(existsSync(live)).toBe(true);
+      await expect.poll(() => existsSync(dead), { timeout: ACL_TIMEOUT }).toBe(false);
       await drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
       expect(basename(join(calls[0]!.options!.extraArgs!.settings!, ".."))).toMatch(new RegExp(`^convoy-claude-settings-${process.pid}-`));
+      // After the run, so a wrongly removed folder has had time to go.
+      expect([live, unrelated, target].map(existsSync)).toEqual([true, true, true]);
+      expect(readdirSync(backup)).toEqual(["settings.json"]);
+      expect(readdirSync(foreign).sort()).toEqual(["notes.txt", "settings.json"]);
+      expect(lstatSync(linked).isSymbolicLink()).toBe(true);
+      expect(readdirSync(target)).toEqual(["settings.json"]);
     } finally {
-      rmSync(dead, { recursive: true, force: true });
-      rmSync(live, { recursive: true, force: true });
+      vi.unstubAllEnvs();
+      rmSync(base, { recursive: true, force: true });
+    }
+  }, ACL_TIMEOUT);
+
+  // The privacy check can take seconds on Windows; a Stop or shutdown then must launch nothing (CR1 #12).
+  it("launches nothing and leaves no settings when stopped or shut down while the settings folder is prepared (OS-2984)", async () => {
+    for (const stop of ["abort", "shutdown"] as const) {
+      let release!: () => void;
+      privateDirGate.current = new Promise<void>((resolve) => { release = resolve; });
+      const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+      const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: { AWS_BEARER_TOKEN_BEDROCK: "secret" } });
+      const run = drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" }));
+      run.catch(() => {});
+      await vi.waitFor(() => expect(privateDirGate.waiting).toBe(true), { timeout: ACL_TIMEOUT });
+      const stopped = stop === "abort" ? Promise.resolve(runner.abort()) : runner.shutdown();
+      release();
+      await stopped;
+      await expect(run).rejects.toThrow();
+      expect(createQuery).not.toHaveBeenCalled();
+      expect(existsSync(privateDirGate.made!)).toBe(false);
+      privateDirGate.current = undefined;
     }
   });
+
+  it("keeps each concurrent run's settings apart and removes only its own (OS-2984)", async () => {
+    const files: string[] = [];
+    const stalled = createQueryMock({ messages: [SESSION_MESSAGE], stallAfterMessages: true });
+    const first = createClaudeCodeRunner({ createQuery: stalled.createQuery, claudeProviderEnv: { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "one" } });
+    const running = first.execute("/repo", "prompt", { threadId: "thread_a", cliType: "claude-code" });
+    await running.next();
+    files.push(stalled.calls[0]!.options!.extraArgs!.settings!);
+    const done = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+    const second = createClaudeCodeRunner({ createQuery: done.createQuery, claudeProviderEnv: { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "two" } });
+    await drain(second.execute("/repo", "prompt", { threadId: "thread_b", cliType: "claude-code" }));
+    files.push(done.calls[0]!.options!.extraArgs!.settings!);
+    expect(files[0]).not.toBe(files[1]);
+    expect(existsSync(files[1]!)).toBe(false);
+    expect(readFileSync(files[0]!, "utf8")).toContain('"one"');
+    // The mock stream ignores close(); returning the suspended run takes the runner's cleanup path.
+    first.abort();
+    await running.return({});
+    expect(existsSync(files[0]!)).toBe(false);
+  }, ACL_TIMEOUT);
+
+  it("refuses to write keys into a temp folder other accounts can open, before launching anything (OS-2984)", async () => {
+    const shared = mkdtempSync(join(tmpdir(), "cv-shared-temp-"));
+    if (process.platform === "win32") execFileSync("icacls.exe", [shared, "/grant", "*S-1-5-32-545:(OI)(CI)(RX)"], { stdio: "ignore" });
+    else chmodSync(shared, 0o777);
+    vi.stubEnv("TMPDIR", shared);
+    vi.stubEnv("TMP", shared);
+    vi.stubEnv("TEMP", shared);
+    try {
+      const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
+      const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: { AWS_BEARER_TOKEN_BEDROCK: "secret" } });
+      await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })))
+        .rejects.toThrow(/Convoy can't keep Claude Code's settings private: .*(writable by other accounts|grants access to S-1-5-32-545)/);
+      expect(createQuery).not.toHaveBeenCalled();
+      expect(readdirSync(shared)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(shared, { recursive: true, force: true });
+    }
+  }, ACL_TIMEOUT);
 
   it("runs ultracode as xhigh effort plus the ultracode setting, merged with the provider env", async () => {
     const providerEnv = { CLAUDE_CODE_USE_BEDROCK: "1" };

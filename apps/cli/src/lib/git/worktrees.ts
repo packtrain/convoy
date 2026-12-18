@@ -1,7 +1,8 @@
-import { mkdir, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstat, mkdir, readdir, realpath, stat } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { canonicalPath } from "../paths.js";
 import { GitCommandError, runGit } from "./exec.js";
-import { branchExists, getCheckoutIdentity, getGitDirectoryIdentity, getCurrentBranch, getDefaultBranch, getGitRemoteUrl, isWorkingTreeDirty } from "./repo.js";
+import { branchExists, getCheckoutIdentity, getGitDirectoryIdentity, getCurrentBranch, getDefaultBranch, getGitRemoteUrl, isWorkingTreeDirty, nativeGitPath } from "./repo.js";
 import { toRepoKey } from "../../commands/worktree-setups/normalize.js";
 
 export interface ExecutionWorktree {
@@ -22,7 +23,7 @@ export async function workingDirectoryExists(path: string): Promise<boolean> {
 
 async function repositoryIdentity(path: string): Promise<string> {
   const common = await runGit(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  return getGitDirectoryIdentity(common.stdout.trim());
+  return getGitDirectoryIdentity(nativeGitPath(common.stdout));
 }
 
 /** Host aliases and `insteadOf` rewrites change the URL, not the repo. Spec: cli-worktrees.md#repo-key. */
@@ -106,7 +107,7 @@ export interface WorktreeInfo {
   isMain: boolean;
 }
 
-/** Parse `git worktree list --porcelain` output. */
+/** Parse `git worktree list --porcelain` output; paths come back native. */
 export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
   const worktrees: WorktreeInfo[] = [];
   let current: { path?: string; branch: string | null } = { branch: null };
@@ -122,13 +123,14 @@ export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
     current = { branch: null };
   };
 
+  // Git prints LF on Windows too; a `\r` belongs to the path.
   for (const line of porcelain.split("\n")) {
     if (line.trim().length === 0) {
       flush();
       continue;
     }
     if (line.startsWith("worktree ")) {
-      current.path = line.slice("worktree ".length);
+      current.path = nativeGitPath(line.slice("worktree ".length));
     } else if (line.startsWith("branch ")) {
       const ref = line.slice("branch ".length);
       current.branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
@@ -139,10 +141,14 @@ export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
   return worktrees;
 }
 
+/** Every worktree Git has registered for the repo at `parentPath`, the main checkout first, folders gone or not. */
+async function registeredWorktrees(parentPath: string): Promise<WorktreeInfo[]> {
+  return parseWorktreeList((await runGit(parentPath, ["worktree", "list", "--porcelain"])).stdout);
+}
+
 /** Worktrees of the repo at `parentPath` (including the main checkout) whose directory exists on this machine. */
 export async function listWorktrees(parentPath: string): Promise<WorktreeInfo[]> {
-  const result = await runGit(parentPath, ["worktree", "list", "--porcelain"]);
-  const worktrees = parseWorktreeList(result.stdout);
+  const worktrees = await registeredWorktrees(parentPath);
   const present = await Promise.all(worktrees.map((wt) => workingDirectoryExists(wt.path)));
   return worktrees.filter((_, index) => present[index]);
 }
@@ -193,14 +199,16 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
   }
 
   const targetPath = buildDefaultWorktreePath(parentPath, branch);
-  if (existing.some((wt) => wt.path === targetPath)) {
+  // Git lists resolved links and on-disk case, as realpath does: the server keys entries by that string.
+  const occupied = await realpath(targetPath).catch(() => undefined);
+  if (occupied && existing.some((wt) => wt.path === occupied)) {
     throw new GitCommandError(`Worktree directory already exists on another branch: ${targetPath}`, ["worktree", "add"], null, "");
   }
   await mkdir(dirname(targetPath), { recursive: true });
 
   if (await branchExists(parentPath, branch)) {
     await runGit(parentPath, ["worktree", "add", targetPath, branch]);
-    return { path: targetPath, reused: false };
+    return { path: await realpath(targetPath), reused: false };
   }
 
   let baseRef = input.baseRef ?? (await getDefaultBranch(parentPath)) ?? "HEAD";
@@ -212,7 +220,7 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
   }
 
   await runGit(parentPath, ["worktree", "add", targetPath, "-b", branch, baseRef]);
-  return { path: targetPath, reused: false, baseRef };
+  return { path: await realpath(targetPath), reused: false, baseRef };
 }
 
 /**
@@ -226,5 +234,27 @@ export async function removeWorktree(input: { parentPath: string; worktreePath: 
   }
 
   // Deleting an installed node_modules can take minutes; a kill mid-delete leaves a half-removed tree.
-  await runGit(input.parentPath, ["worktree", "remove", input.worktreePath], { timeoutMs: 10 * 60_000 });
+  try {
+    await runGit(input.parentPath, ["worktree", "remove", input.worktreePath], { timeoutMs: 10 * 60_000 });
+  } catch (error) {
+    // Windows keeps a folder another process has open after Git deleted its files and unregistered it. Spec: cli-windows.md#worktrees.
+    const requested = resolve(input.worktreePath);
+    const spellings = new Set([requested, canonicalPath(requested)].map(samePathKey));
+    const listed = (await registeredWorktrees(input.parentPath)).some((wt) => spellings.has(samePathKey(wt.path)));
+    if (listed || !(await isEmptyOrMissing(requested))) throw error;
+  }
+}
+
+// Windows paths ignore case; Git and canonicalPath agree on everything else.
+const samePathKey = (path: string) => process.platform === "win32" ? path.toLowerCase() : path;
+
+/** True for an empty real folder or nothing; a link is never Git's leftover. */
+async function isEmptyOrMissing(path: string): Promise<boolean> {
+  try {
+    if (!(await lstat(path)).isDirectory()) return false;
+    return (await readdir(path)).length === 0;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return true;
+    throw error;
+  }
 }

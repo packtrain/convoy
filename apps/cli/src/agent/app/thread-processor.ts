@@ -426,7 +426,8 @@ export function createMessageHandler(
         });
 
         const queuedMessages = allPendingMessages.filter((message) => !message.contextOnly);
-        if (queuedMessages.length === 0) {
+        // Shutdown aborts the runners registered when it starts; one created after this query never hears it (OS-2985).
+        if (queuedMessages.length === 0 || shuttingDown) {
           break;
         }
 
@@ -588,7 +589,8 @@ export function createMessageHandler(
           let createdWorktreeThisRun = false;
 
           // One factory for the setup output and the run, so both stream under the runtime's policy.
-          const newFlushBuffer = () => createChunkFlushBuffer({
+          const newFlushBuffer = (onFailure?: () => void) => createChunkFlushBuffer({
+            onFailure,
             policy: getChunkStreamPolicy(chat.cliType),
             secrets: client.secrets,
             send: (chunks) =>
@@ -630,11 +632,14 @@ export function createMessageHandler(
             // Idempotent: an existing worktree on this branch (from a prior
             // failed attempt) is reused instead of erroring. The setup script
             // runs before `resolveCreated`, so a failure leaves the worktree pending.
-            const setupFlush = newFlushBuffer();
+            // A rejected append stops the script at once, even if it prints nothing more.
+            const setupFlush = newFlushBuffer(abortRun);
             flushBuffer = setupFlush;
             const setupRunner = newScriptRunner();
             // CLI shutdown aborts `activeRunners`; route it to the latched abort.
             activeRunners.set(chat._id as string, { ...setupRunner, abort: abortRun });
+            // A shutdown that already ran its abort loop missed this runner (OS-2985).
+            if (shuttingDown) abortRun();
             const prepared = await prepareWorktree({
               parentPath: workingDirectory,
               branch: spec.branch,
@@ -654,6 +659,8 @@ export function createMessageHandler(
                 if (setupFlush.failure) abortRun();
               },
             }).then((result) => ({ result }), (error: unknown) => ({ error }));
+            // A Stop returns from prepareWorktree before the script's kill ends; wait, so shutdown never exits mid-kill (OS-2985).
+            await setupRunner.shutdown();
             activeRunners.set(chat._id as string, runRunner);
             // Drain first: the failure path stops the buffer, which would drop the script's last output.
             await setupFlush.drain();
@@ -1199,13 +1206,14 @@ export function createMessageHandler(
           const errorMessage = error instanceof Error ? error.message : String(error);
           console.error(chalk.red(`[Error] chat ${threadId.slice(0, 8)}: ${errorMessage}`));
         } finally {
-          activeChatIds.delete(threadId);
           activeRunners.delete(threadId);
           try {
             await runner.shutdown();
           } catch {
             // Ignore runner shutdown errors during queue teardown.
           }
+          // Active until its runner shut down: that may still be removing the run's key files, and the drain waits for it.
+          activeChatIds.delete(threadId);
           const deferred = deferredChats.get(threadId);
           if (deferred) {
             deferredChats.delete(threadId);

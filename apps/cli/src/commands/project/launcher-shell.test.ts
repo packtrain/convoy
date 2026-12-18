@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { homedir, tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ spawn: vi.fn() }));
-vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: vi.fn() }));
+vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: vi.fn(), execFile: vi.fn() }));
 import { checkLauncher, projectShell, sharedShell, spawnProjectLauncher } from "./launcher.js";
 it("forwards abort to the local launcher and waits for its close", async () => {
   const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
@@ -68,11 +68,12 @@ it("opens $SHELL in a shared project's folder with inherited stdio, whatever its
 it("runs a shared runtime's own login in HOME with inherited stdio (OS-2248)", async () => {
   const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
   mocks.spawn.mockReturnValue(child);
-  const result = sharedShell(tmpdir(), undefined, "codex");
+  // Codex, Claude Code and agy sign in through their resolved executable (launcher-shared.test.ts); the rest through /bin/sh.
+  const result = sharedShell(tmpdir(), undefined, "opencode");
   child.emit("close", 0);
   await result;
-  expect(mocks.spawn.mock.calls.at(-1)).toEqual(["/bin/sh", ["-c", "exec /usr/bin/env codex login --device-auth"], { cwd: homedir(), stdio: "inherit" }]);
-  const failed = sharedShell(tmpdir(), undefined, "claude-code");
+  expect(mocks.spawn.mock.calls.at(-1)).toEqual(["/bin/sh", ["-c", "exec /usr/bin/env opencode auth login"], { cwd: homedir(), stdio: "inherit" }]);
+  const failed = sharedShell(tmpdir(), undefined, "cursor");
   child.emit("close", 1);
   await expect(failed).rejects.toThrow("Runtime login exited with status 1.");
 });

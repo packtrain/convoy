@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
-import { killProcessGroup, killThreadProcesses, parseDarwinPsEnvs, prepareWorkerProcess } from "../runtime/process-group.js";
+import { killProcessGroup, killThreadProcesses, killWindowsTree, parseDarwinPsEnvs, prepareWorkerProcess, signalProcessTree } from "../runtime/process-group.js";
+import { isRunning } from "../../../__tests__/test-helpers.js";
 import { createFakeChildProcess } from "./test-helpers.js";
 
 describe("process group", () => {
@@ -51,26 +52,78 @@ describe("process group", () => {
     ]);
   });
 
-  it("uses taskkill flow on win32", async () => {
-    const child = createFakeChildProcess(2345);
-    const calls: Array<{ pid: number; force: boolean }> = [];
+  it("kills a real wrapper, child and grandchild, and spares a concurrent run's tree", async () => {
+    const trees: Array<{ pids: number[] }> = [];
+    const track = async () => { const tree = await startTree(); trees.push(tree); return tree; };
+    // Windows: the helper waits for exit, so the tree is gone when the call returns (CR3 #6). POSIX signals are asynchronous.
+    const gone = async (pids: number[]) => process.platform === "win32"
+      ? expect(pids.filter(isRunning)).toEqual([])
+      : expect.poll(() => pids.filter(isRunning), { timeout: 10_000 }).toEqual([]);
+    const warn = vi.spyOn(console, "warn");
+    try {
+      const run = await track(), other = await track();
+      await killProcessGroup(run.wrapper, { terminateGraceMs: 2_000, forceKillGraceMs: 2_000 });
+      await gone(run.pids);
+      expect(other.pids.filter(isRunning)).toEqual(other.pids);
 
-    const taskkillImpl = async (pid: number, force: boolean) => {
-      calls.push({ pid, force });
-      queueMicrotask(() => {
-        child.emit("exit", null, "SIGTERM");
-      });
-    };
+      // Stop is not sticky: the next run of the same thread starts and is stopped alike.
+      const next = await track();
+      await signalProcessTree(next.wrapper, "SIGKILL");
+      await gone(next.pids);
+      expect(other.pids.filter(isRunning)).toEqual(other.pids);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      for (const pid of trees.flatMap((tree) => tree.pids)) if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }, 30_000);
 
-    await killProcessGroup(child, {
-      platform: "win32",
-      terminateGraceMs: 1,
-      forceKillGraceMs: 1,
-      taskkillImpl,
-    });
+  // A PID the run's root held may belong to a newer process by the time the helper runs (CR1 #1).
+  it.runIf(process.platform === "win32")("never kills a tree that started after the kill was requested", async () => {
+    const requestedAt = Date.now();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const newer = await startTree();
+    try {
+      await killWindowsTree(newer.wrapper.pid!, requestedAt);
+      expect(newer.pids.filter(isRunning)).toEqual(newer.pids);
+    } finally {
+      for (const pid of newer.pids) if (isRunning(pid)) process.kill(pid, "SIGKILL");
+    }
+  }, 30_000);
 
-    expect(calls[0]?.pid).toBe(2345);
-    expect(calls[0]?.force).toBe(false);
+  // A Windows PID, or an exited POSIX leader's own PID, may be someone else's now; a POSIX group the run started still needs its sweep (CR2 #5).
+  it.each([
+    ["linux", [[-4321, "SIGKILL"], [-4321, "SIGKILL"]]],
+    ["win32", []],
+  ] as const)("never signals an exited child's own PID, and sweeps its POSIX group: %s", async (platform, groupSignals) => {
+    const child = Object.assign(createFakeChildProcess(4321), { exitCode: 0 });
+    const kill = vi.spyOn(process, "kill").mockImplementation((() => true) as typeof process.kill);
+    const direct = vi.spyOn(child, "kill");
+    try {
+      await signalProcessTree(child, "SIGKILL", platform);
+      await killProcessGroup(child, { platform, terminateGraceMs: 1, forceKillGraceMs: 1 });
+      expect(kill.mock.calls).toEqual(groupSignals);
+      expect(direct).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  it("signals the POSIX group, falling back to the child", () => {
+    const child = createFakeChildProcess(4321);
+    const calls: Array<[number, NodeJS.Signals]> = [];
+    const kill = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal: NodeJS.Signals) => {
+      calls.push([pid, signal]);
+      throw new Error("ESRCH");
+    }) as typeof process.kill);
+    const direct = vi.spyOn(child, "kill");
+    try {
+      void signalProcessTree(child, "SIGTERM", "linux");
+    } finally {
+      kill.mockRestore();
+    }
+    expect(calls).toEqual([[-4321, "SIGTERM"]]);
+    expect(direct).toHaveBeenCalledWith("SIGTERM");
   });
 
   it.skipIf(process.platform === "win32")("sweeps this worker's escaped thread processes and spares another worker's", async () => {
@@ -82,13 +135,13 @@ describe("process group", () => {
 
     try {
       await killProcessGroup(ours.child, { terminateGraceMs: 1_000, forceKillGraceMs: 1_000 });
-      expect(isAlive(ours.escapedPid)).toBe(true);
+      expect(isRunning(ours.escapedPid)).toBe(true);
 
       await killThreadProcesses([threadId]);
-      await expect.poll(() => isAlive(ours.escapedPid), { timeout: 2_000 }).toBe(false);
-      expect(isAlive(theirs.escapedPid)).toBe(true);
+      await expect.poll(() => isRunning(ours.escapedPid), { timeout: 2_000 }).toBe(false);
+      expect(isRunning(theirs.escapedPid)).toBe(true);
     } finally {
-      for (const pid of [ours.escapedPid, theirs.escapedPid, theirs.child.pid!]) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+      for (const pid of [ours.escapedPid, theirs.escapedPid, theirs.child.pid!]) if (isRunning(pid)) process.kill(pid, "SIGKILL");
     }
   });
 
@@ -133,18 +186,18 @@ async function startEscapee(env: NodeJS.ProcessEnv): Promise<{ child: ChildProce
   return { child, escapedPid: Number(line.toString().trim()) };
 }
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
+/** A runtime-shaped tree: wrapper → child → grandchild, each a real Node process; the wrapper owns its group like a runtime spawn. */
+async function startTree(): Promise<{ wrapper: ChildProcess; pids: number[] }> {
+  const level = (depth: number): string => depth === 0
+    ? "setInterval(()=>{},1e3)"
+    : `const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(level(depth - 1))}],{stdio:['ignore','inherit','ignore']});console.log(c.pid);setInterval(()=>{},1e3)`;
+  const wrapper = spawn(process.execPath, ["-e", level(2)], { detached: process.platform !== "win32", stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  const pids = [wrapper.pid!];
+  let buffer = "";
+  for await (const chunk of wrapper.stdout!) {
+    buffer += String(chunk);
+    const found = buffer.split(/\s+/).filter(Boolean).map(Number);
+    if (found.length >= 2) { pids.push(...found.slice(0, 2)); break; }
   }
-  if (process.platform !== "linux") return true;
-  // A killed orphan can linger as a zombie until init reaps it.
-  try {
-    return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
-  } catch {
-    return false;
-  }
+  return { wrapper, pids };
 }
-

@@ -1,12 +1,17 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const fixture = vi.hoisted(() => ({ bin: undefined as string | undefined }));
+// A deploy step still pending after a timeout must not reach the host's ssh once teardown restores PATH.
+vi.mock("node:child_process", async original => (await import("../src/__tests__/test-helpers.js")).pinCommands(await original(), ["ssh"], () => fixture.bin));
 import { deploy } from "./deploy.js";
+import { fakeCommandPath, POSIX_FAKES } from "../src/__tests__/test-helpers.js";
 
 let directory: string, path: string;
 const script = (name: string, body: string) => { writeFileSync(join(directory, "bin", name), `#!/bin/sh\n${body}\n`); chmodSync(join(directory, "bin", name), 0o755); };
-beforeEach(() => {
+beforeEach(context => {
+  context.skip(process.platform === "win32", POSIX_FAKES);
   directory = mkdtempSync(join(tmpdir(), "cv-deploy-")); mkdirSync(join(directory, "bin"));
   // Fake ssh logs each remote command and runs only the shell steps; sudo and npm are fakes too.
   // The remote command arrives wrapped for the login shell; the fake unwraps it first.
@@ -17,9 +22,10 @@ printf '%s\\n' "$inner" >> "${directory}/log"\ncase "$inner" in *"'/bin/sh'"*) e
   script("npm", `cp "$4" "${directory}/installed.tgz"; printf '%s\\n' "$@" > "${directory}/npm"`);
   script("python3", `printf '%s\\n' "$@" > "${directory}/python"`);
   writeFileSync(join(directory, "cli.tgz"), "package");
-  path = process.env.PATH!; process.env.PATH = `${join(directory, "bin")}:${path}`;
+  path = process.env.PATH!; process.env.PATH = fakeCommandPath(join(directory, "bin"), ["ssh", "sudo", "npm", "python3"]);
+  fixture.bin = join(directory, "bin");
 });
-afterEach(() => { process.env.PATH = path; rmSync(directory, { recursive: true, force: true }); });
+afterEach(() => { fixture.bin = undefined; if (directory) { process.env.PATH = path; rmSync(directory, { recursive: true, force: true }); } });
 
 it("installs the build as root, restarts the service and reports the result", async () => {
   await deploy({ name: "vm", host: "vm" }, join(directory, "cli.tgz"), false);

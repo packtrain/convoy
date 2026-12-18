@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ spawn: vi.fn(), spawnSync: vi.fn() }));
-vi.mock("node:child_process", () => mocks);
+vi.mock("node:child_process", () => ({ ...mocks, execFile: vi.fn() }));
 import { spawnProjectLauncher } from "./launcher.js";
 const config = {
   convexUrl: "https://example.convex.cloud",

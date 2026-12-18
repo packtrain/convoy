@@ -7,6 +7,8 @@ export default defineConfig({
     setupFiles: ["src/__tests__/setup.ts"],
     // `vi.stubEnv` never leaks into the next test.
     unstubEnvs: true,
+    // Every spawn (git, PowerShell, a runtime) costs 10x more on Windows. Spec: cli-windows.md#test-suite.
+    ...(process.platform === "win32" ? { testTimeout: 30_000, hookTimeout: 30_000 } : {}),
     include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     coverage: {
       provider: "v8",

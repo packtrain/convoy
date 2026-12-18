@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runGit } from "../../lib/git/exec.js";
+import { nativeGitPath } from "../../lib/git/repo.js";
 import type { CreateWorktreeResult } from "../../lib/git/worktrees.js";
 import type { CliRuntimeRunner, ContentChunk } from "../runtimes/contracts.js";
 
@@ -98,7 +99,7 @@ async function prepareUnlocked(input: PrepareWorktreeInput): Promise<CreateWorkt
 
   input.emit(notice("worktree-setup", `Running worktree setup for \`${setup.repoKey}\`…`));
   const env = {
-    CONVOY_PARENT_PATH: await gitOutput(input.parentPath, ["rev-parse", "--show-toplevel"]),
+    CONVOY_PARENT_PATH: nativeGitPath(await gitOutput(input.parentPath, ["rev-parse", "--show-toplevel"])),
     CONVOY_WORKTREE_PATH: created.path,
     CONVOY_BRANCH: input.branch,
   };

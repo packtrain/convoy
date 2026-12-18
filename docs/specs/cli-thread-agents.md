@@ -230,8 +230,13 @@ context. Spec: [task-checks.md](task-checks.md#reporting-agent-side).
   Node binary, Node flags, and entry script, then puts that folder first on
   `PATH`. An agent therefore reaches the same CLI build as the bridge, also
   when the bridge runs via `npx` or from source (`pnpm cli:dev`), where no
-  `convoy` is installed. The shim is POSIX `sh` only; on Windows the line
-  still assumes an installed CLI on `PATH`.
+  `convoy` is installed. On Windows the shim is `convoy.cmd`, and it reads the
+  command line from `CONVOY_SELF_COMMAND`
+  ([cli-windows.md](cli-windows.md#agent-convoy)). Both Codex transports
+  inherit it: the exec subprocess gets the bridge's environment like the
+  app-server does. So does Claude Code, whose SDK env is the bridge's
+  environment plus the thread variables; its keys travel in private files
+  instead ([cli-windows.md](cli-windows.md#private-settings)).
 - From source, tsx keeps `--tsconfig apps/cli/tsconfig.json` relative in
   `TSX_TSCONFIG_PATH`, which agents inherit. The bridge makes it absolute
   before writing the shim, so an agent's `convoy` starts from any folder.

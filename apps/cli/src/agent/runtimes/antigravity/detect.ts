@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
+import { signalProcessTree } from "../../sdk/runtime/process-group.js";
+import type { ResolvedExecutable } from "../../sdk/types.js";
 import { satisfiesVersionRange } from "../../sdk/versioning/provider-version.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
 import { ACP_PERMISSION_CANCELLED, createAcpClient, type AcpClient } from "../acp/client.js";
@@ -22,23 +24,12 @@ const INVENTORY_TIMEOUT_MS = 20_000;
 /** Same budget as OpenCode's; the backend parser holds the hard ceiling. */
 export const MAX_ADVERTISED_MODELS = 150;
 
-export async function resolveAntigravityExecutablePath(): Promise<{ command: string; source: string }> {
+export async function resolveAntigravityExecutablePath(): Promise<ResolvedExecutable> {
   const configured = process.env[ANTIGRAVITY_EXECUTABLE_ENV]?.trim();
   return resolveExecutable("antigravity", configured ? { executablePath: configured } : undefined);
 }
 
-/** agy runs as a launcher around a native binary; signal the whole group. */
-export function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (process.platform !== "win32" && typeof child.pid === "number") {
-    try {
-      process.kill(-child.pid, signal);
-      return;
-    } catch {
-      // Group already gone; fall through.
-    }
-  }
-  child.kill(signal);
-}
+
 
 /** The ACP auth method a managed Gemini key signs in with (OS-2476). */
 export const GEMINI_API_KEY_METHOD = "gemini-api-key";
@@ -148,10 +139,10 @@ async function deleteAgySessionFiles(sessionId: string): Promise<void> {
 }
 
 /** Runs the inventory in a fresh temp directory, then kills agy and deletes its files. */
-async function runInventorySession(command: string, cwd: string, auth?: AntigravityAuth): Promise<DetectedCliModel[]> {
+async function runInventorySession(executable: ResolvedExecutable, cwd: string, auth?: AntigravityAuth): Promise<DetectedCliModel[]> {
   // Native after a key: re-choose the Google sign-in, which the stored token completes without a browser.
   const authMethod = auth?.mode === "managed" ? GEMINI_API_KEY_METHOD : (await keyMarkerLeft()) ? "oauth-personal" : undefined;
-  const child = spawn(command, ["acp"], {
+  const child = spawn(executable.command, [...executable.args, "acp"], {
     cwd,
     env: buildAntigravitySubprocessEnv(undefined, auth),
     stdio: ["pipe", "pipe", "ignore"],
@@ -182,7 +173,7 @@ async function runInventorySession(command: string, cwd: string, auth?: Antigrav
   } finally {
     clearTimeout(timer);
     acp.close("inventory finished");
-    if (child.exitCode === null && child.signalCode === null) killProcessGroup(child, "SIGKILL");
+    if (child.exitCode === null && child.signalCode === null) void signalProcessTree(child, "SIGKILL");
     await exited;
     if (sessionId) await deleteAgySessionFiles(sessionId).catch(() => {});
   }
@@ -192,12 +183,12 @@ async function runInventorySession(command: string, cwd: string, auth?: Antigrav
  * One throwaway ACP session, deleted afterwards with its agy files. Undefined (catalog
  * unknown) on any failure: signed out, no temp directory, past the budget.
  */
-export async function loadAntigravityModels(command: string, auth?: AntigravityAuth): Promise<DetectedCliModel[] | undefined> {
+export async function loadAntigravityModels(executable: ResolvedExecutable, auth?: AntigravityAuth): Promise<DetectedCliModel[] | undefined> {
   if (auth?.mode === "disabled") return undefined;
   let cwd: string | undefined;
   try {
     cwd = await mkdtemp(join(tmpdir(), "convoy-agy-models-"));
-    return await runInventorySession(command, cwd, auth);
+    return await runInventorySession(executable, cwd, auth);
   } catch {
     return undefined;
   } finally {
@@ -209,10 +200,10 @@ export async function loadAntigravityModels(command: string, auth?: AntigravityA
 export async function detectAntigravity(options?: CliRuntimeDetectOptions): Promise<DetectedCli | null> {
   try {
     const executable = await resolveAntigravityExecutablePath();
-    const { stdout } = await execFileAsync(executable.command, ["--version"], { timeout: 10_000 });
+    const { stdout } = await execFileAsync(executable.command, [...executable.args, "--version"], { timeout: 10_000 });
     const version = String(stdout ?? "").match(/(\d+\.\d+\.\d+)/)?.[1];
     if (!version || !satisfiesVersionRange(version, `>=${MIN_ANTIGRAVITY_VERSION}`)) return null;
-    const models = await loadAntigravityModels(executable.command, options?.antigravityAuth);
+    const models = await loadAntigravityModels(executable, options?.antigravityAuth);
     // The web profile card labels a managed key's connection (OS-2476).
     const provider = options?.antigravityAuth?.mode === "managed" ? { provider: "gemini" } : {};
     return { type: "antigravity", version, ...provider, ...(models ? { models } : {}) };

@@ -372,7 +372,8 @@ and Chrome that way).
   Linux reads `/proc/*/environ`. macOS runs `ps -xww` and `ps -xEww`
   (`-x` includes processes without a terminal, as every `setsid` daemon is) and
   matches only what `-E` appends after the command, so a tag in argv never
-  counts. Windows has no sweep. For Claude and Codex the sweep runs before
+  counts. Windows has no sweep; its Stop kills the run's process tree with a
+  helper instead ([cli-windows.md](cli-windows.md#stop)). For Claude and Codex the sweep runs before
   `acknowledgeStop`, so it can never reach the next run's processes.
 - A stopping worker runs the same sweep once for every thread it ran.
 - A run that ends normally is never swept: agents start dev servers on purpose.

@@ -10,7 +10,8 @@ import { serviceSnapshot, sharedServiceSnapshot } from "../service/resolution.js
 import { chooseEnvironmentMode, environmentMode, managedMounts } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { canonicalPath } from "../../lib/paths.js";
 import type { ProjectRegistration } from "../service/validators.js";
 import { api } from "../../convex/_generated/api.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
@@ -443,12 +444,4 @@ async function prepareSharedFolder(target: string, clone?: string): Promise<void
     return;
   }
   mkdirSync(target, { recursive: true });
-}
-
-/** Resolves symlinks through the deepest existing ancestor, so overlap checks compare physical folders. */
-function canonicalPath(target: string): string {
-  const missing: string[] = [];
-  let existing = target;
-  while (!existsSync(existing) && path.dirname(existing) !== existing) { missing.unshift(path.basename(existing)); existing = path.dirname(existing); }
-  return path.join(realpathSync(existing), ...missing);
 }

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ spawn: vi.fn() }));
-vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: vi.fn() }));
+vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: vi.fn(), execFile: vi.fn() }));
 import { addLocalProject } from "./launcher.js";
 it("reports failed spawn as safe to retry without losing inputs", async () => {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });

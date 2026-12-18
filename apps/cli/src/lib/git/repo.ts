@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { link, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { runGit } from "./exec.js";
+
+/** An absolute path Git printed, in native form: Git for Windows prints `C:/a/b`, LF-terminated. Only the `\n` goes. */
+export function nativeGitPath(output: string): string {
+  const path = normalize(output.replace(/\n$/, ""));
+  if (!isAbsolute(path)) throw new Error(`Git printed a relative path: ${path}`);
+  return path;
+}
 
 /** Persistent local identity survives moves and remounts. Spec: cli-worktrees.md. */
 export async function getGitDirectoryIdentity(directory: string): Promise<string> {
@@ -29,7 +36,7 @@ export async function getGitDirectoryIdentity(directory: string): Promise<string
 /** The checkout identity differs between linked worktrees and their parent. */
 export async function getCheckoutIdentity(cwd: string, timeoutMs?: number): Promise<string> {
   const result = await runGit(cwd, ["rev-parse", "--absolute-git-dir"], { timeoutMs });
-  return getGitDirectoryIdentity(result.stdout.trim());
+  return getGitDirectoryIdentity(nativeGitPath(result.stdout));
 }
 
 /**
@@ -212,7 +219,7 @@ export async function folderCheckoutPaths(folder: string, cwd: string): Promise<
 async function sharedMainCheckout(cwd: string): Promise<string | undefined> {
   const result = await runGit(cwd, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { allowNonZeroExit: true });
   const [gitDir, commonDir] = result.stdout.trim().split("\n");
-  return result.exitCode === 0 && commonDir && gitDir !== commonDir && basename(commonDir) === ".git" ? dirname(commonDir) : undefined;
+  return result.exitCode === 0 && commonDir && gitDir !== commonDir && basename(commonDir) === ".git" ? dirname(nativeGitPath(commonDir)) : undefined;
 }
 
 /** Each repo's checked-out branch, by relative path; absent for detached HEAD. */

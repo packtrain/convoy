@@ -113,7 +113,11 @@ Assignment changes take effect on the next `convoy connect`.
   the token and argv is readable by every local user (`ps`). Each run writes
   the JSON to `settings.json` in a fresh 0700 `convoy-claude-settings-<pid>-*`
   directory under the temp dir, with mode 0600, and deletes the directory when
-  the run ends (OS-2016). A CLI killed mid-run leaves its directory behind, so
+  the run ends (OS-2016). Before writing, the runner checks that only this
+  account can open the directory, and refuses the run otherwise. On Windows
+  it reads the owner and access rules instead of mode bits, and on macOS it
+  also reads the folders' ACLs
+  ([cli-windows.md](cli-windows.md#private-settings)). A CLI killed mid-run leaves its directory behind, so
   creating a Claude runner removes this user's directories whose `<pid>` no
   longer exists. Directories of live processes, including other CLIs, stay. Ultracode's setting travels in the same file. Until
   CLI 0.115.0 the JSON, and with it the Bedrock or Mantle token, went into

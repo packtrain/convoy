@@ -23,6 +23,7 @@ import {
 import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOptions } from "./resolution.js";
 import { validateSetupProfileKey, type AccessibleProject } from "./validators.js";
 import { runConnect } from "../connect/workflow.js";
+import { refuseSavedOnWindows } from "../environment/resolution.js";
 
 interface SetupOptions extends ProjectSelectionOptions {
   nonInteractive?: boolean;
@@ -57,6 +58,8 @@ export async function runSetup(options: SetupOptions = {}): Promise<void> {
   const isNonInteractive = Boolean(options.nonInteractive) || isFullyNonInteractiveSetup(options);
   try {
     if (options.profileKey) validateSetupProfileKey(options.profileKey);
+    // A known key is checked before any login or backend call; a prompted one once it is chosen.
+    if (options.profileKey) refuseSavedOnWindows(getProfileByKey(options.profileKey));
     validateProjectSelection(options, !isNonInteractive);
     if (isNonInteractive && !isFullyNonInteractiveSetup(options)) throw new Error("Non-interactive setup requires --url, --api-key, --profile-key and --project or complete --create inputs.");
   } catch (error) {
@@ -131,6 +134,8 @@ export async function runSetup(options: SetupOptions = {}): Promise<void> {
     const defaultKey = profileName.toLowerCase().replace(/[^a-z0-9-_]/g, "-");
     profileKey = isNonInteractive ? options.profileKey! : await promptProfileKey(options.profileKey ?? defaultKey);
     if (profileKey !== options.profileKey) validateSetupProfileKey(profileKey);
+    // Rewriting the profile would drop its isolation, so Windows refuses first (OS-2982).
+    refuseSavedOnWindows(getProfileByKey(profileKey));
     if ((creating || isNonInteractive) && getProfileByKey(profileKey) && !options.force) {
       throw new Error(`Profile "${profileKey}" already exists. Use --force to overwrite it.`);
     }

@@ -5,9 +5,22 @@ import * as path from "node:path";
 import { promisify } from "util";
 import type { CliRuntimeDetectOptions, DetectedCli } from "../contracts.js";
 import { claudeAuthEnv } from "../../../lib/config/provider-keys.js";
+import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
+import type { ResolvedExecutable } from "../../sdk/types.js";
 import type { ClaudeCodeProvider } from "./models.js";
 
 const execFileAsync = promisify(execFile);
+
+/** Env var override for the Claude Code executable path. */
+const CLAUDE_EXECUTABLE_ENV = "CONVOY_CLAUDE_EXECUTABLE";
+
+/** The Claude Code that detection, status probes, sign-in and launch all run (OS-2984). */
+export async function resolveClaudeExecutablePath(): Promise<ResolvedExecutable> {
+  const configured = process.env[CLAUDE_EXECUTABLE_ENV]?.trim();
+  return resolveExecutable("claude", {
+    ...(configured ? { executablePath: configured } : {}),
+  });
+}
 
 export type ClaudeSettings = {
   env?: Record<string, unknown>;
@@ -132,7 +145,8 @@ function warnOnUnsupportedVersion(version: string): void {
 
 export async function detectClaudeCode(options?: CliRuntimeDetectOptions): Promise<AvailableClaudeCli | null> {
   try {
-    const { stdout } = await execFileAsync("claude", ["--version"]);
+    const executable = await resolveClaudeExecutablePath();
+    const { stdout } = await execFileAsync(executable.command, [...executable.args, "--version"], { timeout: 10_000 });
     const out = String(stdout ?? "").trim();
     const version = out.match(/(\d+\.\d+\.\d+)/)?.[1] ?? "unknown";
     const settings = await readClaudeSettings();

@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { claudeSubscriptionSignedIn, sharedRuntimeStates, sharedShell, spawnSharedWorker, watchSharedLogins } from "./launcher.js";
 
@@ -14,7 +14,9 @@ it("spawns the worker as this account with a trimmed environment, the runtimes' 
     console.log(JSON.stringify({ env: process.env, cwd: process.cwd(), frame: JSON.parse(input) })); process.exit(0); } });`);
   const previous = { ...process.env };
   Object.assign(process.env, { PATH: `/opt/homebrew/bin:${process.env.PATH}`, SECRET_TOKEN: "leak", TERM: "xterm",
-    CODEX_HOME: "/home/node/.codex-local", CLAUDE_CONFIG_DIR: "/home/node/.claude", CONVOY_ANTIGRAVITY_EXECUTABLE: "/opt/agy/custom-agy" });
+    CODEX_HOME: "/home/node/.codex-local", CLAUDE_CONFIG_DIR: "/home/node/.claude", CONVOY_ANTIGRAVITY_EXECUTABLE: "/opt/agy/custom-agy",
+    // Status and sign-in honor these, so the worker must launch the same executables (CR1 #15).
+    CONVOY_CLAUDE_EXECUTABLE: "bin/my-claude", CONVOY_CODEX_EXECUTABLE: "/opt/codex/codex" });
   let output = "";
   try {
     const child = spawnSharedWorker({ key: "a", identity: "a".repeat(64), path: "/code/a",
@@ -23,8 +25,10 @@ it("spawns the worker as this account with a trimmed environment, the runtimes' 
     await new Promise(resolve => child.once("close", resolve));
   } finally { process.env = previous; }
   const result = JSON.parse(output);
-  expect(Object.keys(result.env).filter(key => !key.startsWith("__CF")).sort()).toEqual(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CONVOY_ANTIGRAVITY_EXECUTABLE", "HOME", "LANG", "PATH", "TERM"].filter(key => key !== "LANG" || previous.LANG));
+  expect(Object.keys(result.env).filter(key => !key.startsWith("__CF")).sort()).toEqual(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE", "HOME", "LANG", "PATH", "TERM"].filter(key => key !== "LANG" || previous.LANG));
   expect(result.env.CODEX_HOME).toBe("/home/node/.codex-local");
+  // The worker runs in /, so a relative override is made absolute against the caller's folder.
+  expect(result.env.CONVOY_CLAUDE_EXECUTABLE).toBe(resolve("bin/my-claude"));
   expect(result.env.PATH.startsWith("/opt/homebrew/bin:")).toBe(true);
   expect(result.cwd).toBe("/");
   expect(result.frame).toEqual({ convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a",
@@ -70,6 +74,54 @@ describe("shared runtime states (OS-2247)", () => {
     writeFileSync(join(dir, "my-agy"), "#!/bin/sh\necho 1.5.11\n", { mode: 0o755 });
     vi.stubEnv("CONVOY_ANTIGRAVITY_EXECUTABLE", join(dir, "my-agy"));
     expect((await sharedRuntimeStates()).antigravity).toMatchObject({ installed: true, unusable: "1.5.11 is older than Convoy supports" });
+  });
+  // The agy test above covers its own override; Codex's status probe used PATH only (CR1 #6).
+  it("asks the Codex the worker runs: CONVOY_CODEX_EXECUTABLE before PATH (OS-2780)", async () => {
+    fake({ codex: `echo "Not logged in" >&2; exit 1` });
+    const dir = mkdtempSync(join(tmpdir(), "cv-codex-override-")); dirs.push(dir);
+    writeFileSync(join(dir, "my-codex"), "#!/bin/sh\necho 'Logged in using an API key - sk-***'\n", { mode: 0o755 });
+    vi.stubEnv("CONVOY_CODEX_EXECUTABLE", join(dir, "my-codex"));
+    expect((await sharedRuntimeStates()).codex).toEqual({ installed: true, login: "signed-in" });
+  });
+  // Status and login must reach the same Codex; login used PATH's (CR3 #4).
+  it("runs the Codex sign-in with the executable the status check found (OS-2780)", async () => {
+    const out = join(mkdtempSync(join(tmpdir(), "cv-codex-login-")), "args"); dirs.push(join(out, ".."));
+    fake({ codex: `echo "path $@" > ${out}` });
+    const dir = mkdtempSync(join(tmpdir(), "cv-codex-override-")); dirs.push(dir);
+    writeFileSync(join(dir, "my-codex"), `#!/bin/sh\necho "override $@" > ${out}\n`, { mode: 0o755 });
+    vi.stubEnv("CONVOY_CODEX_EXECUTABLE", join(dir, "my-codex"));
+    await sharedShell(tmpdir(), undefined, "codex");
+    expect(readFileSync(out, "utf8").trim()).toBe("override login --device-auth");
+  });
+  // Claude's status, subscription probe and sign-in found `claude` on PATH while launch used the override (OS-2984).
+  it("asks and signs in the Claude Code a run launches: CONVOY_CLAUDE_EXECUTABLE before PATH (OS-2984)", async () => {
+    const out = join(mkdtempSync(join(tmpdir(), "cv-claude-login-")), "args"); dirs.push(join(out, ".."));
+    fake({ claude: `echo '{"loggedIn":false}'; echo "path $@" > ${out}; exit 1` });
+    const dir = mkdtempSync(join(tmpdir(), "cv-claude-override-")); dirs.push(dir);
+    writeFileSync(join(dir, "my-claude"), `#!/bin/sh\necho "override $@" > ${out}\necho '{"loggedIn":true,"authMethod":"claude.ai","storedClaudeAiLogin":true}'\n`, { mode: 0o755 });
+    vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", join(dir, "my-claude"));
+    expect((await sharedRuntimeStates())["claude-code"]).toEqual({ installed: true, login: "signed-in" });
+    expect(await claudeSubscriptionSignedIn()).toBe(true);
+    await sharedShell(tmpdir(), undefined, "claude-code");
+    expect(readFileSync(out, "utf8").trim()).toBe("override auth login");
+  });
+  // The lookup is awaited after the first abort check, and the listener comes only with the spawn (CR3 #7).
+  it("starts no Claude Code sign-in canceled during the executable lookup", async () => {
+    const out = join(mkdtempSync(join(tmpdir(), "cv-claude-login-")), "args"); dirs.push(join(out, ".."));
+    const dir = mkdtempSync(join(tmpdir(), "cv-claude-override-")); dirs.push(dir);
+    writeFileSync(join(dir, "my-claude"), `#!/bin/sh\necho "override $@" > ${out}\n`, { mode: 0o755 });
+    vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", join(dir, "my-claude"));
+    const abort = new AbortController();
+    const login = sharedShell(tmpdir(), abort.signal, "claude-code");
+    abort.abort();
+    await expect(login).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(existsSync(out)).toBe(false);
+  });
+  // An unresolved runtime fell back to /bin/sh, where PATH's copy or ENOENT answered instead (CR1 #14).
+  it.each([["claude-code", "Claude Code"], ["codex", "Codex"]] as const)("refuses %s's sign-in when the resolver finds none, without a shell", async (runtime, name) => {
+    fake({});
+    await expect(sharedShell(tmpdir(), undefined, runtime)).rejects.toThrow(`${name} is not installed on this account.`);
   });
   it.each([["exits 1", "echo boom >&2; exit 1"], ["prints no version", "echo hello"]])("flags an agy whose version probe %s as unusable (OS-2474)", async (_, body) => {
     fake({ agy: body });

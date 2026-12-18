@@ -5,7 +5,7 @@ import { startupFailureSchema } from "./validators.js";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
-import { isProjectEnvironment, SHARED_RUNTIME_ENV } from "../project/launcher.js";
+import { isProjectEnvironment, sharedRuntimeEnv } from "../project/launcher.js";
 import { serviceRequest, serviceEndpoint } from "./client.js";
 import { ServiceLogs } from "./logs.js";
 import { LAUNCH_AGENT_LABEL, loginJobPath, removeLoginJob, servicePaths, SYSTEMD_UNIT, systemdRunning, lingering, writeLoginJob } from "./paths.js";
@@ -35,7 +35,7 @@ export async function startService(background: boolean, quiet = false): Promise<
   const child = spawn(process.execPath, [...process.execArgv, entrypoint], {
     cwd: "/", detached: background, stdio: ["ignore", "pipe", "pipe"],
     env: { HOME: process.env.HOME, PATH: mode === "shared" ? process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin" : "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8",
-      ...mode === "shared" ? Object.fromEntries(SHARED_RUNTIME_ENV.flatMap(name => process.env[name] ? [[name, process.env[name]]] : [])) : {} },
+      ...mode === "shared" ? sharedRuntimeEnv() : {} },
   });
   let exited = false;
   let detached = false;
@@ -79,7 +79,7 @@ export async function startService(background: boolean, quiet = false): Promise<
 
 /** The login job runs this CLI with the caller's PATH, since launchd and systemd start with a minimal one. */
 function loginJob(): string {
-  const environment = Object.fromEntries(["PATH", ...SHARED_RUNTIME_ENV].flatMap(name => process.env[name] ? [[name, process.env[name]!]] : []));
+  const environment = { ...process.env.PATH ? { PATH: process.env.PATH } : {}, ...sharedRuntimeEnv() };
   const command = [process.execPath, ...process.execArgv, process.argv[1], "service", "start"];
   return process.platform === "linux" ? systemdUserUnit(command, environment) : launchAgentPlist(LAUNCH_AGENT_LABEL, command, environment);
 }

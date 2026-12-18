@@ -7,6 +7,7 @@ import { remoteVersion, sshBridge, sshForward } from "./ssh.js";
 import { remoteSchema } from "./validators.js";
 import { remoteTransport, setTargetRemote, targetOption } from "./resolution.js";
 import { environmentExists } from "../environment/paths.js";
+import { commandPath } from "../../lib/argv.js";
 
 const ROOTS = ["attach", "service", "project", "keys"];
 // Run on the host over the bridge; everything else under ROOTS runs on the remote CLI.
@@ -16,12 +17,6 @@ const PROTOCOL = ["attach", "service status", "service pause", "service reload",
 async function report(action: () => Promise<void>) {
   try { await action(); }
   catch (error) { console.error(error instanceof Error ? error.message : "Remote command failed."); process.exitCode = 1; }
-}
-
-function commandPath(command: Command) {
-  const names: string[] = [];
-  for (let current: Command | null = command; current?.parent; current = current.parent) names.unshift(current.name());
-  return names;
 }
 
 /** Rebuild the explicitly given arguments, minus the target, for the remote CLI. */

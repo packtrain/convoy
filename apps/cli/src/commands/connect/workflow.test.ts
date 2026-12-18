@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 
 vi.mock("@inquirer/prompts", () => ({ confirm: vi.fn().mockRejectedValue(new Error("stdin is closed")) }));
 
@@ -277,17 +278,19 @@ describe("connect command concurrency", () => {
     expect(profileAtRunnerStart).toBe("bridge-profile");
   });
 
-  it("puts a `convoy` on agent PATH that re-runs this bridge's own entry", async () => {
-    if (process.platform === "win32") return;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));
+  it("puts a `convoy` on agent PATH that re-runs this bridge's own entry, arguments literal", async () => {
+    // Windows reads a .cmd in the console code page, so the folder tests Unicode and cmd metacharacters too.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-ü日 a%PATH%b^c&d!e "));
     const entry = path.join(dir, "it's convoy.mjs");
     fs.writeFileSync(entry, "console.log(JSON.stringify(process.argv.slice(2)));\n");
     const [beforeArgv, beforePath] = [process.argv[1], process.env.PATH];
     process.argv[1] = entry;
-    process.env.PATH = "/usr/bin:/bin";
+    process.env.PATH = process.platform === "win32" ? path.join(process.env.SystemRoot!, "System32") : "/usr/bin:/bin";
+    // No %VAR% argument: the caller's cmd expands it before any .cmd runs (docs/specs/cli-windows.md#agent-convoy).
+    const args = ["threads", "attach", "a b", "x&y|z", "c^d", "ü日"];
     let output = "";
     createAgentRunnerMock.mockImplementationOnce(async () => {
-      try { output = execFileSync("convoy", ["threads", "attach", "a b"], { encoding: "utf8" }); } catch (error) { output = String(error); }
+      try { output = runAgentConvoy(args); } catch (error) { output = String(error); }
       return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
     });
     try {
@@ -297,22 +300,49 @@ describe("connect command concurrency", () => {
       process.env.PATH = beforePath;
     }
 
-    expect(output.trim()).toBe(JSON.stringify(["threads", "attach", "a b"]));
+    expect(output.trim()).toBe(JSON.stringify(args));
+  });
+
+  // The literal-arguments test above needs a quote-free command line; a `"` would end cmd's quoting early (CR1 #14).
+  it("writes no Windows convoy.cmd when a Node flag holds a double quote", async () => {
+    stubPlatform("win32");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [beforeArgv, beforeExecArgv] = [process.argv[1], [...process.execArgv]];
+    process.argv[1] = path.join(os.tmpdir(), "convoy.mjs");
+    process.execArgv.push('--title="bridge"');
+    // An installed convoy.cmd may be on PATH; the bridge must just not put its own folder in front.
+    delete process.env.CONVOY_SELF_COMMAND;
+    const pathBefore = process.env.PATH;
+    let pathAtRun: string | undefined, selfCommand: string | undefined;
+    createAgentRunnerMock.mockImplementationOnce(async () => {
+      [pathAtRun, selfCommand] = [process.env.PATH, process.env.CONVOY_SELF_COMMAND];
+      return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
+    });
+    try {
+      await runConnect({ convexUrl: "https://example.convex.cloud", apiKey: "sk_test", projectId: "proj_test", paths: ["/tmp/repo"] });
+    } finally {
+      process.argv[1] = beforeArgv;
+      process.execArgv.splice(0, process.execArgv.length, ...beforeExecArgv);
+      delete process.env.CONVOY_SELF_COMMAND;
+    }
+
+    expect(pathAtRun).toBe(pathBefore);
+    expect(selfCommand).toBeUndefined();
+    expect(warn.mock.calls.flat().join(" ")).toMatch(/double quote/);
   });
 
   it("the agent's `convoy` finds a source bridge's tsconfig from any folder", async () => {
-    if (process.platform === "win32") return;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));
     const entry = path.join(dir, "convoy.mjs");
     fs.writeFileSync(entry, "console.log(process.env.TSX_TSCONFIG_PATH);\n");
     const [beforeArgv, beforePath, beforeTsconfig] = [process.argv[1], process.env.PATH, process.env.TSX_TSCONFIG_PATH];
     process.argv[1] = entry;
-    process.env.PATH = "/usr/bin:/bin";
+    process.env.PATH = process.platform === "win32" ? path.join(process.env.SystemRoot!, "System32") : "/usr/bin:/bin";
     // `pnpm cli:dev` runs `tsx --tsconfig apps/cli/tsconfig.json`, which tsx keeps relative to the bridge's folder.
     process.env.TSX_TSCONFIG_PATH = "apps/cli/tsconfig.json";
     let output = "";
     createAgentRunnerMock.mockImplementationOnce(async () => {
-      try { output = execFileSync("convoy", [], { encoding: "utf8", cwd: dir }); } catch (error) { output = String(error); }
+      try { output = runAgentConvoy([], dir); } catch (error) { output = String(error); }
       return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
     });
     try {
@@ -581,6 +611,7 @@ describe("connect command concurrency", () => {
   });
 
   it("passes isolation to the agent runner", async () => {
+    stubPlatform("linux");
     await runConnect({
       convexUrl: "https://example.convex.cloud",
       apiKey: "sk_test",
@@ -592,6 +623,21 @@ describe("connect command concurrency", () => {
     expect(createAgentRunnerMock).toHaveBeenCalledWith(
       expect.objectContaining({ isolated: true })
     );
+  });
+
+  it("refuses requested and saved isolation on Windows before starting a runner (OS-2982)", async () => {
+    const base = { convexUrl: "https://example.convex.cloud", apiKey: "sk_test", projectId: "proj_test", paths: ["/tmp/repo"] };
+    profiles.set("registered", { name: "R", url: base.convexUrl, api_key: base.apiKey, project_id: base.projectId, paths: base.paths,
+      project_isolation: { identity: "a".repeat(64), organization_id: "org" } } as never);
+    stubPlatform("win32");
+    try {
+      await expect(runConnect({ ...base, isolated: true })).rejects.toThrow("isolated sandbox is unsupported on Windows");
+      await expect(runConnect({ ...base, profileKey: "registered" })).rejects.toThrow("isolated project registration is unsupported on Windows");
+      // A re-login drops the run flag, so the saved setting alone must refuse.
+      profiles.set("sandboxed", { name: "S", url: base.convexUrl, api_key: base.apiKey, project_id: base.projectId, paths: base.paths, isolated: true } as never);
+      await expect(runConnect({ ...base, profileKey: "sandboxed" })).rejects.toThrow("isolated sandbox is unsupported on Windows");
+      expect(createAgentRunnerMock).not.toHaveBeenCalled();
+    } finally { profiles.delete("registered"); profiles.delete("sandboxed"); }
   });
 
   it("prints a skills.sh hint when connecting without a project skill", async () => {
@@ -816,6 +862,15 @@ describe("connect command concurrency", () => {
       expect(runnerPaths()).toEqual(["/workspace"]);
     });
 
+    it("refuses an isolated profile on Windows before adding this folder to it (OS-2982)", async () => {
+      stubPlatform("win32");
+      profiles.set("app", { ...base, paths: ["/Users/alex/other"], isolated: true } as never);
+      promptUnmatchedFolderMock.mockResolvedValue({ action: "add-folder", key: "app" });
+      await expect(runConnectCommandAction({ repo: "/workspace" }, cmd())).rejects.toThrow("isolated sandbox is unsupported on Windows");
+      expect(profiles.get("app")?.paths).toEqual(["/Users/alex/other"]);
+      expect(createAgentRunnerMock).not.toHaveBeenCalled();
+    });
+
     it("leaves an empty environment to setup instead of a mapping error", async () => {
       const { disableConnectEvents } = await import("../../lib/connect-events.js");
       const write = vi.spyOn(process.stdout, "write").mockImplementation((_line: unknown, done?: unknown) => {
@@ -836,5 +891,50 @@ describe("connect command concurrency", () => {
       expect(runnerPaths()).toEqual(["/Users/alex/other"]);
       expect(console.warn).not.toHaveBeenCalled();
     });
+
+    it("registers this folder by its on-disk spelling, then finds it again from the typed one (OS-2781)", async () => {
+      // Closest: "refuses an interactive pick…", whose "/workspace" has no second spelling to type.
+      vi.stubEnv("CONVOY_HOST_WORKSPACE", "");
+      // Worktree paths come from Git in on-disk spelling, and the server matches them to folders by prefix.
+      const real = fs.realpathSync.native(makeTmpDir());
+      // On POSIX the alias's parent is longer than the folder, so path length alone would pick the parent's profile.
+      const alias = process.platform === "win32" ? real.toLowerCase() : path.join(makeTmpDir(), "a-longer-workspace", "link");
+      fs.mkdirSync(path.join(real, "web"));
+      if (process.platform !== "win32") { fs.mkdirSync(path.dirname(alias)); fs.symlinkSync(real, alias); }
+      profiles.set("app", { ...base, paths: ["/Users/alex/other"] });
+      promptUnmatchedFolderMock.mockResolvedValue({ action: "add-folder", key: "app" });
+      await runConnectCommandAction({ repo: alias }, cmd());
+      expect(profiles.get("app")?.paths).toEqual(["/Users/alex/other", real]);
+      expect(runnerPaths()).toEqual(["/Users/alex/other", real]);
+
+      // A profile on the typed spelling's parent, listed first, must not win over the folder's own.
+      const app = profiles.get("app")!;
+      profiles.clear();
+      profiles.set("parent", { ...base, project_id: "proj_parent", paths: [path.dirname(alias)] });
+      profiles.set("app", app);
+      for (const repo of [alias, path.join(alias, "web")]) {
+        promptUnmatchedFolderMock.mockClear();
+        createAgentRunnerMock.mockClear();
+        vi.stubEnv("CONVOY_PROFILE", ""); // the first connect exported its profile for agents
+        await runConnectCommandAction({ repo }, cmd());
+        expect(promptUnmatchedFolderMock).not.toHaveBeenCalled();
+        expect(createAgentRunnerMock.mock.calls.at(-1)?.[0]).toMatchObject({ profileKey: "app", projectId: base.project_id });
+      }
+
+      const cwd = vi.spyOn(process, "cwd").mockReturnValue(alias);
+      try {
+        await runConnect({ convexUrl: base.url, apiKey: base.api_key, projectId: base.project_id });
+        expect(runnerPaths()).toEqual([real]);
+      } finally { cwd.mockRestore(); }
+    });
   });
 });
+
+/** Runs `convoy` as an agent's shell would: by PATH lookup, through cmd.exe on Windows. */
+function runAgentConvoy(args: string[], cwd?: string): string {
+  if (process.platform !== "win32") return execFileSync("convoy", args, { encoding: "utf8", cwd });
+  const line = ["convoy", ...args.map((arg) => `"${arg}"`)].join(" ");
+  const result = spawnSync(process.env.ComSpec!, ["/d", "/s", "/c", `"${line}"`], { encoding: "utf8", cwd, windowsVerbatimArguments: true });
+  if (result.status !== 0) throw new Error(`convoy exited ${result.status}: ${result.stderr}`);
+  return result.stdout;
+}
