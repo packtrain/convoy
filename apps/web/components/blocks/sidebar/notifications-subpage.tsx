@@ -122,6 +122,7 @@ function notificationSubject(item: NotificationFeedItem): React.ReactNode {
       );
     // GitHub events never notify.
     case "pull_request":
+    case "issue":
       return null;
     default:
       return assertNever(item.subject);

@@ -101,6 +101,7 @@ function toastDescription(item: ToastFeedItem): React.ReactNode {
       return item.snapshot.artifactName;
     // GitHub events never notify.
     case "pull_request":
+    case "issue":
       return null;
     default:
       return assertNever(item.subject);
