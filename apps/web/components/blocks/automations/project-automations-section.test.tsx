@@ -61,13 +61,14 @@ describe("ProjectAutomationsSection", () => {
     const row = (name: string) => screen.getByText(name).closest("a")!.textContent;
     await waitFor(() => expect(row("Ran")).toContain("When a pull request opens in acme/web, start a thread · as Alice · ran 5m ago"));
     expect(row("Limited")).toContain("Paused after 100 runs in an hour");
-    // The warning has its own line, so a narrow row cuts the rule, not the warning (UXR OS-2801 #14).
-    expect(screen.getByText("Paused after 100 runs in an hour").closest("[data-automation-problem]")).toBeTruthy();
+    // The warning sits on the name's line, after the Paused badge (OS-2801 user review).
+    const nameLine = screen.getByText("Paused after 100 runs in an hour").closest("[data-automation-problem]")!.parentElement!;
+    expect(nameLine.textContent).toBe("LimitedPausedPaused after 100 runs in an hour");
     expect(screen.getByRole("switch", { name: "Run Ran" })).toBeTruthy();
     expect(row("Gone")).toContain("Alice can no longer run this automation in this project");
     expect(row("Failed")).toContain("The last run failed");
     expect(row("Ran")).not.toContain("could not");
-    expect(row("Bounce")).toContain("When a task's status changes from To Do to In Progress, start a thread · as AliceRound limit reached");
+    expect(row("Bounce")).toContain("BounceRound limit reachedWhen a task's status changes from To Do to In Progress, start a thread · as Alice");
     expect(row("Import")).toContain("The List for new tasks is archived or deleted");
     expect(row("Matcher")).toContain("A List in its conditions is archived or deleted");
     expect(row("Restored")).toContain("skipped 5m ago");

@@ -1357,14 +1357,19 @@ describe("issue Triggers and Create a task", () => {
         await run.db.insert("taskLists", { projectId: setup.project._id, name: `Old ${index}`, normalizedName: `old ${index}`, ref: `OLD-${index}`, searchText: `old ${index}`, rank: `0|00${String(index).padStart(4, "0")}:`, isArchived: false, createdAt: 0, createdBy: setup.user._id, updatedAt: 0, updatedBy: setup.user._id });
       }
     });
-    await addAutomation(setup, setup.project._id, { kind: "issue.opened", name: "Import bugs", actions: () => [{ kind: "create_task", listKey }] });
+    const { automationId: importBugs } = await addAutomation(setup, setup.project._id, { kind: "issue.opened", name: "Import bugs", actions: () => [{ kind: "create_task", listKey }] });
     // Conditions match ignoring case, as the runner does (round 5 #5).
-    await addAutomation(setup, setup.project._id, { kind: "task.created", name: "Triage bugs", conditions: [{ field: "list", operator: "any_of", values: [otherKey, listKey.toUpperCase(), "SYSTEM:BACKLOG"] }] });
+    const { automationId: triageBugs } = await addAutomation(setup, setup.project._id, { kind: "task.created", name: "Triage bugs", conditions: [{ field: "list", operator: "any_of", values: [otherKey, listKey.toUpperCase(), "SYSTEM:BACKLOG"] }] });
     const { automationId: docs } = await addAutomation(setup, setup.project._id, { kind: "task.created", name: "Triage docs", conditions: [{ field: "list", operator: "any_of", values: [otherKey] }] });
     const goneLists = async () => (await setup.asUser.query(api.automations.core.list, { projectId: setup.project._id })).map((row) => [row.name, row.goneList]);
     const usingBugs = { projectId: setup.project._id, listKey };
-    expect(await setup.asUser.query(api.automations.core.listUsingList, usingBugs)).toEqual({ createTask: ["Import bugs"], condition: ["Triage bugs"] });
-    expect(await setup.ctx.asUser(await setup.ctx.user()).query(api.automations.core.listUsingList, usingBugs)).toEqual({ createTask: [], condition: [] });
+    // Ids and the project alias let the dialog link each name, from the reads it already makes (OS-3108).
+    expect(await setup.asUser.query(api.automations.core.listUsingList, usingBugs)).toEqual({
+      projectAlias: setup.project.alias,
+      createTask: [{ id: importBugs, name: "Import bugs" }],
+      condition: [{ id: triageBugs, name: "Triage bugs" }],
+    });
+    expect(await setup.ctx.asUser(await setup.ctx.user()).query(api.automations.core.listUsingList, usingBugs)).toBeNull();
     expect(await goneLists()).toEqual([["Import bugs", undefined], ["Triage bugs", undefined], ["Triage docs", undefined]]);
     // The form's pickers read the same Lists, so a List past the cap is no "Archived or deleted List" there (UXR OS-2801 #1).
     const pickable = (await setup.asUser.query(api.automations.core.taskConditionOptions, { projectId: setup.project._id }))?.lists.map((list) => list.key);

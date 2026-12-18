@@ -1049,10 +1049,13 @@ task Trigger's List condition. When that List is archived or deleted:
     The delete dialog says instead: "Triage bugs matches tasks in this List.
     It'll no longer match tasks from it once it's deleted."
 
-  Each line shows three names, then "and N more".
+  Each line shows three names, then "and N more". Each name links to its
+  Automation's page, and following a link closes the dialog.
 - The dialog reads `automations.core.listUsingList` once as it opens,
   through `useConvex().query`, not as a subscription. That is one read of
-  the project's Automations, at most 200.
+  the project's Automations, at most 200. It returns each Automation's id
+  and name, plus the project alias from the access check's project doc, so
+  the links need no other read.
   - While the read runs, the dialog says "Checking which automations use
     this List…" and the confirm button waits.
   - If the read fails, the dialog says "Couldn't check which automations
@@ -1273,8 +1276,9 @@ The list:
 - One row per Automation, in two lines. Line one is the name. Line two is
   the rule in words and the last result: "When a pull request opens in
   contoso/convoy into main, start a thread · ran 2 hours ago".
-- A problem takes the last result's place, on a third line of its own with a
-  warning icon, so a narrow row cuts the rule and never the warning. A
+- A problem takes the last result's place. It sits on line one after the
+  name and any Paused badge, with a warning icon. The name and the warning
+  both truncate, so a narrow row never pushes the switch off. A
   `failed` last run is one too: "The last run failed". The row reads the
   Automation's own `lastRun` and `pauseReason`, plus `goneList` from one read
   of the project's Lists

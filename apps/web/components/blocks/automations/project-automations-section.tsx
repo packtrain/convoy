@@ -154,22 +154,22 @@ function AutomationRow({
           <Icon className="size-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium">{automation.name}</span>
-            {automation.paused ? <Badge variant="outline">Paused</Badge> : null}
+          {/* The name and the warning both truncate, so a narrow row never pushes the switch off. */}
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 truncate text-sm font-medium">{automation.name}</span>
+            {automation.paused ? <Badge variant="outline" className="shrink-0">Paused</Badge> : null}
+            {problem ? (
+              <span data-automation-problem title={problem} className="flex min-w-0 items-center gap-1 text-xs text-warning">
+                <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{problem}</span>
+              </span>
+            ) : null}
           </span>
           <span className="block truncate text-xs text-muted-foreground">
             {ruleInWords(automation.trigger.kind, automation.actions.map((action) => action.kind), automation.trigger.conditions, repositoryNames ?? undefined)} · as{" "}
             {automation.actingUser.name}
             {problem ? null : lastResult ? ` · ${lastResult}` : null}
           </span>
-          {/* Its own line, so a narrow row cuts the rule and never the warning. */}
-          {problem ? (
-            <span data-automation-problem className="mt-0.5 flex items-start gap-1.5 text-xs text-warning">
-              <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-              {problem}
-            </span>
-          ) : null}
         </span>
       </AppLink>
       <div className="flex shrink-0 items-center gap-2 pr-4">

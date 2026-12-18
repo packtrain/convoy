@@ -64,7 +64,7 @@ export function AutomationSettingsDialog({
           </p>
         )}
         <p className="text-sm text-muted-foreground">
-          Each automation in the project counts its own runs. After that many runs in an hour, its next matching event pauses it, and the member it runs as is notified.
+          {"How many times one automation can run in an hour before it's paused and the member it runs as is notified."}
           {canChange ? null : " Only a project admin can change it."}
         </p>
       </div>
