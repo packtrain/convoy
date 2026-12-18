@@ -9063,6 +9063,61 @@ describe("task sections against the real queries: assigning", () => {
   });
 });
 
+describe("task sections against the real queries: managing", () => {
+  test("an agent creates, renames, recolors, reorders and deletes a section", async () => {
+    const { project, asUser, call } = await realCtx();
+    const projectId = project._id;
+    const launch = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Launch" });
+    const later = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Later" });
+    const order = async () => (parseToolContentJson(await call("list_task_sections", {})) as { sections: Array<{ _id: string; name: string; color: string | null }> }).sections;
+
+    const { sectionId: qa } = parseToolContentJson(await call("create_task_section", { name: "QA", color: "#ef4444" })) as { sectionId: string };
+    expect((await order()).map((s) => s._id)).toEqual([launch, later, qa]);
+
+    expect((await call("update_task_section", { section: "qa", name: "Quality", color: null, beforeSection: "Launch" }))?.error).toBeUndefined();
+    expect(await order()).toEqual([
+      { _id: qa, name: "Quality", color: null },
+      { _id: launch, name: "Launch", color: null },
+      { _id: later, name: "Later", color: null },
+    ]);
+    expect((await call("update_task_section", { section: qa, afterSection: "later" }))?.error).toBeUndefined();
+    expect((await order()).map((s) => s._id)).toEqual([launch, later, qa]);
+    expect((await call("update_task_section", { section: qa, afterSection: null }))?.error).toBeUndefined();
+    expect((await order()).map((s) => s._id)).toEqual([qa, launch, later]);
+
+    const { taskId } = parseToolContentJson(await call("create_task", { name: "Test it", section: "Quality" })) as { taskId: string };
+    expect(parseToolContentJson(await call("delete_task_section", { section: "quality" }))).toEqual({ sectionId: qa });
+    expect((await order()).map((s) => s._id)).toEqual([launch, later]);
+    expect((parseToolContentJson(await call("get_task", { taskId })) as { section: unknown }).section).toBeNull();
+
+    expect(JSON.stringify(await call("update_task_section", { section: launch }))).toContain("Pass name, color, afterSection or beforeSection");
+    expect(JSON.stringify(await call("update_task_section", { section: launch, afterSection: later, beforeSection: later }))).toContain(
+      "afterSection and beforeSection"
+    );
+    expect(JSON.stringify(await call("delete_task_section", { section: "Nope" }))).toContain('section \\"Nope\\" is not in this List');
+
+    // A rejected move writes nothing, and a blank listId never falls back to the default List.
+    expect(JSON.stringify(await call("update_task_section", { section: "Launch", name: "Renamed", beforeSection: launch }))).toContain(
+      "A section can't be placed next to itself"
+    );
+    expect(JSON.stringify(await call("delete_task_section", { section: "Launch", listId: "  " }))).toContain("listId");
+    expect((await order()).map((s) => s.name)).toEqual(["Launch", "Later"]);
+  });
+
+  test("an update with nothing to change fails before resolving the project", async () => {
+    const { ctx, runQuery, runMutation } = createActionCtx(null);
+    const response = await handleMcpRequest(
+      ctx,
+      "sk_user_test",
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "update_task_section", arguments: { section: "QA" } } },
+      `${BASE_URL}?project=acme/WEB`
+    );
+    expect(response?.error?.code).toBe(-32602);
+    expect(runQuery).not.toHaveBeenCalled();
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+});
+
 describe("task sections: name matching", () => {
   test("matches a section name the same under every locale", async () => {
     const { ctx, runMutation } = createActionCtx((ref: unknown) => {

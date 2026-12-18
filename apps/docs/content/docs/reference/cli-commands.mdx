@@ -328,6 +328,9 @@ both steps.
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
 | `labels list` | List project labels (in board-column order) |
 | `sections list` | List a List's sections in board order |
+| `sections create` | Add a section at the end of a List |
+| `sections update <section>` | Rename, recolor or move a section |
+| `sections delete <section>` | Delete a section; its tasks move to No section |
 | `prompts list` | List project or organization prompts |
 | `prompts create` | Create a prompt |
 | `prompts update <promptId>` | Update a prompt |
@@ -1093,6 +1096,33 @@ and color.
 | `--list <list>` | List ID or bare List ref (default: the project's default List) |
 
 Supports `--output <text|json>` and `--org <org>`.
+
+### `convoy sections create`
+
+Add a section at the end of a List. Prints its ID; JSON is `{ sectionId }`.
+
+| Flag | Purpose |
+|---|---|
+| `--name <name>` | Section name (required, max 100 chars) |
+| `--list <list>` | List ID or bare List ref (default: the project's default List) |
+| `--color <hex>` | Color from the extended palette (default: none) |
+
+### `convoy sections update <section>`
+
+Rename, recolor or move a section within its List. `<section>` is a section
+ID or exact name, matched case-insensitively, in the List `--list` names.
+
+| Flag | Purpose |
+|---|---|
+| `--list <list>` | The section's List (default: the project's default List) |
+| `--name <name>` | New name |
+| `--color <hex>` / `--clear-color` | New color, or none |
+| `--after <section>` / `--before <section>` / `--first` | Move next to another section of the List, or to the top. Pick one |
+
+### `convoy sections delete <section>`
+
+Delete a section. Its tasks stay in the List under No section. Takes
+`--list <list>` like `update`.
 
 ## Task links
 

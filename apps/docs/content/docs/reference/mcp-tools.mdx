@@ -117,6 +117,39 @@ List a List's sections in board order, empty ones included. Returns
 | `projectId` | `string` | When not URL-configured | |
 | `listId` | `string` | No | Raw List ID or bare List ref. Default: the project's default List. |
 
+### `create_task_section`
+
+Add a section at the end of a List. Requires List manage permission; max 100
+sections per project. Returns `{ sectionId }`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | When not URL-configured | |
+| `listId` | `string` | No | Default: the project's default List. |
+| `name` | `string` | Yes | Max 100 chars. |
+| `color` | enum | No | Color from the extended palette. Default: none. |
+
+### `update_task_section`
+
+Rename, recolor or move a section within its List. Tasks keep the section.
+Returns `{ sectionId }`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | When not URL-configured | |
+| `listId` | `string` | No | The section's List. Default: the project's default List. |
+| `section` | `string` | Yes | Section ID or exact name (case-insensitive). |
+| `name` | `string` | No | |
+| `color` | enum \| `null` | No | `null` clears the color. |
+| `afterSection` | `string` \| `null` | No | Move after this section; `null` moves it first. |
+| `beforeSection` | `string` | No | Move before this section. Not with `afterSection`. |
+
+### `delete_task_section`
+
+Delete a section. Its tasks stay in the List under No section. Takes
+`projectId`, `listId` and `section` as `update_task_section` does. Returns
+`{ sectionId }`.
+
 ### `list_tasks`
 
 List tasks in a project. Each row has `section: { id, name } | null`; a
@@ -1619,7 +1652,7 @@ Returns `{ threadId }`.
 `defaultViewMode` is `list`: `none`, `status`, `assignee`, `owner`, `priority`,
 `type`, `label`, or `section`. `defaultBoardGroupBy` also accepts `owner`. Owner grouping
 uses the human owner, while Assignee uses the delegated agent when present.
-Section grouping uses the List's own sections; sections are managed in the app.
+Section grouping uses the List's own sections; manage them with the `*_task_section` tools.
 
 Default-view grouping arguments on `create_task_list` and `update_task_list` require
 the matching `defaultViewMode` in the same call: `list` for `defaultListGroupBy`,

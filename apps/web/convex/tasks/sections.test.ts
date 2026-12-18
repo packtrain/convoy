@@ -56,6 +56,27 @@ describe("task sections", () => {
       { _id: a },
     ]);
 
+    // Agents name a neighbor; the server computes the rank.
+    const c = await asUser.mutation(api.tasks.sections.create, { projectId, name: "Polish" });
+    const order = async () => (await asUser.query(api.tasks.sections.list, { projectId })).map((s) => s._id);
+    await asUser.mutation(api.tasks.sections.reorder, { sectionId: c, afterSectionId: b });
+    expect(await order()).toEqual([b, c, a]);
+    await asUser.mutation(api.tasks.sections.reorder, { sectionId: a, afterSectionId: null });
+    expect(await order()).toEqual([a, b, c]);
+    await asUser.mutation(api.tasks.sections.reorder, { sectionId: a, beforeSectionId: c });
+    expect(await order()).toEqual([b, a, c]);
+    const sprintSection = (await asUser.query(api.tasks.sections.list, { projectId, listRef: "SPRINT" }))[0]._id;
+    await expect(asUser.mutation(api.tasks.sections.reorder, { sectionId: a, afterSectionId: sprintSection })).rejects.toThrow(
+      "Section belongs to a different List"
+    );
+    await expect(asUser.mutation(api.tasks.sections.reorder, { sectionId: a, beforeSectionId: a })).rejects.toThrow(
+      "A section can't be placed next to itself"
+    );
+    await expect(asUser.mutation(api.tasks.sections.reorder, { sectionId: a })).rejects.toThrow("Pass exactly one of");
+    await expect(asUser.mutation(api.tasks.sections.reorder, { sectionId: a, afterSectionId: b, beforeSectionId: c })).rejects.toThrow(
+      "Pass exactly one of"
+    );
+
     await expect(asUser.mutation(api.tasks.sections.create, { projectId, name: " " })).rejects.toThrow("Section name cannot be empty");
     await expect(asUser.mutation(api.tasks.sections.update, { sectionId: a, color: "#123456" })).rejects.toThrow("supported palette");
   });

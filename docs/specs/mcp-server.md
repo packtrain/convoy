@@ -403,6 +403,9 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `update_task_label` | Rename/recolor a project label | Yes* |
 | `delete_task_label` | Delete a label, resolving referencing tasks | Yes* |
 | `list_task_sections` | List a List's sections (id, name, color) in board order | Yes* |
+| `create_task_section` | Add a section at the end of a List | Yes* |
+| `update_task_section` | Rename, recolor or move a section | Yes* |
+| `delete_task_section` | Delete a section; its tasks move to No section | Yes* |
 | `list_checks` | List the project's check catalog | Yes* |
 | `get_checks` | The Checks that apply to a task or a thread, with status | Yes* |
 | `create_check` | Add a Check to the catalog | Yes* |
@@ -663,6 +666,14 @@ IDs or exact label names, matched case- and whitespace-insensitively.
 Returns `{ sections: [{ _id, name, color }] }` in rank order, empty sections
 included; `color` is `null` when unset. Requires `task:view`. See
 [task-sections.md](task-sections.md#cli-and-mcp).
+
+#### create_task_section, update_task_section, delete_task_section
+
+Need `list:manage`. `section`, `afterSection` and `beforeSection` take a
+section ID or exact name in `listId` (default List). `update_task_section`
+takes `name`, `color` (`null` clears), and at most one of `afterSection`
+(`null` moves it first) and `beforeSection`. Each returns `{ sectionId }`.
+See [task-sections.md](task-sections.md#managing-sections).
 
 #### create_task_label
 

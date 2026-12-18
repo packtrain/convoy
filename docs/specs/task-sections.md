@@ -106,8 +106,8 @@ backgrounds on top.
 
 ## CLI and MCP
 
-OS-3052. Agents read sections (OS-3101) and assign tasks to them (OS-3102);
-managing sections comes in OS-3103.
+OS-3052. Agents read sections (OS-3101), assign tasks to them (OS-3102) and
+manage them (OS-3103).
 
 - `convoy tasks list` / `get` and MCP `list_tasks` / `get_task` / `get_tasks`
   give each root task `section: { id, name } | null`. Subtasks get `null`.
@@ -158,8 +158,41 @@ managing sections comes in OS-3103.
   from the chosen end to the first active root that is not being moved.
   Archived and deleted rows keep their `sectionId`, so the walk skips them.
 
+### Managing sections
+
+| CLI | MCP |
+|---|---|
+| `convoy sections create --name <name> [--list <list>] [--color <c>]` | `create_task_section` (`listId`, `name`, `color`) |
+| `convoy sections update <section> [--list <list>] [--name] [--color \| --clear-color] [--after <s> \| --before <s> \| --first]` | `update_task_section` (`section`, `listId`, `name`, `color` or `null`, `afterSection` or `null` for first, `beforeSection`) |
+| `convoy sections delete <section> [--list <list>]` | `delete_task_section` (`section`, `listId`) |
+
+- `create` appends to the List's end and returns the new ID. `--list` /
+  `listId` defaults to the project's default List.
+- `<section>` and the neighbor resolve by ID or exact name, as in
+  [Assigning a section](#assigning-a-section), but in the List that `--list`
+  names (default: the project's default List). A section of another List
+  needs its `--list`.
+- `update` with nothing to change fails before any read. `--after`,
+  `--before` and `--first` exclude each other, as do `--color` and
+  `--clear-color`.
+- A blank MCP `listId` is rejected; only an absent one means the default
+  List.
+- One `tasks.sections.list` call resolves the section and its neighbor before
+  any write. A neighbor that is the section itself fails there, so nothing
+  is renamed. A rename or recolor then calls `sections.update`; a move calls
+  `sections.reorder`. Both in one command is two mutations.
+- `sections.reorder` takes exactly one of `rank` (the web's client-computed
+  rank), `afterSectionId` (`null` means first) or `beforeSectionId`. With a
+  neighbor, the server reads the List's sections (at most 100 rows) and
+  patches the moved section; a neighbor sharing a rank with the next section
+  reranks that run too. A neighbor in another List fails as "Section belongs
+  to a different List".
+- `delete` calls `sections.remove`; its tasks move to No section
+  ([Lifecycle](#lifecycle)).
+- `create`, `update`, `reorder` and `remove` take `apiKey` and need
+  `list:manage`.
+
 ## Not covered
 
-A per-row "Move to section" menu item, section activity history,
-`tasks update --section` (use `move --section`), and managing sections from
-the CLI or MCP (OS-3103).
+A per-row "Move to section" menu item, section activity history, and
+`tasks update --section` (use `move --section`).

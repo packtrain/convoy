@@ -101,6 +101,8 @@ export const errors = {
   SECTION_SUBTASK: "Subtasks follow their parent's section",
   SECTION_COLOR_INVALID: "Section color must be one of the supported palette colors",
   SECTION_RANK_INVALID: "Section rank is not a valid rank value",
+  SECTION_POSITION_REQUIRED: "Pass exactly one of rank, afterSectionId or beforeSectionId",
+  SECTION_ANCHOR_SELF: "A section can't be placed next to itself",
   LINK_ID_INVALID: "Link id must be 1-160 characters using only letters, numbers, dots, underscores, colons, and hyphens",
   LINK_REQUIRED_FOR_UPSERT: "link is required when op is 'upsert'",
   LINK_URL_INVALID: "Link url must be an http(s) URL",

@@ -28,6 +28,9 @@ export type ToolName =
   | "update_task_label"
   | "delete_task_label"
   | "list_task_sections"
+  | "create_task_section"
+  | "update_task_section"
+  | "delete_task_section"
   | "list_checks"
   | "get_checks"
   | "create_check"
@@ -146,6 +149,10 @@ export function getToolDefinitions(
     description:
       "Project label identifier: raw label ID or exact label name (case-insensitive). " +
       "Use list_task_labels for discovery.",
+  };
+  const sectionIdentifierSchema = {
+    type: "string",
+    description: "Section ID or exact name (case-insensitive) in the List. Use list_task_sections for discovery.",
   };
   const checkIdSchema = {
     type: "string",
@@ -625,6 +632,58 @@ export function getToolDefinitions(
           projectId: projectIdProperty,
           listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
         },
+      },
+    },
+    {
+      name: "create_task_section",
+      description: "Create a section at the end of a List. Requires List manage permission. Max 100 sections per project.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
+          name: { type: "string", description: "Section name (max 100 chars)" },
+          color: { type: "string", enum: [...EXTENDED_COLOR_PALETTE], description: "Section color from the supported palette (default: none)" },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      name: "update_task_section",
+      description:
+        "Rename, recolor or move a section within its List. Tasks keep the section. Requires List manage permission.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default List.` },
+          section: sectionIdentifierSchema,
+          name: { type: "string", description: "New section name" },
+          color: {
+            type: ["string", "null"],
+            enum: [...EXTENDED_COLOR_PALETTE, null],
+            description: "New section color from the supported palette, or null to clear it",
+          },
+          afterSection: {
+            type: ["string", "null"],
+            description: "Move after this section (ID or exact name in the same List); null moves it first. Not with beforeSection.",
+          },
+          beforeSection: { type: "string", description: "Move before this section (ID or exact name in the same List)" },
+        },
+        required: ["section"],
+      },
+    },
+    {
+      name: "delete_task_section",
+      description: "Delete a section. Its tasks move to No section. Requires List manage permission.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default List.` },
+          section: sectionIdentifierSchema,
+        },
+        required: ["section"],
       },
     },
     {

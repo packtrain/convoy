@@ -75,7 +75,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Checks and evidence | Give tasks checklists, inspect agent-reported results and evidence, and request another check run. Try the interactive preview on the landing page. | Available |
 | Attachments and task documents | Share files and keep plans, reviews and notes with tasks. Type `@` in a thread to attach a task or project artifact by reference. | Available |
 | Project permissions | Manage organizations, roles and invitations. | Available |
-| CLI and MCP server | Manage tasks, place them in order, see and set a task's section, and connect external AI tools to Convoy. | Available |
+| CLI and MCP server | Manage tasks, place them in order, see and set a task's section, manage sections, and connect external AI tools to Convoy. | Available |
 | Terminal UI | Browse environments, projects and execution history with `convoy tui`. | Available |
 | Docker self-hosting | Run the web app and backend with Docker Compose. | Available |
 | Desktop app | Manage local agent connections from a menubar app. | Postponed |
