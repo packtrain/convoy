@@ -488,7 +488,7 @@ export type ActivityChangeDetails =
   | { type: "description"; oldValue?: string; newValue?: string }
   | { type: "comment"; commentId: string }
   | { type: "attachment"; fileName: string }
-  | { type: "artifact"; fileName: string }
+  | { type: "artifact"; fileName: string; artifactId?: string }
   | { type: "tags"; added: string[]; removed: string[] }
   | {
       type: "task_type";

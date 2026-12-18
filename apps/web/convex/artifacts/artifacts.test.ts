@@ -242,18 +242,18 @@ describe("artifacts", () => {
       ).rejects.toThrow();
     });
 
-    test("updates, renames within the project's own names, and deletes", async () => {
+    test("updates, renames to a name another artifact has, and deletes", async () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
-      // A task artifact's file name doesn't collide with a project artifact's.
+      // File names aren't unique (docs/specs/task-artifacts.md#naming-rules).
       await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Notes" });
       await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Notes" });
       const artifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Draft" });
 
       await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, name: "Notes", content: "Body" });
       expect(await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId })).toMatchObject({
-        fileName: "notes-2.md",
+        fileName: "notes.md",
         content: "Body",
         preview: "Body",
       });
@@ -446,8 +446,13 @@ describe("artifacts", () => {
       expect(await memberSees()).toBe(false);
       expect(await asMember.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toEqual([]);
       expect(await asUser.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toHaveLength(1);
+      // A teammate's "Plan" gets the same file name, so it can't hint at the private one.
+      const memberPlanId = await asMember.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Plan" });
+      const fileName = async (id: Id<"artifacts">) => (await t.run((run) => run.db.get("artifacts", id)))?.fileName;
+      expect(await fileName(memberPlanId)).toBe("plan.md");
 
       await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId, visibility: "team" });
+      expect(await fileName(artifactId)).toBe("plan.md");
       expect(await memberSees()).toBe(true);
       expect(await asMember.query(api.artifacts.artifactComments.listByArtifact, { artifactId })).toMatchObject([{ content: "Looks good" }]);
 
@@ -469,7 +474,7 @@ describe("artifacts", () => {
   });
 
   describe("createTaskArtifact", () => {
-    test("creates artifact and auto-generates unique .md filenames", async () => {
+    test("creates artifacts with .md filenames, the same one for the same name", async () => {
       const ctx = createTestContext();
       const { project, user, asUser } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
@@ -490,7 +495,9 @@ describe("artifacts", () => {
       const second = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: secondId });
 
       expect(first?.fileName).toBe("implementation-plan.md");
-      expect(second?.fileName).toBe("implementation-plan-2.md");
+      expect(second?.fileName).toBe("implementation-plan.md");
+      expect(secondId).not.toBe(firstId);
+      expect([first?.content, second?.content]).toEqual(["# Plan A", "# Plan B"]);
       expect(first?.source).toBe("user");
       expect(first?.contentType).toBe("markdown");
     });
@@ -518,7 +525,7 @@ describe("artifacts", () => {
       const second = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId: secondId });
 
       expect(first?.fileName).toBe("dashboard-preview.html");
-      expect(second?.fileName).toBe("dashboard-preview-2.html");
+      expect(second?.fileName).toBe("dashboard-preview.html");
       expect(first?.contentType).toBe("html");
     });
 
@@ -851,6 +858,7 @@ describe("artifacts", () => {
         expect(updateLog?.changeDetails).toEqual({
           type: "artifact",
           fileName: "plan.md",
+          artifactId,
         });
       } finally {
         vi.useRealTimers();
@@ -1127,7 +1135,7 @@ describe("artifacts", () => {
   });
 
   describe("moveTaskArtifact", () => {
-    test("moves the artifact, reallocates a colliding fileName, and adjusts both counters", async () => {
+    test("moves the artifact, keeps its fileName when the target has it too, and adjusts both counters", async () => {
       const ctx = createTestContext();
       const { project, user, asUser, t } = await ctx.setupProject();
       const source = await ctx.task(project._id, user._id);
@@ -1138,8 +1146,7 @@ describe("artifacts", () => {
         name: "Plan",
         content: "# Plan",
       });
-      // Same name already on the target: fileName is unique per task, so the
-      // move must reallocate.
+      // Same name already on the target: file names aren't unique, so the move keeps it.
       await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
         taskId: target._id,
         name: "Plan",
@@ -1153,7 +1160,7 @@ describe("artifacts", () => {
 
       const artifact = await asUser.query(api.artifacts.artifacts.getTaskArtifact, { artifactId });
       expect(artifact?.taskId).toBe(target._id);
-      expect(artifact?.fileName).toBe("plan-2.md");
+      expect(artifact?.fileName).toBe("plan.md");
       expect(artifact?.name).toBe("Plan");
 
       await t.run(async (runCtx) => {
@@ -1180,7 +1187,7 @@ describe("artifacts", () => {
         visibility: "private",
       });
       await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Check this", anchorText: "findings" });
-      // Names collide at each end, so both moves reallocate.
+      // The same file name waits at each end; both moves keep it.
       await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan" });
       const stored = () => t.run((run) => run.db.get("artifacts", artifactId));
       const state = () =>
@@ -1192,13 +1199,13 @@ describe("artifacts", () => {
         }));
 
       await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: task._id });
-      expect(await stored()).toMatchObject({ taskId: task._id, fileName: "plan-2.md" });
+      expect(await stored()).toMatchObject({ taskId: task._id, fileName: "plan.md" });
       expect(await stored()).not.toHaveProperty("visibility");
       expect(await state()).toEqual({ artifactCount: 2, commentTaskIds: [task._id] });
 
       await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Plan" });
-      // Task artifacts from before OS-2860 have no sort key; the Name sort needs one on the project.
-      await t.run((run) => run.db.patch("artifacts", artifactId, { nameSortKey: undefined }));
+      // Task artifacts from before OS-2860 have no sort key, and older ones a suffixed file name the move keeps.
+      await t.run((run) => run.db.patch("artifacts", artifactId, { nameSortKey: undefined, fileName: "plan-2.md" }));
       await asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId, taskId: null });
       expect(await stored()).toMatchObject({ visibility: "team", fileName: "plan-2.md", nameSortKey: "plan" });
       expect(await stored()).not.toHaveProperty("taskId");

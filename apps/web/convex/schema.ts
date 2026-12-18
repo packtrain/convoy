@@ -804,7 +804,6 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_task_and_updatedAt", ["taskId", "updatedAt"])
-    .index("by_project_and_task_and_fileName", ["projectId", "taskId", "fileName"])
     // The project list, one per sort key (docs/specs/project-artifacts.md#artifacts).
     .index("by_project_and_visibility_and_updatedAt", ["projectId", "visibility", "updatedAt"])
     .index("by_project_and_visibility_and_createdAt", ["projectId", "visibility", "createdAt"])

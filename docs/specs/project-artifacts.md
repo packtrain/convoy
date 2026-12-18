@@ -102,9 +102,6 @@ Indexes. Each list index exists once per sort key `S`: `updatedAt`,
 - `[projectId, createdBy, visibility, S]`: Private and "Team, by you".
 - "Owned by anyone" (team plus your private) and "Owned by you" (your team plus
   your private) merge two ranges with `mergedStream`, then paginate.
-- `[projectId, taskId, fileName]`: fileName uniqueness, within a task or
-  among the project's own artifacts. `projectId` is already required, so it
-  replaced `by_task_and_fileName`.
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
   `createdBy`, `contentType`: name search, one search per range above. A
   search is a single page: each range's best 100 matches by relevance, your
@@ -215,11 +212,10 @@ artifact's visibility check. Comment rows keep everything else.
   owner have the owner's access. Every other caller gets "not found", never
   "forbidden", so its existence doesn't leak.
 - Only the owner changes visibility.
-- **Known hint:** file names are unique among all of a project's own
-  artifacts, private ones included. A member who creates "Plan" while someone
-  has a private "Plan" gets `plan-2.md`, which tells them some artifact of that
-  name exists, not whose or what it holds. v1 accepts this; scoping private
-  file names to their owner is a follow-up.
+- **No file name hint:** file names aren't unique
+  ([task-artifacts.md](task-artifacts.md#naming-rules)). A member who creates
+  "Plan" while someone has a private "Plan" gets `plan.md` too, so nothing
+  tells them the private one exists.
 - **Pins** are team-wide. Members who can edit a Team artifact
   (`TASK_UPDATE`) pin and unpin it; viewers see pins but get no pin controls,
   as in [read-only viewer UX](read-only-viewer-ux.md). Pinning a List needs
@@ -264,9 +260,9 @@ Rules:
 - Activity log: `artifact_removed` / `artifact_added` on the task, as today.
 - The move is a no-op when the artifact is already there: on that task, or a
   project artifact sent to the project, which keeps its visibility.
-- The file name is reallocated against the target's names: the task's, or the
-  project's own. A move to the project writes `nameSortKey`, which task
-  artifacts from before OS-2860 lack.
+- The file name stays unchanged, even when the target has the same one. A
+  move to the project writes `nameSortKey`, which task artifacts from before
+  OS-2860 lack.
 - A move counts as an edit: `updatedAt` and `updatedBy` are stamped, so the
   artifact rises in "Last updated" (unlike a visibility switch).
 - The dialog's confirm sends the task it was dragged from

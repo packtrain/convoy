@@ -1,7 +1,5 @@
-import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { errors } from "../errors";
 import { deleteDocPresence, deleteSyncedDoc, readSyncedDoc } from "../../lib/collaboration/sync";
 import { artifactContentCodec } from "../../lib/contracts/taskDescription";
 import type { Attribution } from "../../lib/contracts/attribution";
@@ -153,22 +151,6 @@ async function searchProjectArtifacts(
 
 const FILTERED_MAX_ROWS_READ = 500;
 
-/** fileName is unique within a task, or among the project's own artifacts when `taskId` is absent. */
-async function findArtifactByFileName(
-  ctx: Ctx,
-  owner: ArtifactOwner,
-  fileName: string
-): Promise<Doc<"artifacts"> | null> {
-  return ctx.db
-    .query("artifacts")
-    .withIndex("by_project_and_task_and_fileName", (q) =>
-      q.eq("projectId", owner.projectId).eq("taskId", owner.taskId).eq("fileName", fileName)
-    )
-    .unique();
-}
-
-export type ArtifactOwner = { projectId: Id<"projects">; taskId?: Id<"tasks"> };
-
 function getContentRow(ctx: Ctx, artifactId: Id<"artifacts">) {
   return ctx.db
     .query("artifactContents")
@@ -224,39 +206,13 @@ export async function catchUpArtifactContent(ctx: MutationCtx, artifact: Doc<"ar
 
 const toArtifactNameSortKey = (name: string) => name.toLowerCase();
 
-function toArtifactFileNameBase(name: string): string {
+/** `<slug>.<ext>` from the name; not unique (docs/specs/task-artifacts.md#naming-rules). */
+export function toArtifactFileName(name: string, contentType: TaskArtifactContentType): string {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return slug || "artifact";
-}
-
-/**
- * Allocates the first free `<slug>.<ext>` / `<slug>-N.<ext>` filename within
- * the owner (extension follows the artifact's content type), optionally
- * treating one existing artifact (a rename) as free.
- */
-export async function generateUniqueArtifactFileName(
-  ctx: Ctx,
-  owner: ArtifactOwner,
-  name: string,
-  contentType: TaskArtifactContentType,
-  artifactIdToExclude?: Id<"artifacts">
-): Promise<string> {
-  const base = toArtifactFileNameBase(name);
-  const extension = ARTIFACT_FILE_EXTENSIONS[contentType];
-
-  for (let suffix = 1; suffix < 10_000; suffix += 1) {
-    const candidate = suffix === 1 ? `${base}.${extension}` : `${base}-${suffix}.${extension}`;
-    const existing = await findArtifactByFileName(ctx, owner, candidate);
-    if (!existing || existing._id === artifactIdToExclude) {
-      return candidate;
-    }
-  }
-
-  // Unconditional failure after exhausting suffixes — not a value guard.
-  throw new ConvexError(errors.ARTIFACT_FILENAME_ALLOCATION_FAILED);
+  return `${slug || "artifact"}.${ARTIFACT_FILE_EXTENSIONS[contentType]}`;
 }
 
 /** Insert an artifact, stamping `createdBy`/`updatedBy`/`createdAt`/`updatedAt`. */
@@ -384,7 +340,6 @@ export async function moveArtifact(
   ctx: MutationCtx,
   artifact: Doc<"artifacts">,
   taskId: Id<"tasks"> | undefined,
-  fileName: string,
   userId: Id<"users">,
   attribution?: Attribution
 ): Promise<void> {
@@ -393,7 +348,6 @@ export async function moveArtifact(
     visibility: taskId ? undefined : "team",
     // Task artifacts from before OS-2860 have none, and the project's Name sort reads it.
     nameSortKey: toArtifactNameSortKey(artifact.name),
-    fileName,
     updatedBy: userId,
     updatedAttribution: attribution,
     updatedAt: Date.now(),
