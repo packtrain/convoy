@@ -133,6 +133,7 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
       const clone = document.createElement("div");
       clone.dataset.printClone = "";
       clone.append(source.cloneNode(true));
+      clone.querySelector("[data-question-host]")?.remove();
       document.body.append(clone);
       cloneRef.current = clone;
       document.documentElement.dataset.printing = "thread";
@@ -363,6 +364,7 @@ interface ThreadMessageListProps {
   onHandoffToNewTab?: (messageId: Id<"cliMessages">) => void;
   /** Rendered above the transcript; the fork history (OS-1397). */
   transcriptHeader?: ReactNode;
+  questionHost?: Ref<HTMLDivElement>;
   /** A line after one row (fork divider); nothing when its row is gone. */
   transcriptDivider?: { afterMessageId: Id<"cliMessages"> | null; node: ReactNode };
   taskLinkHref: (task: ThreadDetailTaskLink) => string;
@@ -432,6 +434,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onHandoffToNewThread,
   onHandoffToNewTab,
   transcriptHeader,
+  questionHost,
   transcriptDivider,
   taskLinkHref,
   embedded = false,
@@ -915,7 +918,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     <div
       ref={layoutBodyRef}
       data-testid="thread-detail-layout-body"
-      className="col-start-1 row-start-1 flex min-h-0 min-w-0 [&:has(~[data-question-panel])]:invisible"
+      className="flex min-h-0 min-w-0"
     >
       <Conversation className="min-h-0 flex-1" ref={conversationRef}>
         {/* `data-thread-print-root`: the subtree Cmd/Ctrl+P copies out to print
@@ -925,6 +928,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           className="mx-auto max-w-3xl px-4 py-6"
         >
           {body}
+          {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
         </ConversationContent>
         <ConversationScrollButton />
         <KeepViewOnShowMore />

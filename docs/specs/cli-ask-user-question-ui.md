@@ -86,28 +86,14 @@ tool part (`message-parts/ask-user-question-part.tsx`).
   exist. This is required because the card also renders inside narrow mini
   previews, where it must shrink rather than widen its host (see
   `cli-thread-embeddable-view.md`).
-- Vertical overflow (OS-3071): an active mid-run question fills the main
-  thread panel in both the workspace and mini preview. The question card
-  keeps its border but casts no shadow. The transcript stays
-  mounted but hidden until the question closes or the user switches to an
-  approval or MCP form. The queue and composer stay below the panel. This
-  layout change adds no CLI command. Append-only tool parts stay inline.
-- The question body takes the remaining panel height and scrolls internally.
-  The header, tabs and actions stay outside the scroller. Use `mask-image`
-  to signal overflow:
-  - The fade **follows scroll position**, fading only edges that still have
-    content past them: bottom at the top of the list, both mid-scroll, top at
-    the end, and **none when the content fits**. Every state is load-bearing —
-    a fade left on at the end dims the final option for no reason and reads as
-    a disabled row, and a fade on a short list advertises options that do not
-    exist. Measured from `scrollTop`/`scrollHeight`/`clientHeight` with a 1px
-    tolerance for sub-pixel rounding, remeasured by `ResizeObserver` for content
-    changes (tab switch, `Other…` reveal, host resize). The scroll listener is
-    passive and commits to state only when an edge flips, so scrolling does not
-    rerender the card per frame — it already rerenders throughout a run.
-  - Each fade variant must be a complete literal class. Tailwind only compiles
-    arbitrary values present in the source, so a mask assembled by string
-    interpolation silently produces no style.
+- Vertical overflow (OS-3071): put the active question after the last transcript
+  item, like an end-of-run changeset, in both the workspace and mini preview.
+  The card keeps its border, has no shadow and grows to fit its contents.
+  The thread scrolls through earlier messages, the options and the actions
+  together. The queue and composer stay outside the scroller. Switching to an
+  approval or MCP form moves the deck back above the composer without losing
+  drafts. Pending forms stay out of the printed transcript. This placement
+  change adds no CLI action.
 - Answer state is keyed by question **index**, not question text. One request
   may contain two questions with identical text, and text keys would make them
   share a single answer slot.

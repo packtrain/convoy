@@ -27,7 +27,6 @@ import { McpElicitationCard } from "./mcp-elicitation-card";
 import { ToolSurface } from "./message-parts/components/tool-surface";
 import { InteractionRequestStack } from "./interaction-request-stack";
 import { cn } from "@/lib/utils";
-import { scrollEdgeFadeClass, useScrollEdges } from "@/hooks/browser/use-scroll-edges";
 
 type InteractionRequest = FunctionReturnType<
   typeof api.cli.interactionRequests.listPendingByThread
@@ -154,34 +153,19 @@ function safeJsonParse(value: string): unknown {
   }
 }
 
-function QuestionBodyScrollArea({ children }: { children: React.ReactNode }) {
-  const [ref, { atTop, atBottom }] = useScrollEdges();
-
-  return (
-    <div
-      ref={ref}
-      className={cn("min-h-0 flex-1 overflow-y-auto", scrollEdgeFadeClass(atTop, atBottom))}
-    >
-      {children}
-    </div>
-  );
-}
-
 function CardShell({
-  className,
   icon,
   title,
   children,
   toolbar,
 }: {
-  className?: string;
   icon: React.ReactNode;
   title: string;
   children: React.ReactNode;
   toolbar?: React.ReactNode;
 }) {
   return (
-    <div className={cn("group/card min-w-0 rounded-lg border border-border bg-card p-3", className)}>
+    <div className="group/card min-w-0 rounded-lg border border-border bg-card p-3">
       <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
           {icon}
@@ -465,13 +449,11 @@ function QuestionCard({
   if (questions.length <= 1) {
     return (
       <CardShell
-        className="flex h-full flex-col"
         icon={<MessageCircleQuestion className="size-4 shrink-0" />}
         title={title}
         toolbar={<CopyQuestionsToolbar questions={questions} />}
       >
-        {/* Body scrolls, Send stays pinned below it. */}
-        <QuestionBodyScrollArea>
+        <div>
           {questions.map((question, index) => (
             <QuestionFields
               key={index}
@@ -482,7 +464,7 @@ function QuestionCard({
               disabled={disabled}
             />
           ))}
-        </QuestionBodyScrollArea>
+        </div>
         <div className="mt-3">{sendButton}</div>
       </CardShell>
     );
@@ -492,7 +474,6 @@ function QuestionCard({
 
   return (
     <CardShell
-      className="flex h-full flex-col"
       icon={<MessageCircleQuestion className="size-4 shrink-0" />}
       title={title}
       toolbar={
@@ -503,7 +484,7 @@ function QuestionCard({
       }
     >
       <Tabs
-        className="min-h-0 flex-1 gap-0"
+        className="min-w-0 gap-0"
         value={String(activeIndex)}
         onValueChange={(value) => setActiveIndex(Number(value))}
       >
@@ -538,16 +519,14 @@ function QuestionCard({
         </div>
 
         {questions.map((question, index) => (
-          <TabsContent key={index} value={String(index)} className="min-h-0 flex-col pt-3 data-[state=active]:flex">
-            <QuestionBodyScrollArea>
-              <QuestionFields
-                question={question}
-                index={index}
-                questionKey={buildQuestionKey(request.requestId, index)}
-                answers={answers}
-                disabled={disabled}
-              />
-            </QuestionBodyScrollArea>
+          <TabsContent key={index} value={String(index)} className="pt-3">
+            <QuestionFields
+              question={question}
+              index={index}
+              questionKey={buildQuestionKey(request.requestId, index)}
+              answers={answers}
+              disabled={disabled}
+            />
           </TabsContent>
         ))}
       </Tabs>
@@ -601,11 +580,13 @@ function requestLabel(request: InteractionRequest, index: number): string {
  * excluded: their decision belongs to the plan panel in the thread (OS-1458).
  */
 export function InteractionRequestCards({
+  questionHost,
   threadId,
   className,
   runtimeLabel = "Claude",
 }: {
   threadId: Id<"cliThreads">;
+  questionHost?: React.RefObject<HTMLElement | null>;
   className?: string;
   /** The thread runtime's display name, e.g. "Antigravity". */
   runtimeLabel?: string;
@@ -642,11 +623,12 @@ export function InteractionRequestCards({
 
   return (
     <InteractionRequestStack
+      questionHost={questionHost}
       className={className}
       noun={cards.every(request => request.kind === "question" && parsePayload(request).elicitation !== true) ? "questions" : "requests"}
       items={cards.map((request, index) => ({
         id: request.requestId,
-        fullHeight: request.kind === "question" && parsePayload(request).elicitation !== true,
+        isQuestion: request.kind === "question" && parsePayload(request).elicitation !== true,
         label: requestLabel(request, index),
         render: (inactive) => {
           const disabled = inactive || respondingIds.has(request.requestId);

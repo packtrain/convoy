@@ -389,7 +389,7 @@ describe("QuestionCard tabs", () => {
     ).toBeTruthy();
   });
 
-  test("fills the main row and scrolls long options above the pinned action", () => {
+  test("renders long questions and Send in the transcript without a nested scroller", () => {
     const manyOptions = Array.from({ length: 12 }, (_, index) => ({
       label: `Option ${index}`,
       description: `Description ${index}`,
@@ -398,108 +398,12 @@ describe("QuestionCard tabs", () => {
       questionRequest([{ question: "Pick one?", options: manyOptions }]),
     ];
 
-    const { container } = render(<InteractionRequestCards threadId={threadId} />);
+    const transcript = render(<div>Earlier messages</div>).container;
+    render(<InteractionRequestCards threadId={threadId} questionHost={{ current: transcript }} />);
 
-    expect(screen.getByRole("region", { name: "Pending requests" }).classList.contains("row-start-1")).toBe(true);
-    const scroller = container.querySelector(".overflow-y-auto");
-    expect(scroller).toBeTruthy();
-    expect(scroller?.className).not.toMatch(/max-h-/);
-    expect(scroller?.contains(screen.getByLabelText("Option 11"))).toBe(true);
-
-    // Send must stay outside the scroller — pushed offscreen, the question
-    // becomes unanswerable.
-    const send = screen.getByRole("button", { name: /send answers/i });
-    expect(scroller?.contains(send)).toBe(false);
-  });
-
-  describe("body fade follows scroll position", () => {
-    // jsdom reports zero layout, so drive the measurements directly.
-    function mockScroller({
-      scrollHeight,
-      clientHeight,
-      scrollTop,
-    }: {
-      scrollHeight: number;
-      clientHeight: number;
-      scrollTop: number;
-    }) {
-      vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
-        scrollHeight
-      );
-      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
-        clientHeight
-      );
-      vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockReturnValue(
-        scrollTop
-      );
-
-      pendingRequests = [
-        questionRequest([
-          {
-            question: "Pick one?",
-            options: Array.from({ length: 8 }, (_, index) => ({
-              label: `Option ${index}`,
-              description: `Description ${index}`,
-            })),
-          },
-        ]),
-      ];
-
-      const { container } = render(<InteractionRequestCards threadId={threadId} />);
-      const scroller = container.querySelector(".overflow-y-auto");
-      expect(scroller).toBeTruthy();
-      return scroller as HTMLElement;
-    }
-
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    test("fades the bottom edge while more content is below", () => {
-      const scroller = mockScroller({
-        scrollHeight: 400,
-        clientHeight: 200,
-        scrollTop: 0,
-      });
-
-      expect(scroller.className).toContain("black_calc(100%-2rem),transparent)");
-      expect(scroller.className).not.toContain("transparent,black_2rem");
-    });
-
-    test("fades both edges mid-scroll", () => {
-      const scroller = mockScroller({
-        scrollHeight: 400,
-        clientHeight: 200,
-        scrollTop: 100,
-      });
-
-      expect(scroller.className).toContain(
-        "transparent,black_2rem,black_calc(100%-2rem),transparent"
-      );
-    });
-
-    test("drops the bottom fade at the end of the list", () => {
-      const scroller = mockScroller({
-        scrollHeight: 400,
-        clientHeight: 200,
-        scrollTop: 200,
-      });
-
-      // Left on, it dims the final option for no reason — it reads as disabled.
-      expect(scroller.className).not.toContain("black_calc(100%-2rem),transparent)");
-      expect(scroller.className).toContain("transparent,black_2rem)");
-    });
-
-    test("does not fade a list that fits", () => {
-      const scroller = mockScroller({
-        scrollHeight: 200,
-        clientHeight: 200,
-        scrollTop: 0,
-      });
-
-      // Dimming the last row here advertises options that do not exist.
-      expect(scroller.className).not.toContain("mask-image");
-    });
+    const option = within(transcript).getByLabelText("Option 11");
+    expect(option.closest(".overflow-y-auto")).toBeNull();
+    expect(within(transcript).getByRole("button", { name: /send answers/i })).toBeTruthy();
   });
 
   test("keeps answers independent when two questions share identical text", () => {
@@ -697,7 +601,6 @@ describe("Pending request stack", () => {
     rerender(<InteractionRequestCards threadId={threadId} />);
     expect(screen.getByRole("group", { name: "Pending request: Run command" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "3 pending requests" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Pending requests" }).classList.contains("row-start-1")).toBe(false);
     expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /send answers/i })).toBeNull();
   });
@@ -714,12 +617,16 @@ describe("Pending request stack", () => {
         },
       }),
     }];
-    render(<InteractionRequestCards threadId={threadId} />);
+    const transcript = render(<div>Earlier messages</div>).container;
+    render(<InteractionRequestCards threadId={threadId} questionHost={{ current: transcript }} />);
+    fireEvent.click(within(transcript).getByLabelText("Red"));
     switchTo("Details");
+    expect(transcript.contains(screen.getByLabelText("Count"))).toBe(false);
     fireEvent.change(screen.getByLabelText("Count"), { target: { value: "3" } });
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Color" }), { key: "ArrowDown" });
     fireEvent.click(screen.getByRole("option", { name: "Green" }));
     switchTo("Choose a color");
+    expect((within(transcript).getByLabelText("Red") as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
     switchTo("Details");
     expect((screen.getByLabelText("Count") as HTMLInputElement).value).toBe("3");

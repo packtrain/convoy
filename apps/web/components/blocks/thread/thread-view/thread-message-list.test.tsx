@@ -869,13 +869,18 @@ describe("ThreadMessageList printing (OS-1748)", () => {
     document.body.querySelector("[data-print-clone]");
 
   test("copies the transcript to body on beforeprint", () => {
-    renderList();
+    const questionHost = { current: null as HTMLDivElement | null };
+    const { container } = renderList({ questionHost });
+    const transcript = container.querySelector("[data-thread-print-root]")!;
+    expect(transcript.lastElementChild).toBe(questionHost.current);
+    questionHost.current!.textContent = "Pending question";
     fireEvent(window, new Event("beforeprint"));
 
     const clone = printClone();
     expect(clone).not.toBeNull();
     expect(clone?.querySelectorAll("[data-thread-message-row]").length).toBe(2);
     expect(clone?.textContent).toContain("fix the bug");
+    expect(clone?.textContent).not.toContain("Pending question");
     expect(document.documentElement.dataset.printing).toBe("thread");
   });
 

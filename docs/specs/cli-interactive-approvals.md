@@ -239,12 +239,11 @@ Response contracts (`responseJson`):
   default. `dontAsk` stays a valid backend/CLI mode value but is not offered
   in the selector.
 - Tool approvals and MCP forms sit between the conversation and composer.
-  An active question fills the [main thread panel](cli-ask-user-question-ui.md#tabbed-questions-os-1456).
+  An active question [scrolls with the conversation](cli-ask-user-question-ui.md#tabbed-questions-os-1456) after its last message.
   Send unlocks once every question has an answer.
 - Multiple pending requests share an overlapping card deck. One request is
   open; up to three waiting cards peek out behind it. Hover or keyboard focus
-  on a preview spreads the cards without moving the composer. In the main
-  panel the previews expand within the available height. Selecting
+  on a preview spreads the cards without moving the composer. Selecting
   a preview brings that request forward. Spring transitions respect reduced
   motion. Labels use the first question's header/text or the request
   title/server/tool name; long labels truncate.

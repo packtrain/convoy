@@ -57,8 +57,8 @@ detail page. It renders, as a fragment:
   shrinking. Every wrapper between the host and the content needs `min-w-0`
   (and `minmax(0,1fr)` on grid tracks); one `auto` track anywhere in the chain
   reintroduces the clipping (OS-1602).
-- Active questions share the first grid cell with the transcript, which stays
-  mounted but invisible. See [question layout](cli-ask-user-question-ui.md#tabbed-questions-os-1456).
+- Active questions appear last in the transcript and scroll with the messages.
+  See [question layout](cli-ask-user-question-ui.md#tabbed-questions-os-1456).
 - The queued strip, tool approvals and MCP forms render between the message stream and
   the composer, in **auto-height rows outside the conversation scroller**.
   Nothing upstream bounds their height, so any content that can grow without

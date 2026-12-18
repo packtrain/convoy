@@ -187,6 +187,7 @@ export function ThreadView({
     latestUsageLimits,
   } = cliMessages;
   const conversationRef = useRef<ConversationHandle | null>(null);
+  const questionHost = useRef<HTMLDivElement>(null);
 
   const threadKey = buildThreadDraftKey(String(threadId));
   const { draft, setDraft } = useThreadDraft(threadKey);
@@ -1036,6 +1037,7 @@ export function ThreadView({
         orphanedParkedQuestion={orphanedParkedQuestion}
         pendingProposedPlan={pendingProposedPlan}
         transcriptHeader={forkHistory}
+        questionHost={readOnly ? undefined : questionHost}
         transcriptDivider={forkDivider}
         {...transcriptWriteHandlers}
         taskLinkHref={resolvedTaskLinkHref}
@@ -1067,6 +1069,7 @@ export function ThreadView({
               without it their min-content width clips the trailing edge inside
               a fixed-width mini-preview host (OS-1602). */}
           <InteractionRequestCards
+            questionHost={questionHost}
             threadId={threadId}
             runtimeLabel={CLI_TYPE_MAP[chat.cliType]}
             className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2"

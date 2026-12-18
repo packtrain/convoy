@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ import { cn } from "@/lib/utils";
 type StackItem = {
   id: string;
   label: string;
-  fullHeight: boolean;
+  isQuestion: boolean;
   render: (inactive: boolean) => ReactNode;
 };
 
@@ -42,7 +43,7 @@ function RequestStackCard({
       inert={!present || !visible}
       className={cn(
         "min-h-0 min-w-0 origin-top rounded-lg bg-card",
-        (depth > 0 || !item.fullHeight) && "shadow-sm",
+        (depth > 0 || !item.isQuestion) && "shadow-sm",
         active ? "relative" : "absolute inset-0",
       )}
       style={{ zIndex: 10 - depth, gridArea: "1 / 1" }}
@@ -62,7 +63,7 @@ function RequestStackCard({
         </div>
       ) : null}
       <div ref={registerBody} role="group" aria-label={`Pending request: ${item.label}`}
-        data-request-body hidden={!active} inert={!active} tabIndex={-1} className="h-full outline-none">
+        data-request-body hidden={!active} inert={!active} tabIndex={-1} className="outline-none">
         {item.render(!active)}
       </div>
     </motion.div>
@@ -70,7 +71,8 @@ function RequestStackCard({
 }
 
 /** Keeps request forms mounted while only the selected one can accept input. */
-export function InteractionRequestStack({ items, noun, className }: {
+export function InteractionRequestStack({ items, noun, className, questionHost }: {
+  questionHost?: RefObject<HTMLElement | null>;
   items: StackItem[];
   noun: "questions" | "requests";
   className?: string;
@@ -84,7 +86,14 @@ export function InteractionRequestStack({ items, noun, className }: {
   const reducedMotion = useReducedMotion() === true;
   const active = items.find(item => item.id === selectedId) ?? items[0];
   const activeId = active?.id;
-  const fullHeight = active?.fullHeight;
+  const inline = active?.isQuestion && questionHost;
+  const dock = useRef<HTMLDivElement>(null);
+  const [deck] = useState(() => typeof document === "undefined" ? null : document.createElement("div"));
+  useLayoutEffect(() => {
+    if (!deck) return;
+    (inline || dock).current?.append(deck);
+    return () => deck.remove();
+  }, [deck, inline]);
   const previewCount = Math.min(3, Math.max(0, items.length - 1));
   const ordered = [activeId, ...items.filter(item => item.id !== activeId).map(item => item.id)];
   const expanded = hovered || items.some(item => item.id === focusedPreviewId && item.id !== activeId);
@@ -101,14 +110,12 @@ export function InteractionRequestStack({ items, noun, className }: {
     }
   }
 
-  return (
-    <section aria-label="Pending requests" data-question-panel={fullHeight || undefined}
-      className={cn("relative min-w-0", className, fullHeight && "col-start-1 row-start-1 flex min-h-0 flex-col overflow-hidden pt-2")}>
-      <div data-testid="request-deck" data-expanded={expanded} className="relative isolate flex min-h-0 flex-1 flex-col"
+  const requests = (
+    <section aria-label="Pending requests" className="relative min-w-0">
+      <div data-testid="request-deck" data-expanded={expanded} className="relative isolate"
         style={{ paddingTop: previewCount * 12 }}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
-        <div className="relative grid min-h-0 min-w-0 flex-1 motion-safe:transition-[margin]"
-          style={{ marginTop: fullHeight && expanded ? previewCount * 32 : 0 }}>
+        <div className="relative grid min-w-0">
           <AnimatePresence initial={false}>
             {items.map(item => (
               <RequestStackCard key={item.id} item={item} depth={ordered.indexOf(item.id)}
@@ -147,5 +154,11 @@ export function InteractionRequestStack({ items, noun, className }: {
         </div>
       ) : null}
     </section>
+  );
+  return (
+    <>
+      <div ref={dock} hidden={!!inline} className={className} />
+      {deck && createPortal(requests, deck)}
+    </>
   );
 }
