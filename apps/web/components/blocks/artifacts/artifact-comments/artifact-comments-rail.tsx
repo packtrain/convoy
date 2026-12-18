@@ -64,6 +64,8 @@ interface ArtifactCommentsRailProps {
   readOnly?: boolean;
   /** Extra header control rendered next to the filter (e.g. send-to-thread). */
   headerAction?: React.ReactNode;
+  /** Shows a close button: on mobile the rail covers the editor and the header toggle is easy to miss. */
+  onClose?: () => void;
   /** Header height in px, matched to the editor toolbar so the divider lines align. */
   headerHeight?: number;
   style?: React.CSSProperties;
@@ -91,6 +93,7 @@ export function ArtifactCommentsRail({
   onSetStatus,
   readOnly = false,
   headerAction,
+  onClose,
   headerHeight,
   style,
   className,
@@ -210,6 +213,17 @@ export function ArtifactCommentsRail({
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
+          {onClose && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="cursor-pointer text-muted-foreground hover:text-foreground"
+              aria-label="Close comments"
+              onClick={onClose}
+            >
+              <X />
+            </Button>
+          )}
         </div>
       </div>
 

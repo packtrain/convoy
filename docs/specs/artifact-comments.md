@@ -131,9 +131,14 @@ search can also re-attach a deleted snippet to another copy of it elsewhere.
   in `task-sidebar-overlay.tsx` (`ARTIFACT_RESIZE_BOUNDS`, `SidebarResizeHandle`).
   When collapsed the panel is **fully hidden** (no strip) — a comment icon with a
   count badge in the artifact panel header toggles it open. Mobile: the same
-  header toggle opens a full-width comments section stacked under the editor
-  inside the existing artifact bottom `Drawer` (no resize handle), and the
-  drawer ends above the floating mobile nav. Compact
+  header toggle opens the comments over the whole editor area, below the
+  artifact header, like the task details drawer (no resize handle). The
+  header stays visible, and its toggle closes them, as does a close (X)
+  button in the Comments header. Version history covers the editor the same
+  way, with its own close button, and picking a version closes it. On
+  phones the header's save-status slot takes no width until a save starts,
+  so the name gets the room. The artifact
+  drawer and the full page end above the floating mobile nav. Compact
   artifact panel (thread-workspace sidebar): the rail floats over the editor's
   right edge as an overlay (no resize handle, capped at 85% of the panel) —
   a docked column would squeeze the editor to nothing in a narrow sidebar.

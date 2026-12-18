@@ -574,10 +574,10 @@ function TaskArtifactPanelContent({
   // Live comments never sit beside an old version.
   const showComments = isCommentsOpen && !isHistoryOpen && !viewedVersion;
   const toggleComments = () => (showComments ? setCommentsOpen(false) : openComments());
-  // A floating rail would cover the version's banner, Restore included.
+  // A floating or mobile rail would cover the version's banner, Restore included.
   const selectVersion = (version: ArtifactVersion | null) => {
     setViewedVersion(version);
-    if (!version || !floatComments) return;
+    if (!version || !(floatComments || isMobile)) return;
     // The focused row leaves with the rail: hand focus to the version's banner.
     const hadRailFocus = document.activeElement?.closest('aside[aria-label="Version history"]') != null;
     setIsHistoryOpen(false);
@@ -587,10 +587,10 @@ function TaskArtifactPanelContent({
   };
   const railClassName = cn(
     "shrink-0",
-    // Mobile stacks the rail as a section under the editor; narrow hosts float it over the editor's right edge —
-    // a docked column would squeeze the editor to nothing.
+    // Mobile covers the editor below the header, like the task details drawer; narrow hosts float it over
+    // the editor's right edge — a docked column would squeeze the editor to nothing.
     isMobile
-      ? "h-2/5 w-full border-t border-border"
+      ? "absolute inset-0 z-20 w-full bg-background"
       : floatComments
         ? cn(
             "absolute right-0 bottom-0 z-20 max-w-[85%] border-l border-border bg-background shadow-lg",
@@ -604,6 +604,7 @@ function TaskArtifactPanelContent({
       artifactId={artifact._id}
       selectedId={viewedVersion?._id ?? null}
       onSelect={selectVersion}
+      onClose={isMobile ? () => setIsHistoryOpen(false) : undefined}
       // Its border meets the toolbar's, or a viewed version's banner (h-10).
       headerHeight={isMobile ? undefined : viewedVersion ? 40 : isHtml ? undefined : toolbarHeight}
       headerClassName={!isMobile && viewedVersion ? "bg-muted" : undefined}
@@ -750,6 +751,7 @@ function TaskArtifactPanelContent({
                 onSetStatus={setStatus}
                 readOnly={disabled}
                 headerAction={sendToThreadAction}
+                onClose={isMobile ? () => setCommentsOpen(false) : undefined}
                 headerHeight={isMobile ? undefined : toolbarHeight}
                 style={isMobile ? undefined : { width: floatComments ? commentsResize.width : dockedCommentsWidth }}
                 className={cn(railClassName, !showComments && "hidden")}

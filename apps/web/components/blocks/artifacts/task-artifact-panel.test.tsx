@@ -123,9 +123,10 @@ vi.mock("@/components/blocks/artifacts/artifact-comments/send-comments-to-thread
 
 // The rail and the version view have their own test; here only how the panel mounts them.
 vi.mock("@/components/blocks/artifacts/artifact-versions", () => ({
-  ArtifactVersionsRail: ({ onSelect, className }: { onSelect: (version: { _id: string } | null) => void; className?: string }) => (
+  ArtifactVersionsRail: ({ onSelect, onClose, className }: { onSelect: (version: { _id: string } | null) => void; onClose?: () => void; className?: string }) => (
     <aside aria-label="Version history" className={className}>
       <button type="button" onClick={() => onSelect({ _id: "version_1" })}>Older version</button>
+      {onClose && <button type="button" onClick={onClose}>Close version history</button>}
     </aside>
   ),
   ArtifactVersionView: ({ canRestore, onBack }: { canRestore: boolean; onBack: () => void }) => (
@@ -1466,6 +1467,45 @@ describe("TaskArtifactPanel", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // On mobile the rails cover the editor, so a picked version would sit behind history.
+  test("on mobile, the comments and history rails cover the editor and picking a version closes history", () => {
+    useIsMobileMock.mockReturnValue(true);
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    render(<TaskArtifactPanel selectedArtifactId="artifact_1" fullPage onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
+
+    pickAction("Version history");
+    const history = screen.getByRole("complementary", { name: "Version history" });
+    expect(history.className).toContain("inset-0");
+    fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+    expect(screen.getByTestId("version-view")).toBeDefined();
+  });
+
+  // They cover the editor, so each needs its own way out.
+  test("on mobile, the comments and history rails have a close button; desktop has none", () => {
+    useIsMobileMock.mockReturnValue(true);
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Implementation Plan", content: "# Plan" });
+    const props = { selectedArtifactId: "artifact_1", fullPage: true, onClose: vi.fn(), onInvalidSelection: vi.fn(), onUpdateArtifact: vi.fn().mockResolvedValue(undefined) };
+    const { unmount } = render(<TaskArtifactPanel {...props} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close comments" }));
+    expect(screen.getByRole("button", { name: "Show comments" })).toBeDefined();
+    pickAction("Version history");
+    fireEvent.click(screen.getByRole("button", { name: "Close version history" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+    // The empty save-status slot gives its width to the name on phones.
+    expect(screen.getByRole("status").className).toContain("max-md:hidden");
+    unmount();
+
+    useIsMobileMock.mockReturnValue(false);
+    render(<TaskArtifactPanel {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
+    pickAction("Version history");
+    expect(screen.queryByRole("button", { name: "Close comments" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close version history" })).toBeNull();
   });
 
   test("renders loading state in a nested drawer on mobile", () => {
