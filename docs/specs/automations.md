@@ -171,6 +171,7 @@ Fields on existing tables:
 | `integrationPullRequests` | `fromFork` | The head branch is in another repository, so a worktree starts from the target branch |
 | `projects` | `automations.runsPerHour` | Absent means 100. The project return validator in `projects/lib/validators.ts` lists it too |
 | `events`, `notifications` | `automation` subject and the `automation.paused` type | [The run limit](#the-run-limit)'s notification |
+| `events`, `notifications`, `notificationPreferences` | The `automation.list_unavailable` type | The first skip for a [gone List](#a-list-an-automation-uses-is-archived-or-deleted) |
 
 ## Conditions
 
@@ -869,6 +870,57 @@ in its slice.
 - The run checks, as rule 8, that the Acting user still has `TASK_CREATE`
   (else `acting_user`) and that the List is still active (else `list`). A
   label deleted since the save is left off the task.
+
+### A List an Automation uses is archived or deleted
+
+An Automation uses a List in two places: as Create a task's List, and in a
+task Trigger's List condition. When that List is archived or deleted:
+
+- Create a task skips every run as `unavailable` with `list`. A List
+  condition still matches the tasks left in an archived List, for example a
+  status change, but no new task can be created in or moved to it. A
+  deleted List had no tasks left, so its key never matches again. Other
+  Lists in the same `any_of` condition keep matching.
+- The row in Settings → Automations, and the Automation's page, show a
+  warning in place of the last result: "The List for new tasks is archived
+  or deleted", or "A List in its conditions is archived or deleted". The
+  list query reads the project's active Lists once and sets `goneList`
+  (`create_task` or `condition`, Create a task first) on each row it
+  returns. It does no reads per row. The read takes up to
+  `ACTIVE_LISTS_READ` (200), well past the 20-List cap, because unarchive
+  doesn't check the cap. List keys compare ignoring case, as conditions
+  match.
+- The first `list` skip notifies the Acting user, in-app and as a toast,
+  as the [run limit](#the-run-limit)'s pause does, with no email: "Import
+  bugs can't create its task: its List is archived or deleted". The run
+  emits `automation.list_unavailable` only when the Automation's stored
+  `lastRun` was not already a `list` skip, so it adds no read, and the next
+  run that works makes the following skip a first one again. The new event
+  and notification type only widen unions, so they need no upgrade stop and
+  no migration ([notifications](notifications.md#automation-cant-create-its-task)).
+- The warning comes from the List, not from the last run. Unarchiving the
+  List clears it, along with the warning of an earlier `list` skip, since
+  the next run works again.
+- The archive and delete dialogs for a List name the Automations that use
+  it, one line for each way they use it:
+  - "Import issues and Import bugs create their tasks in this List.
+    They'll skip their runs until you pick another List."
+  - "Triage bugs matches tasks in this List. No new task will land in it."
+
+  Each line shows three names, then "and N more".
+- The dialog reads `automations.core.listUsingList` once as it opens,
+  through `useConvex().query`, not as a subscription. That is one read of
+  the project's Automations, at most 200.
+  - While the read runs, the dialog says "Checking which automations use
+    this List…" and the confirm button waits.
+  - If the read fails, the dialog says "Couldn't check which automations
+    use this List." and confirming works again.
+  - A read from an earlier opening is dropped.
+
+  Archiving and deleting stay allowed.
+- The CLI can't archive or delete a List yet, so it has no warning to
+  print; [OS-3096](https://app.convoy.build/o/opensana/OS/tasks/OS-3096)
+  adds both commands with it.
 - A checkbox under the Action, "Start a thread on the new task", opens the
   composer. It is stored as two Actions in order, and the thread starts with
   the task attached. The run finds the thread's checkout before it creates
@@ -1080,7 +1132,9 @@ The list:
 - A problem shows as a warning icon after the name and takes the last
   result's place. A `failed` last run is one too: "The last run failed. See
   its runs". The row reads the Automation's own `lastRun` and
-  `pauseReason`, so the list needs no reads per row. The row keeps "as
+  `pauseReason`, plus `goneList` from one read of the project's Lists
+  ([an archived List](#a-list-an-automation-uses-is-archived-or-deleted)),
+  so the list needs no reads per row. The row keeps "as
   Alice" after the rule. The icon's tooltip says what it is: "Round limit reached",
   "Paused after 100 runs in an hour", or what is gone (the Acting user, CLI
   profile, agent, or List).

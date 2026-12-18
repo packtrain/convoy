@@ -303,6 +303,9 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
   `Set as default view for "{List}" only` (needs `list:manage`) and
   `Reset "{List}" to project default` (only when an override exists). Both are
   hidden for Backlog and Archived.
+- The archive and delete dialogs name the Automations that use the List and
+  warn that they'll skip their runs. See
+  [Automations](automations.md#a-list-an-automation-uses-is-archived-or-deleted).
 - Lists can be pinned to the project sidebar by admins; archiving or deleting a
   List removes its pin. The Backlog system List is also pinnable (pin state
   lives on the project document since it has no List row). See

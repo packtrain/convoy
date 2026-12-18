@@ -235,7 +235,10 @@ async function fanOutThreadEvent(ctx: MutationCtx, event: ThreadEvent): Promise<
   });
 }
 
-/** The run limit paused an Automation: its Acting user is told (docs/specs/automations.md#the-run-limit). */
+/**
+ * The run limit paused an Automation, or its first run skipped for a gone List: its Acting user is told
+ * (docs/specs/automations.md#the-run-limit, #a-list-an-automation-uses-is-archived-or-deleted).
+ */
 async function fanOutAutomationEvent(ctx: MutationCtx, event: AutomationEvent): Promise<void> {
   const automation = await getAutomationById(ctx, event.subject.id);
   const project = automation && (await getProjectById(ctx, automation.projectId));
@@ -245,7 +248,7 @@ async function fanOutAutomationEvent(ctx: MutationCtx, event: AutomationEvent): 
     organizationId: project.organizationId,
     projectId: project._id,
     type: event.type,
-    snapshot: { actorName: automation.name, automationRuns: event.payload.runs },
+    snapshot: { actorName: automation.name, ...(event.type === "automation.paused" ? { automationRuns: event.payload.runs } : {}) },
   });
 }
 

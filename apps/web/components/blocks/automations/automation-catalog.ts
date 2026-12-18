@@ -130,7 +130,7 @@ export function missingText(missing: AutomationMissing, actingUserName?: string)
     agent: "The project agent is gone",
     checkout: "The CLI profile has no checkout of the repository",
     path: "The path it runs in is gone from the CLI profile, or can no longer hold a worktree",
-    list: "The List for new tasks is gone",
+    list: "The List for new tasks is archived or deleted",
   };
   return text[missing];
 }
@@ -141,10 +141,14 @@ export function automationProblem(automation: {
   runWindow?: { count: number };
   lastRun?: AutomationLastRun;
   actingUser: { name: string };
+  goneList?: "create_task" | "condition";
 }): string | null {
   if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
+  if (automation.goneList === "create_task") return missingText("list");
+  if (automation.goneList === "condition") return "A List in its conditions is archived or deleted";
   const { lastRun } = automation;
-  if (lastRun?.reason === "unavailable" && lastRun.missing) return missingText(lastRun.missing, automation.actingUser.name);
+  // The List is back, so the next run works: its last skip is no warning.
+  if (lastRun?.reason === "unavailable" && lastRun.missing && lastRun.missing !== "list") return missingText(lastRun.missing, automation.actingUser.name);
   if (lastRun?.reason === "failed") return "The last run failed. See its runs";
   if (lastRun?.reason === "round_limit") return "Round limit reached";
   return null;

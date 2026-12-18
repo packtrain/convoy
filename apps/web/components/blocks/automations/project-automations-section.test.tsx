@@ -52,6 +52,10 @@ describe("ProjectAutomationsSection", () => {
         trigger: { kind: "task.status_changed", conditions: [{ field: "old_status", operator: "any_of", values: ["To Do"] }, { field: "new_status", operator: "any_of", values: ["In Progress"] }] },
         lastRun: { at: minutesAgo(1), outcome: "skipped", reason: "round_limit" },
       },
+      // docs/specs/automations.md#create-a-task: the List warning comes from the List, so unarchiving it clears the last skip.
+      { ...base, _id: "a6", name: "Import", goneList: "create_task", lastRun: { at: minutesAgo(5), outcome: "ran" } },
+      { ...base, _id: "a7", name: "Matcher", goneList: "condition", lastRun: { at: minutesAgo(5), outcome: "ran" } },
+      { ...base, _id: "a8", name: "Restored", lastRun: { at: minutesAgo(5), outcome: "skipped", reason: "unavailable", missing: "list" } },
     ];
     renderSection();
     const row = (name: string) => screen.getByText(name).closest("a")!.textContent;
@@ -62,6 +66,10 @@ describe("ProjectAutomationsSection", () => {
     expect(row("Failed")).toContain("The last run failed. See its runs");
     expect(row("Ran")).not.toContain("could not");
     expect(row("Bounce")).toContain("When a task's status changes from To Do to In Progress, start a thread · as Alice · Round limit reached");
+    expect(row("Import")).toContain("The List for new tasks is archived or deleted");
+    expect(row("Matcher")).toContain("A List in its conditions is archived or deleted");
+    expect(row("Restored")).toContain("skipped 5m ago");
+    expect(row("Restored")).not.toContain("archived or deleted");
   });
 
   test("with no automations, the settings button still opens Runs per hour", () => {

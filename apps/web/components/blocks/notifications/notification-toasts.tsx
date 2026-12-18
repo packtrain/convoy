@@ -74,6 +74,8 @@ function toastVerb(item: ToastFeedItem): string {
       return "is waiting for your input";
     case "automation.paused":
       return `was paused after ${item.snapshot.automationRuns ?? "too many"} runs in an hour`;
+    case "automation.list_unavailable":
+      return "can't create its task: its List is archived or deleted";
     case "artifact.commented":
       return "commented on an artifact";
     default:
@@ -96,7 +98,7 @@ function toastDescription(item: ToastFeedItem): React.ReactNode {
         </>
       );
     case "automation":
-      return "Open it to resume.";
+      return item.type === "automation.list_unavailable" ? "Pick another List, or unarchive it." : "Open it to resume.";
     case "artifact":
       return item.snapshot.artifactName;
     // GitHub events never notify.

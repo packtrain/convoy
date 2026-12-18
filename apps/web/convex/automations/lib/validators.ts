@@ -54,10 +54,15 @@ export const automationReturnValidator = v.object({
   lastRun: v.optional(automationLastRunValidator),
   /** The run limit's current hour; after a run limit pause, `count` is how many runs it had. */
   runWindow: v.optional(automationRunWindowValidator),
+  /** It names an archived or deleted List: as Create a task's List, or in a List condition. */
+  goneList: v.optional(v.union(v.literal("create_task"), v.literal("condition"))),
 });
 export type AutomationReturn = Infer<typeof automationReturnValidator>;
 
-export function toAutomation(row: Doc<"automations">, extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean }): AutomationReturn {
+export function toAutomation(
+  row: Doc<"automations">,
+  extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean; goneList?: AutomationReturn["goneList"] }
+): AutomationReturn {
   return {
     _id: row._id,
     projectId: row.projectId,
@@ -72,6 +77,7 @@ export function toAutomation(row: Doc<"automations">, extra: { actingUser: { nam
     createdAt: row._creationTime,
     ...(row.lastRun ? { lastRun: row.lastRun } : {}),
     ...(row.runWindow ? { runWindow: row.runWindow } : {}),
+    ...(extra.goneList ? { goneList: extra.goneList } : {}),
   };
 }
 

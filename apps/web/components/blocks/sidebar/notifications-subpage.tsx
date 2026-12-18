@@ -78,6 +78,8 @@ function notificationVerb(item: NotificationFeedItem): React.ReactNode {
       return "is waiting for your input";
     case "automation.paused":
       return `was paused after ${item.snapshot.automationRuns ?? "too many"} runs in an hour`;
+    case "automation.list_unavailable":
+      return "can't create its task: its List is archived or deleted";
     case "artifact.commented":
       return "commented on";
     default:

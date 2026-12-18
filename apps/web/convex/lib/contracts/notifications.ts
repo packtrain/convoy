@@ -19,6 +19,7 @@ export const notificationTypeValidator = v.union(
   v.literal("thread.failed"),
   v.literal("thread.waiting_input"),
   v.literal("automation.paused"),
+  v.literal("automation.list_unavailable"),
   v.literal("artifact.commented")
 );
 export type NotificationType = Infer<typeof notificationTypeValidator>;
@@ -65,6 +66,7 @@ const NOTIFICATION_TYPE_SET = {
   "thread.failed": true,
   "thread.waiting_input": true,
   "automation.paused": true,
+  "automation.list_unavailable": true,
   "artifact.commented": true,
 } satisfies Record<NotificationType, true>;
 export const NOTIFICATION_TYPES = Object.keys(NOTIFICATION_TYPE_SET) as readonly NotificationType[];

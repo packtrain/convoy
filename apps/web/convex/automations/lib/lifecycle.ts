@@ -32,7 +32,7 @@ import {
 } from "../../lib/contracts/automations";
 import { GUIDE_PROMPT_MAX, attachedIssueUrl, attachedPullRequestUrl, toAttachedPullRequest } from "../../lib/contracts/github";
 import type { Status } from "@/lib/tasks/status";
-import { parsePersistedTaskListKey } from "../../lib/contracts/taskListKeys";
+import { createPersistedTaskListKey, parsePersistedTaskListKey } from "../../lib/contracts/taskListKeys";
 import { taskDescriptionToMarkdown } from "../../lib/contracts/taskDescription";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "@/lib/navigation/routes";
@@ -52,14 +52,14 @@ import { getRepositoryById } from "../../integrations/github/lib/integrationRepo
 import { getRepositoryLinkById } from "../../integrations/github/lib/integrationRepositoryLinksRepo";
 import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
-import { getTaskListById } from "../../tasks/lib/taskListsRepo";
+import { getTaskListById, listActiveTaskLists } from "../../tasks/lib/taskListsRepo";
 import { getLabelById } from "../../tasks/lib/taskLabelsRepo";
 import type { AutomationEventSubject } from "./validators";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "../../lib/contracts/validators";
 import { getProjectAgentById } from "../../agents/lib/projectAgentsRepo";
 import { errors } from "../errors";
 import { automationBranchName, automationThreadTitle } from "./naming";
-import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_ROUNDS, MAX_ROUND_AUTOMATIONS, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./constants";
+import { ACTIVE_LISTS_READ, AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_ROUNDS, MAX_ROUND_AUTOMATIONS, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./constants";
 
 const ABOUT_LABEL = { pull_request: "a pull request", issue: "an issue", task: "a task", commit: "a commit" } as const;
 
@@ -183,6 +183,24 @@ async function isActiveList(ctx: QueryCtx | MutationCtx, projectId: Id<"projects
   const listId = parsePersistedTaskListKey(listKey);
   const list = listId ? await getTaskListById(ctx, listId) : null;
   return list !== null && list.projectId === projectId && !list.isArchived;
+}
+
+/**
+ * Where the Automation names a List `matches`: Create a task's List first, since that one skips its runs. Keys are
+ * lowercased, as conditions match ignoring case; `matches` gets them lowercased.
+ */
+export function findListUse(automation: Pick<Doc<"automations">, "trigger" | "actions">, matches: (listKey: string) => boolean): "create_task" | "condition" | undefined {
+  const lower = (listKey: string) => matches(listKey.toLowerCase());
+  if (automation.actions.some((action) => action.kind === "create_task" && lower(action.listKey))) return "create_task";
+  if (automation.trigger.conditions.some((condition) => condition.field === "list" && condition.values.some(lower))) return "condition";
+  return undefined;
+}
+
+/** The lowercased list keys of the project's active Lists and Backlog, for `findListUse`. */
+export async function listActiveListKeys(ctx: QueryCtx, projectId: Id<"projects">): Promise<Set<string>> {
+  // ponytail: unarchive can pass the active List cap, so this reads well past it; a project past this bound gets false warnings.
+  const lists = await listActiveTaskLists(ctx, projectId, ACTIVE_LISTS_READ);
+  return new Set([BACKLOG_SYSTEM_LIST.listKey, ...lists.map((list) => createPersistedTaskListKey(list._id).toLowerCase())]);
 }
 
 /** Rule 8: what keeps the Acting user from performing the Actions, null when nothing does. */

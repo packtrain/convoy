@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { useMutation } from "convex/react";
+import { useRef, useState, type ReactNode } from "react";
+import { useConvex, useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { createPersistedTaskListKey } from "@/convex/lib/contracts/taskListKeys";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -43,6 +44,33 @@ function systemListName(key: SystemTaskListKey): string {
   return SYSTEM_TASK_LISTS.find((list) => list.key === key)?.name ?? "List";
 }
 
+const NAMED_AUTOMATIONS = 3;
+
+type ListUse = { createTask: string[]; condition: string[] };
+/** The Automations read for the open dialog; `opening` tells a late read from an earlier opening apart. */
+type UsedBy = { opening: number; listId: Id<"taskLists"> } & ({ state: "loading" | "failed" } | { state: "done"; use: ListUse });
+
+/** "A, B, C, and 2 more" */
+function automationNames(names: readonly string[]): string {
+  const shown = names.length > NAMED_AUTOMATIONS ? [...names.slice(0, NAMED_AUTOMATIONS), `${names.length - NAMED_AUTOMATIONS} more`] : names;
+  return new Intl.ListFormat("en").format(shown);
+}
+
+/** What archiving or deleting the List does to the Automations that use it (docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted). */
+function automationsWarnings({ createTask, condition }: ListUse): string[] {
+  const one = (names: readonly string[]) => names.length === 1;
+  return [
+    ...(createTask.length
+      ? [
+          one(createTask)
+            ? `${automationNames(createTask)} creates its tasks in this List. It'll skip its runs until you pick another List.`
+            : `${automationNames(createTask)} create their tasks in this List. They'll skip their runs until you pick another List.`,
+        ]
+      : []),
+    ...(condition.length ? [`${automationNames(condition)} ${one(condition) ? "matches" : "match"} tasks in this List. No new task will land in it.`] : []),
+  ];
+}
+
 // Canonical handlers and dialogs behind the task List `...` actions menu.
 // Reused by List management surfaces and sidebar pinned List items.
 export function useTaskListActions({
@@ -64,6 +92,40 @@ export function useTaskListActions({
   const [isSettingDefault, setIsSettingDefault] = useState(false);
   const [deleteList, setDeleteList] = useState<TaskListItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const convex = useConvex();
+  const [usedBy, setUsedBy] = useState<UsedBy | null>(null);
+  const openings = useRef(0);
+
+  // One read as the archive or delete dialog opens, not a subscription. Only the newest opening's read lands.
+  const readUsedBy = async (list: TaskListItem) => {
+    const opening = ++openings.current;
+    setUsedBy({ opening, listId: list._id, state: "loading" });
+    let next: UsedBy;
+    try {
+      const use = await convex.query(api.automations.core.listUsingList, { projectId: list.projectId, listKey: createPersistedTaskListKey(list._id) });
+      next = { opening, listId: list._id, state: "done", use };
+    } catch {
+      next = { opening, listId: list._id, state: "failed" };
+    }
+    if (opening === openings.current) setUsedBy(next);
+  };
+  const usedByFor = (list: TaskListItem | null) => (list && usedBy?.opening === openings.current && usedBy.listId === list._id ? usedBy : null);
+  const usedByWarning = (list: TaskListItem | null) => {
+    const current = usedByFor(list);
+    if (!current) return null;
+    const lines =
+      current.state === "done"
+        ? automationsWarnings(current.use)
+        : [current.state === "loading" ? "Checking which automations use this List…" : "Couldn't check which automations use this List."];
+    const tone = current.state === "loading" ? "text-muted-foreground" : "text-warning";
+    return lines.map((line) => (
+      <p key={line} className={`pt-2 text-sm ${tone}`}>
+        {line}
+      </p>
+    ));
+  };
+  // Confirming waits for the read, so nobody deletes a List before seeing who uses it.
+  const checkingUsedBy = (list: TaskListItem | null) => usedByFor(list)?.state === "loading";
 
   const handleArchive = async () => {
     if (!archiveConfirmList) {
@@ -182,9 +244,15 @@ export function useTaskListActions({
         onEdit: setEditList,
         onSetDefault: setDefaultConfirmList,
         ...(canPinLists ? { onPin: handlePin, onUnpin: handleUnpin } : {}),
-        onArchive: setArchiveConfirmList,
+        onArchive: (list) => {
+          setArchiveConfirmList(list);
+          void readUsedBy(list);
+        },
         onUnarchive: handleUnarchive,
-        onDelete: setDeleteList,
+        onDelete: (list) => {
+          setDeleteList(list);
+          void readUsedBy(list);
+        },
       }
     : undefined;
 
@@ -221,9 +289,12 @@ export function useTaskListActions({
         confirm={{
           label: "Archive",
           autoCloseOnClick: false,
+          disabled: checkingUsedBy(archiveConfirmList),
           onClick: handleArchive,
         }}
-      />
+      >
+        {usedByWarning(archiveConfirmList)}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={Boolean(defaultConfirmList)}
@@ -254,9 +325,12 @@ export function useTaskListActions({
           label: "Delete",
           variant: "destructive",
           autoCloseOnClick: false,
+          disabled: checkingUsedBy(deleteList),
           onClick: handleDelete,
         }}
-      />
+      >
+        {usedByWarning(deleteList)}
+      </ConfirmDialog>
     </>
   );
 

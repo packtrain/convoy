@@ -156,8 +156,22 @@ an Automation ([Automations → The run limit](automations.md#the-run-limit)).
 4. **Older tabs**: `list` and `recent` take `renders`, the types the client
    draws. A tab opened before it existed sends none and gets only the types
    it could draw, a frozen list in `notifications/core.ts`. Every type added
-   since (`automation.paused`, `artifact.commented`) would throw in its
+   since (`automation.paused`, `automation.list_unavailable`, `artifact.commented`) would throw in its
    renderer. Its unread badge still counts the row until it reloads.
+
+### Automation can't create its task
+
+`automation.list_unavailable`, with the `automation` subject kind: the first
+run skipped because Create a task's List is archived or deleted
+([Automations](automations.md#a-list-an-automation-uses-is-archived-or-deleted)).
+
+1. **Recipient**: the Automation's Acting user. The event has no actor.
+2. **Snapshot**: `actorName` is the Automation's name. The row reads "Import
+   bugs can't create its task: its List is archived or deleted" and links to
+   the Automation's page; the toast adds "Pick another List, or unarchive it."
+3. **Defaults**: toast and in-app on, in the "Automations" group, labeled
+   "Automation can't create its task". No email.
+4. **Older tabs**: as for the pause, a tab that sends no `renders` never gets it.
 
 ### Artifact comments
 

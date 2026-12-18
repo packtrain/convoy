@@ -100,11 +100,24 @@ export const run = internalMutation({
       return null;
     }
     const { result, created } = await runActions(ctx, automation, loaded, { rounds, eventId: args.eventId });
+    // Only the first of a row of gone-List skips notifies: the last run says whether one came before.
+    if (isListSkip(result) && !isListSkip(automation.lastRun ?? {})) {
+      await emitEvent(ctx, {
+        type: "automation.list_unavailable",
+        projectId: automation.projectId,
+        subject: { kind: "automation", id: automation._id },
+        payload: { actingUserId: automation.actingUserId },
+      });
+    }
     // A run counts once it wrote something: a thread, or a task it made. Reusing the issue's tracked task writes neither.
     await record(result, result.threadId || created?.created ? { runWindow: { ...window, count: window.count + 1 } } : {});
     return null;
   },
 });
+
+function isListSkip(run: { reason?: string; missing?: string }): boolean {
+  return run.reason === "unavailable" && run.missing === "list";
+}
 
 /** Each kind of subject's loader. */
 function loadSubject(

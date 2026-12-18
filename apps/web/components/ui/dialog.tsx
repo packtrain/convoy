@@ -232,6 +232,7 @@ interface DialogActionButtonProps extends VariantProps<typeof buttonVariants> {
   onClick?: () => void;
   autoCloseOnClick?: boolean;
   visible?: boolean;
+  disabled?: boolean;
 }
 
 interface ConfirmDialogProps extends TitledDialogProps {
@@ -268,6 +269,7 @@ function ConfirmDialog({ onClose, cancel, confirm, disabled, children, text, bus
         {isConfirmVisible && (
           <ActionButton
             busy={busy}
+            disabled={busy || confirm?.disabled}
             onClick={() => {
               confirm?.onClick?.();
               if (confirm?.autoCloseOnClick !== false) {

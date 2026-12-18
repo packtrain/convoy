@@ -26,7 +26,7 @@ import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/
 import { errors } from "./errors";
 import { MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
-import { requireOwnThreadAction, requireStoredSize, requireTaskAction, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
+import { findListUse, listActiveListKeys, requireOwnThreadAction, requireStoredSize, requireTaskAction, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
 import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
 import { getRepositoryById } from "../integrations/github/lib/integrationRepositoriesRepo";
 import { listActiveTaskLists } from "../tasks/lib/taskListsRepo";
@@ -61,13 +61,18 @@ import { deleteAutomationRuns, paginateAutomationRuns } from "./lib/automationRu
 
 async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"automations">[], canUpdateProject: boolean): Promise<AutomationReturn[]> {
   const users = await getUsersByIds(ctx, [...new Set(rows.map((row) => row.actingUserId))]);
+  const activeLists = rows.length > 0 ? await listActiveListKeys(ctx, rows[0].projectId) : new Set<string>();
   const people = new Map(
     users.flatMap((user) =>
       user ? [[user._id, { name: user.name ?? user.email ?? "Unknown", ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}) }] as const] : []
     )
   );
   return rows.map((row) =>
-    toAutomation(row, { actingUser: people.get(row.actingUserId) ?? { name: "Unknown" }, canManage: canUpdateProject || row.actingUserId === viewerId })
+    toAutomation(row, {
+      actingUser: people.get(row.actingUserId) ?? { name: "Unknown" },
+      canManage: canUpdateProject || row.actingUserId === viewerId,
+      goneList: findListUse(row, (listKey) => !activeLists.has(listKey)),
+    })
   );
 }
 
@@ -82,6 +87,23 @@ export const list = query({
     if (!access) return [];
     const rows = await listAutomationsByProject(ctx, args.projectId);
     return toAutomations(ctx, auth.user._id, rows, hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE));
+  },
+});
+
+/** The names of the Automations that use a List, by how, for the archive and delete dialogs. Empty without `PROJECT_VIEW`. */
+export const listUsingList = query({
+  args: { projectId: v.id("projects"), listKey: v.string(), apiKey: v.optional(v.string()) },
+  returns: v.object({ createTask: v.array(v.string()), condition: v.array(v.string()) }),
+  handler: async (ctx, args) => {
+    const used = { createTask: [] as string[], condition: [] as string[] };
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return used;
+    const wanted = args.listKey.toLowerCase();
+    for (const row of await listAutomationsByProject(ctx, args.projectId)) {
+      const use = findListUse(row, (listKey) => listKey === wanted);
+      if (use) (use === "create_task" ? used.createTask : used.condition).push(row.name);
+    }
+    return used;
   },
 });
 

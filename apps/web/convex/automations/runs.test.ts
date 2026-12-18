@@ -1320,14 +1320,60 @@ describe("issue Triggers and Create a task", () => {
     expect(thread).toMatchObject({ automationId: triage, automationRounds: [{ automationId: importer, count: 1 }, { automationId: triage, count: 1 }] });
   });
 
-  test("a List archived since the save skips the run as unavailable and creates no task", async () => {
+  test("a List archived since the save skips the run as unavailable and creates no task; only the first such skip notifies the Acting user", async () => {
     const setup = await connectedProject();
     const { listId, listKey } = await newList(setup, "Bugs");
-    const { automationId } = await addAutomation(setup, setup.project._id, { kind: "issue.opened", actions: () => [{ kind: "create_task", listKey }] });
+    const { automationId } = await addAutomation(setup, setup.project._id, { kind: "issue.opened", name: "Import bugs", actions: () => [{ kind: "create_task", listKey }] });
     await setup.t.run((run) => run.db.patch("taskLists", listId, { isArchived: true }));
     await issueWebhook(setup, openIssue(setup, 7));
     expect(await setup.t.run((run) => run.db.query("tasks").collect())).toHaveLength(0);
     expect(await runsOf(setup, automationId)).toMatchObject([{ outcome: "skipped", reason: "unavailable", missing: "list" }]);
+    // docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted: one event per run of gone-List skips.
+    const listEvents = () => setup.t.run(async (run) => (await run.db.query("events").collect()).filter((event) => event.type === "automation.list_unavailable"));
+    expect(await setup.t.run((run) => run.db.query("notifications").collect())).toMatchObject([
+      { userId: setup.user._id, type: "automation.list_unavailable", subject: { kind: "automation", id: automationId }, snapshot: { actorName: "Import bugs" } },
+    ]);
+    // A rename keeps the last run, so the next skip is no first one.
+    await setup.asUser.mutation(api.automations.core.update, { automationId, name: "Import all bugs" });
+    await issueWebhook(setup, openIssue(setup, 8));
+    expect(await listEvents()).toHaveLength(1);
+    // A run that works in between makes the next gone-List skip a first one again.
+    await setup.t.run((run) => run.db.patch("taskLists", listId, { isArchived: false }));
+    await issueWebhook(setup, openIssue(setup, 9));
+    await setup.t.run((run) => run.db.patch("taskLists", listId, { isArchived: true }));
+    await issueWebhook(setup, openIssue(setup, 10));
+    expect((await runsOf(setup, automationId)).map((run) => run.outcome)).toEqual(["skipped", "skipped", "ran", "skipped"]);
+    expect(await listEvents()).toHaveLength(2);
+  });
+
+  // Closest: the archived-List skip above; this adds the row warning and the archive dialog's read (docs/specs/automations.md#create-a-task).
+  test("a row names an archived List it creates tasks in or matches on, the archive dialog names who uses it, and unarchiving clears both", async () => {
+    const setup = await connectedProject();
+    const { listId, listKey } = await newList(setup, "Bugs");
+    const { listId: otherId, listKey: otherKey } = await newList(setup, "Docs");
+    // Active Lists ranked first, past the cap a restore can leave, must not hide the ones the rows use (round 5 #4).
+    await setup.t.run(async (run) => {
+      for (let index = 0; index < 25; index++) {
+        await run.db.insert("taskLists", { projectId: setup.project._id, name: `Old ${index}`, normalizedName: `old ${index}`, ref: `OLD-${index}`, searchText: `old ${index}`, rank: `0|00${String(index).padStart(4, "0")}:`, isArchived: false, createdAt: 0, createdBy: setup.user._id, updatedAt: 0, updatedBy: setup.user._id });
+      }
+    });
+    await addAutomation(setup, setup.project._id, { kind: "issue.opened", name: "Import bugs", actions: () => [{ kind: "create_task", listKey }] });
+    // Conditions match ignoring case, as the runner does (round 5 #5).
+    await addAutomation(setup, setup.project._id, { kind: "task.created", name: "Triage bugs", conditions: [{ field: "list", operator: "any_of", values: [otherKey, listKey.toUpperCase(), "SYSTEM:BACKLOG"] }] });
+    const { automationId: docs } = await addAutomation(setup, setup.project._id, { kind: "task.created", name: "Triage docs", conditions: [{ field: "list", operator: "any_of", values: [otherKey] }] });
+    const goneLists = async () => (await setup.asUser.query(api.automations.core.list, { projectId: setup.project._id })).map((row) => [row.name, row.goneList]);
+    const usingBugs = { projectId: setup.project._id, listKey };
+    expect(await setup.asUser.query(api.automations.core.listUsingList, usingBugs)).toEqual({ createTask: ["Import bugs"], condition: ["Triage bugs"] });
+    expect(await setup.ctx.asUser(await setup.ctx.user()).query(api.automations.core.listUsingList, usingBugs)).toEqual({ createTask: [], condition: [] });
+    expect(await goneLists()).toEqual([["Import bugs", undefined], ["Triage bugs", undefined], ["Triage docs", undefined]]);
+    await setup.asUser.mutation(api.tasks.lists.archive, { id: listId });
+    expect(await goneLists()).toEqual([["Import bugs", "create_task"], ["Triage bugs", "condition"], ["Triage docs", undefined]]);
+    await setup.asUser.mutation(api.tasks.lists.unarchive, { id: listId });
+    expect(await goneLists()).toEqual([["Import bugs", undefined], ["Triage bugs", undefined], ["Triage docs", undefined]]);
+    // A deleted List is gone the same way, and the page reads it as the list does.
+    await setup.asUser.mutation(api.tasks.lists.remove, { id: otherId });
+    expect(await goneLists()).toEqual([["Import bugs", undefined], ["Triage bugs", "condition"], ["Triage docs", "condition"]]);
+    expect((await setup.asUser.query(api.automations.core.get, { automationId: docs }))?.goneList).toBe("condition");
   });
 });
 
