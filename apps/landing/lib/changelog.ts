@@ -16,6 +16,47 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-19",
+    title: "Compare artifact versions",
+    summary:
+      "Version history can now compare any two versions of an artifact. You see what changed down to the letter, in one read-only document.",
+    image: {
+      src: "/images/changelog/2026-12-19-compare-versions.png",
+      alt: "The Q1 2027 roadmap artifact comparing two versions, with deleted text in red, inserted text in green, a new table row and Version history open beside it",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Click Compare in Version history to see two versions as one document, with deletions in red and insertions in green.",
+          "Step through the changes with the arrows by the change count. Source shows the raw Markdown, so a change that renders the same still shows.",
+          "Recurring tasks and Automations can run a Bash precheck on your machine first. Exit 0 starts the work, 1 skips it.",
+          "A full-page artifact has a details panel. Its composer starts a thread with the artifact attached, and it lists the threads about it.",
+          "The settings menu in the mobile thread list opens Shared threads and Background threads.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Each run in an Automation's Runs list links to its pull request, issue or commit.",
+          "On a phone, the image annotator opens in Select, pinches to zoom, and keeps its tools at the bottom and Save at the top.",
+          "Hold ⌘ or Ctrl and scroll, or pinch on a trackpad, to zoom in the image annotator.",
+          "The image annotator shows an image's full caption, with More and Less for a long one.",
+          "On touch screens, Add to chat sits below the selection, where the copy menu can't cover it.",
+          "Two artifacts can have the same name, so a new one no longer gets `-2` because a teammate has a private one.",
+          "An issue's state is the first row of its sidebar.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed tall images opening cropped in the image annotator. Every image now fits.",
+          "Fixed a Claude Code question never reaching you late in a long turn with background agents.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-18",
     title: "Automations for tasks and issues",
     summary:
