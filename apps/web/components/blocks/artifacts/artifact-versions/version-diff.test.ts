@@ -49,8 +49,9 @@ const render = (older: string, newer: string) => {
 };
 
 describe("version diff", () => {
-  test("identical content has no changes", () => {
+  test("identical content has no changes, however its Markdown is spelled", () => {
     expect(describeDiff("# Plan\n\nSame text.", "# Plan\n\nSame text.")).toEqual([]);
+    expect(describeDiff("Plan\n===\n\n*a* __b__\n\n* x\n* y", "# Plan\n\n_a_ **b**\n\n- x\n- y")).toEqual([]);
   });
 
   test("a heading typo highlights only the changed letters; an emoji or an accent changes whole", () => {
@@ -63,13 +64,31 @@ describe("version diff", () => {
     expect(render("Launch 😀 today", "Launch 😁 today").textContent).toBe("Launch Deleted: 😀Inserted: 😁 today");
   });
 
-  test("a formatting-only change still counts", () => {
+  test("a formatting-only change still counts: bold, a heading's level, a link's target", () => {
     expect(describeDiff("the Q4 forecast projects", "the **Q4 forecast** projects")).toEqual([
       { deleted: "Q4 forecast", inserted: "Q4 forecast", inline: true },
     ]);
+    expect(describeDiff("## Plan\n\nText.", "### Plan\n\nText.")).toEqual([{ deleted: "Plan", inserted: "Plan", inline: false }]);
+    expect(describeDiff("See [docs](https://old.example) now", "See [docs](https://new.example) now")).toEqual([
+      { deleted: "docs", inserted: "docs", inline: true },
+    ]);
+    // Both targets show on hover.
+    const dom = render("See [docs](https://old.example) now", "See [docs](https://new.example) now");
+    expect(dom.querySelector("del a")?.getAttribute("title")).toBe("https://old.example");
+    expect(dom.querySelector('[title="https://new.example"]')?.textContent).toBe("docs");
+    // Also when the block changes whole, as with a new heading level.
+    const heading = render("## [docs](https://old.test)", "### [docs](https://new.test)");
+    expect(heading.querySelector('[data-diff="deleted"] a')?.getAttribute("title")).toBe("https://old.test");
+    expect(heading.querySelector('[title="https://new.test"]')?.textContent).toBe("docs");
+    // A link's own title shows too, so a title-only edit can be told apart.
+    const titled = render('[guide](https://docs.test "V1")', '[guide](https://docs.test "V2")');
+    expect(titled.querySelector("del a")?.getAttribute("title")).toBe("https://docs.test (V1)");
+    // The innermost title is the one under the pointer.
+    const ins = titled.querySelector("ins")!;
+    expect((ins.querySelector("[title]") ?? ins.closest("[title]"))?.getAttribute("title")).toBe("https://docs.test (V2)");
   });
 
-  test("added and removed blocks show whole, an edit beside them stays exact, and a nested change shows the whole block", () => {
+  test("added and removed blocks show whole, an edit beside them stays exact, and nested items and rows change alone", () => {
     expect(describeDiff("# Title\n\nFirst para.\n\nSecond para.", "# Title\n\nFirst paragraph.\n\nNew one.\n\nSecond para.")).toEqual([
       { deleted: "", inserted: "graph", inline: true },
       { deleted: "", inserted: "New one.", inline: false },
@@ -107,12 +126,42 @@ describe("version diff", () => {
       { deleted: "Gone paragraph between two kept ones.", inserted: "", inline: false },
     ]);
 
-    // A new list item: the old and new list (OS-3119 narrows it to the item).
-    expect(describeDiff("- one\n- two", "- one\n- two\n- three")).toEqual([{ deleted: "one¶two", inserted: "one¶two¶three", inline: false }]);
-    // An edit inside a list item stays exact.
+    // A new list item shows alone, nested or not; an edit inside one stays exact.
+    expect(describeDiff("- one\n- two", "- one\n- two\n- three")).toEqual([{ deleted: "", inserted: "three", inline: false }]);
+    expect(describeDiff("- one\n  - sub\n- two", "- one\n  - sub\n  - new sub\n- two")).toEqual([{ deleted: "", inserted: "new sub", inline: false }]);
     expect(describeDiff("- one\n- two", "- one\n- too")).toEqual([{ deleted: "w", inserted: "o", inline: true }]);
+    // A checked task: its old and new item, not the whole list.
+    expect(describeDiff("- [ ] ship\n- [ ] test", "- [ ] ship\n- [x] test")).toEqual([{ deleted: "test", inserted: "test", inline: false }]);
+    // A list rewritten through, with nothing kept, shows the old and new list.
+    expect(describeDiff("- alpha", "- something else\n- entirely")).toEqual([{ deleted: "alpha", inserted: "something else¶entirely", inline: false }]);
+    // Of two equal rows, one shows deleted and the other stays unmarked; edited cells stay exact.
+    const sales = (rows: string[]) => ["| Region | Q3 |", "| --- | --- |", ...rows.map((row) => `| ${row} |`)].join("\n");
+    expect(describeDiff(sales(["Europe | $1,010,000", "Asia | $870,000", "Asia | $870,000", "Latin America | $365,000"]), sales(["Europe | $1,150,000", "Asia | $870,000", "Latin America | $365,000"]))).toEqual([
+      { deleted: "01", inserted: "15", inline: true },
+      { deleted: "Asia¶$870,000", inserted: "", inline: false },
+    ]);
+    // A code block changes by line: old lines, then new ones.
+    const code = (...lines: string[]) => `\`\`\`js\n${lines.join("\n")}\n\`\`\``;
+    expect(describeDiff(code("const a = 1;", "keep();", "const b = 2;"), code("const a = 10;", "keep();", "const b = 3;", "added();"))).toEqual([
+      { deleted: "const a = 1;\n", inserted: "const a = 10;\n", inline: true },
+      { deleted: "\nconst b = 2;", inserted: "\nconst b = 3;\nadded();", inline: true },
+    ]);
     // A Mermaid fence shows its diagram, not its source: the old and new block.
     expect(describeDiff("```mermaid\nA-->B\n```", "```mermaid\nA-->C\n```")).toEqual([{ deleted: "A-->B", inserted: "A-->C", inline: false }]);
+  });
+
+  // The block test above has three paragraphs; this needs many unchanged sections between edits.
+  test("a long rewrite keeps the sections it didn't touch; of repeated paragraphs, only the removed one changes", () => {
+    const section = (title: string, body: string) => `## ${title}\n\n${body}`;
+    const unchanged = Array.from({ length: 6 }, (_, k) => section(`Part ${k}`, `This section ${k} stays exactly as the agent found it.`));
+    const older = [section("Intro", "The plan covers three teams."), ...unchanged.slice(0, 3), section("Risks", "Budget may slip."), ...unchanged.slice(3)].join("\n\n");
+    const newer = [section("Intro", "The plan covers four teams."), ...unchanged.slice(0, 3), section("Risks", "Budget may slip by a quarter."), section("New", "Added later."), ...unchanged.slice(3)].join("\n\n");
+    expect(describeDiff(older, newer)).toEqual([
+      { deleted: "three", inserted: "four", inline: true },
+      { deleted: "", inserted: " by a quarter", inline: true },
+      { deleted: "", inserted: "New¶Added later.", inline: false },
+    ]);
+    expect(describeDiff("Same.\n\nRepeat.\n\nRepeat.\n\nEnd.", "Same.\n\nRepeat.\n\nEnd.")).toEqual([{ deleted: "Repeat.", inserted: "", inline: false }]);
   });
 
   test("nearby edits read as one replacement; edits a phrase apart stay separate", () => {
@@ -151,22 +200,100 @@ describe("version diff", () => {
     expect(render("[see](https://example.org) more", "more").querySelector("del a")?.textContent).toBe("see");
   });
 
-  test("a deleted block renders as a block before the new blocks, which are marked inserted", () => {
+  test("a deleted block renders as itself before the new blocks, which are marked inserted", () => {
     const dom = render("# Title\n\nGone.\n\n- [ ] task\n\nKept.", "# Title\n\n- Added\n\nKept.");
-    const deleted = dom.querySelector<HTMLElement>('div[data-diff="deleted"]')!;
+    const deleted = [...dom.querySelectorAll<HTMLElement>('[data-diff="deleted"]')];
     const inserted = dom.querySelector<HTMLElement>('ul[data-diff="inserted"]')!;
-    expect(deleted.querySelector("p")?.textContent).toBe("Gone.");
-    expect(inserted.textContent).toBe("Added");
+    expect(deleted.map((block) => block.tagName)).toEqual(["P", "UL"]);
+    expect(deleted.map((block) => block.textContent)).toEqual(["Deleted: Gone.", "task"]);
+    expect(inserted.textContent).toBe("Inserted: Added");
     // An opaque block (an image, a diagram) would hide the fill: both sides also get an outline.
-    expect(deleted.className).toContain("outline-destructive");
+    expect(deleted[0].className).toContain("outline-destructive");
     expect(inserted.className).toContain("outline-success");
     // Serialized without node views, its checkbox would be live.
-    expect(deleted.querySelector("input")?.disabled).toBe(true);
-    // Its label sits outside (the first paragraph keeps its margin), out of flow despite the editor's `position: relative`.
-    expect(deleted.firstElementChild?.classList.contains("sr-only")).toBe(false);
+    expect(deleted[1].querySelector("input")?.disabled).toBe(true);
+    // Each change's label sits in its first line of text, out of flow despite the editor's `position: relative`.
     const labels = [...dom.querySelectorAll<HTMLElement>(".sr-only")];
-    expect(labels.map((label) => label.textContent)).toEqual(["Deleted: ", "Inserted: "]);
+    expect(labels.map((label) => [label.textContent, label.parentElement?.tagName])).toEqual([["Deleted: ", "P"], ["Inserted: ", "P"]]);
     expect(labels.every((label) => label.style.position === "absolute")).toBe(true);
+    // A block with no text of its own gets a box for its label.
+    const image = render("Kept.\n\n![chart](/files/c)", "Kept.").querySelector<HTMLElement>('[data-diff="deleted"]')!;
+    expect([image.tagName, image.firstElementChild?.textContent, image.querySelector("img")?.alt]).toEqual(["DIV", "Deleted: ", "chart"]);
+  });
+
+  // The block test above draws top-level blocks; rows and items need a table or list around them.
+  test("a table row or list item changes inside its table or list, tinted across its cells", () => {
+    const table = (rows: string[]) => ["| Region | Q3 |", "| --- | --- |", ...rows.map((row) => `| ${row} |`)].join("\n");
+    const dom = render(table(["Asia | $870,000", "Asia | $870,000", "Europe | $1"]), table(["Asia | $870,000", "Europe | $1", "Africa | $2"]));
+    const rows = [...dom.querySelectorAll("tbody > tr")];
+    expect(rows.map((row) => [row.textContent, row.getAttribute("data-diff")])).toEqual([
+      ["RegionQ3", null],
+      ["Asia$870,000", null],
+      ["Deleted: Asia$870,000", "deleted"],
+      ["Europe$1", null],
+      ["Inserted: Africa$2", "inserted"],
+    ]);
+    // Header cells have their own fill: the row's tint goes on every cell.
+    expect(rows[2].className).toContain("*:bg-destructive/30!");
+    expect(rows[4].className).toContain("*:bg-success/30!");
+    // Cells compare by column, so every value stays under its header.
+    const quarters = (asia: string) => ["| Name | Q1 | Q2 |", "| --- | --- | --- |", `| Asia | ${asia} |`, "| Europe | 1 | 2 |"].join("\n");
+    expect(describeDiff(quarters("100 | 200"), quarters("200 | 250"))).toEqual([
+      { deleted: "1", inserted: "2", inline: true },
+      { deleted: "0", inserted: "5", inline: true },
+    ]);
+    const widths = [...render(quarters("100 | 200"), quarters("200 | 250")).querySelectorAll("tr")].map((row) => row.children.length);
+    expect(widths).toEqual([3, 3, 3]);
+    // A new column has no reliable cell mapping: the old and new table.
+    expect(describeDiff("| A | B |\n| --- | --- |\n| 1 | 2 |", "| A | B | C |\n| --- | --- | --- |\n| 1 | 2 | 3 |")).toEqual([
+      { deleted: "A¶B¶1¶2", inserted: "A¶B¶C¶1¶2¶3", inline: false },
+    ]);
+    // A deleted step keeps its old number, and the steps after it keep their new ones.
+    const steps = render("3. A\n4. B\n5. C", "3. A\n4. C\n5. D");
+    expect([...steps.querySelectorAll("ol > li")].map((item) => [item.textContent, item.getAttribute("value")])).toEqual([
+      ["A", null],
+      ["Deleted: B", "4"],
+      ["C", "4"],
+      ["Inserted: D", null],
+    ]);
+    // The editor's own code block fill would hide a deleted block's tint.
+    expect(render("- Keep\n\n  ```js\n  removed();\n  ```", "- Keep").querySelector('pre[data-diff="deleted"]')?.className).toContain("bg-destructive/30!");
+    const list = render("- one\n- gone\n- two", "- one\n- two");
+    expect([...list.querySelectorAll("ul > li")].map((item) => item.getAttribute("data-diff"))).toEqual([null, "deleted", null]);
+    // Neighbors' outlines would overlap: a nested block gets the fill only, but an image, which covers its fill, keeps it.
+    expect(list.querySelector('li[data-diff="deleted"]')?.className).not.toContain("outline");
+    expect(render("> foo", "> foo\n>\n> ![chart](/files/c)").querySelector('img[data-diff="inserted"]')?.className).toContain("outline-success");
+    expect(render("- a\n\n  ![chart](/files/c)", "- a").querySelector('[data-diff="deleted"]')?.className).toContain("outline-destructive");
+    // A Mermaid fence shows its diagram, not its source: the insertion's label goes before it, not into the hidden source.
+    const mermaid = render("```mermaid\nA-->B\n```", "```mermaid\nA-->C\n```");
+    const insertedLabel = [...mermaid.querySelectorAll(".sr-only")].find((label) => label.textContent === "Inserted: ");
+    expect(insertedLabel?.closest("pre")).toBeNull();
+  });
+
+  // The block test above draws whole blocks; code lines change inside one block's text.
+  test("a changed code line shows as the old line above the new one; a blank line gets a mark", () => {
+    const fence = (...lines: string[]) => `\`\`\`js\n${lines.join("\n")}\n\`\`\``;
+    expect(render(fence("first();", "last(1);"), fence("first();", "last(2);")).querySelector("pre")?.textContent).toBe(
+      "first();Deleted: \nlast(1);Inserted: \nlast(2);"
+    );
+    expect(render(fence("a();", "b();"), fence("a();")).querySelector("pre")?.textContent).toBe("a();Deleted: \nb();");
+    // An added or removed blank line has no text to tint: each one shows a mark, labeled, also inside a longer run.
+    const code = (older: string[], newer: string[]) => render(fence(...older), fence(...newer)).querySelector("pre")?.textContent;
+    const added = render(fence("a"), fence("a", ""));
+    expect([added.querySelector("pre")?.textContent, added.querySelector("pre ins")?.textContent]).toEqual(["aInserted: \nblank line↵", "\n"]);
+    expect(code(["a", ""], ["a"])).toBe("aDeleted: \nblank line↵");
+    expect(code(["a", "", "b"], ["a", "b"])).toBe("a\nDeleted: blank line↵\nb");
+    expect(code(["a", ""], ["b"])).toBe("Deleted: a\nblank line↵\nInserted: b");
+    expect(code(["foo"], ["bar", "", "baz"])).toBe("Deleted: foo\nInserted: bar\nblank line↵\nbaz");
+    expect(code(["foo"], ["foo", "", ""])).toBe("fooInserted: \nblank line↵\nblank line↵");
+    // A new blank first line is content: the deleted line still ends its own line.
+    expect(code(["a"], ["", "b"])).toBe("Deleted: a\nInserted: blank line↵\nb");
+    expect(code(["a"], ["", "", "b"])).toBe("Deleted: a\nInserted: blank line↵\nblank line↵\nb");
+    // ProseMirror's widget style would join the lines, of deleted text and of a deleted code block.
+    expect(render(fence("a();"), fence("b();")).querySelector<HTMLElement>("pre del")?.style.whiteSpace).toBe("inherit");
+    const multiline = ["if (ok) {", "  save();", "}"];
+    const deletedPre = render(fence(...multiline), fence(...multiline).replace("js", "ts")).querySelector<HTMLElement>('pre[data-diff="deleted"]');
+    expect(deletedPre?.style.whiteSpace).toBe("inherit");
   });
 
   test("past the document's matching budget, changed blocks show whole", () => {
@@ -225,7 +352,7 @@ describe("version diff", () => {
     const { container } = renderReact(
       createElement(ArtifactReadOnlyDoc, { content: fence(2), fullWidth: false, ariaLabel: "Version comparison", extensions: [versionDiffExtension(codec.parse(fence(1)))] })
     );
-    await waitFor(() => expect(container.querySelector("ins")?.textContent).toBe("2"));
+    await waitFor(() => expect(container.querySelector("ins")?.textContent).toBe("const index = 2;"));
     // Any transaction (a highlighter refresh, say) would let the editor append its trailing paragraph.
     const editor = (container.querySelector(".ProseMirror") as HTMLElement & { editor: { view: EditorView } }).editor;
     editor.view.dispatch(editor.view.state.tr.setMeta("refresh", true));

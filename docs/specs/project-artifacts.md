@@ -395,10 +395,26 @@ is disabled until the artifact has two versions.
   replacements wrap with the text. The colors are the `destructive` and
   `success` tokens. Inline changes are `<del>` and `<ins>`. Every change is
   led by a screen-reader label ("Deleted:", "Inserted:"), positioned out of
-  flow. Deleted text keeps its own marks, never a neighbor's link. Deleted
-  blocks are serialized without the editor's node views, so their checkboxes
-  are disabled. Whole-block changes also get an outline in the same token,
-  outside the block, because an opaque image or diagram covers its fill. The
+  flow, inside the change's first line of text, or before a block with none
+  or whose text is hidden (a Mermaid diagram). Deleted text keeps its own
+  marks, never a neighbor's link. A changed link shows its target on hover
+  (`title`), followed by its own title in parentheses when it has one, on
+  both sides, also inside a block that changed whole. A deleted block renders as itself where it stood,
+  so a deleted list item sits in its list and a deleted row in its table. In
+  an ordered list, a deleted item keeps its old number (`value`), and the
+  item after it its new one, so the numbers on both sides stay true. It
+  is serialized without the editor's node views, so its checkboxes are
+  disabled. A deleted block with no text (an image, a rule) gets a box to
+  hold its label. A changed top-level block also gets an outline in the same
+  token, outside the block, because an opaque image or diagram covers its
+  fill. Nested blocks get the fill only, since neighbors' outlines would
+  overlap, except an image, which covers its fill. The fill is important
+  (`!`), because a code block has a fill of its own. A row's tint goes on each of its cells, because header cells have
+  their own fill. In a code block, deleted lines sit on lines of their own
+  above the new ones, and each added or removed blank line shows a `↵` mark
+  ("blank line" to screen readers), also inside a longer run, since it has
+  no text to tint. Deleted text and blocks keep the editor's white space:
+  ProseMirror's stylesheet would otherwise join a deleted code block's lines. The
   highlights are recomputed whenever the shown doc changes.
 - The diff runs in the browser on the two parsed docs
   (`components/blocks/artifacts/artifact-versions/version-diff.ts`):
@@ -412,12 +428,27 @@ is disabled until the artifact has two versions.
     two are alike.
   - **Text.** A paired paragraph, heading, or table cell is compared by
     grapheme, so an emoji or an accented letter changes whole. Marks count,
-    so a bold-only edit shows. Edits fewer than 5 unchanged characters apart
-    show as one replacement, so a rewrite doesn't read as letter soup.
-  - **Whole blocks.** A block added or removed shows whole. So does the old
-    and new top-level block around a structural change inside a list or
-    table (an added item or row, a checked task), and a changed Mermaid
-    fence, whose source the code block hides behind its diagram.
+    so a bold-only edit or a new link target shows: the same words twice, old
+    styling on red, new on green. Edits fewer than 5 unchanged characters
+    apart show as one replacement, so a rewrite doesn't read as letter soup.
+  - **Code.** A code block is compared by line. A run of changed lines shows
+    its old lines, then its new ones, as in a unified diff. Runs with an
+    unchanged line between them stay apart.
+  - **Nested blocks.** Lists, list items, tables, rows, cells, and quotes are
+    compared child by child, the same way as top-level blocks. An added or
+    removed item or row shows alone. Of two equal rows, one removed, the
+    other shows unmarked. A checked or unchecked task shows as its old and
+    new item, since the attributes differ. When nothing in a nested block was
+    kept or paired, its old and new versions show whole instead.
+  - **Tables.** A row's cells compare by column, so each value stays under
+    its header. A row whose cell can't be compared in place (another type or
+    alignment, or a structural change inside it) shows as its old and new
+    row. A table whose column count changed shows as its old and new table,
+    since no cell mapping is reliable.
+  - **Whole blocks.** A block added or removed shows whole. So does a block
+    whose type or attributes changed (a heading's level, a code block's
+    language), and a changed Mermaid fence, whose source the code block
+    hides behind its diagram.
   - **Cost.** Matching has a budget of 10 million compared pairs for the
     whole comparison and 4 million for one block. Likeness scans count per
     bigram, and a gap with over a million block pairs isn't paired by
@@ -434,8 +465,9 @@ is disabled until the artifact has two versions.
 - Nothing is stored and there is no CLI command: agents already read both
   sides with `get_artifact` (`versionId`) or `convoy artifacts get --version`,
   and diff them in their own shell.
-- Finer formatting and structural changes (lists, table rows) come in
-  OS-3119, and change navigation and a source view for Markdown in OS-3120.
+- Two Markdown spellings of the same doc (`*a*` and `_a_`, `*` and `-`
+  bullets, a setext heading) parse to equal docs and show no differences.
+- Change navigation and a source view for Markdown come in OS-3120.
 
 ## Pins
 

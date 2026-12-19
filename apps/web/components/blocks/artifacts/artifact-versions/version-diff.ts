@@ -7,8 +7,11 @@ import { cn } from "@/lib/utils";
 
 // Two Markdown versions compared as ProseMirror docs (docs/specs/project-artifacts.md#comparing-versions).
 
-/** A changed range: `A` in the older doc, `B` in the newer. A block region covers whole top-level blocks. */
-export type DiffRegion = { fromA: number; toA: number; fromB: number; toB: number; inline: boolean };
+/**
+ * A changed range: `A` in the older doc, `B` in the newer. A block region covers whole sibling blocks in one parent.
+ * In code, `blanksA` / `blanksB` hold where each changed blank line starts.
+ */
+export type DiffRegion = { fromA: number; toA: number; fromB: number; toB: number; inline: boolean; blanksA?: number[]; blanksB?: number[] };
 
 /** Per block pair, to bound the table's memory. */
 const MAX_PAIR_CELLS = 4_000_000;
@@ -120,11 +123,22 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /**
  * One token per character as people see it (an emoji, a letter with its accent), marks included so a bold-only edit
- * shows. `offsets[k]` is token k's position in the block's content. Null for nested inline content.
+ * shows; in code, one per line, with its newline. `offsets[k]` is token k's position in the block's content. Null for
+ * nested inline content.
  */
 function inlineTokens(block: Node, markId: (marks: readonly Mark[]) => number): { tokens: string[]; offsets: number[] } | null {
   const tokens: string[] = [];
   const offsets: number[] = [];
+  if (block.type.spec.code) {
+    let offset = 0;
+    for (const line of block.textContent.split("\n")) {
+      tokens.push(line);
+      offsets.push(offset);
+      offset += line.length + 1;
+    }
+    offsets.push(block.content.size);
+    return { tokens, offsets };
+  }
   let nested = false;
   block.forEach((child, offset) => {
     if (child.isText) {
@@ -165,13 +179,16 @@ function diffInline(a: Node, startA: number, b: Node, startB: number, budget: Bu
   const { offsets: offsetsB } = sideB;
   const same = (x: number, y: number) => x === y;
   const pairs = lcs(tokensA, tokensB, same, budget) ?? withEnds(tokensA.length, commonEnds(tokensA, tokensB, same));
+  // One unchanged code line keeps two runs of changed lines apart.
+  const code = !!a.type.spec.code;
+  const minUnchanged = code ? 1 : MIN_UNCHANGED;
   const changes: DiffRegion[] = [];
   let i = 0;
   let j = 0;
   for (const [matchA, matchB] of [...pairs, [tokensA.length, tokensB.length]]) {
     if (matchA > i || matchB > j) {
       const last = changes.at(-1);
-      if (last && i - last.toA < MIN_UNCHANGED) Object.assign(last, { toA: matchA, toB: matchB });
+      if (last && i - last.toA < minUnchanged) Object.assign(last, { toA: matchA, toB: matchB });
       else changes.push({ fromA: i, toA: matchA, fromB: j, toB: matchB, inline: true });
     }
     i = matchA + 1;
@@ -189,7 +206,20 @@ function diffInline(a: Node, startA: number, b: Node, startB: number, budget: Bu
       toB--;
     }
     if (fromA === toA && fromB === toB) return [];
-    return [{ fromA: startA + offsetsA[fromA], toA: startA + offsetsA[toA], fromB: startB + offsetsB[fromB], toB: startB + offsetsB[toB], inline: true }];
+    // Code lines changed up to the end take the newline before them: the last line has none of its own.
+    const lineStart = (offsets: number[], from: number, to: number, count: number) => offsets[from] - (code && from > 0 && from < to && to === count ? 1 : 0);
+    const blanks = (lines: string[], offsets: number[], from: number, to: number, start: number) =>
+      lines.slice(from, to).flatMap((line, k) => (line ? [] : [start + offsets[from + k]]));
+    return [
+      {
+        fromA: startA + lineStart(offsetsA, fromA, toA, tokensA.length),
+        toA: startA + offsetsA[toA],
+        fromB: startB + lineStart(offsetsB, fromB, toB, tokensB.length),
+        toB: startB + offsetsB[toB],
+        inline: true,
+        ...(code && { blanksA: blanks(sideA.tokens, offsetsA, fromA, toA, startA), blanksB: blanks(sideB.tokens, offsetsB, fromB, toB, startB) }),
+      },
+    ];
   });
 }
 
@@ -262,10 +292,14 @@ function pairGap(gapA: Node[], gapB: Node[], budget: Budget): [number, number][]
 
 /**
  * Changes between the children of `a` and `b` (content at `startA` / `startB`). Equal children anchor; between
- * anchors, paired children are compared inside, and the rest are deleted or inserted whole. Nested, that last case
- * returns null: the caller shows the whole top-level block instead.
+ * anchors, paired children are compared inside, and the rest are deleted or inserted whole. Nested with no child
+ * anchored or paired, returns null: the caller shows the old and new parent instead.
  */
 function diffChildren(a: Node, startA: number, b: Node, startB: number, topLevel: boolean, budget: Budget): DiffRegion[] | null {
+  const role = a.type.spec.tableRole;
+  // Cells map by column, so each value stays under its header; with another column count, no mapping is reliable.
+  if (role === "table" && a.firstChild?.childCount !== b.firstChild?.childCount) return null;
+  if (role === "row") return diffCells(a, startA, b, startB, budget);
   const childrenA = childrenOf(a);
   const childrenB = childrenOf(b);
   const keysA = childrenA.map(nodeKey);
@@ -277,6 +311,7 @@ function diffChildren(a: Node, startA: number, b: Node, startB: number, topLevel
   childrenB.forEach((child, index) => posB.push(posB[index] + child.nodeSize));
 
   const regions: DiffRegion[] = [];
+  let kept = anchors.length > 0;
   let pending: DiffRegion | null = null;
   const remove = (fromA: number, toA: number, fromB: number, toB: number) => {
     if (pending) Object.assign(pending, { toA, toB });
@@ -298,18 +333,13 @@ function diffChildren(a: Node, startA: number, b: Node, startB: number, topLevel
       // Unpaired children before this pair: deleted and inserted whole.
       if (pairA > gi || pairB > gj) remove(posA[i + gi], posA[i + pairA], posB[j + gj], posB[j + pairB]);
       if (pairA < gapA.length) {
+        kept = true;
         const fromA = posA[i + pairA];
         const fromB = posB[j + pairB];
         const x = gapA[pairA];
         const y = gapB[pairB];
         // In place past the budget, an equal pair can still come up: it is never a change.
-        const inner = keysA[i + pairA] === keysB[j + pairB]
-          ? []
-          : !comparesInside(x)
-          ? null
-          : x.isTextblock
-            ? diffInline(x, fromA + 1, y, fromB + 1, budget)
-            : diffChildren(x, fromA + 1, y, fromB + 1, false, budget);
+        const inner = diffPair(x, fromA, y, fromB, keysA[i + pairA] === keysB[j + pairB], budget);
         if (inner) {
           flush();
           regions.push(...inner);
@@ -322,12 +352,37 @@ function diffChildren(a: Node, startA: number, b: Node, startB: number, topLevel
     i = anchorA + 1;
     j = anchorB + 1;
   }
-  return !topLevel && regions.some((region) => !region.inline) ? null : regions;
+  return topLevel || kept ? regions : null;
+}
+
+/** Changes inside a pair of blocks at `fromA` / `fromB`; null when it shows whole. */
+function diffPair(x: Node, fromA: number, y: Node, fromB: number, equal: boolean, budget: Budget): DiffRegion[] | null {
+  if (equal) return [];
+  if (!comparesInside(x)) return null;
+  return x.isTextblock ? diffInline(x, fromA + 1, y, fromB + 1, budget) : diffChildren(x, fromA + 1, y, fromB + 1, false, budget);
+}
+
+/** A row's cells, column by column; null when a cell can't be compared in place, so the row shows whole. */
+function diffCells(a: Node, startA: number, b: Node, startB: number, budget: Budget): DiffRegion[] | null {
+  if (a.childCount !== b.childCount) return null;
+  const regions: DiffRegion[] = [];
+  let posA = startA;
+  let posB = startB;
+  for (let k = 0; k < a.childCount; k++) {
+    const x = a.child(k);
+    const y = b.child(k);
+    const inner = shapeKey(x) === shapeKey(y) ? diffPair(x, posA, y, posB, x.eq(y), budget) : null;
+    if (!inner) return null;
+    regions.push(...inner);
+    posA += x.nodeSize;
+    posB += y.nodeSize;
+  }
+  return regions;
 }
 
 /**
  * What changed from `a` to `b`, in order. A change inside one paragraph, heading, or table cell stays exact to the
- * letter; added, removed, or restructured blocks show as the old and new top-level blocks.
+ * letter, and in code to the line; an added or removed block, list item, or table row shows whole.
  * ponytail: synchronous, bounded by MAX_DOC_CELLS; move to a worker if huge artifacts need finer diffs.
  */
 export const diffDocs = (a: Node, b: Node, maxCells = MAX_DOC_CELLS): DiffRegion[] => diffChildren(a, 0, b, 0, true, { cells: maxCells })!;
@@ -335,28 +390,117 @@ export const diffDocs = (a: Node, b: Node, maxCells = MAX_DOC_CELLS): DiffRegion
 const DELETED_CLASS = "bg-destructive/30 no-underline box-decoration-clone";
 const INSERTED_CLASS = "bg-success/30 no-underline box-decoration-clone";
 // An opaque block (an image, a diagram) covers its fill; the outline stays outside it. Important: the image
-// node's own stylesheet sets a transparent outline.
-const DELETED_BLOCK_CLASS = cn("rounded-sm outline-2 outline-offset-2 outline-destructive/60!", DELETED_CLASS);
-const INSERTED_BLOCK_CLASS = cn("rounded-sm outline-2 outline-offset-2 outline-success/60!", INSERTED_CLASS);
+// node's own stylesheet sets a transparent outline. Nested, neighbors' outlines would overlap: fill only. Rows tint
+// every cell, since header cells have their own fill. The fill is important: a code block has its own.
+const BLOCK_CLASS = {
+  deleted: { block: "rounded-sm outline-2 outline-offset-2 outline-destructive/60! bg-destructive/30!", nested: "rounded-sm bg-destructive/30!", row: "*:bg-destructive/30!", cell: "bg-destructive/30!" },
+  inserted: { block: "rounded-sm outline-2 outline-offset-2 outline-success/60! bg-success/30!", nested: "rounded-sm bg-success/30!", row: "*:bg-success/30!", cell: "bg-success/30!" },
+};
+const blockClass = (node: Node, side: keyof typeof BLOCK_CLASS, nested: boolean) => {
+  const role = node.type.spec.tableRole;
+  // An image covers its own fill, so it keeps the outline even nested.
+  return BLOCK_CLASS[side][role === "row" ? "row" : role === "cell" || role === "header_cell" ? "cell" : nested && !node.isLeaf ? "nested" : "block"];
+};
+const TEXT_HOSTS = "p, h1, h2, h3, h4, h5, h6, pre";
 
 const srLabel = (text: string) => {
   const label = document.createElement("span");
   label.className = "sr-only";
-  // Between blocks, the editor's `position: relative` on its children would put it back in flow.
+  // The editor's `position: relative` on blocks would otherwise put it back in flow.
   label.style.position = "absolute";
   label.textContent = text;
   return label;
 };
 
+/** A changed link's hover text: its target, and its own title when it has one. */
+const linkTooltip = (href: string, title: string | null | undefined) => (title ? `${href} (${title})` : href);
+
+/** Shows each deleted link's target on hover. */
+const titleLinks = (dom: HTMLElement) =>
+  dom.querySelectorAll("a[href]").forEach((link) => link.setAttribute("title", linkTooltip(link.getAttribute("href")!, link.getAttribute("title"))));
+
 // Serialized without the editor's node views: a task's checkbox would be live.
-const deletedDom = (serializer: DOMSerializer, content: Fragment, block: boolean) => {
-  const dom = document.createElement(block ? "div" : "del");
-  dom.className = block ? DELETED_BLOCK_CLASS : DELETED_CLASS;
-  dom.dataset.diff = "deleted";
-  if (!block) dom.append(srLabel("Deleted: "));
-  dom.append(serializer.serializeFragment(content));
-  dom.querySelectorAll("input").forEach((input) => (input.disabled = true));
+const disableInputs = (dom: HTMLElement) => dom.querySelectorAll("input").forEach((input) => (input.disabled = true));
+
+/** A blank code line has nothing to tint: a visible mark stands in. */
+const blankMark = (className = "") => {
+  const dom = document.createElement("span");
+  dom.className = className;
+  const glyph = document.createElement("span");
+  glyph.ariaHidden = "true";
+  glyph.textContent = "↵";
+  dom.append(srLabel("blank line"), glyph);
   return dom;
+};
+
+/**
+ * Deleted text. In code, on lines of its own (`before` / `after`: the newlines it needs), with a mark at each blank
+ * line (`blanks`, offsets in `text`).
+ */
+const deletedInline = (serializer: DOMSerializer, content: Fragment, code: { before: string; after: string; blanks: number[] } | null) => {
+  const dom = document.createElement("del");
+  dom.className = DELETED_CLASS;
+  dom.dataset.diff = "deleted";
+  dom.append(srLabel("Deleted: "));
+  if (code) {
+    // ProseMirror's own stylesheet sets widgets to `white-space: normal`, which would join the lines.
+    dom.style.whiteSpace = "inherit";
+    // Code has no marks: its text is all there is.
+    const text = content.textBetween(0, content.size);
+    let last = 0;
+    dom.append(code.before);
+    for (const blank of code.blanks) {
+      dom.append(text.slice(last, blank), blankMark());
+      last = blank;
+    }
+    dom.append(text.slice(last), code.after);
+    return dom;
+  }
+  dom.append(serializer.serializeFragment(content));
+  titleLinks(dom);
+  return dom;
+};
+
+/** A deleted block as itself, so it fits its list or table; one with no text (an image) gets a box for its label. */
+const deletedBlock = (serializer: DOMSerializer, node: Node, nested: boolean, labeled: boolean, ordinal: number | null) => {
+  let dom = serializer.serializeNode(node) as HTMLElement;
+  let host = dom.matches(TEXT_HOSTS) ? dom : dom.querySelector(TEXT_HOSTS);
+  if (!host) {
+    host = document.createElement("div");
+    host.append(dom);
+    dom = host as HTMLElement;
+  }
+  dom.className = cn(dom.className, blockClass(node, "deleted", nested));
+  dom.dataset.diff = "deleted";
+  if (ordinal !== null) dom.setAttribute("value", String(ordinal));
+  // ProseMirror's own stylesheet sets widgets to `white-space: normal`, which would join a code block's lines.
+  dom.style.whiteSpace = "inherit";
+  if (labeled) host.prepend(srLabel("Deleted: "));
+  titleLinks(dom);
+  disableInputs(dom);
+  return dom;
+};
+
+/** Each inserted link's target, shown on hover: in `parent`'s content from `from` to `to`, at doc position `start`. */
+const linkTitles = (parent: Node, start: number, from: number, to: number, decorations: Decoration[]) =>
+  parent.nodesBetween(from, to, (node, offset) => {
+    const link = node.isInline ? node.marks.find((mark) => mark.type.name === "link") : undefined;
+    if (link) decorations.push(Decoration.inline(start + Math.max(offset, from), start + Math.min(offset + node.nodeSize, to), { title: linkTooltip(link.attrs.href, link.attrs.title) }));
+  });
+
+/** Where an inserted block's label goes: its first text, or before it when it has none or hides it (a diagram). */
+const labelPos = (node: Node, pos: number) => {
+  if (node.isTextblock) return comparesInside(node) ? pos + 1 : pos;
+  let at = pos;
+  let found = false;
+  node.descendants((child, offset) => {
+    if (!found && child.isTextblock) {
+      found = true;
+      if (comparesInside(child)) at = pos + offset + 2;
+    }
+    return !found;
+  });
+  return at;
 };
 
 // No marks: a widget otherwise takes its new neighbor's, a link or bold.
@@ -367,23 +511,58 @@ export function diffDecorations(a: Node, b: Node, regions: DiffRegion[], seriali
   const decorations: Decoration[] = [];
   for (const region of regions) {
     const { fromA, toA, fromB, toB, inline } = region;
+    const $fromB = b.resolve(fromB);
+    const parentB = $fromB.parent;
+    const startB = $fromB.start();
+    const code = inline && !!parentB.type.spec.code;
     if (toA > fromA) {
-      const $from = a.resolve(fromA);
-      const content = inline ? $from.parent.content.cut($from.parentOffset, a.resolve(toA).parentOffset) : a.slice(fromA, toA).content;
-      // A deleted block's label sits outside it, so its first paragraph keeps the first child's margin.
-      if (!inline) decorations.push(widget(fromB, () => srLabel("Deleted: "), -3));
-      decorations.push(widget(fromB, () => deletedDom(serializer, content, !inline), -2));
+      // The changed range's siblings: inline nodes or whole blocks, in one parent.
+      const $fromA = a.resolve(fromA);
+      const startA = $fromA.start();
+      const content = $fromA.parent.content.cut(fromA - startA, toA - startA);
+      if (inline) {
+        // In code, deleted lines sit on lines of their own: they get the newlines the shown text lacks around them.
+        const text = content.textBetween(0, content.size);
+        const charAt = (offset: number) => (offset >= 0 && offset < parentB.content.size ? parentB.textBetween(offset, offset + 1) : "");
+        const blanks = (region.blanksA ?? []).map((blank) => blank - fromA);
+        // A mark at the very end takes the line its newline opened.
+        const endsOnLine = !text.endsWith("\n") || blanks.at(-1) === text.length;
+        const lines = code && {
+          before: !text.startsWith("\n") && !["", "\n"].includes(charAt(fromB - startB - 1)) ? "\n" : "",
+          // A new blank line at the same place is content too: its mark shows before its newline.
+          after: endsOnLine && (region.blanksB?.[0] === fromB || !["", "\n"].includes(charAt(fromB - startB))) ? "\n" : "",
+          blanks,
+        };
+        decorations.push(widget(fromB, () => deletedInline(serializer, content, lines || null), -2));
+      } else {
+        // In an ordered list, a deleted item keeps its old number, and the next item its new one.
+        const ordered = $fromA.parent.type.name === "orderedList";
+        const first = ordered ? ($fromA.parent.attrs.start as number) + $fromA.index() : null;
+        content.forEach((node, _offset, index) =>
+          decorations.push(widget(fromB, () => deletedBlock(serializer, node, $fromA.depth > 0, index === 0, first === null ? null : first + index), -2))
+        );
+        if (ordered && $fromB.index() < parentB.childCount) {
+          const next = parentB.child($fromB.index());
+          decorations.push(Decoration.node(fromB, fromB + next.nodeSize, { value: String((parentB.attrs.start as number) + $fromB.index()) }));
+        }
+      }
     }
     if (toB <= fromB) continue;
-    decorations.push(widget(fromB, () => srLabel("Inserted: "), -1));
     if (inline) {
+      decorations.push(widget(fromB, () => srLabel("Inserted: "), -1));
       decorations.push(Decoration.inline(fromB, toB, { nodeName: "ins", class: INSERTED_CLASS, "data-diff": "inserted" }));
+      for (const blank of region.blanksB ?? []) decorations.push(widget(blank, () => blankMark(INSERTED_CLASS), -1));
+      linkTitles(parentB, startB, fromB - startB, toB - startB, decorations);
       continue;
     }
-    b.nodesBetween(fromB, toB, (node, pos) => {
-      decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: INSERTED_BLOCK_CLASS, "data-diff": "inserted" }));
-      return false;
-    });
+    // Only the range's own siblings: scanning the whole parent per insertion would be quadratic in a long list.
+    for (let index = $fromB.index(), pos = fromB; pos < toB; index++) {
+      const node = parentB.child(index);
+      if (pos === fromB) decorations.push(widget(labelPos(node, pos), () => srLabel("Inserted: "), -1));
+      decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: blockClass(node, "inserted", $fromB.depth > 0), "data-diff": "inserted" }));
+      linkTitles(node, pos + 1, 0, node.content.size, decorations);
+      pos += node.nodeSize;
+    }
   }
   return DecorationSet.create(b, decorations);
 }

@@ -247,7 +247,8 @@ describe("artifact versions", () => {
     const NO_DIFFERENCES = "No differences. These versions have the same content.";
 
     test("a late result for an earlier pair never shows", async () => {
-      const release = serve({ v1: "# Old", v2: "# New", v3: "# New" }, ["v1"]);
+      // v2 and v3 spell the same doc differently: no differences.
+      const release = serve({ v1: "# Old", v2: "# New", v3: "New\n===" }, ["v1"]);
       const { rerender } = render(view("v1", "v3"));
       expect(screen.getByLabelText("Loading comparison")).toBeTruthy();
       rerender(view("v2", "v3"));
