@@ -8,6 +8,7 @@ import { ImageAnnotator } from "./image-annotator";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function stubImage() {
@@ -186,4 +187,22 @@ test("a filled rectangle is drawn corner to corner and saved; a note added befor
   expect(handles[0]!.getAttribute("r")).toBe("7.7");
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(onSave.mock.calls[0]![0].shapes.at(-1)).toMatchObject({ kind: "rect", from: { x: 100, y: 100 }, to: { x: 300, y: 200 }, filled: true });
+});
+
+test("a long caption sits in the file name's card, clamped to two lines, and More shows the rest", async () => {
+  stubImage();
+  // jsdom has no layout: the clamped caption reports more content than fits.
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(120);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+  const caption = "Runs list, bottom right: the top three rows' labels are links (pull request, issue, commit) and the fourth is plain text";
+
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} position="1/4" caption={caption} />);
+
+  const shown = await screen.findByText(caption);
+  expect(shown.closest("div.rounded-lg")?.textContent).toContain("shot.png");
+  expect(shown.className).toContain("line-clamp-2");
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  expect(shown.className).not.toContain("line-clamp-2");
+  fireEvent.click(screen.getByRole("button", { name: "Less" }));
+  expect(shown.className).toContain("line-clamp-2");
 });

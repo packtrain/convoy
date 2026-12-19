@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, MousePointer2, PenLine, Square, Trash2, Undo2, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Spinner } from "@/components/custom/spinner";
@@ -61,6 +61,8 @@ const backdropClick = (close: () => void) => (event: React.MouseEvent) => {
 /** The toolbar's band above the image and the file name's below it. */
 const TOP_BAND = 64;
 const BOTTOM_BAND = 64;
+/** Room for the file name's card with two caption lines; More grows the card over the image. */
+const CAPTION_BOTTOM_BAND = 112;
 
 /** A thread image's place among the message's images: "2/3", its caption, and arrows to its neighbors. */
 type Nav = { position?: string; caption?: string; onPrev?: () => void; onNext?: () => void };
@@ -164,6 +166,7 @@ function AnnotatorContent({
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const bottomBand = caption ? CAPTION_BOTTOM_BAND : BOTTOM_BAND;
   const crops = cropsFor(size, { shapes, frames, whole });
   const unsaved = marksSignature({ shapes, frames, whole }) !== savedSignature;
   const [confirmClose, setConfirmClose] = useState(false);
@@ -339,10 +342,10 @@ function AnnotatorContent({
       }}
     >
       {/* A tall image scrolls at a readable width instead of shrinking to fit the screen. */}
-      <div ref={scrollRef} onClick={onBackdropClick} className={cn("absolute inset-x-0 flex justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")} style={{ top: TOP_BAND, bottom: BOTTOM_BAND }}>
+      <div ref={scrollRef} onClick={onBackdropClick} className={cn("absolute inset-x-0 flex justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")} style={{ top: TOP_BAND, bottom: bottomBand }}>
         <div
           className={cn("relative", tall && "mb-6", tool !== "select" ? "cursor-crosshair" : "cursor-default")}
-          style={{ width: tall ? "min(100%, 48rem)" : `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + BOTTOM_BAND + 16}px) * ${size.width / size.height}))` }}
+          style={{ width: tall ? "min(100%, 48rem)" : `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + bottomBand + 16}px) * ${size.width / size.height}))` }}
         >
           <AnnotatedImage
             svgRef={svgRef}
@@ -409,20 +412,18 @@ function AnnotatorContent({
           </Button>
         </div>
       </div>
-      <div onClick={onBackdropClick} className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center px-4" style={{ height: BOTTOM_BAND }}>
-        <div className="flex max-w-[min(80vw,40rem)] items-baseline gap-2 rounded-lg border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
-          {position ? <span className="shrink-0 tabular-nums text-muted-foreground">{position}</span> : null}
-          <DialogTitle className="truncate text-sm font-normal">{name}</DialogTitle>
-          {showFrames ? (
-            <span className="shrink-0 text-muted-foreground">
-              · {crops.length} {crops.length === 1 ? "crop" : "crops"}
-            </span>
-          ) : null}
-          {caption ? (
-            <span className="truncate text-muted-foreground">
-              · {caption}
-            </span>
-          ) : null}
+      <div onClick={onBackdropClick} className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-center px-4 pb-3" style={{ height: bottomBand }}>
+        <div className="flex min-w-0 max-w-[min(90vw,48rem)] flex-col gap-1 rounded-lg border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
+          <div className="flex min-w-0 items-baseline gap-2">
+            {position ? <span className="shrink-0 tabular-nums text-muted-foreground">{position}</span> : null}
+            <DialogTitle className="truncate text-sm font-normal">{name}</DialogTitle>
+            {showFrames ? (
+              <span className="shrink-0 text-muted-foreground">
+                · {crops.length} {crops.length === 1 ? "crop" : "crops"}
+              </span>
+            ) : null}
+          </div>
+          {caption ? <Caption text={caption} /> : null}
         </div>
       </div>
       <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className="absolute top-3 right-3 cursor-pointer z-10 flex size-10 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white">
@@ -453,5 +454,36 @@ function AnnotatorContent({
         </AlertDialogContent>
       </AlertDialog>
     </DialogPrimitive.Content>
+  );
+}
+
+/** The caption, clamped to two lines, with More/Less when it runs longer. */
+function Caption({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const check = () => setOverflows(el.scrollHeight > el.clientHeight);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, open]);
+
+  return (
+    <div className="flex min-w-0 items-end gap-2">
+      <p ref={ref} className={cn("min-w-0 flex-1 whitespace-pre-line text-muted-foreground", open ? "max-h-[50vh] overflow-y-auto" : "line-clamp-2")}>
+        {text}
+      </p>
+      {overflows ? (
+        <button type="button" className="shrink-0 cursor-pointer text-foreground hover:underline" onClick={() => setOpen(!open)}>
+          {open ? "Less" : "More"}
+        </button>
+      ) : null}
+    </div>
   );
 }
