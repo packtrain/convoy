@@ -23,7 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -73,6 +73,7 @@ export function TaskArtifactPanelHeader({
   onToggleComments,
   isHistoryOpen,
   onToggleHistory,
+  onFocusHistory,
   isViewingVersion,
   rootCommentCount,
   onClose,
@@ -102,6 +103,8 @@ export function TaskArtifactPanelHeader({
   onToggleComments: () => void;
   isHistoryOpen: boolean;
   onToggleHistory: () => void;
+  /** Takes focus into the rail the menu just opened: left on the trigger, its tooltip would cover the rail's Compare. */
+  onFocusHistory: () => void;
   /** An earlier version is on screen: source mode and Download would act on the hidden current doc. */
   isViewingVersion: boolean;
   rootCommentCount: number;
@@ -115,6 +118,7 @@ export function TaskArtifactPanelHeader({
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = name;
   const navigation = useNavigation();
   const [isDeleting, setIsDeleting] = useState(false);
+  const historyOpening = useRef(false);
   // Members delete project artifacts here; a task artifact's delete is on its task (docs/specs/project-artifacts.md#artifacts-page).
   const canDelete = !disabled && !artifact.taskId;
   const pinFor = useProjectArtifactPins(artifact.projectId, { canEdit: !disabled });
@@ -263,7 +267,11 @@ export function TaskArtifactPanelHeader({
             </Button>
           </TooltipExt>
         ) : null}
-        <DropdownMenu>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (open) historyOpening.current = false;
+          }}
+        >
           <TooltipExt content="More actions">
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="More actions">
@@ -271,7 +279,13 @@ export function TaskArtifactPanelHeader({
               </Button>
             </DropdownMenuTrigger>
           </TooltipExt>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={(event) => {
+              // Radix calls this twice on close; the flag lasts until the menu opens again.
+              if (!historyOpening.current) return;
+              event.preventDefault();
+              onFocusHistory();
+            }}
+          >
             {!isHtml && !isViewingVersion ? (
               <DropdownMenuItem onSelect={onToggleSourceMode}>
                 {isSourceMode ? <FilePenLine /> : <FileCode2 />}
@@ -284,7 +298,12 @@ export function TaskArtifactPanelHeader({
                 {isFullWidth ? "Narrow width" : "Full width"}
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem onSelect={onToggleHistory}>
+            <DropdownMenuItem
+              onSelect={() => {
+                historyOpening.current = !isHistoryOpen;
+                onToggleHistory();
+              }}
+            >
               <History />
               {isHistoryOpen ? "Hide version history" : "Version history"}
             </DropdownMenuItem>

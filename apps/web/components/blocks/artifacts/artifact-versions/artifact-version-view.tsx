@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useConvex, useMutation } from "convex/react";
 import { RotateCcw } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -35,9 +35,8 @@ export function ArtifactVersionView({
   fullWidth: boolean;
   onBack: () => void;
 }) {
-  const convex = useConvex();
   const restore = useMutation(api.artifacts.artifacts.restoreArtifactVersion);
-  const [loaded, setLoaded] = useState<{ versionId: Id<"artifactVersions">; content: string | null } | null>(null);
+  const content = useVersionContent(artifactId, version._id);
   const [isRestoring, setIsRestoring] = useState(false);
   // Picking another version remounts this view; a restore finishing after that must not leave the new pick.
   const mounted = useRef(true);
@@ -46,29 +45,7 @@ export function ArtifactVersionView({
     return () => void (mounted.current = false);
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    convex
-      .query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId: version._id })
-      .then((artifact) => !cancelled && setLoaded({ versionId: version._id, content: artifact?.content ?? null }))
-      .catch(() => !cancelled && setLoaded({ versionId: version._id, content: null }));
-    return () => {
-      cancelled = true;
-    };
-  }, [convex, artifactId, version._id]);
-
-  // Escape goes back to current, unless something on top (a menu, the ToC) claimed it.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      onBack();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onBack]);
-
-  const content = loaded?.versionId === version._id ? loaded.content : undefined;
+  useEscape(onBack);
 
   const handleRestore = async () => {
     setIsRestoring(true);
@@ -88,8 +65,7 @@ export function ArtifactVersionView({
 
   return (
     <div data-artifact-version-view className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {/* One line at a fixed height: a floating history rail starts just below it (top-10). */}
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted px-4 text-xs">
+      <VersionBanner>
         {/* Short, time first: at phone widths the buttons leave it little room. */}
         <span className="min-w-0 flex-1 truncate">
           Version from <time title={formatAbsoluteTime(version.createdAt)}>{formatRelativeTime(version.createdAt)}</time> by{" "}
@@ -103,19 +79,10 @@ export function ArtifactVersionView({
             <RotateCcw /> Restore<span className="max-sm:hidden"> this version</span>
           </Button>
         ) : null}
-      </div>
+      </VersionBanner>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-        {content === undefined && contentType === "html" ? (
-          // The frame fills the pane.
-          <Skeleton aria-label="Loading version" className="m-4 flex-1 rounded-md" />
-        ) : content === undefined ? (
-          // The read-only doc has no toolbar: text lines at its padding.
-          <div aria-label="Loading version" className={cn("space-y-3 px-4 py-6 md:py-10 md:pl-19 md:pr-10", !fullWidth && "mx-auto w-full max-w-240")}>
-            <Skeleton className="h-8 w-64 max-w-full rounded-sm" />
-            <Skeleton className="h-4 w-full rounded-sm" />
-            <Skeleton className="h-4 w-5/6 rounded-sm" />
-            <Skeleton className="h-4 w-2/3 rounded-sm" />
-          </div>
+        {content === undefined ? (
+          <VersionContentSkeleton label="Loading version" contentType={contentType} fullWidth={fullWidth} />
         ) : content === null ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">This version can&apos;t be loaded.</p>
         ) : contentType === "html" ? (
@@ -124,6 +91,54 @@ export function ArtifactVersionView({
           <ArtifactReadOnlyDoc content={content} fullWidth={fullWidth} ariaLabel="Artifact version" />
         )}
       </div>
+    </div>
+  );
+}
+
+/** A version's content, read once (a closed version never changes): undefined while loading, null when unreadable. */
+export function useVersionContent(artifactId: Id<"artifacts">, versionId: Id<"artifactVersions">): string | null | undefined {
+  const convex = useConvex();
+  const [loaded, setLoaded] = useState<{ versionId: Id<"artifactVersions">; content: string | null } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    convex
+      .query(api.artifacts.artifacts.getTaskArtifact, { artifactId, versionId })
+      .then((artifact) => !cancelled && setLoaded({ versionId, content: artifact?.content ?? null }))
+      .catch(() => !cancelled && setLoaded({ versionId, content: null }));
+    return () => {
+      cancelled = true;
+    };
+  }, [convex, artifactId, versionId]);
+  return loaded?.versionId === versionId ? loaded.content : undefined;
+}
+
+/** Escape leaves the version view, unless something on top (a menu, the ToC) claimed it. */
+export function useEscape(onEscape: () => void) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      onEscape();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onEscape]);
+}
+
+/** One line at a fixed height: a floating history rail starts just below it (top-10). */
+export function VersionBanner({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted px-4 text-xs", className)}>{children}</div>;
+}
+
+/** HTML fills the pane; the read-only doc has no toolbar, so text lines at its padding. */
+export function VersionContentSkeleton({ label, contentType, fullWidth }: { label: string; contentType: "markdown" | "html"; fullWidth: boolean }) {
+  if (contentType === "html") return <Skeleton aria-label={label} className="m-4 flex-1 rounded-md" />;
+  return (
+    <div aria-label={label} className={cn("space-y-3 px-4 py-6 md:py-10 md:pl-19 md:pr-10", !fullWidth && "mx-auto w-full max-w-240")}>
+      <Skeleton className="h-8 w-64 max-w-full rounded-sm" />
+      <Skeleton className="h-4 w-full rounded-sm" />
+      <Skeleton className="h-4 w-5/6 rounded-sm" />
+      <Skeleton className="h-4 w-2/3 rounded-sm" />
     </div>
   );
 }

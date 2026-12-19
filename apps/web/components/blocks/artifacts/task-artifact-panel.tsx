@@ -9,7 +9,7 @@ import { HtmlArtifactFrame, PRINT_MESSAGE } from "@/components/blocks/artifacts/
 import { ArtifactDocEditor } from "@/components/blocks/artifacts/artifact-editor";
 import { ArtifactTitleInput } from "@/components/blocks/artifacts/artifact-title-input";
 import { UNTITLED_ARTIFACT_NAME, useArtifactNameAutosave } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
-import { ArtifactVersionView, ArtifactVersionsRail } from "@/components/blocks/artifacts/artifact-versions";
+import { ArtifactVersionCompareView, ArtifactVersionView, ArtifactVersionsRail, type ComparePair } from "@/components/blocks/artifacts/artifact-versions";
 import type { ArtifactVersion } from "@/convex/artifacts/lib/validators";
 import {
   ArtifactCommentsRail,
@@ -57,6 +57,8 @@ import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
 // switches to full width and the choice persists across artifacts/sessions.
 const FULL_WIDTH_STORAGE_KEY = "task-artifact-full-width";
 const VERSIONS_RAIL_WIDTH = 288;
+// The width a docked history rail leaves a comparison; below it the rail floats (docs/specs/project-artifacts.md#comparing-versions).
+const COMPARE_MIN_WIDTH = 480;
 
 function readStoredFullWidth() {
   return readLocalString(FULL_WIDTH_STORAGE_KEY) === "true";
@@ -249,6 +251,8 @@ function TaskArtifactPanelContent({
   // Version history (docs/specs/project-artifacts.md#versions) takes the comments rail's slot.
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [viewedVersion, setViewedVersion] = useState<ArtifactVersion | null>(null);
+  // A comparison covers the viewed version, which its Exit returns to.
+  const [comparePair, setComparePair] = useState<ComparePair | null>(null);
 
   // Details (docs/specs/project-artifacts.md#artifact-sidebar): wide screens remember the rail; mobile opens a drawer each time.
   const [isDetailsDocked, setIsDetailsDocked] = useState(() => readLocalString(ARTIFACT_DETAILS_OPEN_STORAGE_KEY) !== "false");
@@ -291,7 +295,7 @@ function TaskArtifactPanelContent({
   // (docs/specs/task-artifacts.md#download-as-pdf).
   const htmlFrameRef = useRef<HTMLIFrameElement>(null);
   // Not while an earlier version is on screen: the hidden current doc would print instead.
-  const isViewingVersion = viewedVersion !== null;
+  const isViewingVersion = viewedVersion !== null || comparePair !== null;
   useEffect(
     () =>
       isHtml || isViewingVersion ? undefined : copyArtifactDocOnPrint(() => findRenderedDoc(editorScrollContainerRef.current), artifact.name),
@@ -337,6 +341,7 @@ function TaskArtifactPanelContent({
   // `persist: false` opens the rail for this visit only.
   const openComments = useCallback((persist = true) => {
     setViewedVersion(null);
+    setComparePair(null);
     setIsHistoryOpen(false);
     if (persist) setCommentsOpen(true);
     else setIsCommentsOpen(true);
@@ -555,7 +560,7 @@ function TaskArtifactPanelContent({
       return;
     }
     request.wasActive = true;
-    if ((request.resolved && !showResolved) || viewedVersion || !isCommentsOpen) return;
+    if ((request.resolved && !showResolved) || isViewingVersion || !isCommentsOpen) return;
     if (!liveEditor || liveEditor.isDestroyed || liveEditor === request.editor) return;
     const placement = readCommentPlacement(liveEditor);
     const synced = anchoredComments.every((c) => {
@@ -578,64 +583,113 @@ function TaskArtifactPanelContent({
   // their bottom borders form one continuous line.
   const toolbarHeight = useToolbarHeight(editorScrollContainerRef, !isHtml && (isCommentsOpen || isHistoryOpen), liveEditor);
 
+  // Where focus goes in the rail: its selected row, its first, or the rail itself while rows load (it passes focus on).
+  const railTarget = () => {
+    const rail = commentsContainerRef.current?.querySelector<HTMLElement>('aside[aria-label="Version history"]');
+    return rail?.querySelector<HTMLElement>('ol button[aria-current="true"]') ?? rail?.querySelector<HTMLElement>("ol button") ?? rail ?? null;
+  };
+  const moreActions = () =>
+    commentsContainerRef.current?.closest('[data-testid="task-artifact-panel-frame"]')?.querySelector<HTMLElement>('button[aria-label="More actions"]');
+  // Set when a comparison's floating rail closes, so Exit docks it again; hiding it from the menu clears it.
+  const redockOnExit = useRef(false);
   // Closing the rail keeps a viewed version; its banner's Back to current leaves it.
-  const toggleHistory = () => setIsHistoryOpen(!isHistoryOpen);
+  const toggleHistory = () => {
+    redockOnExit.current = false;
+    setIsHistoryOpen(!isHistoryOpen);
+  };
+  // Once the menu that opened it lets go of focus.
+  const focusHistory = () => railTarget()?.focus();
   // Focus on the banner would drop to the page: hand it to the open rail's rows, else the menu that opens it.
-  const backToCurrent = useCallback(() => {
+  const leaveBanner = useCallback((leave: () => void) => {
     const active = document.activeElement;
     const hadBannerFocus = active === document.body || active?.closest("[data-artifact-version-view]") != null;
-    setViewedVersion(null);
+    leave();
     if (!hadBannerFocus) return;
     requestAnimationFrame(() => {
-      const container = commentsContainerRef.current;
-      const target =
-        container?.querySelector<HTMLElement>('aside[aria-label="Version history"] button') ??
-        container?.closest('[data-testid="task-artifact-panel-frame"]')?.querySelector<HTMLElement>('button[aria-label="More actions"]');
-      target?.focus();
+      (railTarget() ?? moreActions())?.focus();
     });
   }, []);
+  const backToCurrent = useCallback(() => leaveBanner(() => setViewedVersion(null)), [leaveBanner]);
+  const exitCompare = useCallback(
+    () =>
+      leaveBanner(() => {
+        setComparePair(null);
+        if (redockOnExit.current) setIsHistoryOpen(true);
+        redockOnExit.current = false;
+      }),
+    [leaveBanner]
+  );
+  // The rail's next pick replaces a side that can't be loaded.
+  const keepCompareSide = useCallback(
+    (keepId: Id<"artifactVersions">) => setComparePair((pair) => (pair && pair.pinnedId !== keepId ? { ...pair, pinnedId: keepId } : pair)),
+    []
+  );
   // Live comments never sit beside an old version.
-  const showComments = isCommentsOpen && !isHistoryOpen && !viewedVersion;
+  const showComments = isCommentsOpen && !isHistoryOpen && !isViewingVersion;
   const toggleComments = () => (showComments ? setCommentsOpen(false) : openComments());
+  // A comparison needs more room than a version: where a docked rail would leave it too little, the rail floats.
+  const floatHistory =
+    floatComments || (comparePair !== null && commentsContainerWidth !== null && commentsContainerWidth - VERSIONS_RAIL_WIDTH < COMPARE_MIN_WIDTH);
   // A floating or mobile rail would cover the version's banner, Restore included.
-  const selectVersion = (version: ArtifactVersion | null) => {
-    setViewedVersion(version);
-    if (!version || !(floatComments || isMobile)) return;
+  const closeFloatingRail = () => {
+    if (!(floatHistory || isMobile)) return;
     // The focused row leaves with the rail: hand focus to the version's banner.
     const hadRailFocus = document.activeElement?.closest('aside[aria-label="Version history"]') != null;
     setIsHistoryOpen(false);
+    // Only a comparison floats a rail that would dock: it was docked when Compare started.
+    redockOnExit.current = comparePair !== null && !floatComments && !isMobile;
     if (hadRailFocus) {
-      requestAnimationFrame(() => commentsContainerRef.current?.querySelector<HTMLElement>("[data-version-back]")?.focus());
+      requestAnimationFrame(() => (commentsContainerRef.current?.querySelector<HTMLElement>("[data-version-back]") ?? moreActions())?.focus());
     }
   };
-  const railClassName = cn(
+  const selectVersion = (version: ArtifactVersion | null) => {
+    setViewedVersion(version);
+    if (version) closeFloatingRail();
+  };
+  // Starting keeps a floating rail open to pick the pair; a pick closes it.
+  const changeCompare = (pair: ComparePair | null) => {
+    setComparePair(pair);
+    if (pair && comparePair) closeFloatingRail();
+  };
+  const railClassName = (float: boolean) => cn(
     "shrink-0",
     // Mobile covers the editor below the header, like the task details drawer; narrow hosts float it over
     // the editor's right edge — a docked column would squeeze the editor to nothing.
     isMobile
       ? "absolute inset-0 z-20 w-full bg-background"
-      : floatComments
+      : float
         ? cn(
             "absolute right-0 bottom-0 z-20 max-w-[85%] border-l border-border bg-background shadow-lg",
             // Below a viewed version's banner (h-10), so it never covers Back to current or Restore.
-            viewedVersion ? "top-10" : "top-0"
+            isViewingVersion ? "top-10" : "top-0"
           )
         : "border-l border-border"
   );
   const historyRail = isHistoryOpen ? (
     <ArtifactVersionsRail
       artifactId={artifact._id}
-      selectedId={viewedVersion?._id ?? null}
+      selected={viewedVersion}
       onSelect={selectVersion}
-      onClose={isMobile ? () => setIsHistoryOpen(false) : undefined}
+      compare={comparePair}
+      onCompareChange={changeCompare}
+      onClose={isMobile || floatHistory ? closeFloatingRail : undefined}
       // Its border meets the toolbar's, or a viewed version's banner (h-10).
-      headerHeight={isMobile ? undefined : viewedVersion ? 40 : isHtml ? undefined : toolbarHeight}
-      headerClassName={!isMobile && viewedVersion ? "bg-muted" : undefined}
+      headerHeight={isMobile ? undefined : isViewingVersion ? 40 : isHtml ? undefined : toolbarHeight}
+      headerClassName={!isMobile && isViewingVersion ? "bg-muted" : undefined}
       style={isMobile ? undefined : { width: VERSIONS_RAIL_WIDTH }}
-      className={railClassName}
+      className={railClassName(floatHistory)}
     />
   ) : null;
-  const versionView = viewedVersion ? (
+  const versionView = comparePair ? (
+    <ArtifactVersionCompareView
+      artifactId={artifact._id}
+      contentType={artifact.contentType}
+      pair={comparePair}
+      fullWidth={isFullWidth}
+      onExit={exitCompare}
+      onSideMissing={keepCompareSide}
+    />
+  ) : viewedVersion ? (
     <ArtifactVersionView
       key={viewedVersion._id}
       artifactId={artifact._id}
@@ -675,6 +729,7 @@ function TaskArtifactPanelContent({
         onToggleComments={toggleComments}
         isHistoryOpen={isHistoryOpen}
         onToggleHistory={toggleHistory}
+        onFocusHistory={focusHistory}
         isViewingVersion={isViewingVersion}
         rootCommentCount={rootCommentCount}
         onClose={onClose}
@@ -780,7 +835,7 @@ function TaskArtifactPanelContent({
                   onClose={isMobile ? () => setCommentsOpen(false) : undefined}
                   headerHeight={isMobile ? undefined : toolbarHeight}
                   style={isMobile ? undefined : { width: floatComments ? commentsResize.width : dockedCommentsWidth }}
-                  className={cn(railClassName, !showComments && "hidden")}
+                  className={cn(railClassName(floatComments), !showComments && "hidden")}
                 />
               </>
             )}
