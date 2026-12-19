@@ -304,6 +304,7 @@ import type * as mcp_handlers_tasks_core from "../mcp/handlers/tasks/core.js";
 import type * as mcp_handlers_tasks_labels from "../mcp/handlers/tasks/labels.js";
 import type * as mcp_handlers_tasks_lists from "../mcp/handlers/tasks/lists.js";
 import type * as mcp_handlers_tasks_recurrences from "../mcp/handlers/tasks/recurrences.js";
+import type * as mcp_handlers_tasks_sections from "../mcp/handlers/tasks/sections.js";
 import type * as mcp_handlers_threads from "../mcp/handlers/threads.js";
 import type * as mcp_jsonhttp from "../mcp/jsonhttp.js";
 import type * as mcp_jsonrpc from "../mcp/jsonrpc.js";
@@ -754,6 +755,7 @@ declare const fullApi: ApiFromModules<{
   "mcp/handlers/tasks/labels": typeof mcp_handlers_tasks_labels;
   "mcp/handlers/tasks/lists": typeof mcp_handlers_tasks_lists;
   "mcp/handlers/tasks/recurrences": typeof mcp_handlers_tasks_recurrences;
+  "mcp/handlers/tasks/sections": typeof mcp_handlers_tasks_sections;
   "mcp/handlers/threads": typeof mcp_handlers_threads;
   "mcp/jsonhttp": typeof mcp_jsonhttp;
   "mcp/jsonrpc": typeof mcp_jsonrpc;
