@@ -46,7 +46,7 @@ import { useElementWidth } from "@/hooks/browser/use-element-width";
 import { useResizePanel } from "@/hooks/ui/use-resize-panel";
 import { useToolbarHeight } from "@/hooks/ui/use-toolbar-height";
 import { SidebarResizeHandle } from "@/components/custom/sidebar-resize-handle";
-import { ARTIFACT_COMMENTS_RESIZE_BOUNDS, ARTIFACT_DETAILS_OPEN_STORAGE_KEY } from "@/lib/tasks/constants";
+import { ARTIFACT_COMMENTS_RESIZE_BOUNDS, ARTIFACT_DETAILS_OPEN_STORAGE_KEY, ARTIFACT_DETAILS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
 import { useTaskArtifact } from "@/lib/artifacts/hooks/use-task-artifacts";
 import { copyArtifactDocOnPrint, downloadArtifact, downloadMarkdownArtifact, printArtifactDoc } from "@/lib/artifacts/download-artifact";
 import { cn } from "@/lib/utils";
@@ -263,6 +263,8 @@ function TaskArtifactPanelContent({
     setIsDetailsDocked(!isDetailsDocked);
     writeLocalString(ARTIFACT_DETAILS_OPEN_STORAGE_KEY, String(!isDetailsDocked));
   };
+  const detailsContainerRef = useRef<HTMLDivElement>(null);
+  const detailsResize = useResizePanel(detailsContainerRef, { bounds: ARTIFACT_DETAILS_RESIZE_BOUNDS });
   const detailsContent = details?.({
     openHistory: () => {
       setIsDetailsDrawerOpen(false);
@@ -581,7 +583,11 @@ function TaskArtifactPanelContent({
 
   // Keep the comments-rail header exactly as tall as the editor toolbar so
   // their bottom borders form one continuous line.
-  const toolbarHeight = useToolbarHeight(editorScrollContainerRef, !isHtml && (isCommentsOpen || isHistoryOpen), liveEditor);
+  const toolbarHeight = useToolbarHeight(
+    editorScrollContainerRef,
+    !isHtml && (isCommentsOpen || isHistoryOpen || (Boolean(details) && isDetailsDocked)),
+    liveEditor
+  );
 
   // Where focus goes in the rail: its selected row, its first, or the rail itself while rows load (it passes focus on).
   const railTarget = () => {
@@ -739,7 +745,7 @@ function TaskArtifactPanelContent({
         onToggleDetails={details ? toggleDetails : undefined}
       />
 
-      <div className="flex min-h-0 flex-1">
+      <div ref={detailsContainerRef} className="flex min-h-0 flex-1">
         {isHtml ? (
           // html artifacts are render-only in-app; content edits happen via MCP/CLI.
           <div ref={commentsContainerRef} className={cn("relative flex min-h-0 min-w-0 flex-1", isMobile && "flex-col")}>
@@ -842,16 +848,35 @@ function TaskArtifactPanelContent({
           </div>
         )}
         {detailsContent && !isMobile && isDetailsDocked ? (
-          <aside aria-label="Artifact details" className="w-[28rem] shrink-0 overflow-y-auto border-l border-border p-5">
-            {detailsContent}
-          </aside>
+          <>
+            <SidebarResizeHandle
+              ariaLabel="Resize details panel"
+              currentWidth={detailsResize.width}
+              bounds={ARTIFACT_DETAILS_RESIZE_BOUNDS}
+              expandDirection="left"
+              onResizeMouseDown={detailsResize.handleMouseDown}
+              onResizeByStep={detailsResize.adjustWidthBy}
+              className="relative z-10 -mr-1 shrink-0"
+            />
+            <aside aria-label="Artifact details" style={{ width: detailsResize.width }} className="flex shrink-0 flex-col border-l border-border">
+              {/* Matches the Comments rail's header, its border on the toolbar's. */}
+              <div className="flex h-10 shrink-0 items-center border-b border-border px-5" style={toolbarHeight && !isHtml ? { height: toolbarHeight } : undefined}>
+                <h2 className="text-sm font-medium text-foreground">Properties</h2>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-5">{detailsContent}</div>
+            </aside>
+          </>
         ) : null}
       </div>
       {detailsContent && isMobile ? (
         <Sheet open={isDetailsDrawerOpen} onOpenChange={setIsDetailsDrawerOpen}>
-          <SheetContent aria-describedby={undefined} className="gap-0 data-[side=right]:w-full overflow-y-auto p-5 pb-(--mobile-nav-clearance)" onOpenAutoFocus={(event) => event.preventDefault()}>
+          <SheetContent aria-describedby={undefined} className="gap-0 data-[side=right]:w-full p-0" onOpenAutoFocus={(event) => event.preventDefault()}>
             <SheetTitle className="sr-only">Artifact details</SheetTitle>
-            {detailsContent}
+            {/* h-14 centers the title on the sheet's Close button. */}
+            <div className="flex h-14 shrink-0 items-center border-b border-border px-5">
+              <h2 className="text-sm font-medium text-foreground">Properties</h2>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-5 pb-(--mobile-nav-clearance)">{detailsContent}</div>
           </SheetContent>
         </Sheet>
       ) : null}

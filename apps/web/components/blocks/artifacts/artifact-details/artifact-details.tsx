@@ -61,8 +61,8 @@ export function ArtifactDetails({
 
   return (
     <div className="space-y-6">
+      {/* The host's header titles these rows "Properties". */}
       <section className="space-y-1">
-        <h3 className="mb-2 text-sm font-medium">Properties</h3>
         <PropertyRow label="Type">{CONTENT_TYPE_LABELS[artifact.contentType]}</PropertyRow>
         <PropertyRow label="Owner">
           <AuthorAvatar author={{ memberName: artifact.createdByUser.name, memberAvatarUrl: artifact.createdByUser.avatarUrl }} compact className="size-5" />

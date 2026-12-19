@@ -40,7 +40,8 @@ interface UseResizePanelOptions {
   getWidthFromPointer?: (args: ResizePointerArgs) => number;
 }
 
-function getStoredWidth(bounds: ResizeBounds): number {
+/** The width saved for `bounds`, else its default. */
+export function getStoredWidth(bounds: ResizeBounds): number {
   const stored = readLocalString(bounds.storageKey);
   if (stored) {
     const parsed = parseInt(stored, 10);

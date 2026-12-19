@@ -59,6 +59,15 @@ export const ARTIFACT_COMMENTS_RESIZE_BOUNDS = {
 /** Whether the artifact full page docks its details rail; absent means docked (docs/specs/project-artifacts.md#artifact-sidebar). */
 export const ARTIFACT_DETAILS_OPEN_STORAGE_KEY = "artifact-details-open";
 
+/** The artifact full page's details rail (docs/specs/project-artifacts.md#artifact-sidebar). */
+export const ARTIFACT_DETAILS_RESIZE_BOUNDS = {
+  min: 320,
+  max: 720,
+  minRemaining: 360,
+  default: 448,
+  storageKey: "artifact-details-width",
+};
+
 /** Date format for displaying due dates (date-fns format) */
 export const DATE_FORMAT = "dd/MM/yyyy";
 

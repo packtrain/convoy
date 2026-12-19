@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, test, expect, vi, beforeEach, onTestFinished } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode, type ReactNode } from "react";
 import { TaskArtifactPanel } from "./task-artifact-panel";
 import { toast } from "@/lib/toast";
@@ -1644,7 +1644,11 @@ describe("TaskArtifactPanel", () => {
     const props = { selectedArtifactId: "artifact_1", fullPage: true, onClose: vi.fn(), onInvalidSelection: vi.fn(), onUpdateArtifact: vi.fn().mockResolvedValue(undefined), details };
     const { unmount } = render(<TaskArtifactPanel {...props} />);
 
-    expect(screen.getByRole("complementary", { name: "Artifact details" })).toBeDefined();
+    expect(within(screen.getByRole("complementary", { name: "Artifact details" })).getByRole("heading", { name: "Properties" })).toBeDefined();
+    const resize = screen.getByRole("separator", { name: "Resize details panel" });
+    expect(resize.getAttribute("aria-valuenow")).toBe("448");
+    fireEvent.keyDown(resize, { key: "ArrowLeft" });
+    expect(resize.getAttribute("aria-valuenow")).toBe("464");
     fireEvent.click(screen.getByRole("button", { name: "Updated" }));
     expect(screen.getByRole("complementary", { name: "Version history" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Hide details" }));

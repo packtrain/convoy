@@ -729,8 +729,12 @@ artifact (`getReadableArtifact`), so a private artifact's threads list only
 for its owner. Unlike the PR and Issue queries it takes `apiKey`, for the CLI.
 A deleted artifact lists nothing; its threads keep the ID.
 
-**Layout.** On a wide page the sidebar is a docked 28rem rail beside the
-document with its own scroll. A Details button in the artifact header hides
+**Layout.** On a wide page the sidebar is a docked rail beside the
+document with its own scroll. A Properties header row tops it, its bottom
+border level with the editor toolbar's, like the Comments rail. Its left edge
+drags to resize it, 320 to 720px (28rem by default), always leaving the
+document 360px. The page remembers the width (`artifact-details-width` in
+local storage). A Details button in the artifact header hides
 and shows it, and the page remembers the choice (`artifact-details-open` in
 local storage). On a narrow page (mobile) the document fills the page and
 Details opens the same content in a drawer
