@@ -254,11 +254,13 @@ export type AutomationAction = Infer<typeof automationActionValidator>;
 export const automationRunAsValidator = v.union(v.literal("member"), v.literal("project"));
 
 /** The thing an event was about, kept on its run. */
+// What the runs list links it by, with no read: a repository ID survives a rename; a commit's GitHub URL needs `owner/name`.
+// Optional for rows written before OS-3107.
 export const automationRunAboutValidator = v.union(
-  v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") }),
+  v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests"), repositoryId: v.optional(v.id("integrationRepositories")), number: v.optional(v.number()) }),
   v.object({ kind: v.literal("task"), id: v.id("tasks") }),
-  v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") }),
-  v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string() })
+  v.object({ kind: v.literal("issue"), id: v.id("integrationIssues"), repositoryId: v.optional(v.id("integrationRepositories")), number: v.optional(v.number()) }),
+  v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string(), repository: v.optional(v.string()) })
 );
 export type AutomationRunAbout = Infer<typeof automationRunAboutValidator>;
 
