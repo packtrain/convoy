@@ -431,7 +431,9 @@ is disabled until the artifact has two versions, and the rail says why
   table, quote, or code block) gets the fill only, at any depth. An opaque
   block, an image or a rendered Mermaid diagram, covers its fill, so it also
   gets an outline in the same token, outside the block. The fill is important
-  (`!`), because a code block has a fill of its own. A row's tint goes on each of its cells, because header cells have
+  (`!`), because a code block has a fill of its own. Every change highlight
+  has square corners, also on a code block, image, or diagram that is rounded
+  elsewhere, and in the Source diff. A row's tint goes on each of its cells, because header cells have
   their own fill. In a code block, deleted lines sit on lines of their own
   above the new ones, and each added or removed blank line shows a `↵` mark
   ("blank line" to screen readers), also inside a longer run, since it has

@@ -269,7 +269,9 @@ function lineDiff(name: string, older: string, newer: string): FileDiffMetadata 
 
 /** Source as read, never run: HTML, or Markdown in source mode. Each block of changed lines is a change. */
 function SourceDiff({ name, older, newer, active, onCount }: { name: string; older: string; newer: string } & ChangesProps) {
-  const options = usePatchDiffOptions("unified", true);
+  const diffOptions = usePatchDiffOptions("unified", true);
+  // Square word highlights, like the rendered diff's.
+  const options = useMemo(() => ({ ...diffOptions, unsafeCSS: "[data-diff-span] { border-radius: 0; }" }), [diffOptions]);
   const ref = useRef<HTMLDivElement>(null);
   const { fileDiff, ranges } = useMemo(() => {
     const fileDiff = lineDiff(name, older, newer);

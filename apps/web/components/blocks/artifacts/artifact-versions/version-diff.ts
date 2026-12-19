@@ -391,10 +391,10 @@ const DELETED_CLASS = "bg-destructive/30 no-underline box-decoration-clone";
 const INSERTED_CLASS = "bg-success/30 no-underline box-decoration-clone";
 // A text block gets the fill only; an opaque one (an image, a diagram) covers it, so it gets an outline outside it.
 // Important: the image node's own stylesheet sets a transparent outline. Rows tint every cell, since header cells
-// have their own fill. The fill is important: a code block has its own.
+// have their own fill. The fill and square corners are important: a code block, image, or diagram has its own.
 const BLOCK_CLASS = {
-  deleted: { opaque: "rounded-sm outline-2 outline-offset-2 outline-destructive/60! bg-destructive/30!", text: "rounded-sm bg-destructive/30!", row: "*:bg-destructive/30!", cell: "bg-destructive/30!" },
-  inserted: { opaque: "rounded-sm outline-2 outline-offset-2 outline-success/60! bg-success/30!", text: "rounded-sm bg-success/30!", row: "*:bg-success/30!", cell: "bg-success/30!" },
+  deleted: { opaque: "rounded-none! outline-2 outline-offset-2 outline-destructive/60! bg-destructive/30!", text: "rounded-none! bg-destructive/30!", row: "*:bg-destructive/30!", cell: "bg-destructive/30!" },
+  inserted: { opaque: "rounded-none! outline-2 outline-offset-2 outline-success/60! bg-success/30!", text: "rounded-none! bg-success/30!", row: "*:bg-success/30!", cell: "bg-success/30!" },
 };
 const blockClass = (node: Node, side: keyof typeof BLOCK_CLASS) => {
   const role = node.type.spec.tableRole;
