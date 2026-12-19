@@ -48,5 +48,11 @@ time at which the response becomes terminal in the product.
 - Known stored model slots use the shared runtime catalog's label. Unknown model names remain readable as stored, including custom and retired models.
 - Reasoning comes from the assistant message's stored `cliEffort`. Label lookup includes the selected model so Codex and Cursor model-specific efforts use the same labels as their pickers. Runtime-specific variants without a catalog label keep their stored value.
 - An explicit `default` selection displays Default only when the run has no resolved or reported model. Missing model or effort data displays Not reported. Default is a recorded selection, not a claim about which model or effort the CLI ultimately used.
+
+### Model switches (OS-3133)
+
+Compare each visible assistant run with the preceding visible assistant run, ignoring user messages. Recompute when older runs appear or a runtime reports its model. Every switch uses the same format: runtime SVG and model → runtime SVG and model · local start time. Show both icons even when the runtime stays the same. Keep the icons and time visible and truncate long model labels on one line.
+
+Within one runtime, skip effort or connection-key changes, missing models and unresolved defaults. While streaming, wait for a reported or resolved model before inferring a model switch. Always show runtime changes, using “Not reported” for missing model labels. Keep runtime names in the tooltip and screen reader label only. Omit attribution: the message sender doesn't establish who changed the model. This display needs no CLI command.
 - Both values truncate within the popover and expose their full text on hover.
 - These rows use existing message data and normalized metadata. They require no per-message requests, schema changes, or backfill.

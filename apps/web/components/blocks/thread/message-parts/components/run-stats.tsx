@@ -3,7 +3,6 @@ import { isRecord } from "@/lib/type-guards";
 import {
   getCliEffortOptions,
   getCliIcon,
-  getCliModelOption,
   renderCliIcon,
   splitCliModelKey,
   CLI_TYPE_MAP,
@@ -17,6 +16,7 @@ import {
 } from "@/components/ui/accordion";
 import { formatUsd } from "@/lib/costs/cost-summary";
 import { formatDurationMs } from "@/lib/format-duration-ms";
+import { resolveRunModel } from "../../run-model";
 import {
   MessageFooterPopover,
   MessageFooterRow,
@@ -154,11 +154,7 @@ export function RunStats({
   }
 
   const cliLabel = cliType ? CLI_TYPE_MAP[cliType] : undefined;
-  const reportedModel = getString(metadata, "model") || (systemInit && getString(systemInit, "model"));
-  const model = resolvedCliModel || reportedModel || cliModel;
-  const modelLabel = model
-    ? (cliType ? getCliModelOption(cliType, model)?.label : undefined) ?? model
-    : "Not reported";
+  const { model, label: modelLabel } = resolveRunModel({ cliType, cliModel, resolvedCliModel }, metadata);
   // The other key of the connection the message picked (OS-2802, OS-2845).
   const runKey = cliType && cliModel ? splitCliModelKey(cliType, cliModel).key : undefined;
   const effortModel = cliModel && cliModel !== "default" ? cliModel : model;
@@ -190,7 +186,7 @@ export function RunStats({
           icon={cliType ? getCliIcon(cliType as CliTypeSlug) : undefined}
         />
       )}
-      <MessageFooterRow label="Model" value={modelLabel} truncate />
+      <MessageFooterRow label="Model" value={modelLabel || "Not reported"} truncate />
       {runKey && <MessageFooterRow label="Key" value={runKey} truncate />}
       <MessageFooterRow label="Reasoning" value={effortLabel} truncate />
       {durationMs !== undefined && (

@@ -15,6 +15,7 @@ import {
   type RefObject,
 } from "react";
 import { EditLastMessage } from "../edit-last-message";
+import { resolveRunModel } from "../run-model";
 import type { ThreadComposer } from "../thread-composer";
 import type { EditCliMessageOptions } from "@/lib/threads/hooks/use-cli-messages";
 import { ArrowRight, ChevronDown, Pencil, RotateCcw, Terminal } from "lucide-react";
@@ -80,7 +81,7 @@ import { isInlineSteeredMessage } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
-import { getCliKeyType, getCliTriggerLabel, getOtherKeyModels, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
+import { getCliKeyType, getCliTriggerLabel, getOtherKeyModels, renderCliIcon, splitCliModelKey } from "@/lib/cli-runtime-ui/registry";
 import { formatKeyUsageLimit } from "@/lib/cli-stream-ui";
 import { useMinuteClock } from "@/lib/threads/hooks/use-minute-clock";
 import { findKeyUsageLimit } from "@/convex/cli/lib/keyUsageLimits";
@@ -89,6 +90,65 @@ import { ToolSurface } from "../message-parts/components/tool-surface";
 import type { ContinueOnKey } from "./use-thread-detail-message-actions";
 
 type ThreadDetailMessage = UseCliMessagesResult["envelopes"][number];
+type SwitchModel = { cliType: CliTypeSlug; model?: string; label?: string };
+type ModelSwitch = { from: SwitchModel; to: SwitchModel };
+
+function modelSwitches(
+  messages: ThreadDetailMessage[],
+  states: UseCliMessagesResult["renderStateByMessageId"],
+) {
+  const switches = new Map<string, ModelSwitch>();
+  let previous: SwitchModel | undefined;
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    const { cliType } = message;
+    const run = resolveRunModel(message, states.get(message._id)?.metadata);
+    const model = run.model && (message.status !== "streaming" || run.reported)
+      ? splitCliModelKey(cliType, run.model).model
+      : undefined;
+    const label = model && model !== "default" ? run.label : undefined;
+    const current = { cliType, model, label };
+    if (previous && (previous.cliType !== cliType || (previous.label && label && previous.model !== model))) {
+      switches.set(message._id, { from: previous, to: current });
+    }
+    previous = current;
+  }
+  return switches;
+}
+
+function SwitchModelLabel({ cliType, label }: SwitchModel) {
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      {renderCliIcon(cliType, "size-3.5 shrink-0") ?? <Terminal className="size-3.5 shrink-0" />}
+      <span className="truncate">{label ?? "Not reported"}</span>
+    </span>
+  );
+}
+
+function ModelSwitchDivider({ from, to, timestamp }: ModelSwitch & { timestamp: number }) {
+  const date = new Date(timestamp);
+  const describeModel = ({ cliType, label }: SwitchModel) => `${CLI_TYPE_MAP[cliType]} (${label ?? "Not reported"})`;
+  const fromName = describeModel(from);
+  const toName = describeModel(to);
+  return (
+    <div
+      role="separator"
+      aria-label={`Switched from ${fromName} to ${toName}`}
+      title={`${fromName} → ${toName}`}
+      className="flex w-full min-w-0 items-center gap-2 py-2 text-xs text-muted-foreground"
+    >
+      <span className="h-px flex-1 bg-border" />
+      <SwitchModelLabel {...from} />
+      <span className="shrink-0">→</span>
+      <SwitchModelLabel {...to} />
+      <time className="shrink-0 tabular-nums" dateTime={date.toISOString()}>
+        · {date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
+      </time>
+      <span className="h-px flex-1 bg-border" />
+    </div>
+  );
+}
+
 export type ThreadDetailTaskLink = NonNullable<ThreadDetailMessage["task"]>;
 
 const EMPTY_RESPONSE_MAP = new Map<string, AskUserQuestionResponsePayload>();
@@ -476,6 +536,11 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     .filter((message) => message.role === "assistant")
     .at(-1)?._id;
 
+  const switches = useMemo(
+    () => modelSwitches(visibleMessages, renderStateByMessageId),
+    [visibleMessages, renderStateByMessageId],
+  );
+
   const body = (
     <>
       {transcriptHeader ? (
@@ -596,9 +661,11 @@ export const ThreadMessageList = memo(function ThreadMessageList({
         // An agent's stop keeps the user-stop errorMessage, so the callout names the agent (OS-2875).
         const stoppedByThreadId = message.stoppedBy?.threadId;
         const stoppedBySelf = stoppedByThreadId === message.threadId;
+        const modelSwitch = switches.get(message._id);
 
         return (
           <Fragment key={message._id}>
+          {modelSwitch && <ModelSwitchDivider {...modelSwitch} timestamp={message.createdAt} />}
           <div
             data-thread-message-row
             style={THREAD_MESSAGE_ROW_STYLE}

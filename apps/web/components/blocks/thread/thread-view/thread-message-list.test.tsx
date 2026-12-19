@@ -940,6 +940,48 @@ describe("ThreadMessageList assistant model details", () => {
     const message = screen.getByTestId("assistant-message");
     expect(message.getAttribute("data-model")).toBe("gpt-6-astra");
     expect(message.getAttribute("data-effort")).toBe("ultra");
+    expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+  });
+
+  // The footer test above has one run. Switches need two replies with independent metadata.
+  test.each([
+    ["codex", "gpt-5.6-sol", "Switched from Codex (custom-model) to Codex (GPT-5.6 Sol)"],
+    ["claude-code", "custom-model", "Switched from Codex (custom-model) to Claude Code (custom-model)"],
+    ["codex", "custom-model", null],
+  ] as const)("compares replies across a prompt: %s %s", (cliType, resolvedCliModel, expected) => {
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliType: "codex", cliModel: "default", cliEffort: "low" });
+    const current = createAssistantMessage({ cliType, resolvedCliModel, cliEffort: "high", updatedAt: 90000 });
+    const { props, rerender } = renderList({
+      visibleMessages: [createUserMessage(), current],
+      renderStateByMessageId: new Map([
+        [older._id, { ...createAssistantRenderState(), metadata: { systemInit: { model: "custom-model" } } }],
+        [current._id, { ...createAssistantRenderState(), metadata: { model: "stale-model" } }],
+      ]),
+    });
+    expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+    rerender(<ThreadMessageList {...props} visibleMessages={[older, ...props.visibleMessages]} />);
+    if (!expected) {
+      expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+      return;
+    }
+    const divider = screen.getByRole("separator", { name: expected });
+    expect(divider.textContent).toContain("→");
+    expect(divider.querySelectorAll("svg")).toHaveLength(2);
+    expect(divider.textContent).not.toMatch(/Switched from|Codex|Claude Code/);
+    expect(divider.textContent).toContain(cliType === "codex" ? "custom-model→GPT-5.6 Sol" : "custom-model→custom-model");
+    expect(divider.querySelector("time")?.dateTime).toBe(new Date(current.createdAt).toISOString());
+    expect(divider.nextElementSibling?.querySelector('[data-testid="assistant-message"]')).toBeTruthy();
+  });
+
+  // Unlike the resolved pairs above, the second run has no model report yet.
+  test.each([
+    ["completed", undefined], ["completed", "default"], ["streaming", "other"],
+  ] as const)("does not infer a switch from %s selection %s", (status, cliModel) => {
+    renderList({ visibleMessages: [
+      createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliModel: "custom" }),
+      createAssistantMessage({ status, cliModel }),
+    ] });
+    expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
   });
 });
 
