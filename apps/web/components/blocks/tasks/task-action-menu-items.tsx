@@ -58,7 +58,7 @@ export interface TaskActionCallbacks {
   /** Opens the host's Remove repeat confirmation; without it that item is left out. */
   onRemoveRepeat?: () => void;
   /** Opens the host's "Run on your machine" picker, for a Run now that needs the caller's own profile. */
-  onPickRunMachine?: () => void;
+  onPickRunMachine?: (skipPrecheck?: boolean) => void;
 }
 
 interface TaskActionMenuItemsProps {

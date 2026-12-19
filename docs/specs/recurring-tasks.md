@@ -92,7 +92,8 @@ the archive rule does not count them.
   same slots as the original.
 - It keeps the stored composer. The switch stays on only when the duplicator
   is the original's Acting user, since the profile is theirs; anyone else
-  turns it on with their own profile.
+  turns it on with their own profile. The copy keeps the precheck and skip
+  reason but no approval or history. Review the script again before it runs.
 - The copy does not include the Recurring task's Occurrences. Copied as plain
   subtasks they would become part of the copy's own subtasks, and so part of
   every Occurrence it creates. The spawn skips them for the same reason.
@@ -446,6 +447,41 @@ holds what the user sees, and nothing is substituted at spawn time.
   check and clears the flag when nothing is missing. Only a flagged task pays
   that read.
 
+### Bash precheck
+
+With Start a thread on, the profile owner can save a Bash script and an
+optional reason for exit 1. Approval binds `checkScript` to the selected
+profile and `authorizedPath`, the absolute directory shown to the owner.
+Save rejects a changed mapping. MCP OAuth keys cannot approve a script.
+Omitting `checkScript` keeps the script, `null`
+clears it and its reason. Changing owner, profile or path invalidates the
+approval. Picking the old target again does not restore approval. Save the
+script explicitly to approve it again. A task-only schedule ignores a stored
+check. MCP edits preserve the script and cannot approve it.
+
+After ordinary slot checks, reserve the slot, move the clock forward and
+queue one check before creating anything, including a Workflow container or
+worktree. Bash runs as the local user in the existing directory with
+`CONVOY_TASK_REF` and `CONVOY_SLOT_AT` (UTC ISO timestamp). Only a capable
+CLI can claim it. Allow 15 minutes offline. Bash has 60 seconds by default.
+Set **Timeout (seconds)** to a whole number from 1 to 600 (`checkTimeoutSeconds`).
+Changing it requires approval with the script and checkout. The CLI closes stdin
+and stops the process group on timeout. Allow another minute for cleanup and reporting. Never
+replay a lost claim. Check ownership, access, directory, schedule and task
+eligibility at claim and completion. Editing the Recurrence cancels pending
+checks. An intervening open Occurrence blocks a scheduled pass.
+
+Exit 0 creates the Occurrence for the original time and starts its usual
+thread or Workflow once. Exit 1 skips it with the configured reason or
+“Precheck returned exit 1”. Other exits, expiry, timeout and runner errors
+record a failure. Neither skips nor failures create tasks. Store no output.
+Recent runs keeps ten completed attempts plus outstanding checks in request order.
+Run now refuses a new check while ten are pending. A launch refusal after
+exit 0 rolls back the Occurrence and records the reason. History is independent
+of Occurrence retention. Include ordinary skips, manual attempts, time,
+exit code, reason and Occurrence link when available. Replace a pending
+entry in place. Last run always follows the newest request.
+
 ## Spawning
 
 ### When an Occurrence is created
@@ -681,7 +717,13 @@ With the switch off, the spawn creates a plain task for a human.
 
 ### Run now
 
-Creates an Occurrence immediately.
+With a check, Run now returns `{ ok: true, pending: true, requestId, taskRef }`.
+The UI follows that request after the menu closes and links to the task.
+Another member must approve the exact text (`authorizedScript`) and directory
+(`authorizedPath`) on their own target for that request only.
+The popup and menu offer “Skip precheck and run now” (`skipPrecheck: true`,
+CLI `--skip-precheck`) beside the default action. Bypass skips only Bash.
+Without a check or on bypass, Run now creates an Occurrence immediately.
 
 - It ignores rule 3, so it works while the previous Occurrence is open.
 - It does not move the schedule and belongs to no slot. Its due date is the
@@ -740,9 +782,10 @@ Creates an Occurrence immediately.
   next page continues the same range.
 - The next fire time is the processed marker. The spawn mutation re-reads the
   Recurring task and exits if the next fire time is in the future. Otherwise
-  it spawns or records the Skipped slot, and sets the next fire time to the
-  first slot after now. All of that is one transaction, so a doubled spawn is
-  a no-op and a failed clone retries on the next tick.
+  it spawns, queues a check, or records the Skipped slot, and sets the next
+  fire time to the first slot after now. All of that is one transaction, so a
+  doubled spawn is a no-op. A checked spawn and its result commit together
+  in the completion transaction. Only an unchecked clone retries on the next tick.
 - The next fire time is set only while the Recurring task is open, not
   paused, not archived, and not deleted. `patchTask` in `tasks/lib/tasksRepo.ts` owns it, as
   it owns `closedAt`.
@@ -766,12 +809,13 @@ create, edit, and run Recurring tasks.
 convoy tasks recurrence set <taskId|ref> --every <n><h|d|w|mo|y> [--at HH:mm] [--on mon,tue] [--day <1-31>] [--month <1-12>] [--tz <iana>]
                                          [--list <list> | --under-task] [--date-prefix | --no-date-prefix]
                                          [--start-thread | --no-start-thread] [--background | --no-background]
+                                         [--check-script <bash> --check-path <directory> [--check-timeout <seconds>] | --no-check-script] [--skip-reason <text>]
                                          [--prompt <text>] [--profile-id <id> --path-id <id>]
                                          [--workspace local|worktree] [--workflow <id|name> | --no-workflow]
                                          [--cli-type <type>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
 convoy tasks recurrence pause <taskId|ref>
 convoy tasks recurrence resume <taskId|ref>
-convoy tasks recurrence run <taskId|ref> [--profile-id <id> --path-id <id>]
+convoy tasks recurrence run <taskId|ref> [--profile-id <id> --path-id <id>] [--skip-precheck | --authorized-script <bash> --check-path <directory>]
 convoy tasks recurrence remove <taskId|ref>
 convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrences, newest first
 ```
@@ -811,7 +855,8 @@ convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrence
 - `recurrence remove` on a plain task succeeds and changes nothing.
 - `recurrence pause`, `resume` or `run`, and `occurrences`, on a plain task
   fail with "This task does not repeat".
-- `recurrence run` passes the attribution token and prints the new ref. When
+- `recurrence set --check-script <bash> --check-path <directory>` approves a script. `--no-check-script` clears it.
+- `recurrence run` passes the attribution token and prints the new ref or pending request. When
   the Acting user is gone it fails with "Alice is no longer in this project".
 - `recurrence run --profile-id --path-id` is the caller's own profile and path
   for a member who is not the Acting user (see Run now). In a thread, the
@@ -852,7 +897,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
 - One new tool, `run_recurring_task`, is Run now. It passes the attribution
   token to `runNow`, and a `{ ok: false }` result comes back as an error. It
   takes `profileId` and `pathId` for a caller who is not the Acting user, with
-  the same thread fallback as the CLI.
+  the same thread fallback as the CLI. It accepts `authorizedScript` for
+  one reviewed run or `skipPrecheck` for a one-off bypass. A queued check
+  returns `pending` and `requestId` instead of an Occurrence ref.
 - Output uses the argument's own fields for the rule, so what an agent reads
   is what it writes. `get_task` returns the Recurrence, the next slot
   (`nextSlotAt`), `pauseReason` after an
@@ -933,6 +980,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   Occurrence, about 15 small reads, and keeps rows with source `recurrence`. The Subtasks section leaves
   out the Recurring task's own Occurrences and their subtasks.
 - Last run shows in the sidebar below Next and in the popup header below Next.
+  It links to Recent runs. The task summary carries `hasPrecheck: true` only
+  while the thread switch and check are both on. The menu uses that flag
+  to offer the one-off bypass without loading the script into the List.
   It reads "None" before the first slot. In "Created OS-12" the ref links to
   the Occurrence with `appRoute.task`.
 - A Recurring task's subtask progress in the table and on its board card

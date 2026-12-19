@@ -319,6 +319,7 @@ export const readIssueForAutomation = internalAction({
     eventId: v.id("events"),
     triggerKind: automationTriggerValidator.fields.kind,
     subject: automationIssueSubjectValidator,
+    precheckId: v.optional(v.id("cliPrechecks")),
     attempt: v.optional(v.number()),
   },
   returns: v.null(),
@@ -331,6 +332,10 @@ export const readIssueForAutomation = internalAction({
       triggerKind: run.triggerKind,
     });
     // Disconnected, or the rule stopped or changed since: the run would drop the event too.
+    if (run.precheckId && !target?.needed) {
+      await ctx.runMutation(internal.automations.runs.finishIssueRead, { opId: run.precheckId, read: { kind: "error", error: errors.AUTOMATION_ISSUE_UNREADABLE } });
+      return null;
+    }
     if (!target) return null;
     if (!target.needed) {
       await ctx.runMutation(internal.automations.runs.run, run);
@@ -357,7 +362,8 @@ export const readIssueForAutomation = internalAction({
       }
       read = { kind: "error", error: errors.AUTOMATION_ISSUE_UNREADABLE };
     }
-    await ctx.runMutation(internal.automations.runs.run, { ...run, subject: { ...run.subject, read } });
+    if (run.precheckId) await ctx.runMutation(internal.automations.runs.finishIssueRead, { opId: run.precheckId, read });
+    else await ctx.runMutation(internal.automations.runs.run, { ...run, subject: { ...run.subject, read } });
     return null;
   },
 });

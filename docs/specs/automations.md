@@ -149,7 +149,8 @@ so nothing needs a migration.
 | `automationId`, `projectId` | |
 | `about` | The pull request, issue, task, or commit the event was about. A commit is its repository's id and its SHA. A pull request or issue also keeps its repository's id and its number, and a commit its repository's `owner/name` as of the run, so the runs list links it without reading it. The id keeps a link right after a repository rename; GitHub redirects a renamed repository's commit URL |
 | `aboutLabel` | "contoso/convoy#482 Fix the login redirect", kept so the row still reads when the pull request is gone |
-| `outcome`, `reason`, `missing` | `ran` or `skipped`, the skip reason, and what an `unavailable` skip found gone |
+| `outcome`, `reason`, `missing` | `pending`, `ran` or `skipped`, the skip reason, and what an `unavailable` skip found gone |
+| `eventId`, `precheck`, `exitCode` | Event identity, private context while the check waits, and the Bash exit code when available |
 | `error` | A `failed` skip's error text |
 | `threadId`, `taskId`, `taskRef` | What came of the run. `taskRef` is the task's ref as of the run, so the runs list links the task without reading it |
 | `actingUserId` | Who it ran as, so the runs list links a thread only for its owner without reading the thread |
@@ -210,7 +211,8 @@ All conditions that are set must pass. A field left empty means any.
   operator exactly one. A Trigger takes one condition per field.
 - A whole stored rule is at most 32 KiB, measured with Convex's
   `getDocumentSize`. Save measures the rule without what runs add (the run
-  count, the last run, the hour, the pause reason) and keeps 512 bytes free
+  count, the last run, the hour, the pause reason and the revision) and keeps
+  512 bytes plus the size of any custom skip reason free
   for them, so a later rename never fails on a run's fields. The character
   caps leave room for multibyte text and slash command refs to pass it, so
   the byte budget is what keeps 200 rules at 6.25 MiB. Archiving reads them
@@ -748,6 +750,46 @@ for the profile and path in the form, so the list follows an unsaved edit.
 It returns labels, not full paths, since the profile may be another
 member's.
 
+### Bash precheck
+
+Start a thread accepts `checkScript` (up to 16 KiB of UTF-8) and an optional
+`skipReason` (up to 500 characters). In the CLI use `--check-script` and
+`--skip-reason` or clear the check with `--no-check-script`. **Timeout (seconds)**
+(`checkTimeoutSeconds`, CLI `--check-timeout`) accepts whole seconds from 1 to 600
+and defaults to 60. Changing the timeout requires fresh approval. Only the
+profile owner can authorize the exact script and target, with
+`authorizePrecheck` listing the exact directories on create or update.
+MCP OAuth keys cannot grant or renew approval. A takeover, a different
+script or a new target needs fresh approval. A rename or prompt edit
+does not grant approval. The owner approves the current checkout mappings
+shown beside the script. A new or moved directory needs approval before use.
+Resend the Actions with `authorizePrecheck` to approve the current mapping.
+Pass `--check-path /absolute/path` for task events. For GitHub events repeat
+`--check-path owner/repo=/absolute/path` for every matched checkout.
+Save rejects a different set, even when labels and path IDs have not changed.
+
+After the ordinary run checks, queue one check per Automation and event.
+Show a pending run immediately. Bash runs with the local user's permissions
+in the existing checkout, before **either** Action writes anything. It
+does not check out a PR branch. Pass event data as environment values:
+`CONVOY_TASK_REF` for tasks, `CONVOY_REPO` for GitHub, `CONVOY_PR_NUMBER`
+and `CONVOY_COMMIT_SHA` for PRs, `CONVOY_ISSUE_NUMBER` for issues and
+`CONVOY_COMMIT_SHA` for commits. Never store output or add it to a prompt.
+
+At claim and completion check the saved rule revision, permissions, source,
+conditions and checkout again. A pause (even if resumed), edit, deletion,
+changed PR head or branch, or lost access prevents launch. A capable CLI
+has 15 minutes to pick up an offline check. A lost claim is not retried.
+Exit 0 runs the Actions once, with the original event and rounds. Check the
+hourly limit again in the transaction that starts the thread. A new task or
+thread spends one run, even when the thread fails after creating a task.
+Pending history stores issue identity, never the body. For an issue description
+condition or import, check stored fields at claim and fetch the body again
+after exit 0. Recheck the conditions before writing either Action.
+Update the same history row on completion,
+without replacing a newer Last run. A reply for a finished or evicted row
+does nothing. Without a script the Actions run directly as before.
+
 ### Background thread
 
 A toggle, on by default. A background thread stays out of the project's
@@ -1156,6 +1198,8 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
 
 | Reason | Cause | Shown as |
 |---|---|---|
+| `precheck` | Bash exited 1 | Skipped with the saved reason or “Precheck returned exit 1” |
+| `precheck_failed` | Other nonzero exit, missing Bash, signal, timeout, expiry, incompatible CLI or invalidated check | Precheck failed with Convoy's explanation |
 | `round_limit` | The Automation already ran 3 times in a row on its own work, or 20 other Automations ran on the way to this event | "Skipped, round limit reached" |
 | `unavailable` | The Acting user, CLI profile, Project agent, or List is gone (`list`: Create a task's List was archived or deleted), the profile has no [checkout](#which-checkout) of the event's repository, or a task run's stored path is gone or can no longer hold a worktree (`path`) | A warning that names what is gone |
 | `run_limit` | The Automation reached the project's Runs per hour | "Skipped, Runs per hour reached; the automation paused". The row and the page say "Paused after 100 runs in an hour" |

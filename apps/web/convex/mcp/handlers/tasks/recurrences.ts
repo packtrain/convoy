@@ -108,9 +108,15 @@ export const handleRunRecurringTask: ToolHandler = async ({ ctx, apiKey, attribu
   const pathId = should.beOptionalString(args, "pathId");
   if ((profileId === undefined) !== (pathId === undefined)) throwInvalidParams("Pass profileId and pathId together");
   const target = profileId && pathId ? { profileId: profileId as Id<"cliProfiles">, pathId } : {};
-  const result = await ctx.runMutation(api.tasks.recurrences.core.runNow, { taskId, ...target, apiKey, attributionToken });
+  const result = await ctx.runMutation(api.tasks.recurrences.core.runNow, {
+    taskId, ...target, apiKey, attributionToken,
+    skipPrecheck: should.beOptionalBoolean(args, "skipPrecheck"),
+    authorizedScript: should.beOptionalString(args, "authorizedScript"),
+    authorizedPath: should.beOptionalString(args, "authorizedPath"),
+  });
   // A gone Acting user or CLI profile, worded for the user (docs/specs/recurring-tasks.md#run-now).
   if (!result.ok) throw new ConvexError(result.message);
+  if ("pending" in result) return { pending: true, requestId: result.requestId };
   return {
     occurrenceId: result.occurrenceId,
     refId: result.refId,

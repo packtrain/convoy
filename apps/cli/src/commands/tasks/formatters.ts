@@ -59,9 +59,10 @@ export function formatLastRun(recurrence: Pick<Recurrence, "lastRun" | "actingUs
   // Older servers return neither field.
   if (!lastRun) return "none";
   const slot = new Date(lastRun.slotAt).toISOString();
+  if (lastRun.outcome === "precheck") return `precheck ${lastRun.precheck}${lastRun.message ? `: ${lastRun.message}` : ""}, slot ${slot}`;
   const text =
     lastRun.outcome === "created"
-      ? `created ${lastRun.occurrenceRefId ?? "an occurrence"}`
+      ? `created ${lastRun.occurrenceRefId ?? "an occurrence"}${lastRun.precheck ? `, precheck ${lastRun.precheck}` : ""}`
       : `skipped, ${SKIP_REASON_TEXT[lastRun.reason](lastRun, recurrence.actingUser)}`;
   return `${text}, slot ${slot}${skippedSinceSpawn > 0 ? ` (${skippedSinceSpawn} skipped since the last occurrence)` : ""}`;
 }

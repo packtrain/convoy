@@ -108,7 +108,7 @@ export function TaskDetailHeader({
 
   const { handleOpenInNewTab, handleCopyLink } = useTaskLinkActions(task.refId);
   const [removingRepeat, setRemovingRepeat] = useState(false);
-  const [pickingRunMachine, setPickingRunMachine] = useState(false);
+  const [pickingRunMachine, setPickingRunMachine] = useState<"check" | "bypass" | null>(null);
   const moveToListProjectId = projectId && onMoveToList && !isArchived
     ? projectId
     : null;
@@ -142,7 +142,7 @@ export function TaskDetailHeader({
       onUnarchive,
       onDelete,
       onRemoveRepeat: () => setRemovingRepeat(true),
-      onPickRunMachine: () => setPickingRunMachine(true),
+      onPickRunMachine: (skip) => setPickingRunMachine(skip ? "bypass" : "check"),
     }),
     [
       onDuplicate,
@@ -296,7 +296,7 @@ export function TaskDetailHeader({
             <RemoveRepeatDialog taskId={task._id} refId={task.refId} open={removingRepeat} onOpenChange={setRemovingRepeat} />
           ) : null}
           {task.recurrence && projectId ? (
-            <RunOnMachineDialog taskId={task._id} projectId={projectId} open={pickingRunMachine} onOpenChange={setPickingRunMachine} />
+            <RunOnMachineDialog taskId={task._id} projectId={projectId} open={!!pickingRunMachine} skipPrecheck={pickingRunMachine==="bypass"} onOpenChange={() => setPickingRunMachine(null)} />
           ) : null}
           {isPage ? null : (
             <Button

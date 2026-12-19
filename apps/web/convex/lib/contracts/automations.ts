@@ -1,7 +1,8 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 import { storedComposerValidator } from "./storedComposer";
-import { isTrustedAuthor } from "./github";
+import { isTrustedAuthor, settledReviewThreadValidator } from "./github";
+import { statusValidator } from "./validators";
 
 // Stored Automation shapes and the two catalogs (docs/specs/automations.md#the-catalog).
 // The stored shape is wider than v1's UI, so conditions and chains need no migration.
@@ -219,6 +220,9 @@ export type AutomationTrigger = Infer<typeof automationTriggerValidator>;
 
 export const startThreadActionValidator = v.object({
   kind: v.literal("start_thread"),
+  checkScript: v.optional(v.string()),
+  checkTimeoutSeconds: v.optional(v.number()),
+  skipReason: v.optional(v.string()),
   composer: storedComposerValidator,
   projectAgentId: v.optional(v.id("projectAgents")),
   // On: the thread stays out of the thread list (docs/specs/automations.md#background-thread).
@@ -278,12 +282,15 @@ export type AutomationRounds = Infer<typeof automationRoundsValidator>;
 export const AUTOMATION_MISSING = ["acting_user", "cli_profile", "agent", "checkout", "path", "list"] as const;
 export type AutomationMissing = (typeof AUTOMATION_MISSING)[number];
 
-export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"));
-export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"));
+export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"), v.literal("pending"));
+export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"), v.literal("precheck"), v.literal("precheck_failed"));
 export const automationMissingValidator = v.union(...AUTOMATION_MISSING.map((missing) => v.literal(missing)));
 
 /** The last run, on the Automation's row for the settings list. */
 export const automationLastRunValidator = v.object({
+  runId: v.optional(v.id("automationRuns")),
+  exitCode: v.optional(v.number()),
+  error: v.optional(v.string()),
   at: v.number(),
   outcome: automationRunOutcomeValidator,
   reason: v.optional(automationSkipReasonValidator),
@@ -334,6 +341,37 @@ export function commitFields(commit: { repositoryId: string; branch: string }): 
 /** The issue's body GitHub returned, or why the read failed (docs/specs/automations.md#conditions). */
 export const automationIssueReadValidator = v.union(v.object({ kind: v.literal("body"), body: v.string() }), v.object({ kind: v.literal("error"), error: v.string() }));
 export type AutomationIssueRead = Infer<typeof automationIssueReadValidator>;
+
+/**
+ * What an event hands its run: the pull request, issue, or commit and the project's link to its repository, or the task
+ * with the statuses of a status change and the rounds of the thread or run that caused it, read once by the fan-out.
+ */
+export const automationEventSubjectValidator = v.union(
+  // `reviewThreads` is set once a Generate a PR Guide run read them: the head GitHub had, null when the read failed.
+  v.object({
+    ...automationPullRequestSubjectValidator.fields,
+    reviewThreads: v.optional(v.object({ headSha: v.union(v.string(), v.null()), settled: v.array(settledReviewThreadValidator) })),
+  }),
+  v.object({
+    kind: v.literal("task"),
+    id: v.id("tasks"),
+    oldStatus: v.optional(statusValidator),
+    newStatus: v.optional(statusValidator),
+    rounds: v.optional(automationRoundsValidator),
+  }),
+  // `read` is set once a run that needs the issue's body read it.
+  v.object({ ...automationIssueSubjectValidator.fields, read: v.optional(automationIssueReadValidator) }),
+  automationCommitSubjectValidator
+);
+export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
+
+export const automationPrecheckValidator = v.object({
+  subject: automationEventSubjectValidator,
+  revision: v.number(),
+  rounds: automationRoundsValidator,
+  branch: v.optional(v.string()),
+});
+export type AutomationPrecheck = Infer<typeof automationPrecheckValidator>;
 
 /** An issue run needs the issue's body, which Convoy does not store: a description condition tests it, or Create a task imports it. */
 export function needsIssueBody(rule: { trigger: Pick<AutomationTrigger, "conditions">; actions: readonly { kind: AutomationActionKind }[] }): boolean {

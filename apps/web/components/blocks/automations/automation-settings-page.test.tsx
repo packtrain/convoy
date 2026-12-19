@@ -225,6 +225,16 @@ describe("AutomationSettingsPage", () => {
     rerender(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", actions: [{ kind: "start_thread", composer, background: false }] });
+    fireEvent.click(screen.getByText("Bash precheck"));
+    fireEvent.change(screen.getByLabelText("Bash script"), { target: { value: "exit 1" } });
+    fireEvent.click(screen.getByLabelText(/Allow this script/));
+    fireEvent.change(screen.getByLabelText("Timeout (seconds)"), { target: { value: "601" } });
+    expect(screen.getByLabelText(/Allow this script/).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/whole number from 1 to 600/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Timeout (seconds)"), { target: { value: "600" } });
+    fireEvent.click(screen.getByLabelText(/Allow this script/));
+    fireEvent.change(screen.getByLabelText("Bash script"), { target: { value: "exit 0" } });
+    expect(screen.getByLabelText(/Allow this script/).getAttribute("aria-checked")).toBe("false");
   });
 
   test("a stored worktree path that became a multi-repo folder changes nothing until the user edits the thread", () => {
@@ -610,6 +620,8 @@ describe("AutomationSettingsPage", () => {
   test("a run limit pause shows the warning with Resume, and the runs list links what each run was about and only the viewer's threads", () => {
     live.automation = { ...stored, paused: true, pauseReason: "run_limit", runWindow: { startedAt: 0, count: 2 } };
     runs.results = [
+      { _id: "run_6", at: Date.now(), about: { kind: "pull_request", id: "pr_7" }, aboutLabel: "PR 7", outcome: "pending" },
+      { _id: "run_5", at: Date.now(), about: { kind: "pull_request", id: "pr_6" }, aboutLabel: "PR 6", outcome: "skipped", reason: "precheck", error: "No work", exitCode: 1 },
       { _id: "run_4", at: Date.now(), about: { kind: "commit", repositoryId: "repo_1", sha: "a5fc3ef0", repository: "acme/web" }, aboutLabel: "acme/web main @ a5fc3ef", outcome: "ran" },
       { _id: "run_3", at: Date.now(), about: { kind: "issue", id: "issue_7", repositoryId: "repo_1", number: 7 }, aboutLabel: "acme/web#7 Login fails", outcome: "ran" },
       { _id: "run_2", at: Date.now(), about: { kind: "pull_request", id: "pr_2", repositoryId: "repo_1", number: 5 }, aboutLabel: "acme/web#5 PR 5", outcome: "skipped", reason: "run_limit" },
@@ -621,6 +633,9 @@ describe("AutomationSettingsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(setPausedMock).toHaveBeenCalledWith({ automationId: "auto_1", paused: false });
     expect(screen.getByText("acme/web#5 PR 5").closest("li")?.textContent).toContain("Runs per hour reached");
+    expect(screen.getByText("Precheck pending")).toBeTruthy();
+    expect(screen.getByText("Skipped: No work")).toBeTruthy();
+    expect(screen.getByText("Exit 1")).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "Open thread" }).map((link) => link.getAttribute("href"))).toEqual(["/o/acme/WEB/threads/thread_1"]);
     // A pull request and an issue open in Convoy by repository ID, so a rename keeps them; a commit opens on GitHub in a new tab.
     expect(screen.getByRole("link", { name: "acme/web#5 PR 5" }).getAttribute("href")).toBe("/o/acme/WEB/pull-requests?repo=repo_1&pr=5");

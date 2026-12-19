@@ -76,6 +76,7 @@ import type * as cli_lib_cliMessageChunksRepo from "../cli/lib/cliMessageChunksR
 import type * as cli_lib_cliMessagePendingUploadsRepo from "../cli/lib/cliMessagePendingUploadsRepo.js";
 import type * as cli_lib_cliMessageStreamHeadsRepo from "../cli/lib/cliMessageStreamHeadsRepo.js";
 import type * as cli_lib_cliMessagesRepo from "../cli/lib/cliMessagesRepo.js";
+import type * as cli_lib_cliPrechecksRepo from "../cli/lib/cliPrechecksRepo.js";
 import type * as cli_lib_cliProfilesRepo from "../cli/lib/cliProfilesRepo.js";
 import type * as cli_lib_cliRuntimeCatalogsRepo from "../cli/lib/cliRuntimeCatalogsRepo.js";
 import type * as cli_lib_cliRuntimeFactsRepo from "../cli/lib/cliRuntimeFactsRepo.js";
@@ -162,6 +163,7 @@ import type * as cli_login from "../cli/login.js";
 import type * as cli_loginHttp from "../cli/loginHttp.js";
 import type * as cli_messageChunks from "../cli/messageChunks.js";
 import type * as cli_messages from "../cli/messages.js";
+import type * as cli_prechecks from "../cli/prechecks.js";
 import type * as cli_profiles from "../cli/profiles.js";
 import type * as cli_scheduledMessages from "../cli/scheduledMessages.js";
 import type * as cli_sessions from "../cli/sessions.js";
@@ -278,6 +280,7 @@ import type * as lib_http_registerBody from "../lib/http/registerBody.js";
 import type * as lib_http_responses from "../lib/http/responses.js";
 import type * as lib_interactionPreview from "../lib/interactionPreview.js";
 import type * as lib_notifications_email from "../lib/notifications/email.js";
+import type * as lib_prechecks from "../lib/prechecks.js";
 import type * as lib_shared_appUrl from "../lib/shared/appUrl.js";
 import type * as lib_shared_ensure from "../lib/shared/ensure.js";
 import type * as lib_shared_join from "../lib/shared/join.js";
@@ -527,6 +530,7 @@ declare const fullApi: ApiFromModules<{
   "cli/lib/cliMessagePendingUploadsRepo": typeof cli_lib_cliMessagePendingUploadsRepo;
   "cli/lib/cliMessageStreamHeadsRepo": typeof cli_lib_cliMessageStreamHeadsRepo;
   "cli/lib/cliMessagesRepo": typeof cli_lib_cliMessagesRepo;
+  "cli/lib/cliPrechecksRepo": typeof cli_lib_cliPrechecksRepo;
   "cli/lib/cliProfilesRepo": typeof cli_lib_cliProfilesRepo;
   "cli/lib/cliRuntimeCatalogsRepo": typeof cli_lib_cliRuntimeCatalogsRepo;
   "cli/lib/cliRuntimeFactsRepo": typeof cli_lib_cliRuntimeFactsRepo;
@@ -613,6 +617,7 @@ declare const fullApi: ApiFromModules<{
   "cli/loginHttp": typeof cli_loginHttp;
   "cli/messageChunks": typeof cli_messageChunks;
   "cli/messages": typeof cli_messages;
+  "cli/prechecks": typeof cli_prechecks;
   "cli/profiles": typeof cli_profiles;
   "cli/scheduledMessages": typeof cli_scheduledMessages;
   "cli/sessions": typeof cli_sessions;
@@ -729,6 +734,7 @@ declare const fullApi: ApiFromModules<{
   "lib/http/responses": typeof lib_http_responses;
   "lib/interactionPreview": typeof lib_interactionPreview;
   "lib/notifications/email": typeof lib_notifications_email;
+  "lib/prechecks": typeof lib_prechecks;
   "lib/shared/appUrl": typeof lib_shared_appUrl;
   "lib/shared/ensure": typeof lib_shared_ensure;
   "lib/shared/join": typeof lib_shared_join;

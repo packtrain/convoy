@@ -51,11 +51,15 @@ export function formatProblem(automation: Automation): string | null {
   const { lastRun } = automation;
   if (lastRun?.reason === "unavailable" && lastRun.missing) return MISSING[lastRun.missing](automation.actingUser.name);
   if (lastRun?.reason === "round_limit") return "Round limit reached";
+  if (lastRun?.reason === "precheck_failed") return "The last precheck failed. See `automations runs`";
   return lastRun?.reason === "failed" ? "The last run failed. See `automations runs`" : null;
 }
 
 /** It names the member the run ran as, who may no longer be the Acting user. */
 export function formatRunOutcome(run: AutomationRun): string {
+  if (run.outcome === "pending") return "precheck pending";
+  if (run.reason === "precheck") return `skipped: ${run.error ?? "Precheck returned exit 1"}`;
+  if (run.reason === "precheck_failed") return `precheck failed: ${run.error}`;
   if (run.outcome === "ran") return "ran";
   if (run.reason === "unavailable") return `skipped: ${run.missing ? MISSING[run.missing](run.actingUserName) : "unavailable"}`;
   if (run.reason === "run_limit") return "skipped: Runs per hour reached, paused";
@@ -67,7 +71,7 @@ export function formatAutomationRow(automation: Automation, names: ConditionOpti
   const state = automation.paused ? chalk.yellow(" paused") : "";
   const problem = formatProblem(automation);
   const where = automation.trigger.conditions.map((condition) => formatCondition(condition, names)).join(" ");
-  const last = automation.lastRun ? ` · last ${automation.lastRun.outcome === "ran" ? "ran" : "skipped"} ${new Date(automation.lastRun.at).toLocaleString()}` : "";
+  const last = automation.lastRun ? ` · last ${automation.lastRun.outcome} ${new Date(automation.lastRun.at).toLocaleString()}` : "";
   const rule = `${formatRule(automation)}${where ? ` where ${where}` : ""}`;
   return `${automation._id}  ${automation.name}${state}\n    ${chalk.dim(rule)}${problem ? chalk.yellow(` · ${problem}`) : chalk.dim(last)}`;
 }
@@ -96,6 +100,9 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
       continue;
     }
     console.log(`  Background thread: ${action.background ? "on" : "off"}`);
+    if (action.checkScript) console.log(`  Bash precheck: ${JSON.stringify(action.checkScript)}`);
+    if (action.checkScript) console.log(`  Timeout: ${action.checkTimeoutSeconds ?? 60}s`);
+    if (action.skipReason) console.log(`  Reason when skipped: ${JSON.stringify(action.skipReason)}`);
     if (action.projectAgentId) console.log(`  Agent: ${action.projectAgentId}`);
     console.log(`  Prompt:\n${composer.prompt.displayContent.replace(/^/gm, "    ")}`);
   }

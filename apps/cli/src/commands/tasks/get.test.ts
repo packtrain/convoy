@@ -178,6 +178,8 @@ describe("tasks get command", () => {
       .mockResolvedValueOnce({ _id: "rec_1", taskId: "task_1", rule, timezone: "Europe/Berlin", paused: false, firstSlotAt: 1, nextFireAt: Date.parse("2026-12-07T08:00:00Z"), updatedAt: 1,
         actingUser: { name: "Alice", isMember: false }, skippedSinceSpawn: 2,
         targetList: { ref: "SPRINT", name: "Sprint", gone: true },
+        checkScript: "exit 1", skipReason: "No work",
+        recentRuns: [{ requestId: "request_1", outcome: "precheck", precheck: "skipped", message: "No work", slotAt: 1 }],
         startThread: true,
         thread: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", profileName: "laptop", path: "/code", available: true },
         lastRun: { outcome: "skipped", reason: "unavailable", slotAt: Date.parse("2026-12-03T08:00:00Z") } });
@@ -193,6 +195,8 @@ describe("tasks get command", () => {
     expect(output).toContain("  Next: 2026-12-07T08:00:00.000Z");
     expect(output).toContain("  Last run: skipped, Alice is no longer in this project, slot 2026-12-03T08:00:00.000Z (2 skipped since the last occurrence)");
     expect(output).toContain("  Runs on: laptop · /code, as Alice");
+    expect(output).toContain('Reason when skipped: "No work"');
+    expect(output).toContain("request_1: precheck skipped: No work");
     expect(formatNextSlot({ paused: true, pauseReason: null, nextFireAt: null })).toBe("paused");
     expect(formatNextSlot({ paused: true, pauseReason: "inactive", nextFireAt: null })).toBe("paused after 60 days without a visit");
   });

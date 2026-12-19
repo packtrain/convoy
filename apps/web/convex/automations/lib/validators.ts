@@ -11,38 +11,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
-import { statusValidator } from "../../lib/contracts/validators";
-import {
-  automationCommitSubjectValidator,
-  automationIssueReadValidator,
-  automationIssueSubjectValidator,
-  automationPullRequestSubjectValidator,
-  automationRoundsValidator,
-} from "../../lib/contracts/automations";
-import { settledReviewThreadValidator } from "../../lib/contracts/github";
-
-/**
- * What an event hands its run: the pull request, issue, or commit and the project's link to its repository, or the task
- * with the statuses of a status change and the rounds of the thread or run that caused it, read once by the fan-out.
- */
-export const automationEventSubjectValidator = v.union(
-  // `reviewThreads` is set once a Generate a PR Guide run read them: the head GitHub had, null when the read failed.
-  v.object({
-    ...automationPullRequestSubjectValidator.fields,
-    reviewThreads: v.optional(v.object({ headSha: v.union(v.string(), v.null()), settled: v.array(settledReviewThreadValidator) })),
-  }),
-  v.object({
-    kind: v.literal("task"),
-    id: v.id("tasks"),
-    oldStatus: v.optional(statusValidator),
-    newStatus: v.optional(statusValidator),
-    rounds: v.optional(automationRoundsValidator),
-  }),
-  // `read` is set once a run that needs the issue's body read it.
-  v.object({ ...automationIssueSubjectValidator.fields, read: v.optional(automationIssueReadValidator) }),
-  automationCommitSubjectValidator
-);
-export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
+export { automationEventSubjectValidator, type AutomationEventSubject, type AutomationPrecheck } from "../../lib/contracts/automations";
 
 /** An Automation as the settings list, its page, and the CLI read it. */
 export const automationReturnValidator = v.object({
@@ -98,6 +67,7 @@ export const automationRunReturnValidator = v.object({
   reason: v.optional(automationSkipReasonValidator),
   missing: v.optional(automationMissingValidator),
   error: v.optional(v.string()),
+  exitCode: v.optional(v.number()),
   threadId: v.optional(v.id("cliThreads")),
   /** The task Create a task made or found, and its ref as of the run. */
   taskId: v.optional(v.id("tasks")),
@@ -117,6 +87,7 @@ export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users"
     ...(row.reason ? { reason: row.reason } : {}),
     ...(row.missing ? { missing: row.missing } : {}),
     ...(row.error ? { error: row.error } : {}),
+    ...(row.exitCode !== undefined ? { exitCode: row.exitCode } : {}),
     ...(row.threadId && row.actingUserId === viewerId ? { threadId: row.threadId } : {}),
     ...(row.taskId ? { taskId: row.taskId } : {}),
     ...(row.taskRef ? { taskRef: row.taskRef } : {}),

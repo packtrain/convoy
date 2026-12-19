@@ -5,6 +5,7 @@
 import { v, type Infer } from "convex/values";
 import { RECURRENCE_UNITS } from "@/lib/tasks/recurrence/rule";
 import { storedComposerValidator } from "./storedComposer";
+import { attributionValidator } from "./attribution";
 
 export const recurrenceRuleValidator = v.object({
   every: v.number(),
@@ -24,13 +25,18 @@ export const taskRecurrenceSummaryValidator = v.object({
   needsAttention: v.optional(v.boolean()),
   // "Create in" is a List, so the board keeps this task's card (docs/specs/recurring-tasks.md#where-occurrences-are-created).
   createsInList: v.optional(v.boolean()),
+  hasPrecheck: v.optional(v.boolean()),
 });
 
 export type TaskRecurrenceSummary = Infer<typeof taskRecurrenceSummaryValidator>;
 
 /** Drops `needsAttention`, which only `set` and Run now clear; callers that keep it spread it back. */
-export function toTaskRecurrenceSummary(source: TaskRecurrenceSummary): TaskRecurrenceSummary {
-  return { rule: source.rule, timezone: source.timezone, paused: source.paused, ...(source.createsInList ? { createsInList: true } : {}) };
+export function toTaskRecurrenceSummary(source: TaskRecurrenceSummary & { startThread?: boolean; checkScript?: string }): TaskRecurrenceSummary {
+  return {
+    rule: source.rule, timezone: source.timezone, paused: source.paused,
+    ...(source.createsInList ? { createsInList: true } : {}),
+    ...(source.hasPrecheck || (source.startThread && source.checkScript) ? { hasPrecheck: true } : {}),
+  };
 }
 
 /** `tasks.occurrenceOf`: the Recurring task an Occurrence came from, and its slot. Written once at creation. */
@@ -60,10 +66,19 @@ export type RecurrenceSkipReason = (typeof RECURRENCE_SKIP_REASONS)[number];
 export const RECURRENCE_MISSING = ["acting_user", "cli_profile", "agent", "worktree", "workflow", "workflow_invalid"] as const;
 export type RecurrenceMissing = (typeof RECURRENCE_MISSING)[number];
 
-const createdRunValidator = v.object({ outcome: v.literal("created"), slotAt: v.number(), occurrenceId: v.id("tasks") });
-const skippedRunValidator = v.object({
-  outcome: v.literal("skipped"),
+const runFields = {
   slotAt: v.number(),
+  manual: v.optional(v.boolean()),
+  requestId: v.optional(v.string()),
+  precheck: v.optional(v.union(v.literal("pending"), v.literal("passed"), v.literal("skipped"), v.literal("failed"), v.literal("bypassed"))),
+  message: v.optional(v.string()),
+  exitCode: v.optional(v.number()),
+};
+const createdRunValidator = v.object({ ...runFields, outcome: v.literal("created"), occurrenceId: v.id("tasks") });
+const precheckRunValidator = v.object({ ...runFields, outcome: v.literal("precheck"), occurrenceId: v.optional(v.id("tasks")) });
+const skippedRunValidator = v.object({
+  ...runFields,
+  outcome: v.literal("skipped"),
   reason: v.union(...RECURRENCE_SKIP_REASONS.map((reason) => v.literal(reason))),
   // The open Occurrence, for `previous_open`.
   occurrenceId: v.optional(v.id("tasks")),
@@ -72,10 +87,19 @@ const skippedRunValidator = v.object({
 });
 
 /** `taskRecurrences.lastRun`: the last slot or Run now. */
-export const recurrenceLastRunValidator = v.union(createdRunValidator, skippedRunValidator);
+export const recurrenceLastRunValidator = v.union(createdRunValidator, skippedRunValidator, precheckRunValidator);
+
+export const recurrencePrecheckFields = {
+  checkScript: v.optional(v.string()),
+  checkTimeoutSeconds: v.optional(v.number()),
+  skipReason: v.optional(v.string()),
+  authorizedPath: v.optional(v.string()),
+  recentRuns: v.optional(v.array(v.object({ run: recurrenceLastRunValidator, attribution: v.optional(attributionValidator) }))),
+};
 
 /** The Last run row: the stored run plus the Occurrence's ref, absent once that task is gone. */
 export const lastRunReturnValidator = v.union(
+  v.object({ ...precheckRunValidator.fields, occurrenceRefId: v.optional(v.string()) }),
   v.object({ ...createdRunValidator.fields, occurrenceRefId: v.optional(v.string()) }),
   v.object({ ...skippedRunValidator.fields, occurrenceRefId: v.optional(v.string()) })
 );
