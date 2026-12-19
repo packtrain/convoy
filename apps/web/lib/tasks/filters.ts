@@ -1,4 +1,4 @@
-import { Status, type Task, type StatusFilterKey, type AssigneeFilter, type FilterKey } from "./types";
+import { Status, type Task, type StatusFilterKey, type AssigneeFilter } from "./types";
 import { taskMatchesAssigneeFilter } from "./assignee-filters";
 import { isClosedStatus } from "./status-policy";
 
@@ -51,20 +51,4 @@ export function filterTaskByFilters(
     return false;
   }
   return taskMatchesAssigneeFilter(task, assigneeFilter, currentUserId);
-}
-
-/**
- * Legacy filter function for backwards compatibility.
- * @deprecated Use filterTaskByFilters with separate status and assignee filters.
- */
-export function filterTask(
-  task: Task,
-  filterKey: FilterKey,
-  currentUserId?: string
-): boolean {
-  // Convert legacy FilterKey to new filter types
-  if (filterKey === "assigned") {
-    return filterTaskByFilters(task, "all", { type: "me" }, currentUserId);
-  }
-  return filterTaskByFilters(task, filterKey, null, currentUserId);
 }
