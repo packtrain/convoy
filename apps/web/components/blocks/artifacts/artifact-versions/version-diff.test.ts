@@ -377,7 +377,7 @@ describe("version diff", () => {
       createElement(ArtifactVersionCompareView, {
         artifactId: "artifact_1" as Id<"artifacts">,
         contentType: "markdown",
-        pair: { older: version("v1"), newer: version("v2") },
+        pair: { older: version("v1"), newer: version("v2"), newerIsCurrent: false, pinnedId: "v2" as Id<"artifactVersions"> },
         fullWidth: false,
         onExit: () => {},
       })

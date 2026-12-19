@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { X } from "lucide-react";
 import { usePaginatedQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -29,8 +29,11 @@ const versionAvatarAuthor = (version: ArtifactVersion) => ({
   memberAvatarUrl: version.authorAvatarUrl,
 });
 
-/** Two versions compared, older → newer. The next row picked replaces the side not pinned (the one picked earlier). */
-export type ComparePair = { older: ArtifactVersion; newer: ArtifactVersion; pinnedId: Id<"artifactVersions"> };
+/**
+ * Two versions compared, older → newer. The next row picked replaces the side not pinned (the one picked earlier).
+ * Current is the live doc serialized again, so its Source compares against a re-serialized older side.
+ */
+export type ComparePair = { older: ArtifactVersion; newer: ArtifactVersion; pinnedId: Id<"artifactVersions">; newerIsCurrent: boolean };
 
 /**
  * An artifact's versions, newest (Current) first (docs/specs/project-artifacts.md#versions).
@@ -63,14 +66,17 @@ export function ArtifactVersionsRail({
   style?: CSSProperties;
   className?: string;
 }) {
+  const ref = useRef<HTMLElement>(null);
   const { results, status, loadMore } = usePaginatedQuery(api.artifacts.artifacts.listArtifactVersions, { artifactId }, { initialNumItems: PAGE_SIZE });
   // By time. A write that keeps missed typing records two versions at one time: the history's newest-first order
   // breaks the tie, and a row it hasn't loaded is the older.
   const indexOf = (version: ArtifactVersion) => results.findIndex((row) => row._id === version._id);
   const isOlder = (x: ArtifactVersion, y: ArtifactVersion) =>
     x.createdAt !== y.createdAt ? x.createdAt < y.createdAt : indexOf(x) === -1 || (indexOf(y) !== -1 && indexOf(x) > indexOf(y));
-  const order = (x: ArtifactVersion, y: ArtifactVersion, pinnedId: Id<"artifactVersions">): ComparePair =>
-    isOlder(x, y) ? { older: x, newer: y, pinnedId } : { older: y, newer: x, pinnedId };
+  const order = (x: ArtifactVersion, y: ArtifactVersion, pinnedId: Id<"artifactVersions">): ComparePair => {
+    const [older, newer] = isOlder(x, y) ? [x, y] : [y, x];
+    return { older, newer, pinnedId, newerIsCurrent: newer._id === results[0]._id };
+  };
   // The viewed version against Current, else the one before Current.
   const startCompare = () => {
     const viewed = selected && selected._id !== results[0]._id ? selected : null;
@@ -84,9 +90,23 @@ export function ArtifactVersionsRail({
   };
   const compareSide = (version: ArtifactVersion) =>
     compare?.older._id === version._id ? "Older" : compare?.newer._id === version._id ? "Newer" : null;
+  // A disabled button shows no tooltip, so its reason sits here.
+  const hint = compare
+    ? `Pick a version to replace ${compare.older._id === compare.pinnedId ? "Newer" : "Older"}.`
+    : status !== "LoadingFirstPage" && results.length === 1
+      ? "Compare needs two versions."
+      : null;
+
+  // Focus handed to the rail while its rows load moves on to the selected row.
+  const loading = status === "LoadingFirstPage";
+  useEffect(() => {
+    if (!loading && document.activeElement === ref.current) {
+      (ref.current?.querySelector<HTMLElement>('ol button[aria-current="true"]') ?? ref.current?.querySelector<HTMLElement>("ol button"))?.focus();
+    }
+  }, [loading]);
 
   return (
-    <aside aria-label="Version history" style={style} className={cn("flex min-h-0 flex-col bg-background", className)}>
+    <aside ref={ref} tabIndex={-1} aria-label="Version history" style={style} className={cn("flex min-h-0 flex-col bg-background outline-none", className)}>
       <div className={cn("flex shrink-0 items-center border-b border-border px-3 text-sm font-medium", headerClassName)} style={{ height: headerHeight ?? 44 }}>
         Version history
         <Button
@@ -95,7 +115,6 @@ export function ArtifactVersionsRail({
           className="ml-auto cursor-pointer"
           aria-pressed={compare !== null}
           disabled={!compare && results.length < 2}
-          title={!compare && results.length < 2 ? "Comparing needs two versions" : undefined}
           onClick={() => (compare ? onCompareChange(null) : startCompare())}
         >
           Compare
@@ -106,7 +125,7 @@ export function ArtifactVersionsRail({
           </Button>
         )}
       </div>
-      {compare ? <p className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-muted-foreground">Pick two versions to compare.</p> : null}
+      {hint ? <p className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-muted-foreground">{hint}</p> : null}
       <ol className="min-h-0 flex-1 overflow-y-auto py-1">
         {status === "LoadingFirstPage" ? (
           <VersionRowsSkeleton />
@@ -137,10 +156,10 @@ export function ArtifactVersionsRail({
                     <span className="font-medium text-foreground">{getAuthorLabel(version.authorName, version.attribution)}</span>
                     <span className="text-muted-foreground"> · {VERSION_REASON_LABELS[version.reason]}</span>
                   </span>
+                  {/* One badge a row: Current in the pair is always the newer side. */}
                   {side ? (
-                    <Badge className="h-4 shrink-0 px-1 text-[10px]">{side}</Badge>
-                  ) : null}
-                  {isCurrent ? (
+                    <Badge className="h-4 shrink-0 px-1 text-[10px]">{isCurrent ? `${side} · Current` : side}</Badge>
+                  ) : isCurrent ? (
                     <Badge variant="secondary" className="h-4 shrink-0 px-1 text-[10px]">
                       Current
                     </Badge>

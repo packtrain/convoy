@@ -122,26 +122,36 @@ vi.mock("@/components/blocks/artifacts/artifact-comments/send-comments-to-thread
 }));
 
 // The rail and the version view have their own test; here only how the panel mounts them.
+const railMocks = vi.hoisted(() => ({ loading: false }));
 vi.mock("@/components/blocks/artifacts/artifact-versions", () => ({
   ArtifactVersionsRail: ({
     compare,
+    selected,
     onSelect,
     onCompareChange,
     onClose,
     className,
   }: {
     compare: { older: { _id: string }; newer: { _id: string } } | null;
+    selected: { _id: string } | null;
     onSelect: (version: { _id: string } | null) => void;
     onCompareChange: (pair: { older: { _id: string }; newer: { _id: string } } | null) => void;
     onClose?: () => void;
     className?: string;
   }) => (
-    <aside aria-label="Version history" className={className}>
+    <aside aria-label="Version history" tabIndex={-1} className={className}>
       <button type="button" onClick={() => onCompareChange({ older: { _id: "version_1" }, newer: { _id: "version_2" } })}>Compare</button>
+      {railMocks.loading ? null : (
       <ol>
+        <li>
+          <button type="button" aria-current={!compare && !selected ? "true" : undefined} onClick={() => onSelect(null)}>
+            Current version
+          </button>
+        </li>
         <li>
           <button
             type="button"
+            aria-current={!compare && selected?._id === "version_1" ? "true" : undefined}
             onClick={() => (compare ? onCompareChange({ older: { _id: "version_0" }, newer: { _id: "version_1" } }) : onSelect({ _id: "version_1" }))}
           >
             Older version
@@ -155,6 +165,7 @@ vi.mock("@/components/blocks/artifacts/artifact-versions", () => ({
           </li>
         )}
       </ol>
+      )}
       {onClose && <button type="button" onClick={onClose}>Close version history</button>}
     </aside>
   ),
@@ -605,6 +616,8 @@ describe("TaskArtifactPanel", () => {
 
     // Version history takes the comments rail's slot; a viewed version hides the editor without unmounting it.
     pickAction("Version history");
+    // Focus goes to the rail's selected row, not back to the menu, whose tooltip would cover the rail's Compare.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Current version" })));
     expect(screen.getByText("Why?").closest(".hidden")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Show comments" })).toBeDefined();
     const rail = screen.getByRole("complementary", { name: "Version history" });
@@ -620,8 +633,8 @@ describe("TaskArtifactPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to current" }));
     expect(screen.queryByTestId("version-view")).toBeNull();
     expect(screen.getByTestId("live-artifact-editor").closest(".hidden")).toBeNull();
-    // Focus leaves with the banner; it lands on the open rail's rows, not on the page.
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Older version" })));
+    // Focus leaves with the banner; it lands on the open rail's selected row, not on the page.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Current version" })));
 
     // A comparison covers the viewed version, as read-only as it, and Exit returns to it.
     fireEvent.click(screen.getByRole("button", { name: "Older version" }));
@@ -630,9 +643,18 @@ describe("TaskArtifactPanel", () => {
     expect(screen.queryByTestId("version-view")).toBeNull();
     expect(screen.getByTestId("live-artifact-editor").closest(".hidden")).not.toBeNull();
     expect(actionItems().find((item) => item.textContent === "Download")?.hasAttribute("data-disabled")).toBe(true);
+    screen.getByRole("button", { name: "Exit compare" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Exit compare" }));
     expect(screen.queryByTestId("compare-view")).toBeNull();
     expect(screen.getByTestId("version-view")).toBeDefined();
+    // Back on the viewed version, focus is on its row.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Older version" })));
+    // Hidden from the menu while comparing, history stays hidden after Exit: only a rail the comparison floated docks again.
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    pickAction("Hide version history");
+    fireEvent.click(screen.getByRole("button", { name: "Exit compare" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+    pickAction("Version history");
 
     fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
@@ -1289,6 +1311,40 @@ describe("TaskArtifactPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
     expect(screen.queryByTestId("version-view")).toBeNull();
     expect(screen.getByText("Comments").closest(".hidden")).toBeNull();
+    // On Current, history's × has no banner to hand focus to: it goes to the menu that opens it.
+    pickAction("Version history");
+    screen.getByRole("button", { name: "Close version history" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "Close version history" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions" })));
+  });
+
+  // Not the compact test above: there the rail always floats. Here it docks until a comparison needs the room.
+  test("while comparing, a docked history rail floats where it would leave the comparison too narrow, and closes", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 700 } as DOMRect);
+    useTaskArtifactMock.mockReturnValue({ _id: "artifact_1", name: "Plan", content: "# Plan" });
+    render(<TaskArtifactPanel selectedArtifactId="artifact_1" onClose={vi.fn()} onInvalidSelection={vi.fn()} onUpdateArtifact={vi.fn().mockResolvedValue(undefined)} />);
+
+    pickAction("Version history");
+    const railClass = () => screen.getByRole("complementary", { name: "Version history" }).className;
+    expect(railClass()).not.toContain("absolute");
+    expect(screen.queryByRole("button", { name: "Close version history" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(railClass()).toContain("absolute");
+    // Below the banner, with a way to close it on a desktop too.
+    expect(railClass()).toContain("top-10");
+    screen.getByRole("button", { name: "Close version history" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "Close version history" }));
+    expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+    expect(screen.getByTestId("compare-view")).toBeDefined();
+    // The focused × went with the rail: focus moves to the banner.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Exit compare" })));
+    // Exit brings back the docked rail the comparison floated: on the rail while its rows load, then (the rail's
+    // own test) on its selected row.
+    railMocks.loading = true;
+    onTestFinished(() => void (railMocks.loading = false));
+    fireEvent.click(screen.getByRole("button", { name: "Exit compare" }));
+    expect(railClass()).not.toContain("absolute");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("complementary", { name: "Version history" })));
   });
 
   test("creates a general comment without an anchor via the rail's + button", async () => {

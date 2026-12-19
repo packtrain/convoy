@@ -340,11 +340,16 @@ Rules:
   viewed version; where the rail floats (compact and narrow panels), picking a
   version closes it so it doesn't cover the version. A viewed version's banner
   is one line at a fixed height, and a floating rail starts below it, so it
-  never covers Back to current or Restore. The rail stays mounted while you
+  never covers Back to current or Restore. Opening history from the `...`
+  menu moves focus to the rail's selected row, or to the rail itself while
+  rows load and then on to the row: left on the menu, its tooltip would
+  cover Compare. The rail stays mounted while you
   step through versions, so keyboard focus stays on the row. Escape goes back
   to current, ahead of closing the panel or the mobile drawer; focus on the
   banner moves to the rail's rows, or to the header's `...` menu, which
-  opens the rail, when the rail is closed. Picking a version from a floating rail closes it and moves focus to
+  opens the rail, when the rail is closed. On the rail it lands on the
+  selected row, so Exit compare returns focus to the viewed version's row.
+  Picking a version from a floating rail closes it and moves focus to
   the banner's Back to current. The banner leads with the version's time and
   author; on phones its buttons read "Back" and "Restore". While a version
   is viewed, Download, print, and the source and width toggles are off: they
@@ -361,7 +366,8 @@ Rules:
 ## Comparing versions
 
 The rail's header has **Compare**, for task and project artifacts alike. It
-is disabled until the artifact has two versions.
+is disabled until the artifact has two versions, and the rail says why
+("Compare needs two versions."): a disabled button shows no tooltip.
 
 - Compare starts with the viewed version against Current, or, on Current,
   the version before it against Current. While comparing, rows pick the pair:
@@ -370,23 +376,39 @@ is disabled until the artifact has two versions.
   page the rail hasn't loaded. A write that keeps missed typing records two
   versions at one time. The history's order breaks that tie, and a version
   the rail hasn't loaded counts as the older. The pair's rows carry **Older**
-  and **Newer** badges and are pressed (`aria-pressed`).
+  and **Newer** badges and are pressed (`aria-pressed`). A row has one badge,
+  so Current in the pair reads **Newer · Current**. The rail's hint names the
+  side the next pick replaces ("Pick a version to replace Older.").
 - The comparison is read-only, in the version banner's place: one line at
   h-10 with **Exit compare** ("Exit" on phones). The banner shows each side's
-  time and author at every width, each truncated on its own, since two
-  versions can share a time. Escape exits too. Exit returns to what was on
+  clock time ("Dec 18, 7:02 PM", with the year outside this one) and author,
+  each truncated on its own. Today's times have no date, and a date both
+  sides share shows once, on the older side. When both sides fall in one
+  minute the times show seconds: agent writes come in bursts, and relative
+  times ("16m ago") read the same on both sides. A narrow pane leaves the
+  authors to screen readers, so the times keep the room. Escape exits too. Exit returns to what was on
   screen before, a viewed version or Current. Restore stays in the
   single-version view. Comments, Download, print, and the source and width
   toggles stay off, as for a viewed version. Where the rail floats, or on
   mobile, pressing Compare keeps it open to pick the pair, and any row pick
-  closes it, including a tap on the row that stays.
+  closes it, including a tap on the row that stays. A docked rail that would
+  leave the comparison under 480 px floats while comparing, since a table
+  in a 300 px pane wraps letter by letter. A floating rail has a close
+  button on desktops too, which hands focus to the banner, or to the `...`
+  menu on Current. When a comparison floated the rail and it closed (a pick
+  or its ×), Exit compare docks it again, as it was when Compare started;
+  hiding history from the menu keeps it hidden. Focus goes to its selected
+  row, or to the rail while its rows load.
 - Both sides come from `getTaskArtifact` with a `versionId`, read once each.
   The newest version reads as the live doc's Markdown at that moment. Every
   pair change reads both sides again, and a result for an earlier pair is
   dropped, so switching pairs, or coming back to one, never shows a stale
-  comparison. A side that can't be loaded says so ("The older version can't
-  be loaded."). Equal content says "No differences. These versions have the
-  same content."
+  comparison. A side that can't be loaded says so and points back to the rail
+  ("The older version can't be loaded. Pick another one in Version
+  history."), and the rail's next pick replaces that side, for as long as
+  it stays unreadable, also after its row is picked again. Equal content says "No differences. These versions have the
+  same content." Rendered, when only the Markdown spelling differs, it says
+  "No differences in the rendered text. Source shows the Markdown changes."
 - **Markdown** renders as one document: the newer version, parsed once, in
   the read-only editor, with no live doc, no sync, and no steps written. The
   editor adds no trailing paragraph after a final code block (it sets
@@ -464,8 +486,12 @@ is disabled until the artifact has two versions.
   runs. It has no rendered mode.
 - **Source** in the banner (pressed, `aria-pressed`) shows a Markdown pair
   as source: the two versions' Markdown as read, in the same unified diff as
-  HTML. Syntax that renders the same (`*a*` and `_a_`) shows here, while the
-  rendered mode says "No differences". Switching modes keeps the pair, and a
+  HTML. Between two stored versions, syntax that renders the same (`*a*` and
+  `_a_`) shows here, while the rendered mode says so. Current has no stored
+  text: it is the live doc serialized again, with padded tables and escaped
+  `+`. So against Current the older side is serialized again too, and only
+  real changes show. Both sides end in one newline, so a missing final
+  newline is no change. Switching modes keeps the pair, and a
   new pair keeps the mode. The line diff gives up after 200 ms, about the
   rendered comparison's budget. Then every line shows as replaced, in one
   change: a 6,000-line rewrite otherwise froze the page for 3 s.
@@ -478,7 +504,8 @@ is disabled until the artifact has two versions.
   dropped to the page. A new pair or mode counts again from "7 changes". The banner fits the pane, not the viewport (a container query),
   since a narrow panel or a docked rail leaves it little room on a desktop.
   As the pane narrows, "· Read-only", Source's caption, and "compare" drop,
-  the count shows numbers only ("2/7"), and the gaps tighten. Both version
+  the count shows numbers only ("–/7" before a pick, then "2/7"), and the
+  gaps tighten. Previous, Next, and Source have tooltips. Both version
   labels keep visible text down to a 292 px pane.
   - Rendered, a change is one changed range: deleted and inserted letters,
     code lines, or blocks, at one place. Each piece of it carries

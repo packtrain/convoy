@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseDiffFromFile, processFile, type FileDiffMetadata, type SelectedLineRange } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
+import { format, isSameDay, isSameMinute, isThisYear, isToday } from "date-fns";
 import { ChevronDown, ChevronUp, Code } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ArtifactVersion } from "@/convex/artifacts/lib/validators";
@@ -10,18 +11,22 @@ import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 import { getAuthorLabel } from "@/convex/cli/lib/runtimes/registry";
 import { ArtifactReadOnlyDoc } from "@/components/blocks/artifacts/artifact-editor";
 import { usePatchDiffOptions } from "@/components/custom/diff/patch-file-sections";
+import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatAbsoluteTime, formatRelativeTime } from "@/lib/format-relative-time";
+import { formatAbsoluteTime } from "@/lib/format-relative-time";
 import { useEscape, useVersionContent, VersionBanner, VersionContentSkeleton } from "./artifact-version-view";
+import type { ComparePair } from "./artifact-versions-rail";
 import { CHANGE_ATTR, versionDiffExtension } from "./version-diff";
 
 type Props = {
   artifactId: Id<"artifacts">;
   contentType: "markdown" | "html";
-  pair: { older: ArtifactVersion; newer: ArtifactVersion };
+  pair: ComparePair;
   fullWidth: boolean;
   onExit: () => void;
+  /** One side can't be loaded: the other, by id, should stay for the next pick. */
+  onSideMissing?: (keepId: Id<"artifactVersions">) => void;
 };
 
 /** What the body tells the banner, and the change it is asked to show (-1 for none). */
@@ -56,11 +61,17 @@ function Comparison({
   pair,
   fullWidth,
   onExit,
+  onSideMissing,
   source,
   onToggleSource,
 }: Props & { source: boolean; onToggleSource: (() => void) | null }) {
   const older = useVersionContent(artifactId, pair.older._id);
   const newer = useVersionContent(artifactId, pair.newer._id);
+  // While one side stays unreadable, the other stays pinned, also after a pick of the broken row.
+  const keepId = older === null && newer != null ? pair.newer._id : newer === null && older != null ? pair.older._id : null;
+  useEffect(() => {
+    if (keepId && keepId !== pair.pinnedId) onSideMissing?.(keepId);
+  }, [keepId, pair.pinnedId, onSideMissing]);
   // Counted per mode: a stale count from the other mode never shows.
   const [changes, setChanges] = useState<{ source: boolean; count: number; active: number } | null>(null);
   const shown = changes?.source === source ? changes : null;
@@ -69,17 +80,27 @@ function Comparison({
     [source]
   );
   const active = shown?.active ?? -1;
+  // Only Source pays for serializing again.
+  const sourceText = useMemo(
+    () => (source && older != null && newer != null ? sourcePair(older, newer, contentType === "markdown" && pair.newerIsCurrent) : null),
+    [source, older, newer, contentType, pair.newerIsCurrent]
+  );
 
   let body;
   if (older === undefined || newer === undefined) {
     body = source ? <SourceDiffSkeleton /> : <VersionContentSkeleton label="Loading comparison" contentType="markdown" fullWidth={fullWidth} />;
   } else if (older === null || newer === null) {
-    const message = older === null && newer === null ? "These versions can't be loaded." : `The ${older === null ? "older" : "newer"} version can't be loaded.`;
+    const message =
+      older === null && newer === null
+        ? "These versions can't be loaded. Pick others in Version history."
+        : `The ${older === null ? "older" : "newer"} version can't be loaded. Pick another one in Version history.`;
     body = <p className="px-4 py-6 text-sm text-muted-foreground">{message}</p>;
   } else if (source) {
-    body = <SourceDiff name={contentType === "html" ? "version.html" : "version.md"} older={older} newer={newer} active={active} onCount={onCount} />;
+    body = <SourceDiff name={contentType === "html" ? "version.html" : "version.md"} {...sourceText!} active={active} onCount={onCount} />;
   } else {
-    body = <MarkdownDiff older={older} newer={newer} fullWidth={fullWidth} active={active} onCount={onCount} />;
+    // Against Current, equal docs serialize the same, so only two stored versions can differ in spelling alone.
+    const spellingOnly = !pair.newerIsCurrent && endInNewline(older) !== endInNewline(newer);
+    body = <MarkdownDiff older={older} newer={newer} spellingOnly={spellingOnly} fullWidth={fullWidth} active={active} onCount={onCount} />;
   }
 
   return (
@@ -87,17 +108,19 @@ function Comparison({
       <VersionBanner className="@max-sm:gap-1 @max-sm:px-2">
         {/* Each side truncates on its own, so on phones both keep their author: two versions can share a time. */}
         <span className="flex min-w-0 flex-1 items-center gap-1">
-          <VersionLabel version={pair.older} />
+          <VersionLabel version={pair.older} other={pair.newer} />
           <span aria-hidden className="shrink-0">→</span>
           <span className="sr-only">to</span>
-          <VersionLabel version={pair.newer} />
+          <VersionLabel version={pair.newer} other={pair.older} newer />
           <span className="shrink-0 @max-2xl:hidden">· Read-only</span>
         </span>
         {onToggleSource ? (
-          <Button size="xs" variant={source ? "secondary" : "ghost"} className="cursor-pointer" aria-pressed={source} aria-label="Markdown source" onClick={onToggleSource}>
-            <Code />
-            <span className="@max-xl:hidden">Source</span>
-          </Button>
+          <TooltipExt content="Markdown source">
+            <Button size="xs" variant={source ? "secondary" : "ghost"} className="cursor-pointer" aria-pressed={source} aria-label="Markdown source" onClick={onToggleSource}>
+              <Code />
+              <span className="@max-xl:hidden">Source</span>
+            </Button>
+          </TooltipExt>
         ) : null}
         <ChangeNavigator count={shown?.count ?? null} active={active} onGo={(next) => shown && setChanges({ ...shown, active: next })} />
         <Button size="xs" variant="ghost" className="cursor-pointer" data-version-back aria-label="Exit compare" onClick={onExit}>
@@ -116,20 +139,22 @@ function Comparison({
 function ChangeNavigator({ count, active, onGo }: { count: number | null; active: number; onGo: (active: number) => void }) {
   // In a narrow pane, just the numbers: "2/7".
   const [label, short] =
-    count === null ? ["", ""] : count === 0 ? ["No changes", "0"] : active < 0 ? [`${count} change${count === 1 ? "" : "s"}`, `${count}`] : [`${active + 1} of ${count}`, `${active + 1}/${count}`];
+    count === null ? ["", ""] : count === 0 ? ["No changes", "0"] : active < 0 ? [`${count} change${count === 1 ? "" : "s"}`, `–/${count}`] : [`${active + 1} of ${count}`, `${active + 1}/${count}`];
   const step = (name: string, Icon: typeof ChevronUp, target: number) => {
     const unavailable = !count || target < 0 || target >= count;
     return (
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        className="cursor-pointer aria-disabled:cursor-default aria-disabled:opacity-50"
-        aria-label={name}
-        aria-disabled={unavailable}
-        onClick={() => !unavailable && onGo(target)}
-      >
-        <Icon />
-      </Button>
+      <TooltipExt content={name}>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="cursor-pointer aria-disabled:cursor-default aria-disabled:opacity-50"
+          aria-label={name}
+          aria-disabled={unavailable}
+          onClick={() => !unavailable && onGo(target)}
+        >
+          <Icon />
+        </Button>
+      </TooltipExt>
     );
   };
   return (
@@ -144,16 +169,39 @@ function ChangeNavigator({ count, active, onGo }: { count: number | null; active
   );
 }
 
-function VersionLabel({ version }: { version: ArtifactVersion }) {
+/**
+ * Clock time, so a burst of writes stays apart: to the second when both sides share a minute. The date shows unless
+ * it's today or the older side already shows it. A narrow pane leaves the author to screen readers.
+ */
+function VersionLabel({ version, other, newer = false }: { version: ArtifactVersion; other: ArtifactVersion; newer?: boolean }) {
+  const { createdAt } = version;
+  const time = isSameMinute(createdAt, other.createdAt) ? "pp" : "p";
+  const date = isToday(createdAt) || (newer && isSameDay(createdAt, other.createdAt)) ? "" : isThisYear(createdAt) ? "MMM d, " : "MMM d, yyyy, ";
   return (
     <span className="min-w-0 truncate">
-      <time title={formatAbsoluteTime(version.createdAt)}>{formatRelativeTime(version.createdAt)}</time> by{" "}
-      {getAuthorLabel(version.authorName, version.attribution)}
+      <time title={formatAbsoluteTime(createdAt)}>{format(createdAt, date + time)}</time>
+      <span className="@max-md:sr-only"> by {getAuthorLabel(version.authorName, version.attribution)}</span>
     </span>
   );
 }
 
-const NoDifferences = () => <p className="px-4 py-6 text-sm text-muted-foreground">No differences. These versions have the same content.</p>;
+const NoDifferences = ({ spellingOnly = false }: { spellingOnly?: boolean }) => (
+  <p className="px-4 py-6 text-sm text-muted-foreground">
+    {spellingOnly ? "No differences in the rendered text. Source shows the Markdown changes." : "No differences. These versions have the same content."}
+  </p>
+);
+
+/**
+ * Both sides' source as the line diff reads it, ending in one newline. Current is the live doc serialized again,
+ * so against it the other side is too: an agent's own spelling would otherwise show as changed.
+ */
+function sourcePair(older: string, newer: string, reserialize: boolean) {
+  const { schema, parse, serialize } = artifactContentCodec();
+  const text = (side: string) => endInNewline(reserialize ? serialize(schema.nodeFromJSON(parse(side)).toJSON()) : side);
+  return { older: text(older), newer: text(newer) };
+}
+
+const endInNewline = (text: string) => text.replace(/\n*$/, "\n");
 
 /** A ring on the active change's pieces. A row's goes inside its cells: a row draws no shadow, and neighbors cover a cell's. */
 const activeChangeStyle = (active: number) => {
@@ -161,7 +209,7 @@ const activeChangeStyle = (active: number) => {
   return `${piece}:not(tr) { box-shadow: 0 0 0 2px var(--ring) !important; } ${piece} > :is(td, th) { box-shadow: inset 0 0 0 2px var(--ring) !important; }`;
 };
 
-function MarkdownDiff({ older, newer, fullWidth, active, onCount }: { older: string; newer: string; fullWidth: boolean } & ChangesProps) {
+function MarkdownDiff({ older, newer, spellingOnly, fullWidth, active, onCount }: { older: string; newer: string; spellingOnly: boolean; fullWidth: boolean } & ChangesProps) {
   const ref = useRef<HTMLDivElement>(null);
   // Each side is parsed once: the newer doc goes to the editor as is. The plugin reports the count as it draws.
   const diff = useMemo(() => {
@@ -176,7 +224,7 @@ function MarkdownDiff({ older, newer, fullWidth, active, onCount }: { older: str
   useEffect(() => {
     if (active >= 0) ref.current?.querySelector(`[${CHANGE_ATTR}="${active}"]`)?.scrollIntoView({ block: "center" });
   }, [active]);
-  if (!diff) return <NoDifferences />;
+  if (!diff) return <NoDifferences spellingOnly={spellingOnly} />;
   return (
     <div ref={ref} data-version-compare className="contents">
       {active >= 0 ? <style>{activeChangeStyle(active)}</style> : null}
