@@ -28,8 +28,11 @@ vi.mock("@/components/blocks/artifacts/artifact-editor", () => ({
   ),
 }));
 vi.mock("@pierre/diffs/react", () => ({
-  MultiFileDiff: ({ oldFile, newFile }: { oldFile: { contents: string }; newFile: { contents: string } }) => (
-    <pre data-testid="source-diff">{`${oldFile.contents}→${newFile.contents}`}</pre>
+  // The selected lines are the active change.
+  FileDiff: ({ fileDiff, selectedLines }: { fileDiff: { name: string; deletionLines: string[]; additionLines: string[] }; selectedLines: unknown }) => (
+    <pre data-testid="source-diff" data-name={fileDiff.name} data-selected={JSON.stringify(selectedLines)}>
+      {`${fileDiff.deletionLines.join("")}→${fileDiff.additionLines.join("")}`}
+    </pre>
   ),
 }));
 vi.mock("@/components/custom/diff/patch-file-sections", () => ({ usePatchDiffOptions: () => ({}) }));
@@ -245,6 +248,8 @@ describe("artifact versions", () => {
       return () => releases.splice(0).forEach((release) => release());
     };
     const NO_DIFFERENCES = "No differences. These versions have the same content.";
+    /** Whether Previous and Next are unavailable. */
+    const navigation = () => ["Previous change", "Next change"].map((name) => screen.getByRole("button", { name }).getAttribute("aria-disabled"));
 
     test("a late result for an earlier pair never shows", async () => {
       // v2 and v3 spell the same doc differently: no differences.
@@ -257,6 +262,12 @@ describe("artifact versions", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(screen.getByText(NO_DIFFERENCES)).toBeTruthy();
       expect(screen.queryByTestId("version-doc")).toBeNull();
+      // Nothing to step through; the source still shows the spelling change.
+      expect(screen.getByText("No changes")).toBeTruthy();
+      expect(navigation()).toEqual(["true", "true"]);
+      fireEvent.click(screen.getByRole("button", { name: "Markdown source" }));
+      expect(screen.getByTestId("source-diff").textContent).toBe("# New→New\n===");
+      expect(screen.getByText("1 change")).toBeTruthy();
     });
 
     test("coming back to a pair reads it again, so a changed Current shows its own comparison", async () => {
@@ -290,9 +301,38 @@ describe("artifact versions", () => {
       // Both sides keep their author at every width: two versions can share a time.
       const banner = screen.getByRole("button", { name: "Exit compare" }).parentElement!;
       expect(banner.textContent?.match(/by Ann/g)).toHaveLength(2);
-      expect([...banner.querySelectorAll(".max-sm\\:hidden")].some((hidden) => hidden.textContent?.includes("Ann"))).toBe(false);
+      expect([...banner.querySelectorAll('[class*="hidden"]')].some((hidden) => hidden.textContent?.includes("Ann"))).toBe(false);
+      // Source keeps the pair, shows the Markdown as read, and counts its own changes.
+      const toggle = screen.getByRole("button", { name: "Markdown source" });
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByTestId("source-diff").textContent).toBe("# Old→# New");
+      expect(screen.getByTestId("source-diff").dataset.name).toBe("version.md");
+      expect(screen.getByText("1 change")).toBeTruthy();
+      expect(screen.getByTestId("source-diff").dataset.selected).toBe("null");
+      fireEvent.click(screen.getByRole("button", { name: "Next change" }));
+      expect(screen.getByText("1 of 1")).toBeTruthy();
+      expect(JSON.parse(screen.getByTestId("source-diff").dataset.selected!)).toEqual({ start: 1, side: "deletions", end: 1, endSide: "additions" });
+      expect(navigation()).toEqual(["true", "true"]);
+      // A new pair keeps the mode and counts again.
+      serve({ v1: "# Old", v2: "# New", v3: "A\n\nSame.\n\nB", v4: "X\n\nSame.\n\nY" });
+      rerender(view("v3", "v4"));
+      expect(await screen.findByText("2 changes")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Markdown source" }).getAttribute("aria-pressed")).toBe("true");
+      // A rewrite too long to match in time shows as one replacement of every line, without freezing the page.
+      const list = (word: string) => Array.from({ length: 6000 }, (_, k) => `- ${word} item ${k}`).join("\n");
+      serve({ v1: "# Old", v2: "# New", v5: list("old"), v6: list("new") });
+      const started = performance.now();
+      rerender(view("v5", "v6"));
+      expect(await screen.findByText("1 change")).toBeTruthy();
+      expect(performance.now() - started).toBeLessThan(1500);
+      expect(screen.getByTestId("source-diff").textContent).toBe(`${list("old")}→${list("new")}`);
       rerender(view("v1", "v2", "html"));
       await waitFor(() => expect(screen.getByTestId("source-diff").textContent).toBe("# Old→# New"));
+      // HTML is source only.
+      expect(screen.queryByRole("button", { name: "Markdown source" })).toBeNull();
+      expect(screen.getByTestId("source-diff").dataset.name).toBe("version.html");
       fireEvent.keyDown(document.body, { key: "Escape" });
       expect(onExit).toHaveBeenCalledTimes(1);
     });

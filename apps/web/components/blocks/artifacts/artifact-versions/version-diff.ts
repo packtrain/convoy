@@ -506,11 +506,19 @@ const labelPos = (node: Node, pos: number) => {
 // No marks: a widget otherwise takes its new neighbor's, a link or bold.
 const widget = (pos: number, toDom: () => HTMLElement, side: number) => Decoration.widget(pos, toDom, { side, marks: [], ignoreSelection: true });
 
+/** Each piece of a change carries this attribute, set to the change's index, for change navigation. */
+export const CHANGE_ATTR = "data-diff-change";
+
 /** Decorations that draw the comparison on the newer doc: each deletion in red right before its insertion in green. */
 export function diffDecorations(a: Node, b: Node, regions: DiffRegion[], serializer: DOMSerializer): DecorationSet {
   const decorations: Decoration[] = [];
-  for (const region of regions) {
+  for (const [change, region] of regions.entries()) {
     const { fromA, toA, fromB, toB, inline } = region;
+    const tag = { [CHANGE_ATTR]: String(change) };
+    const tagged = (dom: HTMLElement) => {
+      dom.setAttribute(CHANGE_ATTR, tag[CHANGE_ATTR]);
+      return dom;
+    };
     const $fromB = b.resolve(fromB);
     const parentB = $fromB.parent;
     const startB = $fromB.start();
@@ -533,13 +541,13 @@ export function diffDecorations(a: Node, b: Node, regions: DiffRegion[], seriali
           after: endsOnLine && (region.blanksB?.[0] === fromB || !["", "\n"].includes(charAt(fromB - startB))) ? "\n" : "",
           blanks,
         };
-        decorations.push(widget(fromB, () => deletedInline(serializer, content, lines || null), -2));
+        decorations.push(widget(fromB, () => tagged(deletedInline(serializer, content, lines || null)), -2));
       } else {
         // In an ordered list, a deleted item keeps its old number, and the next item its new one.
         const ordered = $fromA.parent.type.name === "orderedList";
         const first = ordered ? ($fromA.parent.attrs.start as number) + $fromA.index() : null;
         content.forEach((node, _offset, index) =>
-          decorations.push(widget(fromB, () => deletedBlock(serializer, node, $fromA.depth > 0, index === 0, first === null ? null : first + index), -2))
+          decorations.push(widget(fromB, () => tagged(deletedBlock(serializer, node, $fromA.depth > 0, index === 0, first === null ? null : first + index)), -2))
         );
         if (ordered && $fromB.index() < parentB.childCount) {
           const next = parentB.child($fromB.index());
@@ -550,8 +558,8 @@ export function diffDecorations(a: Node, b: Node, regions: DiffRegion[], seriali
     if (toB <= fromB) continue;
     if (inline) {
       decorations.push(widget(fromB, () => srLabel("Inserted: "), -1));
-      decorations.push(Decoration.inline(fromB, toB, { nodeName: "ins", class: INSERTED_CLASS, "data-diff": "inserted" }));
-      for (const blank of region.blanksB ?? []) decorations.push(widget(blank, () => blankMark(INSERTED_CLASS), -1));
+      decorations.push(Decoration.inline(fromB, toB, { nodeName: "ins", class: INSERTED_CLASS, "data-diff": "inserted", ...tag }));
+      for (const blank of region.blanksB ?? []) decorations.push(widget(blank, () => tagged(blankMark(INSERTED_CLASS)), -1));
       linkTitles(parentB, startB, fromB - startB, toB - startB, decorations);
       continue;
     }
@@ -559,7 +567,7 @@ export function diffDecorations(a: Node, b: Node, regions: DiffRegion[], seriali
     for (let index = $fromB.index(), pos = fromB; pos < toB; index++) {
       const node = parentB.child(index);
       if (pos === fromB) decorations.push(widget(labelPos(node, pos), () => srLabel("Inserted: "), -1));
-      decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: blockClass(node, "inserted", $fromB.depth > 0), "data-diff": "inserted" }));
+      decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: blockClass(node, "inserted", $fromB.depth > 0), "data-diff": "inserted", ...tag }));
       linkTitles(node, pos + 1, 0, node.content.size, decorations);
       pos += node.nodeSize;
     }
@@ -567,15 +575,29 @@ export function diffDecorations(a: Node, b: Node, regions: DiffRegion[], seriali
   return DecorationSet.create(b, decorations);
 }
 
-/** Draws the comparison with `older` (doc JSON) on the shown doc, and redraws whenever that doc changes. */
-export function versionDiffPlugin(older: unknown) {
+/**
+ * Draws the comparison with `older` (doc JSON) on the shown doc, and redraws whenever that doc changes.
+ * `onChanges` gets the change count once the view shows it, and again when a redraw changes it.
+ */
+export function versionDiffPlugin(older: unknown, onChanges?: (count: number) => void) {
   let olderDoc: Node | null = null;
+  let count = 0;
+  let reported: number | null = null;
   const draw = (state: EditorState) => {
     olderDoc ??= state.schema.nodeFromJSON(older);
-    return diffDecorations(olderDoc, state.doc, diffDocs(olderDoc, state.doc), DOMSerializer.fromSchema(state.schema));
+    const regions = diffDocs(olderDoc, state.doc);
+    count = regions.length;
+    return diffDecorations(olderDoc, state.doc, regions, DOMSerializer.fromSchema(state.schema));
+  };
+  const report = () => {
+    if (count !== reported) onChanges?.((reported = count));
   };
   return new Plugin<DecorationSet>({
     state: { init: (_config, state) => draw(state), apply: (tr, set, _old, state) => (tr.docChanged ? draw(state) : set) },
+    view: () => {
+      report();
+      return { update: report };
+    },
     props: {
       decorations(state) {
         return this.getState(state);
@@ -585,10 +607,10 @@ export function versionDiffPlugin(older: unknown) {
 }
 
 /** The comparison as an editor extension, for a read-only editor showing the newer version. */
-export const versionDiffExtension = (older: unknown) =>
+export const versionDiffExtension = (older: unknown, onChanges?: (count: number) => void) =>
   Extension.create({
     name: "artifactVersionDiff",
-    addProseMirrorPlugins: () => [versionDiffPlugin(older)],
+    addProseMirrorPlugins: () => [versionDiffPlugin(older, onChanges)],
     // The shown doc must stay the newer version: the editor would append a trailing paragraph after a code block.
     dispatchTransaction({ transaction, next }) {
       transaction.setMeta(skipTrailingNodeMeta, true);

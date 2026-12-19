@@ -126,8 +126,8 @@ export function useEscape(onEscape: () => void) {
 }
 
 /** One line at a fixed height: a floating history rail starts just below it (top-10). */
-export function VersionBanner({ children }: { children: ReactNode }) {
-  return <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted px-4 text-xs">{children}</div>;
+export function VersionBanner({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted px-4 text-xs", className)}>{children}</div>;
 }
 
 /** HTML fills the pane; the read-only doc has no toolbar, so text lines at its padding. */

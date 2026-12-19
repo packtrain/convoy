@@ -461,13 +461,37 @@ is disabled until the artifact has two versions.
   than 15 tokens apart, across cell and paragraph boundaries, so a two-digit
   edit in a table cell marked the whole table as replaced.
 - **HTML** compares its source in a unified diff (`@pierre/diffs`). It never
-  runs.
+  runs. It has no rendered mode.
+- **Source** in the banner (pressed, `aria-pressed`) shows a Markdown pair
+  as source: the two versions' Markdown as read, in the same unified diff as
+  HTML. Syntax that renders the same (`*a*` and `_a_`) shows here, while the
+  rendered mode says "No differences". Switching modes keeps the pair, and a
+  new pair keeps the mode. The line diff gives up after 200 ms, about the
+  rendered comparison's budget. Then every line shows as replaced, in one
+  change: a 6,000-line rewrite otherwise froze the page for 3 s.
+- **Changes.** The banner counts the changes in the shown mode: "7 changes"
+  until one is picked, then "2 of 7", and "No changes" when there are none.
+  Previous and Next scroll the change to the middle of the view and ring it
+  (the `ring` token). Previous is disabled up to the first change, Next on
+  the last, both with no changes. Disabled is `aria-disabled`, so the button
+  keeps focus and a keyboard user stepping onto the last change isn't
+  dropped to the page. A new pair or mode counts again from "7 changes". The banner fits the pane, not the viewport (a container query),
+  since a narrow panel or a docked rail leaves it little room on a desktop.
+  As the pane narrows, "· Read-only", Source's caption, and "compare" drop,
+  the count shows numbers only ("2/7"), and the gaps tighten. Both version
+  labels keep visible text down to a 292 px pane.
+  - Rendered, a change is one changed range: deleted and inserted letters,
+    code lines, or blocks, at one place. Each piece of it carries
+    `data-diff-change` with its index. The plugin reports the count to the
+    banner whenever it redraws. The ring is a style rule on that index, so
+    the editor's DOM is never changed by hand.
+  - Source, a change is one block of deleted and added lines, which the
+    diff selects (`selectedLines`).
 - Nothing is stored and there is no CLI command: agents already read both
   sides with `get_artifact` (`versionId`) or `convoy artifacts get --version`,
   and diff them in their own shell.
 - Two Markdown spellings of the same doc (`*a*` and `_a_`, `*` and `-`
   bullets, a setext heading) parse to equal docs and show no differences.
-- Change navigation and a source view for Markdown come in OS-3120.
 
 ## Pins
 

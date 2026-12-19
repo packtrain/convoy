@@ -2,16 +2,21 @@
  * @vitest-environment jsdom
  */
 import { createElement } from "react";
-import { beforeAll, describe, expect, test, vi } from "vitest";
-import { render as renderReact, waitFor } from "@testing-library/react";
+import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
+import { fireEvent, render as renderReact, screen, waitFor } from "@testing-library/react";
 import { DOMSerializer } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { artifactContentCodec } from "@/convex/lib/contracts/taskDescription";
 import { ArtifactReadOnlyDoc } from "@/components/blocks/artifacts/artifact-editor";
-import { diffDecorations, diffDocs, versionDiffExtension, versionDiffPlugin } from "./version-diff";
+import type { Id } from "@/convex/_generated/dataModel";
+import type { ArtifactVersion } from "@/convex/artifacts/lib/validators";
+import { ArtifactVersionCompareView } from "./artifact-version-compare-view";
+import { CHANGE_ATTR, diffDecorations, diffDocs, versionDiffExtension, versionDiffPlugin } from "./version-diff";
 
-vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+const versions = vi.hoisted(() => ({ contents: {} as Record<string, string> }));
+const client = { query: async (_query: unknown, { versionId }: { versionId: string }) => ({ content: versions.contents[versionId] }) };
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn(), useConvex: () => client }));
 vi.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -325,16 +330,23 @@ describe("version diff", () => {
   });
 
   // The tests above draw decorations once on a bare view; these two run the plugin and the real editor.
-  test("the plugin redraws when the shown doc changes", () => {
-    const older = doc("Old text.");
+  test("the plugin redraws when the shown doc changes, tags each change's pieces, and reports the count", () => {
+    const older = doc("Old text.\n\nKeep.\n\n- [ ] gone\n- [ ] stays\n\n```\na\nb\n```");
+    const onChanges = vi.fn();
     const view = new EditorView(document.createElement("div"), {
-      state: EditorState.create({ doc: doc("New text."), plugins: [versionDiffPlugin(older.toJSON())] }),
+      state: EditorState.create({ doc: doc("New text.\n\nKeep.\n\n- [ ] stays\n\n```\na\n\nb\n```\n\nAdded."), plugins: [versionDiffPlugin(older.toJSON(), onChanges)] }),
       editable: () => false,
     });
-    expect(view.dom.querySelector("del")).not.toBeNull();
+    expect(onChanges.mock.calls).toEqual([[4]]);
+    // Deleted and inserted text, a deleted item, a blank code line's mark, an added block: each piece by its change.
+    const pieces = [...view.dom.querySelectorAll(`[${CHANGE_ATTR}]`)].map((piece) => `${piece.getAttribute(CHANGE_ATTR)}:${piece.textContent}`);
+    expect(pieces).toEqual(["0:Deleted: Old", "0:New", "1:Deleted: gone", "2:blank line↵", "2:\n", "3:Inserted: Added."]);
+    // A transaction that changes no count reports nothing.
+    view.dispatch(view.state.tr.setMeta("refresh", true));
     view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, older.content));
     expect(view.dom.querySelector("del")).toBeNull();
     expect(view.dom.querySelector("ins")).toBeNull();
+    expect(onChanges.mock.calls).toEqual([[4], [0]]);
   });
 
   test("the read-only artifact doc draws the comparison with the editor's own node views", async () => {
@@ -345,6 +357,49 @@ describe("version diff", () => {
     );
     await waitFor(() => expect(container.querySelector("ins")?.textContent).toBe("s"));
     expect(container.querySelector('[data-diff="deleted"] input')).toHaveProperty("disabled", true);
+  });
+
+  // The test above renders the doc alone; navigation lives in the compare view's banner.
+  test("Previous and Next step through the rendered changes, scroll each to the middle, and ring it", async () => {
+    versions.contents = { v1: "Old one.\n\nSame.\n\nOld two.", v2: "New one.\n\nSame.\n\nNew two." };
+    const scrolled: Array<{ change: string | null; block?: string }> = [];
+    // jsdom has no scrollIntoView: the stub goes when the test does.
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    onTestFinished(() => {
+      if (original) Object.defineProperty(Element.prototype, "scrollIntoView", original);
+      else delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    Element.prototype.scrollIntoView = function (this: Element, options?: boolean | ScrollIntoViewOptions) {
+      scrolled.push({ change: this.getAttribute(CHANGE_ATTR), block: typeof options === "object" ? options.block : undefined });
+    };
+    const version = (id: string) => ({ _id: id, createdAt: Date.now(), authorName: "Ann" }) as unknown as ArtifactVersion;
+    const { container } = renderReact(
+      createElement(ArtifactVersionCompareView, {
+        artifactId: "artifact_1" as Id<"artifacts">,
+        contentType: "markdown",
+        pair: { older: version("v1"), newer: version("v2") },
+        fullWidth: false,
+        onExit: () => {},
+      })
+    );
+    expect(await screen.findByText("2 changes")).toBeTruthy();
+    const previous = screen.getByRole("button", { name: "Previous change" });
+    const next = screen.getByRole("button", { name: "Next change" });
+    expect([previous.getAttribute("aria-disabled"), next.getAttribute("aria-disabled")]).toEqual(["true", "false"]);
+    expect(container.querySelector("style")).toBeNull();
+    fireEvent.click(next);
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(scrolled).toEqual([{ change: "0", block: "center" }]);
+    expect(container.querySelector("style")?.textContent).toContain(`[${CHANGE_ATTR}="0"]`);
+    fireEvent.click(next);
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    expect([previous.getAttribute("aria-disabled"), next.getAttribute("aria-disabled")]).toEqual(["false", "true"]);
+    // Unavailable stays focusable but does nothing.
+    fireEvent.click(next);
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.click(previous);
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(scrolled.map(({ change }) => change)).toEqual(["0", "1", "0"]);
   });
 
   test("a doc ending in a code block gets no trailing paragraph the versions don't have", async () => {
