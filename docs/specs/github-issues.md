@@ -121,16 +121,17 @@ As drawn in the playground: a browser pane on the left (only while the
 page is at least 48rem wide, so the reader keeps a column to read in), a breadcrumb
 header with Close issue (split, completed or not planned; a Close issue button
 alone closes as completed) or Reopen,
-Refresh and Open on GitHub, the title with `#n` and the state chip, the
+Refresh and Open on GitHub, the title with `#n`, the
 description (at least as tall as task detail's, and 15rem once the
 sidebar shows, so a short body still pushes Activity down), Activity
 with the composer (Start a thread or Add comment),
-and a right sidebar of properties: Assignees, Labels, Milestone in
+and a right sidebar of properties: State (Open, Closed as completed, or
+Closed as not planned, with its glyph), then Assignees, Labels, Milestone in
 GitHub's order, then Convoy's Task, Threads and Pull requests. The sidebar
 shows once the reader column is 48rem wide, so it fits at 1440 beside the
 browser pane. Below that the same properties stack under the title as
-task detail's rows, label column on the left, with every editor; there is
-no second summary layout. A state change
+task detail's rows, label column on the left, with every editor, so State
+is the first row under the title; there is no second summary layout. A state change
 goes to GitHub at once; the toast's action is a second write named for
 what it does ("Reopen"), not "Undo". After a reopen it is "Close as
 completed" or "Close as not planned", the reason the issue had. The write
