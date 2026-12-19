@@ -333,6 +333,7 @@ export async function createThreadCore(
     {
       ...insert,
       title,
+      attachedArtifactId: artifacts[0]?.artifactId,
       pullRequestGuide: guidePullRequest ? { headSha: guidePullRequest.headSha } : undefined,
       parentThreadId,
       spawnedByThreadId,
@@ -576,6 +577,7 @@ export async function forkThreadCore(
     {
       ...insert,
       parentThreadId,
+      attachedArtifactId: source.attachedArtifactId,
       // The parent's binding and snapshot as they are, not the agent's current state.
       projectAgentId: source.projectAgentId,
       agentPromptSnapshot: source.agentPromptSnapshot,

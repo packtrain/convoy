@@ -770,6 +770,7 @@ export const send = mutation({
       associatedTaskId: associateTask,
       attachedPullRequest: thread.attachedPullRequest === undefined ? pullRequest : undefined,
       attachedIssue: thread.attachedIssue === undefined ? issue : undefined,
+      attachedArtifactId: thread.attachedArtifactId === undefined ? artifacts[0]?.artifactId : undefined,
     });
 
     return userMessageId;

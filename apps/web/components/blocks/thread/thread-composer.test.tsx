@@ -664,6 +664,16 @@ describe("ThreadComposer", () => {
     expect(screen.getByText("Connect a Convoy CLI 0.240.0 or later to send artifacts.")).toBeTruthy();
   });
 
+  // CR OS-3074 round 1 #4. Closest: the test above, which never re-renders; the artifact sidebar's pill follows a rename.
+  test("locked artifact pills follow a rename of the same artifact", () => {
+    const props = { projectId: "project_1" as Id<"projects">, onSubmit: vi.fn(), textareaPlaceholder: "Ask", isAttachedArtifactsRemovable: false, selectorsProps: selectorsWithCli("0.250.0") };
+    const { rerender } = render(<ThreadComposer {...props} initialAttachedArtifacts={[{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }]} />);
+    rerender(<ThreadComposer {...props} initialAttachedArtifacts={[{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec v2" }]} />);
+
+    expect(screen.getByText("Spec v2")).toBeTruthy();
+    expect(screen.queryByText("Spec")).toBeNull();
+  });
+
   test("a removed pull request is not sent", async () => {
     const onSubmit = vi.fn();
     render(

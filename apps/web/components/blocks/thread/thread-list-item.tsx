@@ -130,6 +130,8 @@ export interface ThreadListItemData {
   containerWorkflowRunId?: Id<"workflowRuns">;
   /** The bound run's workflow identity (OS-1875); tints, names, and links the run row's glyph. */
   workflow?: { _id: Id<"workflows">; name: string; color?: string };
+  /** A teammate's shared thread on the PR, Issue, and artifact lists: its owner's name. */
+  ownerName?: string;
 }
 
 function shouldOfferMarkRead(chat: ThreadListItemData): boolean {
@@ -971,6 +973,7 @@ function ThreadListItemComponent({
           isDone={showDoneState && chat.isDone}
           forceStatusIndicator={showStatusIndicator}
           agent={chat.agent}
+          userName={chat.ownerName}
           leadingControl={selectCheckbox}
           titlePrefix={
             (showAssociatedTask && associatedTask) || chat.attachedPullRequest || pullRequests.length > 0 || isShared || isWorkflowRun || chat.background ? (

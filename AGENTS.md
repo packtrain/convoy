@@ -186,6 +186,13 @@ other docs cite these numbers.
     rename them in code. See
     [Backend development → A migration is finished when a stop lists it](docs/guidelines/convex/backend-development.md#a-migration-is-finished-when-a-stop-lists-it).
 
+25. **In a narrow layout, never stack a side panel under the main content.**
+    Properties, comments, threads, or navigation move behind a header button
+    that opens a drawer or switches the view, like a mobile nav. Stacking is
+    fine only when the main content is short and the panel continues it, like
+    a task's description followed by its activity. See
+    [Frontend development → Narrow layouts](docs/guidelines/frontend-development.md#narrow-layouts).
+
 ## Working on Convoy tasks
 
 When your work is tied to a Convoy task, keep its status current with

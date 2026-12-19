@@ -68,6 +68,14 @@ When validation messages appear, fields in the same row should stay top-aligned.
 
 An icon beside text that can wrap sits on the first line, not centered on the block. Use `items-start` on the row and give the icon box the text's line height (`h-5` for `text-sm`), with the icon centered inside it. `items-center` only looks right while the text fits on one line; a long path or a two-line subject then leaves the icon floating between lines. `ThreadPopoverValueRow` in `components/blocks/thread/thread-list-item.tsx` is the reference.
 
+### Narrow layouts
+
+When a screen gets too narrow for a side panel, move the panel behind a header button. The button opens it as a drawer, or switches the view to it, the way a mobile nav opens a menu instead of printing the links at the bottom of the page. Never stack the panel under the main content. Under a long document, properties, comments, threads, or a table of contents end up a long scroll away, and the reader loses the content while using them.
+
+Stacking is fine in one case. The main content is short, and the panel continues it rather than describing it. A task's description followed by its activity is the example: you read down into the activity.
+
+Wide screens dock the panel and the same button hides it. Use `Sheet` for a side drawer and `MobileSheet` for a bottom sheet on touch. The artifact sidebar mockup (`app/playground/artifact-sidebar`) does this.
+
 ### Cards
 
 Use cards for repeated items, modal content, and genuinely framed tools. Do not use cards as a default page-section wrapper.

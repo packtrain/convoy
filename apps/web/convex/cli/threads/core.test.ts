@@ -2679,6 +2679,7 @@ describe("fork", () => {
       storageId = await runCtx.storage.store(new Blob(["img"]));
     });
     const artifactId = await insertArtifact(t, task, "Plan");
+    await t.run((runCtx) => runCtx.db.patch("cliThreads", parent._id, { attachedArtifactId: artifactId }));
     const user2 = await ctx.cliMessage(parent._id, profile._id, {
       role: "user", content: [], nextChunkOrder: 1, processedAt: BASE + 21, runId: "run-2",
       cliMode: "plan", cliModel: "opus",
@@ -2726,7 +2727,7 @@ describe("fork", () => {
         : []),
     ]);
 
-    return { ctx, user, project, asUser, t, profile, task, parent, user1, reply1, user2, steered, reply2, storageId };
+    return { ctx, user, project, asUser, t, profile, task, parent, user1, reply1, user2, steered, reply2, storageId, artifactId };
   }
 
   const FORK_PR = { owner: "Contoso", name: "Convoy", number: 482, ref: "contoso/convoy#482" };
@@ -2750,7 +2751,7 @@ describe("fork", () => {
   }
 
   test("copies the picked run into a new idle thread that inherits the parent's selection", async () => {
-    const { asUser, t, parent, task, user2, reply2, storageId } = await seedTwoRunThread();
+    const { asUser, t, parent, task, user2, reply2, storageId, artifactId } = await seedTwoRunThread();
 
     const { threadId: forkId } = await asUser.mutation(api.cli.threads.core.fork, { messageId: reply2._id });
     const { thread, messages, chunks } = await readFork(t, forkId);
@@ -2768,6 +2769,7 @@ describe("fork", () => {
       agentPromptSnapshot: "be terse",
       attachedPullRequest: FORK_PR,
       attachedIssue: FORK_ISSUE,
+      attachedArtifactId: artifactId,
       forkedFrom: {
         threadId: parent._id,
         runStart: { messageId: user2._id, createdAt: BASE + 20 },
@@ -3506,7 +3508,7 @@ describe("message artifacts (OS-3036, docs/specs/task-artifacts.md)", () => {
   }
 
   test("create stores the artifacts once each on the first message, and artifacts alone are a message", async () => {
-    const { asUser, profile, plan, notes } = await setup();
+    const { asUser, t, profile, plan, notes } = await setup();
     const threadId = await asUser.mutation(api.cli.threads.core.create, {
       profileId: profile._id, pathId: "repo", cliType: "codex", content: "", artifactIds: [plan, notes, plan],
     });
@@ -3514,6 +3516,19 @@ describe("message artifacts (OS-3036, docs/specs/task-artifacts.md)", () => {
     expect((await asUser.query(api.cli.threads.core.get, { threadId }))?.title).toBe("Plan");
     const messages = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId });
     expect(messages.map((message) => message.artifacts)).toEqual([[{ artifactId: plan, name: "Plan" }, { artifactId: notes, name: "Notes" }]]);
+    expect((await t.run((runCtx) => runCtx.db.get("cliThreads", threadId)))?.attachedArtifactId).toBe(plan);
+  });
+
+  test("the first send with artifacts sets the thread's artifact, and a later one keeps it", async () => {
+    const { asUser, t, profile, plan, notes } = await setup();
+    const threadId = await asUser.mutation(api.cli.threads.core.create, { profileId: profile._id, pathId: "repo", cliType: "codex", content: "Hello" });
+    const attached = async () => (await t.run((runCtx) => runCtx.db.get("cliThreads", threadId)))?.attachedArtifactId;
+    expect(await attached()).toBeUndefined();
+
+    await asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: [notes, plan] });
+    await asUser.mutation(api.cli.messages.send, { threadId, content: "And this", artifactIds: [plan] });
+
+    expect(await attached()).toBe(notes);
   });
 
   test("send carries the artifacts, and a message with artifacts is never a raw runtime command", async () => {

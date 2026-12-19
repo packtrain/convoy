@@ -261,6 +261,20 @@ export async function listThreadsByAttachedIssue(
     .take(TASK_THREADS_MAX);
 }
 
+/** A project's threads attached to one artifact, newest activity first. Every owner's: callers filter by visibility. */
+export async function listThreadsByAttachedArtifact(
+  ctx: Ctx,
+  args: { projectId: Id<"projects">; artifactId: Id<"artifacts"> }
+): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_project_attachedArtifactId_deleted_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedArtifactId", args.artifactId).eq("isDeleted", false)
+    )
+    .order("desc")
+    .take(TASK_THREADS_MAX);
+}
+
 /**
  * The CLI worker's claim queue: threads with pending user messages, oldest
  * first. Held threads wait for the user's next send (OS-1374); containers must
@@ -705,6 +719,7 @@ export type ThreadInsert = {
   associatedTaskId?: Id<"tasks">;
   attachedPullRequest?: AttachedPullRequest;
   attachedIssue?: AttachedIssue;
+  attachedArtifactId?: Id<"artifacts">;
   /** A Pull request checks run's head revision at launch (OS-2400). Set only here at creation. */
   pullRequestChecks?: { headSha: string };
   /** A Guide run's head revision at launch (OS-2412). Set only here at creation. */
@@ -788,6 +803,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     associatedTaskId: thread.associatedTaskId,
     attachedPullRequest: thread.attachedPullRequest,
     attachedIssue: thread.attachedIssue,
+    attachedArtifactId: thread.attachedArtifactId,
     pullRequestChecks: thread.pullRequestChecks,
     pullRequestGuide: thread.pullRequestGuide,
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
@@ -1081,6 +1097,8 @@ type MarkThreadPendingIntent = {
   attachedPullRequest?: AttachedPullRequest;
   /** Set the thread's Attached issue, only when provided. */
   attachedIssue?: AttachedIssue;
+  /** Set the thread's artifact, only when provided. */
+  attachedArtifactId?: Id<"artifacts">;
 };
 
 const clearProposedPlan = (stream: CliThreadStreamMetadata) =>
@@ -1107,6 +1125,7 @@ export async function markThreadPending(ctx: MutationCtx, threadId: Id<"cliThrea
     ...(intent.associatedTaskId !== undefined ? { associatedTaskId: intent.associatedTaskId } : {}),
     ...(intent.attachedPullRequest !== undefined ? { attachedPullRequest: intent.attachedPullRequest } : {}),
     ...(intent.attachedIssue !== undefined ? { attachedIssue: intent.attachedIssue } : {}),
+    ...(intent.attachedArtifactId !== undefined ? { attachedArtifactId: intent.attachedArtifactId } : {}),
   });
   if (intent.associatedTaskId !== undefined) {
     await moveThreadCheckResultsToTask(ctx, threadId, intent.associatedTaskId);

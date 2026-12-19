@@ -1731,6 +1731,14 @@ function ThreadComposerContent({
   );
 }
 
+
+/** Locked pills show the host's current names, so a renamed artifact's pill follows it (CR OS-3074 round 1 #4). */
+function lockedArtifactNames(attached: CliMessageArtifact[], props: Pick<ThreadComposerProps, "initialAttachedArtifacts" | "isAttachedArtifactsRemovable">) {
+  if (props.isAttachedArtifactsRemovable !== false || !props.initialAttachedArtifacts) return attached;
+  const names = new Map(props.initialAttachedArtifacts.map((artifact) => [artifact.artifactId, artifact.name]));
+  return attached.map((artifact) => ({ ...artifact, name: names.get(artifact.artifactId) ?? artifact.name }));
+}
+
 export function ThreadComposer(props: ThreadComposerProps) {
   const draftScopeKey = props.draftScopeKey ?? "default";
   const attachedTaskKey = props.initialAttachedTask?._id ?? "none";
@@ -1757,6 +1765,11 @@ export function ThreadComposer(props: ThreadComposerProps) {
     setArtifactsScopeKey(draftScopeKey);
     setAttachedArtifacts(props.initialAttachedArtifacts ?? []);
   }
+  const { initialAttachedArtifacts, isAttachedArtifactsRemovable } = props;
+  const shownArtifacts = useMemo(
+    () => lockedArtifactNames(attachedArtifacts, { initialAttachedArtifacts, isAttachedArtifactsRemovable }),
+    [attachedArtifacts, initialAttachedArtifacts, isAttachedArtifactsRemovable]
+  );
 
   return (
     <ThreadComposerContent
@@ -1767,7 +1780,7 @@ export function ThreadComposer(props: ThreadComposerProps) {
       setAttachedPullRequest={setAttachedPullRequest}
       attachedIssue={attachedIssue}
       setAttachedIssue={setAttachedIssue}
-      attachedArtifacts={attachedArtifacts}
+      attachedArtifacts={shownArtifacts}
       setAttachedArtifacts={setAttachedArtifacts}
     />
   );

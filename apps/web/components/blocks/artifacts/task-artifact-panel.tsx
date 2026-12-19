@@ -41,11 +41,12 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useElementWidth } from "@/hooks/browser/use-element-width";
 import { useResizePanel } from "@/hooks/ui/use-resize-panel";
 import { useToolbarHeight } from "@/hooks/ui/use-toolbar-height";
 import { SidebarResizeHandle } from "@/components/custom/sidebar-resize-handle";
-import { ARTIFACT_COMMENTS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
+import { ARTIFACT_COMMENTS_RESIZE_BOUNDS, ARTIFACT_DETAILS_OPEN_STORAGE_KEY } from "@/lib/tasks/constants";
 import { useTaskArtifact } from "@/lib/artifacts/hooks/use-task-artifacts";
 import { copyArtifactDocOnPrint, downloadArtifact, downloadMarkdownArtifact, printArtifactDoc } from "@/lib/artifacts/download-artifact";
 import { cn } from "@/lib/utils";
@@ -85,6 +86,8 @@ interface TaskArtifactPanelProps {
   onNavigateToThread?: (threadId: Id<"cliThreads">) => void;
   /** A comment or reply to open the rail on, e.g. from a notification. */
   focusCommentId?: string;
+  /** The details sidebar (full page): a docked rail on wide screens, a drawer on mobile, behind the header's Details button. */
+  details?: (actions: { openHistory: () => void }) => ReactNode;
 }
 
 export function TaskArtifactPanel({
@@ -102,6 +105,7 @@ export function TaskArtifactPanel({
   taskRefId,
   onNavigateToThread,
   focusCommentId,
+  details,
 }: TaskArtifactPanelProps) {
   const artifact = useTaskArtifact(selectedArtifactId);
   const isMobile = useIsMobile();
@@ -119,7 +123,7 @@ export function TaskArtifactPanel({
   if (!artifact) {
     const loadingContent = (
       <ArtifactPanelFrame widthCss={widthCss} isMobile={isMobile} compact={compact} fullPage={fullPage}>
-        <TaskArtifactPanelSkeleton />
+        <TaskArtifactPanelSkeleton details={Boolean(details)} />
       </ArtifactPanelFrame>
     );
 
@@ -149,6 +153,7 @@ export function TaskArtifactPanel({
       taskRefId={taskRefId}
       onNavigateToThread={onNavigateToThread}
       focusCommentId={focusCommentId}
+      details={details}
     />
   );
 
@@ -181,6 +186,7 @@ function TaskArtifactPanelContent({
   taskRefId,
   onNavigateToThread,
   focusCommentId,
+  details,
 }: {
   artifact: NonNullable<ReturnType<typeof useTaskArtifact>>;
   widthCss?: string;
@@ -196,6 +202,7 @@ function TaskArtifactPanelContent({
   taskRefId?: string;
   onNavigateToThread?: (threadId: Id<"cliThreads">) => void;
   focusCommentId?: string;
+  details?: (actions: { openHistory: () => void }) => ReactNode;
 }) {
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const isHtml = artifact.contentType === "html";
@@ -242,6 +249,22 @@ function TaskArtifactPanelContent({
   // Version history (docs/specs/project-artifacts.md#versions) takes the comments rail's slot.
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [viewedVersion, setViewedVersion] = useState<ArtifactVersion | null>(null);
+
+  // Details (docs/specs/project-artifacts.md#artifact-sidebar): wide screens remember the rail; mobile opens a drawer each time.
+  const [isDetailsDocked, setIsDetailsDocked] = useState(() => readLocalString(ARTIFACT_DETAILS_OPEN_STORAGE_KEY) !== "false");
+  const [isDetailsDrawerOpen, setIsDetailsDrawerOpen] = useState(false);
+  const isDetailsOpen = isMobile ? isDetailsDrawerOpen : isDetailsDocked;
+  const toggleDetails = () => {
+    if (isMobile) return setIsDetailsDrawerOpen(!isDetailsDrawerOpen);
+    setIsDetailsDocked(!isDetailsDocked);
+    writeLocalString(ARTIFACT_DETAILS_OPEN_STORAGE_KEY, String(!isDetailsDocked));
+  };
+  const detailsContent = details?.({
+    openHistory: () => {
+      setIsDetailsDrawerOpen(false);
+      setIsHistoryOpen(true);
+    },
+  });
 
   // The live doc as Markdown, else the stored copy (HTML, or a read-only copy with no live doc).
   const currentMarkdown = () => liveMarkdownRef.current?.() ?? artifact.content;
@@ -567,7 +590,7 @@ function TaskArtifactPanelContent({
       const container = commentsContainerRef.current;
       const target =
         container?.querySelector<HTMLElement>('aside[aria-label="Version history"] button') ??
-        container?.parentElement?.querySelector<HTMLElement>('button[aria-label="More actions"]');
+        container?.closest('[data-testid="task-artifact-panel-frame"]')?.querySelector<HTMLElement>('button[aria-label="More actions"]');
       target?.focus();
     });
   }, []);
@@ -657,109 +680,126 @@ function TaskArtifactPanelContent({
         onClose={onClose}
         taskBreadcrumb={taskBreadcrumb}
         taskRefId={taskRefId}
+        isDetailsOpen={isDetailsOpen}
+        onToggleDetails={details ? toggleDetails : undefined}
       />
 
-      {isHtml ? (
-        // html artifacts are render-only in-app; content edits happen via MCP/CLI.
-        <div ref={commentsContainerRef} className={cn("relative flex min-h-0 flex-1", isMobile && "flex-col")}>
-          {versionView ?? <HtmlArtifactFrame ref={htmlFrameRef} html={artifact.content} title={artifact.name} printable />}
-          {historyRail}
-        </div>
-      ) : (
-        <div
-          ref={commentsContainerRef}
-          className={cn("relative flex min-h-0 flex-1", isMobile && "flex-col")}
-        >
-          {versionView}
-          {/* Hidden, not unmounted, behind a viewed version, so the live doc stays joined. */}
-          <div
-            ref={editorScrollContainerRef}
-            className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden", versionView && "hidden")}
-          >
-            <CommentSelectionArea
-              editor={liveEditor}
-              disabled={disabled}
-              isSourceMode={isSourceMode}
-              onComment={openPendingComment}
-              onActivateComment={activateComment}
-            >
-              <ArtifactDocEditor
-                artifactId={artifact._id}
-                projectId={artifact.projectId}
-                content={artifact.content}
-                title={artifact.name}
-                readOnly={disabled}
-                fullWidth={isFullWidth}
-                scrollContainerRef={editorScrollContainerRef}
-                markdownRef={liveMarkdownRef}
-                onEditor={setLiveEditor}
-                sourceMode={isSourceMode}
-                flushSourceRef={flushSourceRef}
-                onCanNarrowChange={setCanNarrow}
-                titleInput={
-                  showTitle ? (
-                    <ArtifactTitleInput
-                      value={name.nameInputValue}
-                      onChange={name.setNameInputValue}
-                      disabled={disabled}
-                      autoFocus={startInName}
-                      onEnter={() => liveEditor?.commands.focus("start")}
-                    />
-                  ) : undefined
-                }
-              />
-            </CommentSelectionArea>
+      <div className="flex min-h-0 flex-1">
+        {isHtml ? (
+          // html artifacts are render-only in-app; content edits happen via MCP/CLI.
+          <div ref={commentsContainerRef} className={cn("relative flex min-h-0 min-w-0 flex-1", isMobile && "flex-col")}>
+            {versionView ?? <HtmlArtifactFrame ref={htmlFrameRef} html={artifact.content} title={artifact.name} printable />}
+            {historyRail}
           </div>
-          {historyRail}
-          {/* Kept mounted, hidden, while history holds the slot, so a draft keeps its text. */}
-          {isCommentsOpen && (
-            <>
-              {showComments && !isMobile && !floatComments && (
-                <SidebarResizeHandle
-                  ariaLabel="Resize comments panel"
-                  currentWidth={dockedCommentsWidth}
-                  bounds={{ ...ARTIFACT_COMMENTS_RESIZE_BOUNDS, max: commentsWidthCap }}
-                  expandDirection="left"
-                  onResizeMouseDown={commentsResize.handleMouseDown}
-                  onResizeByStep={commentsResize.adjustWidthBy}
-                  // Overlap the rail's left border so the handle adds no gap
-                  // between the editor and the comments column.
-                  className="relative z-10 -mr-1 shrink-0"
+        ) : (
+          <div
+            ref={commentsContainerRef}
+            className={cn("relative flex min-h-0 min-w-0 flex-1", isMobile && "flex-col")}
+          >
+            {versionView}
+            {/* Hidden, not unmounted, behind a viewed version, so the live doc stays joined. */}
+            <div
+              ref={editorScrollContainerRef}
+              className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden", versionView && "hidden")}
+            >
+              <CommentSelectionArea
+                editor={liveEditor}
+                disabled={disabled}
+                isSourceMode={isSourceMode}
+                onComment={openPendingComment}
+                onActivateComment={activateComment}
+              >
+                <ArtifactDocEditor
+                  artifactId={artifact._id}
+                  projectId={artifact.projectId}
+                  content={artifact.content}
+                  title={artifact.name}
+                  readOnly={disabled}
+                  fullWidth={isFullWidth}
+                  scrollContainerRef={editorScrollContainerRef}
+                  markdownRef={liveMarkdownRef}
+                  onEditor={setLiveEditor}
+                  sourceMode={isSourceMode}
+                  flushSourceRef={flushSourceRef}
+                  onCanNarrowChange={setCanNarrow}
+                  titleInput={
+                    showTitle ? (
+                      <ArtifactTitleInput
+                        value={name.nameInputValue}
+                        onChange={name.setNameInputValue}
+                        disabled={disabled}
+                        autoFocus={startInName}
+                        onEnter={() => liveEditor?.commands.focus("start")}
+                      />
+                    ) : undefined
+                  }
                 />
-              )}
-              <ArtifactCommentsRail
-                threads={threads}
-                detachedIds={detachedIds}
-                anchorPositions={anchorPositions}
-                sort={commentSort}
-                onSortChange={setCommentSort}
-                activeId={activeCommentId}
-                scrollRequest={railScroll}
-                onActivate={(id) => {
-                  setActiveCommentId(id);
-                  revealHighlight(id);
-                }}
-                pending={pendingComment}
-                onSubmitPending={submitPendingComment}
-                onCancelPending={() => setPendingComment(null)}
-                onStartGeneralComment={startGeneralComment}
-                showResolved={showResolved}
-                onShowResolvedChange={setShowResolved}
-                onReply={createReply}
-                onUpdate={updateComment}
-                onDelete={deleteComment}
-                onSetStatus={setStatus}
-                readOnly={disabled}
-                headerAction={sendToThreadAction}
-                onClose={isMobile ? () => setCommentsOpen(false) : undefined}
-                headerHeight={isMobile ? undefined : toolbarHeight}
-                style={isMobile ? undefined : { width: floatComments ? commentsResize.width : dockedCommentsWidth }}
-                className={cn(railClassName, !showComments && "hidden")}
-              />
-            </>
-          )}
-        </div>
-      )}
+              </CommentSelectionArea>
+            </div>
+            {historyRail}
+            {/* Kept mounted, hidden, while history holds the slot, so a draft keeps its text. */}
+            {isCommentsOpen && (
+              <>
+                {showComments && !isMobile && !floatComments && (
+                  <SidebarResizeHandle
+                    ariaLabel="Resize comments panel"
+                    currentWidth={dockedCommentsWidth}
+                    bounds={{ ...ARTIFACT_COMMENTS_RESIZE_BOUNDS, max: commentsWidthCap }}
+                    expandDirection="left"
+                    onResizeMouseDown={commentsResize.handleMouseDown}
+                    onResizeByStep={commentsResize.adjustWidthBy}
+                    // Overlap the rail's left border so the handle adds no gap
+                    // between the editor and the comments column.
+                    className="relative z-10 -mr-1 shrink-0"
+                  />
+                )}
+                <ArtifactCommentsRail
+                  threads={threads}
+                  detachedIds={detachedIds}
+                  anchorPositions={anchorPositions}
+                  sort={commentSort}
+                  onSortChange={setCommentSort}
+                  activeId={activeCommentId}
+                  scrollRequest={railScroll}
+                  onActivate={(id) => {
+                    setActiveCommentId(id);
+                    revealHighlight(id);
+                  }}
+                  pending={pendingComment}
+                  onSubmitPending={submitPendingComment}
+                  onCancelPending={() => setPendingComment(null)}
+                  onStartGeneralComment={startGeneralComment}
+                  showResolved={showResolved}
+                  onShowResolvedChange={setShowResolved}
+                  onReply={createReply}
+                  onUpdate={updateComment}
+                  onDelete={deleteComment}
+                  onSetStatus={setStatus}
+                  readOnly={disabled}
+                  headerAction={sendToThreadAction}
+                  onClose={isMobile ? () => setCommentsOpen(false) : undefined}
+                  headerHeight={isMobile ? undefined : toolbarHeight}
+                  style={isMobile ? undefined : { width: floatComments ? commentsResize.width : dockedCommentsWidth }}
+                  className={cn(railClassName, !showComments && "hidden")}
+                />
+              </>
+            )}
+          </div>
+        )}
+        {detailsContent && !isMobile && isDetailsDocked ? (
+          <aside aria-label="Artifact details" className="w-[28rem] shrink-0 overflow-y-auto border-l border-border p-5">
+            {detailsContent}
+          </aside>
+        ) : null}
+      </div>
+      {detailsContent && isMobile ? (
+        <Sheet open={isDetailsDrawerOpen} onOpenChange={setIsDetailsDrawerOpen}>
+          <SheetContent aria-describedby={undefined} className="gap-0 data-[side=right]:w-full overflow-y-auto p-5 pb-(--mobile-nav-clearance)" onOpenAutoFocus={(event) => event.preventDefault()}>
+            <SheetTitle className="sr-only">Artifact details</SheetTitle>
+            {detailsContent}
+          </SheetContent>
+        </Sheet>
+      ) : null}
     </ArtifactPanelFrame>
   );
 }

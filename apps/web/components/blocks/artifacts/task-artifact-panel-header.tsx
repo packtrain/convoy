@@ -16,6 +16,7 @@ import {
   MessageSquareText,
   Minimize2,
   MoreHorizontal,
+  PanelRight,
   Pin,
   Trash2,
   UnfoldHorizontal,
@@ -77,6 +78,8 @@ export function TaskArtifactPanelHeader({
   onClose,
   taskBreadcrumb,
   taskRefId,
+  isDetailsOpen = false,
+  onToggleDetails,
 }: {
   artifact: PinnableArtifact & { name: string; projectId: Id<"projects">; createdBy: Id<"users"> };
   /** The panel's name autosave, shared with the title above a project artifact's doc. */
@@ -105,6 +108,9 @@ export function TaskArtifactPanelHeader({
   onClose: () => void;
   taskBreadcrumb: RouteTarget | null;
   taskRefId?: string;
+  isDetailsOpen?: boolean;
+  /** Shows the Details button, for a host with a details sidebar. */
+  onToggleDetails?: () => void;
 }) {
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = name;
   const navigation = useNavigation();
@@ -240,6 +246,20 @@ export function TaskArtifactPanelHeader({
                   {rootCommentCount}
                 </span>
               )}
+            </Button>
+          </TooltipExt>
+        ) : null}
+        {onToggleDetails ? (
+          <TooltipExt content={isDetailsOpen ? "Hide details" : "Show details"}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn("cursor-pointer", isDetailsOpen && "bg-accent text-foreground")}
+              onClick={onToggleDetails}
+              aria-label={isDetailsOpen ? "Hide details" : "Show details"}
+              aria-pressed={isDetailsOpen}
+            >
+              <PanelRight />
             </Button>
           </TooltipExt>
         ) : null}

@@ -14,7 +14,7 @@ import { ensure } from "../lib/shared/ensure";
 import { buildPatch, mapClearable, mapDefined } from "../lib/shared/patch";
 import { logArtifactActivity } from "./lib/logger";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
-import type { Attribution } from "../lib/contracts/attribution";
+import { attributionValidator, type Attribution } from "../lib/contracts/attribution";
 import { getThreadAccess } from "../cli/threads/lib/cliThreadsRepo";
 import { getActiveTaskById, getTaskById, patchTask, transferTaskResourceCount } from "../tasks/lib/tasksRepo";
 import {
@@ -260,19 +260,43 @@ export const restoreArtifactVersion = mutation({
   },
 });
 
+const artifactPersonValidator = v.object({ name: v.string(), avatarUrl: v.union(v.string(), v.null()) });
+const toArtifactPerson = (user: Doc<"users"> | null) => ({ name: user?.name ?? "Unknown", avatarUrl: user?.avatarUrl ?? null });
+
 export const getTaskArtifactSafe = query({
   args: {
     artifactId: v.string(),
     apiKey: v.optional(v.string()),
   },
-  returns: v.union(taskArtifactValidator, v.null()),
+  returns: v.union(
+    v.object({
+      ...taskArtifactValidator.fields,
+      // The details sidebar's Owner and Updated rows; the last write's agent picks its avatar (docs/specs/project-artifacts.md#artifact-sidebar).
+      createdByUser: artifactPersonValidator,
+      updatedByUser: v.object({ ...artifactPersonValidator.fields, attribution: v.optional(attributionValidator) }),
+    }),
+    v.null()
+  ),
   handler: async (ctx, args) => {
     const artifactId = normalizeArtifactId(ctx, args.artifactId);
     if (!artifactId) {
       return null;
     }
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const artifact = auth && (await getReadableArtifact(ctx, auth.principal, await getArtifactById(ctx, artifactId)))?.artifact;
+    if (!artifact) {
+      return null;
+    }
     // The web's subscription: the read copy, so it doesn't rerun on every keystroke batch.
-    return await getViewableArtifact(ctx, artifactId, args.apiKey, { live: false });
+    const [content, [createdBy, updatedBy]] = await Promise.all([
+      readArtifactContent(ctx, artifact),
+      getUsersByIds(ctx, [artifact.createdBy, artifact.updatedBy]),
+    ]);
+    return {
+      ...toTaskArtifact(artifact, content),
+      createdByUser: toArtifactPerson(createdBy),
+      updatedByUser: { ...toArtifactPerson(updatedBy), attribution: artifact.updatedAttribution },
+    };
   },
 });
 
