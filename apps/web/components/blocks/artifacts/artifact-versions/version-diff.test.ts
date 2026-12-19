@@ -212,9 +212,12 @@ describe("version diff", () => {
     expect(deleted.map((block) => block.tagName)).toEqual(["P", "UL"]);
     expect(deleted.map((block) => block.textContent)).toEqual(["Deleted: Gone.", "task"]);
     expect(inserted.textContent).toBe("Inserted: Added");
-    // An opaque block (an image, a diagram) would hide the fill: both sides also get an outline.
-    expect(deleted[0].className).toContain("outline-destructive");
-    expect(inserted.className).toContain("outline-success");
+    // A text block shows its fill only; an outline is for opaque blocks, which hide it.
+    expect(deleted[0].className).toContain("bg-destructive/30!");
+    expect(deleted[0].className).not.toContain("outline");
+    expect(inserted.className).not.toContain("outline");
+    expect(render("# Rollout", "## Rollout").querySelector('h2[data-diff="inserted"]')?.className).not.toContain("outline");
+    expect(render("![chart](/files/c)", "").querySelector('[data-diff="deleted"]')?.className).toContain("outline-destructive");
     // Serialized without node views, its checkbox would be live.
     expect(deleted[1].querySelector("input")?.disabled).toBe(true);
     // Each change's label sits in its first line of text, out of flow despite the editor's `position: relative`.
@@ -265,7 +268,7 @@ describe("version diff", () => {
     expect(render("- Keep\n\n  ```js\n  removed();\n  ```", "- Keep").querySelector('pre[data-diff="deleted"]')?.className).toContain("bg-destructive/30!");
     const list = render("- one\n- gone\n- two", "- one\n- two");
     expect([...list.querySelectorAll("ul > li")].map((item) => item.getAttribute("data-diff"))).toEqual([null, "deleted", null]);
-    // Neighbors' outlines would overlap: a nested block gets the fill only, but an image, which covers its fill, keeps it.
+    // An image or a diagram covers its fill, so it keeps the outline, also nested.
     expect(list.querySelector('li[data-diff="deleted"]')?.className).not.toContain("outline");
     expect(render("> foo", "> foo\n>\n> ![chart](/files/c)").querySelector('img[data-diff="inserted"]')?.className).toContain("outline-success");
     expect(render("- a\n\n  ![chart](/files/c)", "- a").querySelector('[data-diff="deleted"]')?.className).toContain("outline-destructive");

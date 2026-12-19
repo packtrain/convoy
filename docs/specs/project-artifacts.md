@@ -427,10 +427,10 @@ is disabled until the artifact has two versions, and the rail says why
   item after it its new one, so the numbers on both sides stay true. It
   is serialized without the editor's node views, so its checkboxes are
   disabled. A deleted block with no text (an image, a rule) gets a box to
-  hold its label. A changed top-level block also gets an outline in the same
-  token, outside the block, because an opaque image or diagram covers its
-  fill. Nested blocks get the fill only, since neighbors' outlines would
-  overlap, except an image, which covers its fill. The fill is important
+  hold its label. A changed text block (a heading, paragraph, list,
+  table, quote, or code block) gets the fill only, at any depth. An opaque
+  block, an image or a rendered Mermaid diagram, covers its fill, so it also
+  gets an outline in the same token, outside the block. The fill is important
   (`!`), because a code block has a fill of its own. A row's tint goes on each of its cells, because header cells have
   their own fill. In a code block, deleted lines sit on lines of their own
   above the new ones, and each added or removed blank line shows a `↵` mark

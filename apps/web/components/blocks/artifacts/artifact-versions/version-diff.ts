@@ -389,17 +389,16 @@ export const diffDocs = (a: Node, b: Node, maxCells = MAX_DOC_CELLS): DiffRegion
 
 const DELETED_CLASS = "bg-destructive/30 no-underline box-decoration-clone";
 const INSERTED_CLASS = "bg-success/30 no-underline box-decoration-clone";
-// An opaque block (an image, a diagram) covers its fill; the outline stays outside it. Important: the image
-// node's own stylesheet sets a transparent outline. Nested, neighbors' outlines would overlap: fill only. Rows tint
-// every cell, since header cells have their own fill. The fill is important: a code block has its own.
+// A text block gets the fill only; an opaque one (an image, a diagram) covers it, so it gets an outline outside it.
+// Important: the image node's own stylesheet sets a transparent outline. Rows tint every cell, since header cells
+// have their own fill. The fill is important: a code block has its own.
 const BLOCK_CLASS = {
-  deleted: { block: "rounded-sm outline-2 outline-offset-2 outline-destructive/60! bg-destructive/30!", nested: "rounded-sm bg-destructive/30!", row: "*:bg-destructive/30!", cell: "bg-destructive/30!" },
-  inserted: { block: "rounded-sm outline-2 outline-offset-2 outline-success/60! bg-success/30!", nested: "rounded-sm bg-success/30!", row: "*:bg-success/30!", cell: "bg-success/30!" },
+  deleted: { opaque: "rounded-sm outline-2 outline-offset-2 outline-destructive/60! bg-destructive/30!", text: "rounded-sm bg-destructive/30!", row: "*:bg-destructive/30!", cell: "bg-destructive/30!" },
+  inserted: { opaque: "rounded-sm outline-2 outline-offset-2 outline-success/60! bg-success/30!", text: "rounded-sm bg-success/30!", row: "*:bg-success/30!", cell: "bg-success/30!" },
 };
-const blockClass = (node: Node, side: keyof typeof BLOCK_CLASS, nested: boolean) => {
+const blockClass = (node: Node, side: keyof typeof BLOCK_CLASS) => {
   const role = node.type.spec.tableRole;
-  // An image covers its own fill, so it keeps the outline even nested.
-  return BLOCK_CLASS[side][role === "row" ? "row" : role === "cell" || role === "header_cell" ? "cell" : nested && !node.isLeaf ? "nested" : "block"];
+  return BLOCK_CLASS[side][role === "row" ? "row" : role === "cell" || role === "header_cell" ? "cell" : comparesInside(node) ? "text" : "opaque"];
 };
 const TEXT_HOSTS = "p, h1, h2, h3, h4, h5, h6, pre";
 
@@ -462,7 +461,7 @@ const deletedInline = (serializer: DOMSerializer, content: Fragment, code: { bef
 };
 
 /** A deleted block as itself, so it fits its list or table; one with no text (an image) gets a box for its label. */
-const deletedBlock = (serializer: DOMSerializer, node: Node, nested: boolean, labeled: boolean, ordinal: number | null) => {
+const deletedBlock = (serializer: DOMSerializer, node: Node, labeled: boolean, ordinal: number | null) => {
   let dom = serializer.serializeNode(node) as HTMLElement;
   let host = dom.matches(TEXT_HOSTS) ? dom : dom.querySelector(TEXT_HOSTS);
   if (!host) {
@@ -470,7 +469,7 @@ const deletedBlock = (serializer: DOMSerializer, node: Node, nested: boolean, la
     host.append(dom);
     dom = host as HTMLElement;
   }
-  dom.className = cn(dom.className, blockClass(node, "deleted", nested));
+  dom.className = cn(dom.className, blockClass(node, "deleted"));
   dom.dataset.diff = "deleted";
   if (ordinal !== null) dom.setAttribute("value", String(ordinal));
   // ProseMirror's own stylesheet sets widgets to `white-space: normal`, which would join a code block's lines.
@@ -547,7 +546,7 @@ export function diffDecorations(a: Node, b: Node, regions: DiffRegion[], seriali
         const ordered = $fromA.parent.type.name === "orderedList";
         const first = ordered ? ($fromA.parent.attrs.start as number) + $fromA.index() : null;
         content.forEach((node, _offset, index) =>
-          decorations.push(widget(fromB, () => tagged(deletedBlock(serializer, node, $fromA.depth > 0, index === 0, first === null ? null : first + index)), -2))
+          decorations.push(widget(fromB, () => tagged(deletedBlock(serializer, node, index === 0, first === null ? null : first + index)), -2))
         );
         if (ordered && $fromB.index() < parentB.childCount) {
           const next = parentB.child($fromB.index());
@@ -567,7 +566,7 @@ export function diffDecorations(a: Node, b: Node, regions: DiffRegion[], seriali
     for (let index = $fromB.index(), pos = fromB; pos < toB; index++) {
       const node = parentB.child(index);
       if (pos === fromB) decorations.push(widget(labelPos(node, pos), () => srLabel("Inserted: "), -1));
-      decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: blockClass(node, "inserted", $fromB.depth > 0), "data-diff": "inserted", ...tag }));
+      decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: blockClass(node, "inserted"), "data-diff": "inserted", ...tag }));
       linkTitles(node, pos + 1, 0, node.content.size, decorations);
       pos += node.nodeSize;
     }
