@@ -721,10 +721,10 @@ describe("taskActivityLogs", () => {
       const updateLogs = logs.filter((log) => log.eventType === "artifact_updated");
       expect(updateLogs).toHaveLength(1);
       // The name is rendered ("updated artifact \"plan.md\""), so it must survive.
-      expect(updateLogs[0].changeDetails).toEqual({ type: "artifact", fileName: "plan.md" });
+      expect(updateLogs[0].changeDetails).toEqual({ type: "artifact", fileName: "plan.md", artifactId });
     });
 
-    test("edits to two artifacts stay separate rows", async () => {
+    test("edits to two artifacts stay separate rows, even with one file name", async () => {
       const ctx = createTestContext();
       const { project, user, asUser, t } = await ctx.setupProject();
       const task = await ctx.task(project._id, user._id);
@@ -737,13 +737,13 @@ describe("taskActivityLogs", () => {
         }),
         await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, {
           taskId: task._id,
-          name: "Design",
+          name: "Plan",
           content: "one",
         }),
       ];
 
-      // Interleaved, so a subject-blind key would collapse all four into one row
-      // reading only "plan.md". Drained per mutation because same-tick
+      // Both are "plan.md", so only the artifact ID tells them apart. Interleaved,
+      // so a key without it would collapse all four into one row. Drained per mutation because same-tick
       // `runAfter(0)` jobs have no guaranteed order among themselves.
       for (const content of ["two", "three"]) {
         for (const artifactId of [planId, designId]) {
@@ -753,10 +753,10 @@ describe("taskActivityLogs", () => {
       }
 
       const logs = await logsFor(t, task._id);
-      const fileNames = logs
+      const updated = logs
         .filter((log) => log.eventType === "artifact_updated")
-        .map((log) => (log.changeDetails?.type === "artifact" ? log.changeDetails.fileName : null));
-      expect(fileNames).toEqual(["plan.md", "design.md", "plan.md", "design.md"]);
+        .map((log) => (log.changeDetails?.type === "artifact" ? log.changeDetails.artifactId : null));
+      expect(updated).toEqual([planId, designId, planId, designId]);
     });
 
     test("a rename ends the burst, because the row's file name changes", async () => {

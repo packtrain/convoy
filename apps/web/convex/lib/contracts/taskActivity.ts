@@ -134,6 +134,8 @@ export const changeDetailsValidator = v.union(
   v.object({
     type: v.literal("artifact"),
     fileName: v.string(),
+    // Absent on rows from before OS-3057, when file names were unique.
+    artifactId: v.optional(v.string()),
   }),
   // Tag set delta for one edit. Both arrays are always present; the emitter
   // skips no-op edits, so at least one is non-empty.

@@ -177,9 +177,9 @@ copy: it leaves the source task.
 - The stored file never moves — only `taskAttachments.taskId` is patched, so
   `storageId` and the download URL are unchanged.
 - `fileName` is **not** rewritten: attachments have no per-task name uniqueness
-  (only a `by_task` index), so a name already used on the target is fine. This is
-  the main way the move is cheaper than the artifact one, which must reallocate
-  `fileName` and re-anchor comments (see `task-artifacts.md`).
+  (only a `by_task` index), so a name already used on the target is fine, as
+  with artifacts. Unlike an artifact move, no comments need re-anchoring (see
+  `task-artifacts.md`).
 - Both tasks' `attachmentCount` are adjusted (source clamped at zero) without
   bumping `updatedAt`.
 - Activity: `attachment_removed` on the source, `attachment_added` on the target.

@@ -30,7 +30,7 @@ artifacts: {
   projectId: Id<"projects">; // the task's project
   taskId: Id<"tasks">;
   name: string;
-  fileName: string; // generated, unique per task, extension follows contentType (.md / .html)
+  fileName: string; // generated from name, not unique; extension follows contentType (.md / .html)
   contentType: "markdown" | "html"; // defaults to markdown on create; immutable after create
   source: "user" | "agent";
   runId?: string; // optional provenance from agent run
@@ -43,9 +43,6 @@ artifacts: {
 
 Indexes:
 - `by_task_and_updatedAt` on `taskId`, `updatedAt`
-- `by_project_and_task_and_fileName` on `projectId`, `taskId`, `fileName`
-  (project artifacts have no `taskId`; see
-  [Project artifacts](project-artifacts.md#artifacts))
 
 The markdown or HTML source lives in `artifactContents { artifactId, content }`
 (index `by_artifact`), one row per artifact, so list reads don't load bodies.
@@ -54,8 +51,9 @@ The markdown or HTML source lives in `artifactContents { artifactId, content }`
 
 - `name` is user-visible title.
 - `fileName` is generated from `name` with an extension derived from `contentType` (`.md` for markdown, `.html` for html).
-- `fileName` is unique within a task.
-- On collisions, suffixes are added: `plan.md`, `plan-2.md`, `plan-3.md`, etc. (same for `.html`).
+- `fileName` is not unique. Convoy finds artifacts by ID, so two "Plan" artifacts both get `plan.md`, in one task or one project, private or Team, whoever created them. No lookup runs and no suffix is added, so a name can't hint at a private artifact.
+- A rename regenerates `fileName`; a move or a visibility switch leaves it unchanged.
+- Downloads use `fileName`; the browser handles a collision in the local folder.
 - `contentType` is immutable after creation; renames keep the original extension. Switching type means creating a new artifact.
 
 ## Permissions
@@ -90,9 +88,8 @@ copy: the artifact leaves the source task.
 - A target task in another project is rejected (`Tasks must be in the same
   project`) — comments carry a task-scoped permission anchor.
 - The move is a no-op when the artifact already belongs to the target task.
-- `fileName` is unique per task, so the move reallocates it against the target's
-  filenames using the same collision suffixes as create (`plan.md` →
-  `plan-2.md`). `name` never changes.
+- `fileName` and `name` stay unchanged, even when the target has an artifact
+  with the same file name.
 - Every comment on the artifact has its denormalized `taskId` re-anchored to the
   target task. Comment permissions resolve through the artifact's `projectId`
   ([Project artifacts → Permissions](project-artifacts.md#permissions)).

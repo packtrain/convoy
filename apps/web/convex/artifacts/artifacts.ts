@@ -19,7 +19,6 @@ import { getThreadAccess } from "../cli/threads/lib/cliThreadsRepo";
 import { getActiveTaskById, getTaskById, patchTask, transferTaskResourceCount } from "../tasks/lib/tasksRepo";
 import {
   deleteArtifact,
-  generateUniqueArtifactFileName,
   getArtifactById,
   insertArtifact,
   listArtifactsByTaskNewestFirst,
@@ -30,6 +29,7 @@ import {
   readArtifactMarkdown,
   readArtifactVersion,
   setArtifactVisibility,
+  toArtifactFileName,
   updateArtifact,
   type TaskArtifactPatch,
 } from "./lib/artifactsRepo";
@@ -254,7 +254,7 @@ export const restoreArtifactVersion = mutation({
     await updateArtifact(ctx, artifact, {}, user._id, attribution, { content, reason: "restore", previousContent });
 
     if (artifact.taskId) {
-      await logArtifactActivity(ctx, "artifact_updated", { taskId: artifact.taskId, userId: user._id, attribution, fileName: artifact.fileName });
+      await logArtifactActivity(ctx, "artifact_updated", { taskId: artifact.taskId, userId: user._id, attribution, artifactId: artifact._id, fileName: artifact.fileName });
     }
     return true;
   },
@@ -354,7 +354,7 @@ export const createTaskArtifact = mutation({
     const preview = mapDefined(args.preview, (raw) => normalizeArtifactPreview(raw, contentType));
     const runId = normalizeArtifactRunId(args.runId);
     const owner = task ? { projectId, taskId: task._id } : { projectId };
-    const fileName = await generateUniqueArtifactFileName(ctx, owner, name, contentType);
+    const fileName = toArtifactFileName(name, contentType);
 
     const artifactId = await insertArtifact(
       ctx,
@@ -390,6 +390,7 @@ export const createTaskArtifact = mutation({
       taskId: task._id,
       userId: user._id,
       attribution,
+      artifactId,
       fileName,
     });
 
@@ -453,22 +454,12 @@ export const updateTaskArtifact = mutation({
     if (args.visibility !== undefined && edits.every((value) => value === undefined)) return null;
 
     const name = mapDefined(args.name, normalizeArtifactName);
-    const fileName =
-      name === undefined
-        ? undefined
-        : await generateUniqueArtifactFileName(
-            ctx,
-            artifact,
-            name,
-            artifact.contentType,
-            artifact._id
-          );
 
     const written = args.content === undefined ? undefined : await replaceContent(ctx, artifact, args.content);
     const patch = buildPatch<TaskArtifactPatch>({
       name,
       // contentType is immutable; renames keep the artifact's extension.
-      fileName,
+      fileName: mapDefined(name, (renamed) => toArtifactFileName(renamed, artifact.contentType)),
       preview: mapDefined(args.preview, (raw) => normalizeArtifactPreview(raw, artifact.contentType)),
       runId: mapClearable(args.runId, normalizeArtifactRunId),
     });
@@ -481,6 +472,7 @@ export const updateTaskArtifact = mutation({
         taskId: artifact.taskId,
         userId: user._id,
         attribution,
+        artifactId: artifact._id,
         fileName: patch.fileName ?? artifact.fileName,
       });
     }
@@ -525,6 +517,7 @@ export const replaceInTaskArtifact = mutation({
         taskId: artifact.taskId,
         userId: user._id,
         attribution,
+        artifactId: artifact._id,
         fileName: artifact.fileName,
       });
     }
@@ -558,15 +551,8 @@ export const moveTaskArtifact = mutation({
     // above covers the target, and comments keep their project scope.
     if (target) ensure(target.projectId).eq(artifact.projectId, taskErrors.TASKS_SAME_PROJECT);
 
-    // `fileName` is unique per task, or among the project's own artifacts, so the move reallocates it.
-    const fileName = await generateUniqueArtifactFileName(
-      ctx,
-      { projectId: artifact.projectId, taskId: target?._id },
-      artifact.name,
-      artifact.contentType
-    );
     const attribution = await verifyThreadContext(args.attributionToken, user._id);
-    await moveArtifact(ctx, artifact, target?._id, fileName, user._id, attribution);
+    await moveArtifact(ctx, artifact, target?._id, user._id, attribution);
 
     await transferTaskResourceCount(ctx, { from: task, to: target, field: "artifactCount" });
 
@@ -575,6 +561,7 @@ export const moveTaskArtifact = mutation({
         taskId: task._id,
         userId: user._id,
         attribution,
+        artifactId: artifact._id,
         fileName: artifact.fileName,
       });
     }
@@ -583,7 +570,8 @@ export const moveTaskArtifact = mutation({
         taskId: target._id,
         userId: user._id,
         attribution,
-        fileName,
+        artifactId: artifact._id,
+        fileName: artifact.fileName,
       });
     }
 
@@ -626,6 +614,7 @@ export const deleteTaskArtifact = mutation({
       taskId: task._id,
       userId: user._id,
       attribution: await verifyThreadContext(args.attributionToken, user._id),
+      artifactId: artifact._id,
       fileName: artifact.fileName,
     });
 

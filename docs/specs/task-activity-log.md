@@ -108,14 +108,17 @@ A subject is what the row is *about*, and `null` means "never coalesce":
 |---|---|---|
 | `description_edited` | the event type | one description per task |
 | `name_edited` | the event type | one name per task |
-| `artifact_updated` | event type + `fileName` | a task has many artifacts |
+| `artifact_updated` | event type + `artifactId` + `fileName` | a task has many artifacts, and file names repeat |
 | everything else | `null` | see below |
 
 `artifact_updated` is why the key is not just the event type. A task holds many
 artifacts, so keying on the type alone would collapse edits to `plan.md` and
 `design.md` into one row displaying only whichever came first — a row that
-actively lies about the other file. A **rename** likewise ends the burst, since
-it changes the name the row renders.
+actively lies about the other file. File names aren't unique
+([task-artifacts.md](task-artifacts.md#naming-rules)), so the key carries the
+artifact ID too. Rows from before OS-3057 have no ID and never merge with new
+ones. A **rename** likewise ends the burst, since it changes the name the row
+renders.
 
 Only events whose row is fully described by its subject may coalesce. An event
 whose row shows a before/after value (status, priority, type) must never join:
