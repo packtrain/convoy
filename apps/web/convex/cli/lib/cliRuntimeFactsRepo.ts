@@ -65,6 +65,31 @@ export async function upsertRuntimeFact(ctx: MutationCtx, args: RuntimeFactKey &
 }
 
 /**
+ * Upsert the slash-command fact. Init names that match the stored names are
+ * skipped, so they can't drop the stored descriptions (OS-2712).
+ */
+export async function upsertSlashCommandsFact(
+  ctx: MutationCtx,
+  { commands, fromInit, now, ...fact }: Omit<RuntimeFactKey, "key"> & { commands: RuntimeSlashCommand[]; fromInit: boolean; now: number }
+): Promise<void> {
+  const key = { ...fact, key: RUNTIME_FACT_SLASH_COMMANDS };
+  if (fromInit) {
+    const existing = await getRuntimeFact(ctx, key);
+    if (existing && sameNames(parseSlashCommandsFactPayload(existing.payload), commands)) {
+      return;
+    }
+  }
+  await upsertRuntimeFact(ctx, { ...key, payload: JSON.stringify({ commands }), now });
+}
+
+/** Ignores `plugin:` prefixes: init namespaces claude.ai skills, supportedCommands() doesn't. */
+function sameNames(a: RuntimeSlashCommand[], b: RuntimeSlashCommand[]): boolean {
+  const names = (commands: RuntimeSlashCommand[]) =>
+    commands.map((command) => command.name.slice(command.name.lastIndexOf(":") + 1)).sort().join("\n");
+  return names(a) === names(b);
+}
+
+/**
  * Parse a `slashCommands` fact payload; malformed payloads read as empty.
  * Entries are bare names (rows written before OS-1806, and runtimes that
  * advertise names only) or `{ name, description?, argumentHint? }`.

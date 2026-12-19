@@ -133,11 +133,15 @@ export type CliRuntimeDefinition = {
     chunks: RawCliChunk[],
   ) => string | null;
   /**
-   * Slash commands the runtime advertised in the incoming chunks (init
-   * event). Implementing this opts the runtime into thread-composer runtime
+   * The full slash-command list the runtime reported in the incoming chunks.
+   * Implementing this opts the runtime into thread-composer runtime
    * commands (captured as a `cliRuntimeFacts` row at chunk-append time).
    */
   extractSlashCommandsFromChunks?: (
+    chunks: RawCliChunk[],
+  ) => RuntimeSlashCommand[] | null;
+  /** Names-only list from a session-start event, used when no full list is in the batch (OS-2712). */
+  extractInitSlashCommandsFromChunks?: (
     chunks: RawCliChunk[],
   ) => RuntimeSlashCommand[] | null;
   /** Extract usage or accounting metadata; null means neither changed.
@@ -441,11 +445,14 @@ export function canForkReply(cliType: CliRuntimeSlug, cliContext: { turnId?: str
 export function getSlashCommandsFromIncomingChunks(args: {
   cliType: CliRuntimeSlug;
   chunks: RawCliChunk[];
-}): RuntimeSlashCommand[] | null {
-  return (
-    getCliRuntime(args.cliType).extractSlashCommandsFromChunks?.(args.chunks) ??
-    null
-  );
+}): { commands: RuntimeSlashCommand[]; fromInit: boolean } | null {
+  const runtime = getCliRuntime(args.cliType);
+  const commands = runtime.extractSlashCommandsFromChunks?.(args.chunks);
+  if (commands) {
+    return { commands, fromInit: false };
+  }
+  const initNames = runtime.extractInitSlashCommandsFromChunks?.(args.chunks);
+  return initNames ? { commands: initNames, fromInit: true } : null;
 }
 
 export function getCostUsageFromIncomingChunks(args: {

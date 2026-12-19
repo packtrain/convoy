@@ -79,10 +79,11 @@ Generic CLI→server inventory mechanism; slash commands are the first key.
 - Capture is **server-side**: `cli.messages.appendRunContent` asks the
   runtime registry (`getSlashCommandsFromIncomingChunks`) to extract the
   inventory from incoming chunks. Claude Code implements
-  `extractSlashCommandsFromChunks` (parses the `system`/`init` event's
-  `slash_commands: string[]` and mid-session `system`/`commands_changed`
-  events' `commands[]`; the last event in a run wins, and the synthetic
-  chunk below wins over both); OpenCode parses
+  `extractSlashCommandsFromChunks` (the synthetic chunk below, else the last
+  mid-session `system`/`commands_changed` event's `commands[]`) and
+  `extractInitSlashCommandsFromChunks` (the `system`/`init` event's
+  `slash_commands: string[]`, used only when the batch has no full list);
+  OpenCode parses
   the CLI runner's synthetic
   `convoy.commands` chunk (see below); Codex parses the same synthetic
   chunk. Runtimes without the hook capture
@@ -124,6 +125,17 @@ Generic CLI→server inventory mechanism; slash commands are the first key.
   inventory just skips the chunk, and the init-event names still land. Empty
   description/hint strings — what the SDK sends for "absent" — are dropped at
   the boundary so nothing renders a blank label.
+- Init names never replace a stored list with the same set of names
+  (`upsertSlashCommandsFact`, OS-2712). Without that, every Claude run wrote
+  the row twice: the init names dropped the descriptions, then the
+  `convoy.commands` chunk put them back, and each write re-ran
+  `getThreadRuntimeCommands` in every open thread on the path. Now an
+  unchanged run writes nothing. A command added or removed still writes the
+  init names, and the chunk then restores the descriptions. Names compare
+  without their `plugin:` prefix: init lists claude.ai skills as
+  `anthropic-skills:docs`, `supportedCommands()` as `docs`. A wrong skip is
+  harmless, since the chunk follows in the same run. Full lists,
+  including a names-only `convoy.commands` chunk, always write when they differ.
 - Payload for key `slashCommands`:
   `{ "commands": (string | { name, description?, argumentHint? })[] }`. A bare
   string is a name with no metadata: that is what rows written before OS-1806
