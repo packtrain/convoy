@@ -74,6 +74,7 @@ const demos: Demo[] = [
   { topic: "editors", slug: "tiptap-simple", title: "Tiptap simple" },
   { topic: "tasks", slug: "date-time-selector", title: "Date and time selector" },
   { topic: "threads", slug: "ask-question-tabs", title: "AskUserQuestion tabs", ref: "OS-1456" },
+  { topic: "threads", slug: "option-previews", title: "Question option previews", ref: "OS-3132" },
   { topic: "threads", slug: "claude-system-subtypes", title: "Claude system subtypes", ref: "OS-1598" },
   { topic: "cli", slug: "cli-loaders", title: "CLI loaders" },
   { topic: "editors", slug: "components", title: "Components" },
