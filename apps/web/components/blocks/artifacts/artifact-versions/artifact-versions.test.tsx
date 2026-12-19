@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ArtifactVersion } from "@/convex/artifacts/lib/validators";
 import type { Id } from "@/convex/_generated/dataModel";
-import { ArtifactVersionView, ArtifactVersionsRail } from ".";
+import { ArtifactVersionCompareView, ArtifactVersionView, ArtifactVersionsRail, type ComparePair } from ".";
 
 const convexMocks = vi.hoisted(() => ({
   paginated: { results: [] as unknown[], status: "Exhausted" as string, loadMore: vi.fn() },
@@ -20,8 +20,19 @@ vi.mock("convex/react", () => ({
   useMutation: () => convexMocks.restore,
 }));
 vi.mock("@/components/blocks/artifacts/artifact-editor", () => ({
-  ArtifactReadOnlyDoc: ({ content }: { content: string }) => <div data-testid="version-doc">{content}</div>,
+  // A comparison passes the parsed doc; it shows as JSON here.
+  ArtifactReadOnlyDoc: ({ content, extensions }: { content: unknown; extensions?: unknown[] }) => (
+    <div data-testid="version-doc" data-diff={String(Boolean(extensions?.length))}>
+      {typeof content === "string" ? content : JSON.stringify(content)}
+    </div>
+  ),
 }));
+vi.mock("@pierre/diffs/react", () => ({
+  MultiFileDiff: ({ oldFile, newFile }: { oldFile: { contents: string }; newFile: { contents: string } }) => (
+    <pre data-testid="source-diff">{`${oldFile.contents}→${newFile.contents}`}</pre>
+  ),
+}));
+vi.mock("@/components/custom/diff/patch-file-sections", () => ({ usePatchDiffOptions: () => ({}) }));
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn() }));
 vi.mock("@/lib/toast", () => ({ toast: toastMocks }));
 
@@ -54,7 +65,7 @@ describe("artifact versions", () => {
     const mine = version("v1");
     convexMocks.paginated = { results: [agent, mine], status: "CanLoadMore", loadMore: vi.fn() };
     const onSelect = vi.fn();
-    render(<ArtifactVersionsRail artifactId={artifactId} selectedId={null} onSelect={onSelect} />);
+    render(<ArtifactVersionsRail artifactId={artifactId} selected={null} onSelect={onSelect} compare={null} onCompareChange={vi.fn()} />);
 
     const rows = screen.getAllByRole("listitem").slice(0, 2);
     expect(rows[0].textContent).toContain("Current");
@@ -76,11 +87,11 @@ describe("artifact versions", () => {
   });
 
   test("the rail says when there is no history, and shows row skeletons while loading", () => {
-    const { rerender } = render(<ArtifactVersionsRail artifactId={artifactId} selectedId={null} onSelect={vi.fn()} />);
+    const { rerender } = render(<ArtifactVersionsRail artifactId={artifactId} selected={null} onSelect={vi.fn()} compare={null} onCompareChange={vi.fn()} />);
     expect(screen.getByText("No history yet. Versions start with the next edit.")).toBeTruthy();
 
     convexMocks.paginated = { results: [], status: "LoadingFirstPage", loadMore: vi.fn() };
-    rerender(<ArtifactVersionsRail artifactId={artifactId} selectedId={null} onSelect={vi.fn()} />);
+    rerender(<ArtifactVersionsRail artifactId={artifactId} selected={null} onSelect={vi.fn()} compare={null} onCompareChange={vi.fn()} />);
     expect(screen.getByLabelText("Loading versions")).toBeTruthy();
   });
 
@@ -126,5 +137,163 @@ describe("artifact versions", () => {
     // Escape goes back to current too.
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onBack).toHaveBeenCalledTimes(2);
+  });
+  // Not in "the rail lists versions…": these need versions at distinct times, and compare mode's own props.
+  // Newest first, minutes apart: pairs order by time, not by row.
+  const timed = (id: string, minutesAgo: number) => version(id, { createdAt: Date.now() - minutesAgo * 60_000 });
+
+  test("Compare needs two versions, then pairs the viewed version, or the one before Current, with Current", () => {
+    const [current, middle, oldest] = [timed("v3", 1), timed("v2", 2), timed("v1", 3)];
+    convexMocks.paginated = { results: [current], status: "Exhausted", loadMore: vi.fn() };
+    const onCompareChange = vi.fn();
+    const rail = (selected: ArtifactVersion | null) => (
+      <ArtifactVersionsRail artifactId={artifactId} selected={selected} onSelect={vi.fn()} compare={null} onCompareChange={onCompareChange} />
+    );
+    const { rerender } = render(rail(null));
+    expect((screen.getByRole("button", { name: "Compare" }) as HTMLButtonElement).disabled).toBe(true);
+
+    convexMocks.paginated = { results: [current, middle, oldest], status: "Exhausted", loadMore: vi.fn() };
+    rerender(rail(null));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: middle, newer: current, pinnedId: "v3" });
+    rerender(rail(oldest));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: oldest, newer: current, pinnedId: "v1" });
+    // A viewed version on a page the reopened rail hasn't loaded yet still starts the comparison.
+    const paged = timed("v0", 90);
+    rerender(rail(paged));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: paged, newer: current, pinnedId: "v0" });
+
+    // A write that keeps missed typing records both versions at one time: the history's order breaks the tie.
+    const [write, typing] = [timed("w2", 1), version("w1", { createdAt: 0 })];
+    typing.createdAt = write.createdAt;
+    convexMocks.paginated = { results: [write, typing], status: "Exhausted", loadMore: vi.fn() };
+    rerender(rail(null));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: typing, newer: write, pinnedId: "w2" });
+  });
+
+  test("in compare mode rows pick the pair, labeled older and newer, and the row picked last stays", () => {
+    const [current, middle, oldest] = [timed("v3", 1), timed("v2", 2), timed("v1", 3)];
+    convexMocks.paginated = { results: [current, middle, oldest], status: "Exhausted", loadMore: vi.fn() };
+    const onSelect = vi.fn();
+    const onCompareChange = vi.fn();
+    const rail = (compare: ComparePair) => (
+      <ArtifactVersionsRail artifactId={artifactId} selected={null} onSelect={onSelect} compare={compare} onCompareChange={onCompareChange} />
+    );
+    const { rerender } = render(rail({ older: oldest, newer: current, pinnedId: oldest._id }));
+    const rows = screen.getAllByRole("listitem");
+    expect(rows[0].textContent).toContain("Newer");
+    expect(rows[2].textContent).toContain("Older");
+    // Pair membership is pressed, not current: two rows can't both be current.
+    expect(rows.map((row) => row.querySelector("button")?.getAttribute("aria-pressed"))).toEqual(["true", "false", "true"]);
+    expect(rows.some((row) => row.querySelector("button")?.hasAttribute("aria-current"))).toBe(false);
+
+    // The pinned side (picked last) stays; the other is replaced, and the pair is ordered older → newer.
+    fireEvent.click(rows[1].querySelector("button")!);
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: oldest, newer: middle, pinnedId: "v2" });
+    expect(onSelect).not.toHaveBeenCalled();
+    // Tapping the pinned row keeps the pair but still reports the pick, so a floating rail closes.
+    fireEvent.click(rows[2].querySelector("button")!);
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: oldest, newer: current, pinnedId: "v1" });
+
+    // A pair from older pages, after the rail reopened on the first page: still ordered by time, the pinned side kept.
+    const [v45, v40] = [timed("v45", 300), timed("v40", 200)];
+    rerender(rail({ older: v45, newer: v40, pinnedId: v40._id }));
+    fireEvent.click(rows[2].querySelector("button")!);
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: v40, newer: oldest, pinnedId: "v1" });
+    rerender(rail({ older: v45, newer: current, pinnedId: v45._id }));
+    fireEvent.click(rows[2].querySelector("button")!);
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: v45, newer: oldest, pinnedId: "v1" });
+
+    // Tied times, picked in either order and from a reopened rail: the history's order, and an unloaded row is older.
+    const [write, typing] = [timed("w2", 0.5), timed("w1", 0.5)];
+    typing.createdAt = write.createdAt;
+    convexMocks.paginated = { results: [write, typing, oldest], status: "Exhausted", loadMore: vi.fn() };
+    rerender(rail({ older: oldest, newer: write, pinnedId: write._id }));
+    fireEvent.click(screen.getAllByRole("listitem")[1].querySelector("button")!);
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: typing, newer: write, pinnedId: "w1" });
+    rerender(rail({ older: oldest, newer: typing, pinnedId: typing._id }));
+    fireEvent.click(screen.getAllByRole("listitem")[0].querySelector("button")!);
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: typing, newer: write, pinnedId: "w2" });
+    const offPage = { ...typing, _id: "w0" as Id<"artifactVersions"> };
+    rerender(rail({ older: oldest, newer: offPage, pinnedId: offPage._id }));
+    fireEvent.click(screen.getAllByRole("listitem")[0].querySelector("button")!);
+    expect(onCompareChange).toHaveBeenLastCalledWith({ older: offPage, newer: write, pinnedId: "w2" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(onCompareChange).toHaveBeenLastCalledWith(null);
+  });
+
+  // The version view's test reads one version; a comparison reads two per pair, so each case gets its own reads.
+  describe("comparison", () => {
+    const onExit = vi.fn();
+    const view = (older: string, newer: string, contentType: "markdown" | "html" = "markdown") => (
+      <ArtifactVersionCompareView artifactId={artifactId} contentType={contentType} pair={{ older: version(older), newer: version(newer) }} fullWidth={false} onExit={onExit} />
+    );
+    /** Answers each read from `contents`; a read listed in `held` waits until released. */
+    const serve = (contents: Record<string, string | null>, held: string[] = []) => {
+      const releases: Array<() => void> = [];
+      convexMocks.query.mockImplementation(async (_query: unknown, { versionId }: { versionId: string }) => {
+        if (held.includes(versionId)) {
+          held.splice(held.indexOf(versionId), 1);
+          await new Promise<void>((resolve) => releases.push(resolve));
+        }
+        return contents[versionId] === null ? null : { content: contents[versionId] };
+      });
+      return () => releases.splice(0).forEach((release) => release());
+    };
+    const NO_DIFFERENCES = "No differences. These versions have the same content.";
+
+    test("a late result for an earlier pair never shows", async () => {
+      const release = serve({ v1: "# Old", v2: "# New", v3: "# New" }, ["v1"]);
+      const { rerender } = render(view("v1", "v3"));
+      expect(screen.getByLabelText("Loading comparison")).toBeTruthy();
+      rerender(view("v2", "v3"));
+      expect(await screen.findByText(NO_DIFFERENCES)).toBeTruthy();
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.getByText(NO_DIFFERENCES)).toBeTruthy();
+      expect(screen.queryByTestId("version-doc")).toBeNull();
+    });
+
+    test("coming back to a pair reads it again, so a changed Current shows its own comparison", async () => {
+      const contents: Record<string, string | null> = { v1: "# Old", v2: "# Two", v3: "# New" };
+      serve(contents);
+      const { rerender } = render(view("v1", "v3"));
+      expect((await screen.findByTestId("version-doc")).textContent).toContain('"text":"New"');
+      const release = serve(contents, ["v2"]);
+      rerender(view("v2", "v3"));
+      contents.v3 = "# Newest";
+      rerender(view("v1", "v3"));
+      expect(screen.getByLabelText("Loading comparison")).toBeTruthy();
+      expect((await screen.findByTestId("version-doc")).textContent).toContain('"text":"Newest"');
+      release();
+    });
+
+    test("an unreadable side says which one, or both", async () => {
+      serve({ v0: null, v2: "# New", v9: null });
+      const { rerender } = render(view("v0", "v2"));
+      expect(await screen.findByText("The older version can't be loaded.")).toBeTruthy();
+      rerender(view("v2", "v9"));
+      expect(await screen.findByText("The newer version can't be loaded.")).toBeTruthy();
+      rerender(view("v0", "v9"));
+      expect(await screen.findByText("These versions can't be loaded.")).toBeTruthy();
+    });
+
+    test("Markdown draws the comparison on the newer doc; HTML compares source; Escape exits", async () => {
+      serve({ v1: "# Old", v2: "# New" });
+      const { rerender } = render(view("v1", "v2"));
+      await waitFor(() => expect(screen.getByTestId("version-doc").dataset.diff).toBe("true"));
+      // Both sides keep their author at every width: two versions can share a time.
+      const banner = screen.getByRole("button", { name: "Exit compare" }).parentElement!;
+      expect(banner.textContent?.match(/by Ann/g)).toHaveLength(2);
+      expect([...banner.querySelectorAll(".max-sm\\:hidden")].some((hidden) => hidden.textContent?.includes("Ann"))).toBe(false);
+      rerender(view("v1", "v2", "html"));
+      await waitFor(() => expect(screen.getByTestId("source-diff").textContent).toBe("# Old→# New"));
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(onExit).toHaveBeenCalledTimes(1);
+    });
   });
 });

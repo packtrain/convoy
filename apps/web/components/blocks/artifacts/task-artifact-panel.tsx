@@ -9,7 +9,7 @@ import { HtmlArtifactFrame, PRINT_MESSAGE } from "@/components/blocks/artifacts/
 import { ArtifactDocEditor } from "@/components/blocks/artifacts/artifact-editor";
 import { ArtifactTitleInput } from "@/components/blocks/artifacts/artifact-title-input";
 import { UNTITLED_ARTIFACT_NAME, useArtifactNameAutosave } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
-import { ArtifactVersionView, ArtifactVersionsRail } from "@/components/blocks/artifacts/artifact-versions";
+import { ArtifactVersionCompareView, ArtifactVersionView, ArtifactVersionsRail, type ComparePair } from "@/components/blocks/artifacts/artifact-versions";
 import type { ArtifactVersion } from "@/convex/artifacts/lib/validators";
 import {
   ArtifactCommentsRail,
@@ -249,6 +249,8 @@ function TaskArtifactPanelContent({
   // Version history (docs/specs/project-artifacts.md#versions) takes the comments rail's slot.
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [viewedVersion, setViewedVersion] = useState<ArtifactVersion | null>(null);
+  // A comparison covers the viewed version, which its Exit returns to.
+  const [comparePair, setComparePair] = useState<ComparePair | null>(null);
 
   // Details (docs/specs/project-artifacts.md#artifact-sidebar): wide screens remember the rail; mobile opens a drawer each time.
   const [isDetailsDocked, setIsDetailsDocked] = useState(() => readLocalString(ARTIFACT_DETAILS_OPEN_STORAGE_KEY) !== "false");
@@ -291,7 +293,7 @@ function TaskArtifactPanelContent({
   // (docs/specs/task-artifacts.md#download-as-pdf).
   const htmlFrameRef = useRef<HTMLIFrameElement>(null);
   // Not while an earlier version is on screen: the hidden current doc would print instead.
-  const isViewingVersion = viewedVersion !== null;
+  const isViewingVersion = viewedVersion !== null || comparePair !== null;
   useEffect(
     () =>
       isHtml || isViewingVersion ? undefined : copyArtifactDocOnPrint(() => findRenderedDoc(editorScrollContainerRef.current), artifact.name),
@@ -337,6 +339,7 @@ function TaskArtifactPanelContent({
   // `persist: false` opens the rail for this visit only.
   const openComments = useCallback((persist = true) => {
     setViewedVersion(null);
+    setComparePair(null);
     setIsHistoryOpen(false);
     if (persist) setCommentsOpen(true);
     else setIsCommentsOpen(true);
@@ -555,7 +558,7 @@ function TaskArtifactPanelContent({
       return;
     }
     request.wasActive = true;
-    if ((request.resolved && !showResolved) || viewedVersion || !isCommentsOpen) return;
+    if ((request.resolved && !showResolved) || isViewingVersion || !isCommentsOpen) return;
     if (!liveEditor || liveEditor.isDestroyed || liveEditor === request.editor) return;
     const placement = readCommentPlacement(liveEditor);
     const synced = anchoredComments.every((c) => {
@@ -581,32 +584,42 @@ function TaskArtifactPanelContent({
   // Closing the rail keeps a viewed version; its banner's Back to current leaves it.
   const toggleHistory = () => setIsHistoryOpen(!isHistoryOpen);
   // Focus on the banner would drop to the page: hand it to the open rail's rows, else the menu that opens it.
-  const backToCurrent = useCallback(() => {
+  const leaveBanner = useCallback((leave: () => void) => {
     const active = document.activeElement;
     const hadBannerFocus = active === document.body || active?.closest("[data-artifact-version-view]") != null;
-    setViewedVersion(null);
+    leave();
     if (!hadBannerFocus) return;
     requestAnimationFrame(() => {
       const container = commentsContainerRef.current;
       const target =
-        container?.querySelector<HTMLElement>('aside[aria-label="Version history"] button') ??
+        container?.querySelector<HTMLElement>('aside[aria-label="Version history"] ol button') ??
         container?.closest('[data-testid="task-artifact-panel-frame"]')?.querySelector<HTMLElement>('button[aria-label="More actions"]');
       target?.focus();
     });
   }, []);
+  const backToCurrent = useCallback(() => leaveBanner(() => setViewedVersion(null)), [leaveBanner]);
+  const exitCompare = useCallback(() => leaveBanner(() => setComparePair(null)), [leaveBanner]);
   // Live comments never sit beside an old version.
-  const showComments = isCommentsOpen && !isHistoryOpen && !viewedVersion;
+  const showComments = isCommentsOpen && !isHistoryOpen && !isViewingVersion;
   const toggleComments = () => (showComments ? setCommentsOpen(false) : openComments());
   // A floating or mobile rail would cover the version's banner, Restore included.
-  const selectVersion = (version: ArtifactVersion | null) => {
-    setViewedVersion(version);
-    if (!version || !(floatComments || isMobile)) return;
+  const closeFloatingRail = () => {
+    if (!(floatComments || isMobile)) return;
     // The focused row leaves with the rail: hand focus to the version's banner.
     const hadRailFocus = document.activeElement?.closest('aside[aria-label="Version history"]') != null;
     setIsHistoryOpen(false);
     if (hadRailFocus) {
       requestAnimationFrame(() => commentsContainerRef.current?.querySelector<HTMLElement>("[data-version-back]")?.focus());
     }
+  };
+  const selectVersion = (version: ArtifactVersion | null) => {
+    setViewedVersion(version);
+    if (version) closeFloatingRail();
+  };
+  // Starting keeps a floating rail open to pick the pair; a pick closes it.
+  const changeCompare = (pair: ComparePair | null) => {
+    setComparePair(pair);
+    if (pair && comparePair) closeFloatingRail();
   };
   const railClassName = cn(
     "shrink-0",
@@ -618,24 +631,34 @@ function TaskArtifactPanelContent({
         ? cn(
             "absolute right-0 bottom-0 z-20 max-w-[85%] border-l border-border bg-background shadow-lg",
             // Below a viewed version's banner (h-10), so it never covers Back to current or Restore.
-            viewedVersion ? "top-10" : "top-0"
+            isViewingVersion ? "top-10" : "top-0"
           )
         : "border-l border-border"
   );
   const historyRail = isHistoryOpen ? (
     <ArtifactVersionsRail
       artifactId={artifact._id}
-      selectedId={viewedVersion?._id ?? null}
+      selected={viewedVersion}
       onSelect={selectVersion}
+      compare={comparePair}
+      onCompareChange={changeCompare}
       onClose={isMobile ? () => setIsHistoryOpen(false) : undefined}
       // Its border meets the toolbar's, or a viewed version's banner (h-10).
-      headerHeight={isMobile ? undefined : viewedVersion ? 40 : isHtml ? undefined : toolbarHeight}
-      headerClassName={!isMobile && viewedVersion ? "bg-muted" : undefined}
+      headerHeight={isMobile ? undefined : isViewingVersion ? 40 : isHtml ? undefined : toolbarHeight}
+      headerClassName={!isMobile && isViewingVersion ? "bg-muted" : undefined}
       style={isMobile ? undefined : { width: VERSIONS_RAIL_WIDTH }}
       className={railClassName}
     />
   ) : null;
-  const versionView = viewedVersion ? (
+  const versionView = comparePair ? (
+    <ArtifactVersionCompareView
+      artifactId={artifact._id}
+      contentType={artifact.contentType}
+      pair={comparePair}
+      fullWidth={isFullWidth}
+      onExit={exitCompare}
+    />
+  ) : viewedVersion ? (
     <ArtifactVersionView
       key={viewedVersion._id}
       artifactId={artifact._id}

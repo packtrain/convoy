@@ -123,11 +123,45 @@ vi.mock("@/components/blocks/artifacts/artifact-comments/send-comments-to-thread
 
 // The rail and the version view have their own test; here only how the panel mounts them.
 vi.mock("@/components/blocks/artifacts/artifact-versions", () => ({
-  ArtifactVersionsRail: ({ onSelect, onClose, className }: { onSelect: (version: { _id: string } | null) => void; onClose?: () => void; className?: string }) => (
+  ArtifactVersionsRail: ({
+    compare,
+    onSelect,
+    onCompareChange,
+    onClose,
+    className,
+  }: {
+    compare: { older: { _id: string }; newer: { _id: string } } | null;
+    onSelect: (version: { _id: string } | null) => void;
+    onCompareChange: (pair: { older: { _id: string }; newer: { _id: string } } | null) => void;
+    onClose?: () => void;
+    className?: string;
+  }) => (
     <aside aria-label="Version history" className={className}>
-      <button type="button" onClick={() => onSelect({ _id: "version_1" })}>Older version</button>
+      <button type="button" onClick={() => onCompareChange({ older: { _id: "version_1" }, newer: { _id: "version_2" } })}>Compare</button>
+      <ol>
+        <li>
+          <button
+            type="button"
+            onClick={() => (compare ? onCompareChange({ older: { _id: "version_0" }, newer: { _id: "version_1" } }) : onSelect({ _id: "version_1" }))}
+          >
+            Older version
+          </button>
+        </li>
+        {compare && (
+          <li>
+            <button type="button" onClick={() => onCompareChange(compare)}>
+              Pinned version
+            </button>
+          </li>
+        )}
+      </ol>
       {onClose && <button type="button" onClick={onClose}>Close version history</button>}
     </aside>
+  ),
+  ArtifactVersionCompareView: ({ onExit }: { onExit: () => void }) => (
+    <div data-testid="compare-view" data-artifact-version-view>
+      <button type="button" data-version-back onClick={onExit}>Exit compare</button>
+    </div>
   ),
   ArtifactVersionView: ({ canRestore, onBack }: { canRestore: boolean; onBack: () => void }) => (
     <div data-testid="version-view" data-artifact-version-view data-can-restore={String(canRestore)}>
@@ -586,13 +620,25 @@ describe("TaskArtifactPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to current" }));
     expect(screen.queryByTestId("version-view")).toBeNull();
     expect(screen.getByTestId("live-artifact-editor").closest(".hidden")).toBeNull();
-    // Focus leaves with the banner; it lands in the open rail, not on the page.
-    await waitFor(() => expect(rail.contains(document.activeElement)).toBe(true));
+    // Focus leaves with the banner; it lands on the open rail's rows, not on the page.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Older version" })));
 
+    // A comparison covers the viewed version, as read-only as it, and Exit returns to it.
     fireEvent.click(screen.getByRole("button", { name: "Older version" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(screen.getByTestId("compare-view")).toBeDefined();
+    expect(screen.queryByTestId("version-view")).toBeNull();
+    expect(screen.getByTestId("live-artifact-editor").closest(".hidden")).not.toBeNull();
+    expect(actionItems().find((item) => item.textContent === "Download")?.hasAttribute("data-disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Exit compare" }));
+    expect(screen.queryByTestId("compare-view")).toBeNull();
+    expect(screen.getByTestId("version-view")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     fireEvent.click(screen.getByRole("button", { name: "Show comments" }));
     expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
     expect(screen.queryByTestId("version-view")).toBeNull();
+    expect(screen.queryByTestId("compare-view")).toBeNull();
     expect(screen.getByText("Why?").closest(".hidden")).toBeNull();
   });
 
@@ -1468,6 +1514,13 @@ describe("TaskArtifactPanel", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    // A comparison leaves first too.
+    pickAction("Version history");
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByTestId("compare-view")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   // On mobile the rails cover the editor, so a picked version would sit behind history.
@@ -1490,6 +1543,17 @@ describe("TaskArtifactPanel", () => {
     back.focus();
     fireEvent.click(back);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions" })));
+
+    // Compare keeps history open to pick the pair; the pick closes it, a tap on the pinned row (same pair) too.
+    for (const row of ["Older version", "Pinned version"]) {
+      pickAction("Version history");
+      if (!screen.queryByTestId("compare-view")) fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+      expect(screen.getByRole("complementary", { name: "Version history" })).toBeDefined();
+      expect(screen.getByTestId("compare-view")).toBeDefined();
+      fireEvent.click(screen.getByRole("button", { name: row }));
+      expect(screen.queryByRole("complementary", { name: "Version history" })).toBeNull();
+      expect(screen.getByTestId("compare-view")).toBeDefined();
+    }
   });
 
   // They cover the editor, so each needs its own way out.

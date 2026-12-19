@@ -358,6 +358,85 @@ Rules:
   one version would need the version to list several authors.
 - v1 keeps every version. Trimming is a follow-up if storage grows.
 
+## Comparing versions
+
+The rail's header has **Compare**, for task and project artifacts alike. It
+is disabled until the artifact has two versions.
+
+- Compare starts with the viewed version against Current, or, on Current,
+  the version before it against Current. While comparing, rows pick the pair:
+  the row picked last stays, and the next pick replaces the other side. The
+  pair always reads older → newer, by time, even when its versions sit on a
+  page the rail hasn't loaded. A write that keeps missed typing records two
+  versions at one time. The history's order breaks that tie, and a version
+  the rail hasn't loaded counts as the older. The pair's rows carry **Older**
+  and **Newer** badges and are pressed (`aria-pressed`).
+- The comparison is read-only, in the version banner's place: one line at
+  h-10 with **Exit compare** ("Exit" on phones). The banner shows each side's
+  time and author at every width, each truncated on its own, since two
+  versions can share a time. Escape exits too. Exit returns to what was on
+  screen before, a viewed version or Current. Restore stays in the
+  single-version view. Comments, Download, print, and the source and width
+  toggles stay off, as for a viewed version. Where the rail floats, or on
+  mobile, pressing Compare keeps it open to pick the pair, and any row pick
+  closes it, including a tap on the row that stays.
+- Both sides come from `getTaskArtifact` with a `versionId`, read once each.
+  The newest version reads as the live doc's Markdown at that moment. Every
+  pair change reads both sides again, and a result for an earlier pair is
+  dropped, so switching pairs, or coming back to one, never shows a stale
+  comparison. A side that can't be loaded says so ("The older version can't
+  be loaded."). Equal content says "No differences. These versions have the
+  same content."
+- **Markdown** renders as one document: the newer version, parsed once, in
+  the read-only editor, with no live doc, no sync, and no steps written. The
+  editor adds no trailing paragraph after a final code block (it sets
+  `skipTrailingNode` on every transaction). Deleted text shows on red right
+  before inserted text on green, without strikethrough, and long
+  replacements wrap with the text. The colors are the `destructive` and
+  `success` tokens. Inline changes are `<del>` and `<ins>`. Every change is
+  led by a screen-reader label ("Deleted:", "Inserted:"), positioned out of
+  flow. Deleted text keeps its own marks, never a neighbor's link. Deleted
+  blocks are serialized without the editor's node views, so their checkboxes
+  are disabled. Whole-block changes also get an outline in the same token,
+  outside the block, because an opaque image or diagram covers its fill. The
+  highlights are recomputed whenever the shown doc changes.
+- The diff runs in the browser on the two parsed docs
+  (`components/blocks/artifacts/artifact-versions/version-diff.ts`):
+  - **Blocks.** Equal top-level blocks anchor. Between anchors, blocks pair
+    by the most total likeness: a pair must have the same type and attributes
+    and be alike (bigram Dice ≥ 0.5), within 8 blocks of its place beyond the
+    count added or removed. With the same count on each side, a block in
+    place also pairs, unless an alike match exists, so a table cell still
+    pairs with its old self. An equal pair is never a change. So a new
+    paragraph in front of an edited one isn't compared with it, even when the
+    two are alike.
+  - **Text.** A paired paragraph, heading, or table cell is compared by
+    grapheme, so an emoji or an accented letter changes whole. Marks count,
+    so a bold-only edit shows. Edits fewer than 5 unchanged characters apart
+    show as one replacement, so a rewrite doesn't read as letter soup.
+  - **Whole blocks.** A block added or removed shows whole. So does the old
+    and new top-level block around a structural change inside a list or
+    table (an added item or row, a checked task), and a changed Mermaid
+    fence, whose source the code block hides behind its diagram.
+  - **Cost.** Matching has a budget of 10 million compared pairs for the
+    whole comparison and 4 million for one block. Likeness scans count per
+    bigram, and a gap with over a million block pairs isn't paired by
+    likeness. Past the budget, blocks still anchor on equal ends and on
+    blocks found once on each side (patience diff). Unpaired blocks show
+    whole, and text between equal ends shows as one replacement. On a
+    developer machine, a 1,000-paragraph artifact rewritten end to end takes
+    about 160 ms, and a few edits take tens of milliseconds.
+- `prosemirror-changeset` was tried first and dropped. It merges edits fewer
+  than 15 tokens apart, across cell and paragraph boundaries, so a two-digit
+  edit in a table cell marked the whole table as replaced.
+- **HTML** compares its source in a unified diff (`@pierre/diffs`). It never
+  runs.
+- Nothing is stored and there is no CLI command: agents already read both
+  sides with `get_artifact` (`versionId`) or `convoy artifacts get --version`,
+  and diff them in their own shell.
+- Finer formatting and structural changes (lists, table rows) come in
+  OS-3119, and change navigation and a source view for Markdown in OS-3120.
+
 ## Pins
 
 - Pinned artifacts render under the project in the left sidebar, below the
