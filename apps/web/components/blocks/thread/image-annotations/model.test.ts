@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { arrowHead, cropsFor, markScale, fromStoredMarks, marksSignature, moveShape, newMarkId, notesInCrop, toStoredMarks, type Shape } from "./model";
+import { arrowHead, cropsFor, markScale, pinchView, fromStoredMarks, marksSignature, moveShape, newMarkId, notesInCrop, toStoredMarks, type Point, type Shape } from "./model";
 
 const note = (id: string, y: number, comment = ""): Shape => ({ kind: "note", id, at: { x: 100, y }, comment });
 const tall = { width: 1200, height: 6000 };
@@ -88,4 +88,20 @@ test("mark ids need no secure context: plain-http installs lack crypto.randomUUI
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe("pinchView", () => {
+  const start = { scale: 1, x: 0, y: 0 };
+  const origin = { x: 0, y: 0 };
+  const from: [Point, Point] = [{ x: 100, y: 100 }, { x: 200, y: 100 }];
+
+  test("spreading the fingers zooms around their midpoint; moving them together pans", () => {
+    expect(pinchView(start, origin, from, [{ x: 50, y: 100 }, { x: 250, y: 100 }])).toEqual({ scale: 2, x: -150, y: -100 });
+    expect(pinchView(start, origin, from, [{ x: 150, y: 150 }, { x: 250, y: 150 }])).toEqual({ scale: 1, x: 50, y: 50 });
+  });
+
+  test("zoom stays between 1x and 4x", () => {
+    expect(pinchView(start, origin, from, [{ x: 0, y: 100 }, { x: 1000, y: 100 }]).scale).toBe(4);
+    expect(pinchView(start, origin, from, [{ x: 140, y: 100 }, { x: 160, y: 100 }]).scale).toBe(1);
+  });
 });

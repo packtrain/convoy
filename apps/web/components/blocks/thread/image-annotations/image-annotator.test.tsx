@@ -12,6 +12,8 @@ afterEach(() => {
 });
 
 function stubImage() {
+  // useMediaQuery: a mouse on a wide screen unless a test says otherwise.
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "Image",
     class {
@@ -143,6 +145,7 @@ test("a new arrow far from the other marks scrolls its own new crop into view", 
   );
   // jsdom has no PointerEvent, so fired pointer events would carry no coordinates.
   vi.stubGlobal("PointerEvent", MouseEvent);
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
   Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
   Object.assign(Element.prototype, { setPointerCapture: () => {}, scrollBy: () => {} });
@@ -205,4 +208,78 @@ test("a long caption sits in the file name's card, clamped to two lines, and Mor
   expect(shown.className).not.toContain("line-clamp-2");
   fireEvent.click(screen.getByRole("button", { name: "Less" }));
   expect(shown.className).toContain("line-clamp-2");
+});
+
+/** A phone: coarse pointer, narrow screen, and the SVG geometry jsdom lacks. */
+function stubTouchScreen() {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} }));
+  // jsdom has no PointerEvent: a MouseEvent that keeps the pointer's id and type.
+  vi.stubGlobal(
+    "PointerEvent",
+    class extends MouseEvent {
+      pointerId: number;
+      pointerType: string;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 1;
+        this.pointerType = init.pointerType ?? "mouse";
+      }
+    }
+  );
+  vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
+  Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
+  Object.assign(Element.prototype, { setPointerCapture: () => {} });
+}
+const touch = (pointerId: number, clientX: number, clientY: number) => ({ pointerType: "touch", pointerId, clientX, clientY });
+
+// Closest: "the viewer opens with its tools ready", which runs with a mouse and expects Note.
+test("on a touch screen the viewer opens in Select; a pinch zooms, and its second finger takes back the note the first dropped", async () => {
+  stubImage();
+  stubTouchScreen();
+
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  expect((await screen.findByRole("button", { name: "Select" })).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Note" }));
+  const svg = document.querySelector("svg")!;
+  fireEvent.pointerDown(svg, touch(1, 100, 100));
+  fireEvent.pointerDown(svg, touch(2, 200, 100));
+  fireEvent.pointerMove(svg, touch(1, 50, 100));
+  fireEvent.pointerMove(svg, touch(2, 250, 100));
+  fireEvent.pointerUp(svg, touch(1, 50, 100));
+  fireEvent.pointerUp(svg, touch(2, 250, 100));
+
+  expect(document.querySelectorAll("svg g circle")).toHaveLength(0);
+  expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Undo" }).hasAttribute("disabled")).toBe(true);
+  expect(svg.parentElement!.style.transform).toContain("scale(2)");
+});
+
+// Closest: annotation-pills' "Next moves on once nothing is unsaved", which clicks the arrows with a mouse.
+test("on a touch screen a sideways swipe in Select moves to the next or previous image, but not while marks are unsaved", async () => {
+  stubImage();
+  stubTouchScreen();
+  const onNext = vi.fn();
+  const onPrev = vi.fn();
+  const swipe = (fromX: number, toX: number) => {
+    const svg = document.querySelector("svg")!;
+    fireEvent.pointerDown(svg, touch(1, fromX, 200));
+    fireEvent.pointerMove(svg, touch(1, (fromX + toX) / 2, 205));
+    fireEvent.pointerMove(svg, touch(1, toX, 210));
+    fireEvent.pointerUp(svg, touch(1, toX, 210));
+  };
+
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} position="2/3" onNext={onNext} onPrev={onPrev} />);
+  await screen.findByRole("button", { name: "Select" });
+  swipe(300, 100);
+  expect(onNext).toHaveBeenCalledOnce();
+  swipe(100, 300);
+  expect(onPrev).toHaveBeenCalledOnce();
+
+  fireEvent.click(screen.getByRole("button", { name: "Note" }));
+  const svg = document.querySelector("svg")!;
+  fireEvent.pointerDown(svg, touch(1, 100, 100));
+  fireEvent.pointerUp(svg, touch(1, 100, 100));
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
+  swipe(300, 100);
+  expect(onNext).toHaveBeenCalledOnce();
 });

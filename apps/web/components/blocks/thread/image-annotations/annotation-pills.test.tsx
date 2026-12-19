@@ -19,6 +19,8 @@ const original = { storageId: "shot" as Id<"_storage">, fileName: "shot.png", wi
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
 function stubImage() {
+  // useMediaQuery: a mouse on a wide screen unless a test says otherwise.
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "Image",
     class {

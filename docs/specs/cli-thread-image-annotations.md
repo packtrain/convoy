@@ -29,8 +29,9 @@ to them.
   to draw: there's no view mode and no pencil to click. Other files, videos,
   GIFs and SVGs, and every image in a view without a composer, open today's
   `AttachmentLightbox`.
-- The annotator is an overlay with the lightbox's black look. It has no swipe or
-  zoom, because they fight drawing. The toolbar sits in a band at the top, with
+- The annotator is an overlay with the lightbox's black look. With a mouse it
+  has no swipe or zoom, because they fight drawing; touch gets both
+  ([Touch screens](#touch-screens-os-3124)). The toolbar sits in a band at the top, with
   Save at its end. The bottom band shows "N/M" (when the message has
   more than one such image) and the file name in a card, with the caption
   under them in the same card. The caption shows two lines; a longer one gets
@@ -72,6 +73,28 @@ to them.
   - Drawing tools show a crosshair cursor. Select shows the default one.
   - On touch, a swipe scrolls a tall image with Select. A drawing tool draws,
     and a mark always drags.
+
+### Touch screens (OS-3124)
+
+Every finger used to drop a note: the annotator opened with Note, so a pinch
+or a swipe left a trail of dots and never zoomed or moved on.
+
+- On a touch screen the annotator opens in Select, and you pick a tool to
+  mark something.
+- Two fingers pinch to zoom (up to 4×) and pan, whatever the tool. A second
+  finger cancels the mark the first one started, so a pinch never leaves a
+  dot or a stroke behind. Pinching back to about 1× resets the view.
+- One finger that doesn't draw or drag a mark (Select, or the black margin
+  around the image) scrolls a tall image, and a sideways swipe moves to the
+  previous or next image. On a zoomed image it pans instead. Unsaved marks
+  block the swipe, like the arrows. The side arrows and the key letters
+  on the tool buttons are hidden on touch.
+- Zoom is touch only: a mouse wheel scrolls as before.
+- On a screen narrower than 640px the toolbar moves to the bottom, under the
+  file name's card, with the tools, Undo and Delete spread across its full
+  width at about 44px each. The top band holds the X on the left, Save on the
+  right, and Send whole image (for a tall image) between them, so Save never
+  scrolls out of view.
 - An image that can't load says so, with Close, instead of a spinner.
 - Esc closes an open comment box or drops the selection first, then closes the
   viewer like the X does, asking first when marks are unsaved.

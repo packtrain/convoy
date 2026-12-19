@@ -17,12 +17,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { useMediaQuery } from "@/hooks/browser/use-media-query";
 import { cn } from "@/lib/utils";
 import { AnnotatedImage, CropFrames, NotePopover } from "./annotated-image";
 import {
   DOT_RADIUS,
   DOT_RING,
   MIN_FRAME,
+  NO_ZOOM,
   annotatedName,
   clampMove,
   cropsFor,
@@ -33,12 +35,14 @@ import {
   moveShape,
   newMarkId,
   overlaps,
+  pinchView,
   type Handle,
   type Band,
   type ImageSize,
   type Marks,
   type Point,
   type Shape,
+  type View,
 } from "./model";
 
 type Tool = "select" | "note" | "arrow" | "rect" | "filled" | "pen";
@@ -63,6 +67,13 @@ const TOP_BAND = 64;
 const BOTTOM_BAND = 64;
 /** Room for the file name's card with two caption lines; More grows the card over the image. */
 const CAPTION_BOTTOM_BAND = 112;
+/** On a narrow screen the tools sit under the file name's card. */
+const TOOLS_BAND = 60;
+/** A one-finger move this far sideways, and mostly sideways, is a swipe to the next image. */
+const SWIPE = 60;
+
+/** Touch fingers on the stage: a pinch, or one finger that pans, scrolls or swipes unless it draws or drags a mark. */
+type Gesture = { kind: "pinch"; view: View; now: View; origin: Point; from: [Point, Point] } | { kind: "pan"; start: Point; last: Point; grabbed: boolean };
 
 /** A thread image's place among the message's images: "2/3", its caption, and arrows to its neighbors. */
 type Nav = { position?: string; caption?: string; onPrev?: () => void; onNext?: () => void };
@@ -157,7 +168,14 @@ function AnnotatorContent({
   const [frameDrag, setFrameDrag] = useState<{ base: Band[]; index: number; edge: keyof Band; moved?: boolean } | null>(null);
   /** Undo stack: every add, move, delete, comment edit, frame resize and crop switch. */
   const [past, setPast] = useState<Required<Marks>[]>([]);
-  const [tool, setTool] = useState<Tool>("note");
+  const touch = useMediaQuery("(pointer: coarse)");
+  // On touch, viewing comes first: a drawing tool would turn every pinch and swipe into marks.
+  const [tool, setTool] = useState<Tool>(touch ? "select" : "note");
+  const narrow = useMediaQuery("(max-width: 639px)");
+  const [view, setView] = useState<View>(NO_ZOOM);
+  const fingers = useRef(new Map<number, Point>());
+  const gesture = useRef<Gesture | null>(null);
+  const zoomRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Shape | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** `fresh`: a note placed by this press, already on the undo stack. */
@@ -166,7 +184,7 @@ function AnnotatorContent({
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const bottomBand = caption ? CAPTION_BOTTOM_BAND : BOTTOM_BAND;
+  const bottomBand = (caption ? CAPTION_BOTTOM_BAND : BOTTOM_BAND) + (narrow ? TOOLS_BAND : 0);
   const crops = cropsFor(size, { shapes, frames, whole });
   const unsaved = marksSignature({ shapes, frames, whole }) !== savedSignature;
   const [confirmClose, setConfirmClose] = useState(false);
@@ -317,14 +335,136 @@ function AnnotatorContent({
     setDraft(null);
   };
 
+  // Touch only, in the capture phase, so a second finger never reaches the drawing handlers. Spec: #touch-screens-os-3124.
+  const pair = (): [Point, Point] => {
+    const [a, b] = fingers.current.values();
+    return [a!, b!];
+  };
+  const onTouchDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "touch") return;
+    const at = { x: e.clientX, y: e.clientY };
+    fingers.current.set(e.pointerId, at);
+    const g = gesture.current;
+    if (fingers.current.size === 1) {
+      gesture.current = { kind: "pan", start: at, last: at, grabbed: false };
+      return;
+    }
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (g?.kind !== "pinch") {
+      // The first finger's note, stroke or drag is taken back: it was the start of a pinch.
+      if (drag?.fresh || drag?.moved || frameDrag?.moved) undo();
+      setDraft(null);
+      setDrag(null);
+      setFrameDrag(null);
+    }
+    const now = g?.kind === "pinch" ? g.now : view;
+    const box = zoomRef.current!.getBoundingClientRect();
+    gesture.current = { kind: "pinch", view: now, now, origin: { x: box.left - now.x, y: box.top - now.y }, from: pair() };
+  };
+  const onTouchMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "touch" || !fingers.current.has(e.pointerId)) return;
+    const at = { x: e.clientX, y: e.clientY };
+    fingers.current.set(e.pointerId, at);
+    const g = gesture.current;
+    if (g?.kind === "pinch") {
+      e.stopPropagation();
+      if (fingers.current.size < 2) return;
+      g.now = pinchView(g.view, g.origin, g.from, pair());
+      setView(g.now);
+      return;
+    }
+    if (g?.kind !== "pan") return;
+    if (drag || frameDrag || draft) g.grabbed = true;
+    if (!g.grabbed) {
+      const dx = at.x - g.last.x;
+      const dy = at.y - g.last.y;
+      // ponytail: no momentum, a tall image's scroll stops with the finger.
+      if (view.scale > 1) setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
+      else scrollRef.current?.scrollBy(0, -dy);
+    }
+    g.last = at;
+  };
+  const onTouchUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "touch" || !fingers.current.delete(e.pointerId)) return;
+    const g = gesture.current;
+    if (g?.kind === "pinch") {
+      e.stopPropagation();
+      if (fingers.current.size >= 2) gesture.current = { ...g, view: g.now, from: pair() };
+      if (fingers.current.size) return;
+      gesture.current = null;
+      if (g.now.scale < 1.1) setView(NO_ZOOM);
+      return;
+    }
+    gesture.current = null;
+    if (g?.kind !== "pan" || g.grabbed || view.scale > 1 || unsaved) return;
+    const dx = e.clientX - g.start.x;
+    if (Math.abs(dx) > SWIPE && Math.abs(dx) > 2 * Math.abs(e.clientY - g.start.y)) (dx < 0 ? onNext : onPrev)?.();
+  };
+
   const setComment = (id: string, comment: string) => setShapes((s) => s.map((x) => (x.id === id && x.kind === "note" ? { ...x, comment } : x)));
   const name = shapes.length ? annotatedName(fileName) : fileName;
   const save = () => {
     setSavedSignature(marksSignature({ shapes, frames, whole }));
     onSave({ shapes, frames, whole }, size);
   };
-  const navButton = "absolute top-1/2 cursor-pointer disabled:cursor-default z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent";
+  const navButton = "pointer-coarse:hidden absolute top-1/2 cursor-pointer disabled:cursor-default z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent";
   const navTitle = unsaved ? `${saveLabel} first, or undo your marks` : undefined;
+
+  // A narrow screen moves the tools to the bottom at touch size, and Save next to the X. Spec: #touch-screens-os-3124.
+  const toolbar = "flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-background/90 p-1 text-foreground shadow-sm backdrop-blur-sm";
+  const toolSize = narrow ? "h-11 w-auto flex-1" : "size-8";
+  const separator = <div aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" />;
+  const tools = (
+    <>
+      {TOOLS.map(({ tool: t, label, key, icon: Icon }) => (
+        <button
+          key={t}
+          type="button"
+          aria-label={label}
+          aria-pressed={tool === t}
+          title={`${label} — ${key}`}
+          onClick={() => setTool(t)}
+          className={cn("relative flex cursor-pointer items-center justify-center rounded-md", toolSize, tool === t ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}
+        >
+          <Icon className="size-4" />
+          <span aria-hidden="true" className="pointer-coarse:hidden absolute right-0.5 bottom-0.5 text-[9px] leading-none text-muted-foreground">
+            {key}
+          </span>
+        </button>
+      ))}
+      {separator}
+      <Button type="button" variant="ghost" size="icon" className={cn(toolSize, "text-muted-foreground")} aria-label="Undo" title="Undo (⌘Z)" disabled={!past.length} onClick={undo}>
+        <Undo2 className="size-4" />
+      </Button>
+      <Button type="button" variant="ghost" size="icon" className={cn(toolSize, "text-muted-foreground")} aria-label="Delete selected" title="Delete (⌫)" disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>
+        <Trash2 className="size-4" />
+      </Button>
+    </>
+  );
+  const wholeSwitch = tall ? (
+    <label className="flex shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
+      <Switch
+        size="sm"
+        checked={whole}
+        onCheckedChange={(on) => {
+          checkpoint();
+          setWhole(on);
+        }}
+      />
+      Send whole image
+    </label>
+  ) : null;
+  const saveButton = (
+    <Button type="button" size="sm" className="h-8 shrink-0 px-3" disabled={!unsaved} onClick={save}>
+      {saveLabel}
+    </Button>
+  );
+  const closeButton = (
+    <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className={cn("z-10 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white", !narrow && "absolute top-3 right-3")}>
+      <X className="size-5" strokeWidth={1.75} />
+    </button>
+  );
 
   return (
     <DialogPrimitive.Content
@@ -342,14 +482,26 @@ function AnnotatorContent({
       }}
     >
       {/* A tall image scrolls at a readable width instead of shrinking to fit the screen. */}
-      <div ref={scrollRef} onClick={onBackdropClick} className={cn("absolute inset-x-0 flex justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")} style={{ top: TOP_BAND, bottom: bottomBand }}>
+      <div
+        ref={scrollRef}
+        onClick={onBackdropClick}
+        onPointerDownCapture={onTouchDown}
+        onPointerMoveCapture={onTouchMove}
+        onPointerUpCapture={onTouchUp}
+        onPointerCancelCapture={onTouchUp}
+        className={cn("absolute inset-x-0 flex touch-none justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")}
+        style={{ top: TOP_BAND, bottom: bottomBand }}
+      >
         <div
-          className={cn("relative", tall && "mb-6", tool !== "select" ? "cursor-crosshair" : "cursor-default")}
-          style={{ width: tall ? "min(100%, 48rem)" : `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + bottomBand + 16}px) * ${size.width / size.height}))` }}
+          ref={zoomRef}
+          className={cn("relative origin-top-left", tall && "mb-6", tool !== "select" ? "cursor-crosshair" : "cursor-default")}
+          style={{
+            width: tall ? "min(100%, 48rem)" : `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + bottomBand + 16}px) * ${size.width / size.height}))`,
+            transform: view === NO_ZOOM ? undefined : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+          }}
         >
           <AnnotatedImage
             svgRef={svgRef}
-            drawing={tool !== "select"}
             src={src}
             size={size}
             shapes={shapes}
@@ -361,58 +513,32 @@ function AnnotatorContent({
             onShapePointerDown={onShapePointerDown}
           />
           {showFrames ? <CropFrames size={size} frames={crops} onEdgeDown={onFrameEdgeDown} /> : null}
-          {openNote ? <NotePopover key={openNote.id} size={size} note={openNote} onChange={(c) => setComment(openNote.id, c)} onDone={deselect} /> : null}
+          {openNote ? <NotePopover key={openNote.id} size={size} zoom={view.scale} note={openNote} onChange={(c) => setComment(openNote.id, c)} onDone={deselect} /> : null}
         </div>
       </div>
 
-      <div onClick={onBackdropClick} className="absolute inset-x-0 top-0 z-10 flex items-center justify-center px-16" style={{ height: TOP_BAND }}>
-        <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-background/90 p-1 text-foreground shadow-sm backdrop-blur-sm">
-          {TOOLS.map(({ tool: t, label, key, icon: Icon }) => (
-            <button
-              key={t}
-              type="button"
-              aria-label={label}
-              aria-pressed={tool === t}
-              title={`${label} — ${key}`}
-              onClick={() => setTool(t)}
-              className={cn("relative flex size-8 cursor-pointer items-center justify-center rounded-md", tool === t ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}
-            >
-              <Icon className="size-4" />
-              <span aria-hidden="true" className="absolute right-0.5 bottom-0.5 text-[9px] leading-none text-muted-foreground">
-                {key}
-              </span>
-            </button>
-          ))}
-          <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-          <Button type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label="Undo" title="Undo (⌘Z)" disabled={!past.length} onClick={undo}>
-            <Undo2 className="size-4" />
-          </Button>
-          <Button type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label="Delete selected" title="Delete (⌫)" disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>
-            <Trash2 className="size-4" />
-          </Button>
-          <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-          {tall ? (
-            <>
-              <label className="flex shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
-                <Switch
-                  size="sm"
-                  checked={whole}
-                  onCheckedChange={(on) => {
-                    checkpoint();
-                    setWhole(on);
-                  }}
-                />
-                Send whole image
-              </label>
-              <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-            </>
-          ) : null}
-          <Button type="button" size="sm" className="h-8 px-3" disabled={!unsaved} onClick={save}>
-            {saveLabel}
-          </Button>
-        </div>
+      <div onClick={onBackdropClick} className={cn("absolute inset-x-0 top-0 z-10 flex items-center", narrow ? "justify-between gap-2 px-3" : "justify-center px-16")} style={{ height: TOP_BAND }}>
+        {narrow ? (
+          <>
+            {closeButton}
+            {wholeSwitch ? <div className={toolbar}>{wholeSwitch}</div> : null}
+            {saveButton}
+          </>
+        ) : (
+          <div className={toolbar}>
+            {tools}
+            {separator}
+            {wholeSwitch ? (
+              <>
+                {wholeSwitch}
+                {separator}
+              </>
+            ) : null}
+            {saveButton}
+          </div>
+        )}
       </div>
-      <div onClick={onBackdropClick} className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-center px-4 pb-3" style={{ height: bottomBand }}>
+      <div onClick={onBackdropClick} className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center justify-end gap-2 px-4 pb-3" style={{ height: bottomBand }}>
         <div className="flex min-w-0 max-w-[min(90vw,48rem)] flex-col gap-1 rounded-lg border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
           <div className="flex min-w-0 items-baseline gap-2">
             {position ? <span className="shrink-0 tabular-nums text-muted-foreground">{position}</span> : null}
@@ -425,10 +551,9 @@ function AnnotatorContent({
           </div>
           {caption ? <Caption text={caption} /> : null}
         </div>
+        {narrow ? <div className={cn(toolbar, "w-full")}>{tools}</div> : null}
       </div>
-      <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className="absolute top-3 right-3 cursor-pointer z-10 flex size-10 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white">
-        <X className="size-5" strokeWidth={1.75} />
-      </button>
+      {narrow ? null : closeButton}
       {onPrev ? (
         <button type="button" aria-label="Previous image" title={navTitle} disabled={unsaved} onClick={onPrev} className={cn(navButton, "left-3")}>
           <ChevronLeft className="size-6" strokeWidth={1.75} />
