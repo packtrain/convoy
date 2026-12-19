@@ -147,7 +147,7 @@ so nothing needs a migration.
 | Field | Holds |
 |---|---|
 | `automationId`, `projectId` | |
-| `about` | The pull request, issue, task, or commit the event was about. A commit is its repository's id and its SHA |
+| `about` | The pull request, issue, task, or commit the event was about. A commit is its repository's id and its SHA. A pull request or issue also keeps its repository's id and its number, and a commit its repository's `owner/name` as of the run, so the runs list links it without reading it. The id keeps a link right after a repository rename; GitHub redirects a renamed repository's commit URL |
 | `aboutLabel` | "contoso/convoy#482 Fix the login redirect", kept so the row still reads when the pull request is gone |
 | `outcome`, `reason`, `missing` | `ran` or `skipped`, the skip reason, and what an `unavailable` skip found gone |
 | `error` | A `failed` skip's error text |
@@ -1371,7 +1371,9 @@ the other conditions ("and 2 more conditions pass").
   condition catches it. Its picker leaves out the back-link label.
 - **Runs:** the recent runs, newest first, a page at a time with "Load
   more". Each has what the event was about, the outcome, and a link to its
-  thread or task (the task by its ref). A skipped run says why. A member sees a thread link only for their own threads, since threads
+  thread or task (the task by its ref). What it was about is a link too: a
+  pull request or issue opens its page in Convoy, a commit opens on GitHub in
+  a new tab. A run from before these fields were stored shows it as text. A skipped run says why. A member sees a thread link only for their own threads, since threads
   are private to their owner. The list subscribes to
   `automations.core.runs`, which pages the Automation's runs newest first.
 - An Automation paused by the run limit shows a warning with Resume at the

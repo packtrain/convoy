@@ -376,7 +376,7 @@ export async function loadPullRequestSubject(
   const url = attachedPullRequestUrl({ ...repository, number: pullRequest.number });
   const fromHead = WORKTREE_FROM_HEAD[automation.trigger.kind] && !pullRequest.fromFork;
   return {
-    about: { kind: "pull_request", id: pullRequest._id },
+    about: { kind: "pull_request", id: pullRequest._id, repositoryId: pullRequest.repositoryId, number: pullRequest.number },
     aboutLabel: `${name}#${pullRequest.number} ${pullRequest.title}`,
     fields,
     readRounds: () => pullRequestRounds(ctx, automation.projectId, pullRequest, repository),
@@ -458,7 +458,7 @@ export async function loadIssueSubject(
   const name = `${repository.owner}/${repository.name}`;
   const url = attachedIssueUrl({ ...repository, number: issue.number });
   return {
-    about: { kind: "issue", id: issue._id },
+    about: { kind: "issue", id: issue._id, repositoryId: issue.repositoryId, number: issue.number },
     aboutLabel: `${name}#${issue.number} ${issue.title}`,
     fields,
     // A read the rule no longer needs, since an edit, does not fail it.
@@ -528,7 +528,7 @@ export async function loadCommitSubject(
   const room = Math.max(THREAD_TITLE_MAX_LENGTH - automationThreadTitle(automation.name, ` @ ${short}`).length, 1);
   const titleAt = `${subject.branch.length > room ? `${subject.branch.slice(0, room - 1)}…` : subject.branch} @ ${short}`;
   return {
-    about: { kind: "commit", repositoryId: subject.repositoryId, sha: subject.sha },
+    about: { kind: "commit", repositoryId: subject.repositoryId, sha: subject.sha, repository: name },
     aboutLabel: `${name} ${at}`,
     fields,
     // Not known: the branch is often main, which people's threads and the Automation's share (docs/specs/automations.md#the-round-limit).

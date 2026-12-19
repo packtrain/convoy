@@ -607,12 +607,14 @@ describe("AutomationSettingsPage", () => {
     });
   });
 
-  test("a run limit pause shows the warning with Resume, and the runs list links only the viewer's threads", () => {
+  test("a run limit pause shows the warning with Resume, and the runs list links what each run was about and only the viewer's threads", () => {
     live.automation = { ...stored, paused: true, pauseReason: "run_limit", runWindow: { startedAt: 0, count: 2 } };
     runs.results = [
-      { _id: "run_2", at: Date.now(), about: { kind: "pull_request", id: "pr_2" }, aboutLabel: "acme/web#5 PR 5", outcome: "skipped", reason: "run_limit" },
+      { _id: "run_4", at: Date.now(), about: { kind: "commit", repositoryId: "repo_1", sha: "a5fc3ef0", repository: "acme/web" }, aboutLabel: "acme/web main @ a5fc3ef", outcome: "ran" },
+      { _id: "run_3", at: Date.now(), about: { kind: "issue", id: "issue_7", repositoryId: "repo_1", number: 7 }, aboutLabel: "acme/web#7 Login fails", outcome: "ran" },
+      { _id: "run_2", at: Date.now(), about: { kind: "pull_request", id: "pr_2", repositoryId: "repo_1", number: 5 }, aboutLabel: "acme/web#5 PR 5", outcome: "skipped", reason: "run_limit" },
       { _id: "run_1", at: Date.now(), about: { kind: "pull_request", id: "pr_1" }, aboutLabel: "acme/web#4 PR 4", outcome: "ran", threadId: "thread_1" },
-      { _id: "run_0", at: Date.now(), about: { kind: "pull_request", id: "pr_0" }, aboutLabel: "acme/web#3 PR 3", outcome: "ran" },
+      { _id: "run_0", at: Date.now(), about: { kind: "task", id: "task_1" }, aboutLabel: "WEB-3 Fix it", outcome: "ran" },
     ];
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     expect(screen.getByRole("alert").textContent).toContain("Paused after 2 runs in an hour");
@@ -620,6 +622,14 @@ describe("AutomationSettingsPage", () => {
     expect(setPausedMock).toHaveBeenCalledWith({ automationId: "auto_1", paused: false });
     expect(screen.getByText("acme/web#5 PR 5").closest("li")?.textContent).toContain("Runs per hour reached");
     expect(screen.getAllByRole("link", { name: "Open thread" }).map((link) => link.getAttribute("href"))).toEqual(["/o/acme/WEB/threads/thread_1"]);
+    // A pull request and an issue open in Convoy by repository ID, so a rename keeps them; a commit opens on GitHub in a new tab.
+    expect(screen.getByRole("link", { name: "acme/web#5 PR 5" }).getAttribute("href")).toBe("/o/acme/WEB/pull-requests?repo=repo_1&pr=5");
+    expect(screen.getByRole("link", { name: "acme/web#7 Login fails" }).getAttribute("href")).toBe("/o/acme/WEB/issues?repo=repo_1&issue=7");
+    const commit = screen.getByRole("link", { name: "acme/web main @ a5fc3ef" });
+    expect([commit.getAttribute("href"), commit.getAttribute("target"), commit.getAttribute("rel")]).toEqual(["https://github.com/acme/web/commit/a5fc3ef0", "_blank", "noopener noreferrer"]);
+    // A row from before these links, or about a task, is text.
+    expect(screen.queryByRole("link", { name: "acme/web#4 PR 4" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "WEB-3 Fix it" })).toBeNull();
     // A failed last run's "See its runs" moves focus to Runs, not only the view (UXR OS-2801 round 2).
     cleanup();
     live.automation = { ...stored, lastRun: { at: 0, outcome: "skipped", reason: "failed" } };
