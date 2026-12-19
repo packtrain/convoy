@@ -1350,6 +1350,8 @@ describe("ThreadComposer", () => {
 
   // Beside the plain-preview test above: that one has no annotation provider and no stored uploads.
   test("an uploaded image in the grouped attachments menu opens the annotator (OS-2773)", async () => {
+    // The annotator reads the pointer and width media queries, which jsdom lacks.
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
     vi.stubGlobal(
       "Image",
       class {

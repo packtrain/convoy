@@ -60,7 +60,6 @@ import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context"
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
 import { ACTION_UI, TRIGGER_UI, automationProblem, problemNextStep, ruleInWords } from "./automation-catalog";
-import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
@@ -161,7 +160,6 @@ function AutomationForm({
   backgroundThreadsHref: ReturnType<typeof appRoute.projectThreadsView>;
 }) {
   const navigation = useNavigation();
-  const isMobile = useIsMobile();
   const { canUseThreads } = useProjectPermissions(projectId);
   // Changes compare against the row as the form opened, so another tab's save never reads as a local edit.
   const [initial] = useState(() => {
@@ -647,17 +645,11 @@ function AutomationForm({
               Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
               <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
                 Watch Tower
+              </AppLink>{" "}
+              and in{" "}
+              <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
+                Background threads
               </AppLink>
-              {/* The mobile thread list has no Background view to land on. */}
-              {isMobile ? null : (
-                <>
-                  {" "}
-                  and in{" "}
-                  <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
-                    Background threads
-                  </AppLink>
-                </>
-              )}
               .
             </CheckboxRow>
           ) : null}

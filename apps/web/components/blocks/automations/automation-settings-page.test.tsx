@@ -253,12 +253,12 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByRole("link", { name: "Watch Tower" }).getAttribute("href")).toBe("/o/acme/WEB/watch-tower");
     expect(screen.getByRole("link", { name: "Background threads" }).getAttribute("href")).toBe("/o/acme/WEB/threads?sidebar=background");
     expect(screen.getByLabelText("Run as").textContent).toContain("Alice");
-    // The mobile threads list has no Background view, so the link would land on the plain list (UXR OS-2801 Sol #3).
+    // The mobile thread list opens the view too (OS-3110).
     cleanup();
     mobile.on = true;
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     expect(screen.getByRole("link", { name: "Watch Tower" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Background threads" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Background threads" }).getAttribute("href")).toBe("/o/acme/WEB/threads?sidebar=background");
   });
 
   test("the Trigger picker groups and searches Triggers", () => {
