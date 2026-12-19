@@ -19,10 +19,11 @@ function transcriptRange(root: HTMLElement | null): Range | null {
 }
 
 const GUTTER = 8;
+const TOUCH_HANDLES = 32;
 
 /**
- * Above the visible part of the selection, or below it when above would cover what sits over the
- * transcript, kept inside the transcript; null once no selected line is in view.
+ * Above the visible part of the selection (below on touch screens, or when above would cover what
+ * sits over the transcript), kept inside the transcript; null once no selected line is in view.
  */
 function anchorFor(range: Range, root: HTMLElement): { top: number; x: number } | null {
   const bounds = root.getBoundingClientRect();
@@ -42,7 +43,9 @@ function anchorFor(range: Range, root: HTMLElement): { top: number; x: number } 
   }
   if (top === Infinity) return null;
   const above = top - 36;
-  const y = above < Math.max(bounds.top, GUTTER) ? bottom + GUTTER : above;
+  // Touch: the OS copy menu takes the space above and the handles hang below, so go under the handles.
+  const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  const y = touch ? bottom + TOUCH_HANDLES : above < Math.max(bounds.top, GUTTER) ? bottom + GUTTER : above;
   return { top: laidOut ? Math.max(bounds.top + GUTTER, Math.min(y, bounds.bottom - 36)) : y, x: (left + right) / 2 };
 }
 
