@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FunctionArgs } from "convex/server";
 import type { Id } from "../../_generated/dataModel";
 import { api, internal } from "../../_generated/api";
+import { errors } from "../errors";
 import { createTestContext } from "../../../convex-testing";
 import { signThreadContext } from "../../lib/access/threadContext";
+import { finishRecurrencePrecheck, validateRecurrencePrecheck } from "./lib/lifecycle";
 import type { RecurrenceRule } from "../../../lib/tasks/recurrence/rule";
 
 // New module, so a new file: tasks/core.test.ts covers task fields, not a second table.
@@ -197,7 +199,10 @@ describe("tasks.recurrences.core", () => {
     const thread = { prompt: { displayContent: "Triage" }, profileId: profile._id, pathId: profile.paths[0].id };
     await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: weeklyMonday, timezone: "Asia/Tokyo", startThread: true, thread });
     await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id });
-    await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "backlog", datePrefix: false });
+    await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, targetList: "backlog", datePrefix: false, checkScript: "true", authorizedPath: profile.paths[0].path, skipReason: "Empty" });
+    const mine = await asUser.mutation(api.tasks.core.duplicate, { id: task._id, newClientId: "mine", newRank: "0|h00000:" });
+    expect(await asUser.query(api.tasks.recurrences.core.get, { taskId: mine })).toMatchObject({ checkScript: "true", skipReason: "Empty", checkAuthorized: false, startThread: true, lastRun: null });
+    expect(await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: mine })).toMatchObject({ ok: false });
     const other = await ctx.user();
     await ctx.orgMember(org._id, other._id, "member");
     await ctx.projectMember(project._id, other._id, "member");
@@ -216,6 +221,7 @@ describe("tasks.recurrences.core", () => {
       paused: true,
       actingUserId: other._id,
       occurrenceIds: [],
+      checkScript: "true", skipReason: "Empty",
       targetListKey: "system:backlog",
       datePrefix: false,
       // The duplicator is not the Acting user, so the source's profile is not theirs.
@@ -341,6 +347,7 @@ describe("tasks.recurrences.core", () => {
       const runNow = async (as = asUser) => {
         const result = await as.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id });
         if (!result.ok) throw new Error(result.message);
+        if ("pending" in result) throw new Error("Expected an immediate Occurrence");
         return result;
       };
       const readOccurrence = (id: Id<"tasks">) => ctx.t.run((runCtx) => runCtx.db.get("tasks", id));
@@ -379,7 +386,7 @@ describe("tasks.recurrences.core", () => {
       expect(await childNames(ctx, subtasks[0]._id)).toEqual(["Agenda item"]);
       expect((await readRow())?.occurrenceIds).toEqual([occurrenceId]);
       // A Run now is the last run, with its own time as the slot.
-      expect((await readRow())?.lastRun).toEqual({ outcome: "created", slotAt: occurrence?.dueDate, occurrenceId });
+      expect((await readRow())?.lastRun).toEqual({ outcome: "created", manual: true, slotAt: occurrence?.dueDate, occurrenceId });
       await ctx.t.finishAllScheduledFunctions(vi.runAllTimers);
       const activity = await ctx.t.run((runCtx) =>
         runCtx.db.query("taskActivityLogs").withIndex("by_task_and_createdAt", (q) => q.eq("taskId", occurrenceId)).collect()
@@ -587,7 +594,7 @@ describe("tasks.recurrences.core", () => {
         const { ctx, org, project, asUser, user, task, readOccurrence } = await setupRecurring();
         const token = (await signThreadContext({ kind: "mcpClient", userId: user._id, issuedAt: NOW }))!;
         const own = await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, attributionToken: token });
-        expect(own.ok && (await readOccurrence(own.occurrenceId))?.createdAttribution).toEqual({ kind: "mcpClient" });
+        expect(own.ok && !("pending" in own) && (await readOccurrence(own.occurrenceId))?.createdAttribution).toEqual({ kind: "mcpClient" });
 
         const otherUser = await ctx.user();
         await ctx.orgMember(org._id, otherUser._id, "member");
@@ -595,7 +602,7 @@ describe("tasks.recurrences.core", () => {
         const asMember = ctx.asUser(otherUser);
         const otherToken = (await signThreadContext({ kind: "mcpClient", userId: otherUser._id, issuedAt: NOW }))!;
         const other = await asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, attributionToken: otherToken });
-        const otherOccurrence = other.ok ? await readOccurrence(other.occurrenceId) : null;
+        const otherOccurrence = other.ok && !("pending" in other) ? await readOccurrence(other.occurrenceId) : null;
         expect(otherOccurrence?.createdBy).toBe(user._id);
         expect(otherOccurrence?.createdAttribution).toBeUndefined();
       } finally {
@@ -719,6 +726,7 @@ describe("tasks.recurrences.core", () => {
       await tickAt(at("2026-12-05T12:05:00Z"));
 
       expect((await get())?.lastRun).toMatchObject({ outcome: "skipped", reason: "previous_open", occurrenceId: first });
+      expect((await get())?.recentRuns?.map((run) => run.outcome)).toEqual(["skipped", "skipped", "created"]);
       expect((await readRow())?.skippedSinceSpawn).toBe(2);
       expect(await skipEntries(first)).toHaveLength(1);
       expect((await readRow())?.occurrenceIds).toEqual([first]);
@@ -901,12 +909,24 @@ describe("tasks.recurrences.core", () => {
     }
 
     test("set stores the composer and get returns it with the profile and path for Runs on", async () => {
-      const { thread, path, get, readRow } = await setupThread();
+      const { ctx, thread, path, get, readRow, readTask, asUser, task } = await setupThread();
       expect(await readRow()).toMatchObject({ startThread: true, thread });
       expect(await get()).toMatchObject({
         startThread: true,
         thread: { ...thread, profileName: "alice-macbook", path: path.path, available: true },
       });
+      const save = (checkScript: string | null) => asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, checkScript, authorizedPath: path.path });
+      const key = await asUser.mutation(api.apiKeys.core.create, { name: "MCP", expiresAt: Date.now() + 86400000 });
+      await ctx.t.run(({ db }) => db.patch("apiKeys", key.id, { kind: "mcp-oauth" }));
+      await expect(ctx.t.mutation(api.tasks.recurrences.core.set, { taskId: task._id, apiKey: key.key, checkScript: "true", authorizedPath: path.path })).rejects.toThrow(errors.RECURRENCE_CHECK_APPROVAL);
+      await expect(asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, checkScript: "true", authorizedPath: "/other" })).rejects.toThrow(errors.RECURRENCE_CHECK_APPROVAL);
+      await expect(save("true\0false")).rejects.toThrow(/Bash/);
+      await save("true");
+      await ctx.t.mutation(api.tasks.recurrences.core.set, { taskId: task._id, apiKey: key.key, paused: true });
+      expect((await readTask())?.recurrence?.hasPrecheck).toBe(true);
+      expect(await get()).toMatchObject({ checkScript: "true", checkAuthorized: true });
+      await save(null);
+      expect((await readTask())?.recurrence?.hasPrecheck).toBeUndefined();
     });
 
     test("Run now starts a thread on the Occurrence as the Acting user, with the prompt and the overrides", async () => {
@@ -914,6 +934,7 @@ describe("tasks.recurrences.core", () => {
 
       const result = await runNow();
       if (!result.ok) throw new Error(result.message);
+      if ("pending" in result) throw new Error("Expected an immediate Occurrence");
 
       const [started] = await threadsOn(result.occurrenceId);
       expect(started).toMatchObject({ userId: user._id, profileId: profile._id, pathId: path.id, cliType: "codex" });
@@ -942,6 +963,7 @@ describe("tasks.recurrences.core", () => {
 
       const result = await runNow();
       if (!result.ok) throw new Error(result.message);
+      if ("pending" in result) throw new Error("Expected an immediate Occurrence");
       const [started] = await threadsOn(result.occurrenceId);
       expect(started).toMatchObject({ isBackground: true, recurrenceId: (await readRow())?._id });
       expect((await asUser.query(api.cli.threads.core.get, { threadId: started._id }))?.background).toBe("recurrence");
@@ -959,6 +981,7 @@ describe("tasks.recurrences.core", () => {
       await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, backgroundThread: false });
       const next = await runNow();
       if (!next.ok) throw new Error(next.message);
+      if ("pending" in next) throw new Error("Expected an immediate Occurrence");
       const [plain] = await threadsOn(next.occurrenceId);
       expect(plain.isBackground).toBeUndefined();
       expect((await list(false)).page.map((row) => row._id)).toEqual([plain._id]);
@@ -970,23 +993,93 @@ describe("tasks.recurrences.core", () => {
       await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, prompt: { displayContent: "" } } });
       const empty = await runNow();
       if (!empty.ok) throw new Error(empty.message);
+      if ("pending" in empty) throw new Error("Expected an immediate Occurrence");
       expect(await threadsOn(empty.occurrenceId)).toHaveLength(1);
 
       await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, startThread: false });
       const off = await runNow();
       if (!off.ok) throw new Error(off.message);
+      if ("pending" in off) throw new Error("Expected an immediate Occurrence");
       expect(await threadsOn(off.occurrenceId)).toEqual([]);
       expect((await readRow())?.thread?.profileId).toBe(thread.profileId);
     });
 
-    test("a due slot starts the thread on its Occurrence", async () => {
-      const { ctx, asUser, task, threadsOn, readRow } = await setupThread();
+    const checks = (ctx: TestContext) => ctx.t.run((runCtx) => runCtx.db.query("cliPrechecks").collect());
+
+    test.each([false, true])("a due slot starts the thread on its Occurrence (checked: %s)", async (checked) => {
+      const { ctx, asUser, task, threadsOn, readRow, get, path } = await setupThread();
       const daily = { ...weeklyMonday, unit: "day" as const, time: "12:03" };
       await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: daily });
+      if (checked) {
+        const check = { taskId: task._id, checkScript: "exit 0", authorizedPath: path.path, skipReason: "No work" };
+        await expect(asUser.mutation(api.tasks.recurrences.core.set, { ...check, checkTimeoutSeconds: 0 })).rejects.toThrow(/timeout/i);
+        await asUser.mutation(api.tasks.recurrences.core.set, { ...check, checkTimeoutSeconds: 180 });
+        expect((await get())?.checkTimeoutSeconds).toBe(180);
+        const recurrenceId = (await readRow())!._id;
+        for (const [index, result] of [{ exitCode: 1 }, { error: "Timed out" }, { exitCode: 0 }].entries()) {
+          const slotAt = (await readRow())!.nextFireAt!;
+          vi.setSystemTime(slotAt + 1000);
+          await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId });
+          await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId });
+          expect((await readRow())?.occurrenceIds).toEqual([]);
+          const queued = await checks(ctx);
+          expect(queued).toHaveLength(index + 1);
+          const op = queued[index];
+          expect(op.checkTimeoutSeconds).toBe(180);
+          expect(op.env.CONVOY_SLOT_AT).toBe(new Date(slotAt).toISOString());
+          expect(await ctx.t.run((runCtx) => validateRecurrencePrecheck(runCtx, op))).toBe(true);
+          await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, op, result));
+          await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, op, { exitCode: 0 }));
+        }
+        expect((await get())?.recentRuns).toMatchObject([
+          { outcome: "created", precheck: "passed", occurrenceRefId: expect.any(String) },
+          { precheck: "failed", message: "Timed out" },
+          { precheck: "skipped", message: "No work", exitCode: 1 },
+        ]);
+        expect((await readRow())?.occurrenceIds).toHaveLength(1);
+      }
       vi.setSystemTime(Date.parse("2026-12-03T12:05:00Z"));
       await ctx.t.mutation(internal.tasks.recurrences.core.spawnDue, { recurrenceId: (await readRow())!._id });
       const [occurrenceId] = (await readRow())?.occurrenceIds ?? [];
       expect(await threadsOn(occurrenceId)).toHaveLength(1);
+    });
+
+    test("unlike a due slot, paused manual checks can overlap and finish after a bypass", async () => {
+      const { ctx, asUser, task, runNow, get, readRow, path } = await setupThread();
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, checkScript: "true", authorizedPath: path.path, paused: true });
+      const pending = await runNow();
+      expect(pending).toMatchObject({ ok: true, pending: true, requestId: expect.any(String) });
+      await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, skipPrecheck: true });
+      const [op] = await checks(ctx);
+      await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, op, { exitCode: 0 }));
+      expect(await get()).toMatchObject({ nextFireAt: null, lastRun: { precheck: "bypassed" }, recentRuns: [{ precheck: "bypassed" }, { precheck: "passed", manual: true }] });
+      expect((await readRow())?.occurrenceIds).toHaveLength(2);
+      expect(await runNow()).toMatchObject({ pending: true });
+      const second = (await checks(ctx))[1];
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, paused: false });
+      expect(await ctx.t.run((runCtx) => validateRecurrencePrecheck(runCtx, second))).toBe(false);
+      await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, second, { exitCode: 0 }));
+      expect((await readRow())?.occurrenceIds).toHaveLength(2);
+      expect((await get())?.lastRun).toMatchObject({ precheck: "failed" });
+      await runNow();
+      const slow = (await checks(ctx)).at(-1)!;
+      for (let index = 0; index < 10; index++) {
+        await runNow();
+        const latest = (await checks(ctx)).at(-1)!;
+        await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, latest, { exitCode: 1 }));
+      }
+      expect((await get())?.recentRuns).toHaveLength(11);
+      await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, slow, { exitCode: 2 }));
+      expect((await get())?.recentRuns).toHaveLength(10);
+      expect((await get())?.recentRuns?.at(-1)).toMatchObject({ exitCode: 2, precheck: "failed" });
+      expect((await get())?.lastRun).toMatchObject({ precheck: "skipped", message: "Precheck returned exit 1" });
+      for (let index = 0; index < 10; index++) expect(await runNow()).toMatchObject({ pending: true });
+      const first = (await checks(ctx)).at(-10)!;
+      expect(await runNow()).toMatchObject({ ok: false, message: expect.stringMatching(/pending/i) });
+      expect(await ctx.t.run((runCtx) => validateRecurrencePrecheck(runCtx, first))).toBe(true);
+      await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, first, { exitCode: 1 }));
+      expect((await get())?.recentRuns?.[9].precheck).toBe("skipped");
+      expect((await get())?.occurrences).toHaveLength(2);
     });
 
     test("turning the switch on needs a composer; a member picking their own profile becomes the Acting user, another's is rejected", async () => {
@@ -1017,10 +1110,34 @@ describe("tasks.recurrences.core", () => {
     });
 
     // Extends nothing above: the gone-profile cases need the stored composer.
+    test("unlike a gone profile, a deleted Skill refuses launch after the check passes", async () => {
+      const { ctx, asUser, task, project, path, thread, runNow, get } = await setupThread();
+      const skillId = await asUser.mutation(api.skills.core.createInProject, { projectId: project._id, name: "pdf-tools", content: "# PDF" });
+      const prompt = { displayContent: "Use [/pdf-tools](convoy://skill/pdf-tools)", composerDocument: { version: 1 as const, refs: [
+        { type: "skill" as const, id: skillId, scope: "skill" as const, key: "pdf-tools", canonicalKey: "skill:pdf-tools", displayLabel: "/pdf-tools" },
+      ] } };
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, prompt }, checkScript: "true", authorizedPath: path.path });
+      await runNow();
+      const [op] = await checks(ctx);
+      await asUser.mutation(api.skills.core.deleteSkill, { skillId });
+      await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, op, { exitCode: 0 }));
+      expect(await get()).toMatchObject({ lastRun: { precheck: "failed", exitCode: 0, message: expect.stringMatching(/skill/i) }, occurrences: [] });
+      expect(await childNames(ctx, task._id)).toEqual([]);
+    });
+
     test("a deleted CLI profile or removed path: get warns, Run now fails and flags the chip, a slot skips, and only a Pause saves", async () => {
       const { ctx, asUser, task, profile, get, runNow, readRow, readTask } = await setupThread();
       const daily = { ...weeklyMonday, unit: "day" as const, time: "12:03" };
-      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: daily });
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, rule: daily, checkScript: "true", authorizedPath: profile.paths[0].path });
+      await runNow();
+      const [op] = await checks(ctx);
+      await ctx.t.run((runCtx) => runCtx.db.patch("cliProfiles", profile._id, { paths: [{ ...profile.paths[0], path: "/other" }] }));
+      expect(await ctx.t.run((runCtx) => validateRecurrencePrecheck(runCtx, op))).toBe(false);
+      await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, op, { exitCode: 0 }));
+      expect(await runNow()).toMatchObject({ ok: false });
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, datePrefix: false });
+      await ctx.t.run((runCtx) => runCtx.db.patch("cliProfiles", profile._id, { paths: profile.paths }));
+      expect(await get()).toMatchObject({ checkAuthorized: false });
       await ctx.t.run((runCtx) => runCtx.db.patch("cliProfiles", profile._id, { paths: [] }));
       expect((await get())?.thread?.available).toBe(false);
       await ctx.t.run((runCtx) => runCtx.db.patch("cliProfiles", profile._id, { paths: profile.paths, isDeleted: true }));
@@ -1089,7 +1206,7 @@ describe("tasks.recurrences.core", () => {
 
       const first = await runNow();
       const second = await runNow();
-      if (!first.ok || !second.ok) throw new Error("Run now failed");
+      if (!first.ok || !second.ok || "pending" in first || "pending" in second) throw new Error("Run now failed");
       const [a] = await threadsOn(first.occurrenceId);
       const [b] = await threadsOn(second.occurrenceId);
       expect(a).toMatchObject({ projectAgentId, pathId: path.id });
@@ -1172,6 +1289,7 @@ describe("tasks.recurrences.core", () => {
 
       const result = await runNow();
       if (!result.ok) throw new Error(result.message);
+      if ("pending" in result) throw new Error("Expected an immediate Occurrence");
       const [run] = await runsOn(result.occurrenceId);
       expect(run).toMatchObject({
         workflowId,
@@ -1193,11 +1311,19 @@ describe("tasks.recurrences.core", () => {
       const own = await ctx.cliProfile(asMember.userId, project._id);
       const theirs = await asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, profileId: own._id, pathId: own.paths[0].id });
       if (!theirs.ok) throw new Error(theirs.message);
+      if ("pending" in theirs) throw new Error("Expected an immediate Occurrence");
       expect((await runsOn(theirs.occurrenceId))[0]).toMatchObject({
         startedBy: asMember.userId,
         selection: { profileId: own._id, workspace: { pathId: own.paths[0].id, worktree: { parentPathId: own.paths[0].id } } },
       });
 
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, checkScript: "true", authorizedPath: path.path });
+      expect(await runNow()).toMatchObject({ pending: true });
+      const [op] = await checks(ctx);
+      expect((await readRow())?.occurrenceIds).toHaveLength(2);
+      await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, op, { exitCode: 0 }));
+      expect(await runsOn((await readRow())!.occurrenceIds.at(-1)!)).toHaveLength(1);
+      await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, checkScript: null });
       // A deleted agent does not block it: the run's lanes bring their own.
       const projectAgentId = await delegate(base);
       await ctx.t.run((runCtx) => runCtx.db.patch("projectAgents", projectAgentId, { isDeleted: true }));
@@ -1208,6 +1334,7 @@ describe("tasks.recurrences.core", () => {
       await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread });
       const plain = await runNow();
       if (!plain.ok) throw new Error(plain.message);
+      if ("pending" in plain) throw new Error("Expected an immediate Occurrence");
       expect(await runsOn(plain.occurrenceId)).toEqual([]);
       expect(await base.threadsOn(plain.occurrenceId)).toHaveLength(1);
 
@@ -1289,6 +1416,7 @@ describe("tasks.recurrences.core", () => {
         const token = (await signThreadContext({ kind: "mcpClient", userId: memberId, issuedAt: NOW }))!;
         const ran = await runAs({ profileId: own._id, pathId: own.paths[0].id, attributionToken: token });
         if (!ran.ok) throw new Error(ran.message);
+        if ("pending" in ran) throw new Error("Expected an immediate Occurrence");
         const occurrence = await ctx.t.run((runCtx) => runCtx.db.get("tasks", ran.occurrenceId));
         expect(occurrence).toMatchObject({ createdBy: memberId, createdAttribution: { kind: "mcpClient" } });
         const [started] = await threadsOn(ran.occurrenceId);
@@ -1306,12 +1434,27 @@ describe("tasks.recurrences.core", () => {
         }))!;
         const fromThread = await runAs({ attributionToken: threadToken });
         if (!fromThread.ok) throw new Error(fromThread.message);
+        if ("pending" in fromThread) throw new Error("Expected an immediate Occurrence");
         expect((await threadsOn(fromThread.occurrenceId))[0]).toMatchObject({ userId: memberId, profileId: own2._id, pathId: own2.paths[0].id });
 
         // The Acting user's Run now is unchanged: a passed profile is not theirs to use and is ignored.
         const mine = await asUser.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, profileId: own._id, pathId: own.paths[0].id });
         if (!mine.ok) throw new Error(mine.message);
+        if ("pending" in mine) throw new Error("Expected an immediate Occurrence");
         expect((await threadsOn(mine.occurrenceId))[0]).toMatchObject({ userId: user._id, profileId: profile._id });
+        const target = { profileId: own._id, pathId: own.paths[0].id };
+        await asUser.mutation(api.tasks.recurrences.core.set, { taskId: task._id, checkScript: "true", authorizedPath: path.path });
+        await expect(asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, checkScript: "false" })).rejects.toThrow();
+        expect(await asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, ...target, authorizedScript: "false" })).toMatchObject({ ok: false });
+        expect(await checks(ctx)).toHaveLength(0);
+        expect(await asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, ...target, authorizedScript: "true", authorizedPath: own.paths[0].path })).toMatchObject({ pending: true });
+        const [op] = await checks(ctx);
+        expect(op).toMatchObject(target);
+        await ctx.t.run((runCtx) => finishRecurrencePrecheck(runCtx, op, { exitCode: 0 }));
+        expect((await threadsOn((await readRow())!.occurrenceIds.at(-1)!))[0]).toMatchObject({ userId: memberId, ...target });
+        await asMember.mutation(api.tasks.recurrences.core.set, { taskId: task._id, thread: { ...thread, ...target } });
+        expect(await asMember.query(api.tasks.recurrences.core.get, { taskId: task._id })).toMatchObject({ checkAuthorized: false, checkScript: "true" });
+        expect(await runAs({})).toMatchObject({ ok: false });
       } finally {
         vi.unstubAllEnvs();
       }

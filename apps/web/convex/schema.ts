@@ -67,7 +67,7 @@ import {
 import { attributionValidator } from "./lib/contracts/attribution";
 import { threadAgentFilesValidator } from "./lib/contracts/agentFiles";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
-import { occurrenceOfValidator, recurrenceLastRunValidator, recurrenceRuleValidator, recurrenceThreadValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
+import { occurrenceOfValidator, recurrenceLastRunValidator, recurrencePrecheckFields, recurrenceRuleValidator, recurrenceThreadValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
 import { agentThreadWorkEntryValidator } from "./lib/contracts/agentThreadWork";
 import { codexUsageCursorValidator, costModelUsageValidator } from "./lib/contracts/costUsage";
 import { projectAgentAutomationValidator } from "./lib/contracts/projectAgentAutomation";
@@ -90,6 +90,7 @@ import {
 } from "./lib/contracts/taskActivity";
 import { appEventValidator, eventSubjectValidator } from "./lib/contracts/appEvents";
 import {
+  automationPrecheckValidator,
   automationActionValidator,
   automationLastRunValidator,
   automationMissingValidator,
@@ -724,6 +725,7 @@ export default defineSchema({
 
   // One row per Recurring task (docs/specs/recurring-tasks.md).
   taskRecurrences: defineTable({
+    ...recurrencePrecheckFields,
     projectId: v.id("projects"),
     taskId: v.id("tasks"),
     rule: recurrenceRuleValidator,
@@ -889,6 +891,8 @@ export default defineSchema({
     runAs: automationRunAsValidator,
     trigger: automationTriggerValidator,
     actions: v.array(automationActionValidator),
+    revision: v.optional(v.number()),
+    precheckTargets: v.optional(v.array(v.object({ id: v.string(), path: v.string(), repository: v.optional(v.string()) }))),
     // How many `automationRuns` rows are kept, so the oldest goes past the cap.
     runCount: v.optional(v.number()),
     // The run limit's current hour (docs/specs/automations.md#the-run-limit).
@@ -902,6 +906,9 @@ export default defineSchema({
   // One row per run of an Automation, skipped ones included; the newest 100 are kept.
   automationRuns: defineTable({
     automationId: v.id("automations"),
+    eventId: v.optional(v.id("events")),
+    precheck: v.optional(automationPrecheckValidator),
+    exitCode: v.optional(v.number()),
     projectId: v.id("projects"),
     about: automationRunAboutValidator,
     // "acme/web#482 Fix the login redirect", so the row reads after the pull request is gone.
@@ -916,7 +923,9 @@ export default defineSchema({
     taskRef: v.optional(v.string()),
     // Who it ran as, so the runs list links a thread only for its owner without reading the thread.
     actingUserId: v.optional(v.id("users")),
-  }).index("by_automationId", ["automationId"]),
+  })
+    .index("by_automationId", ["automationId"])
+    .index("by_automationId_and_eventId", ["automationId", "eventId"]),
 
   // Per-recipient notifications (OS-1354) — the hub every delivery channel consumes.
   // Written by the bus fan-out handler; `snapshot` is frozen render data so the inbox needs
@@ -1667,6 +1676,27 @@ export default defineSchema({
     .index("by_thread_and_status_and_expiresAt", ["threadId", "status", "expiresAt"])
     .index("by_session_and_status", ["sessionId", "status"])
     .index("by_thread_and_requestId", ["threadId", "requestId"]),
+
+  cliPrechecks: defineTable({
+    awaitingIssue: v.optional(v.boolean()),
+    source: v.union(
+      v.object({ kind: v.literal("automation"), id: v.id("automationRuns") }),
+      v.object({ kind: v.literal("recurrence"), id: v.id("taskRecurrences"), requestId: v.string() }),
+    ),
+    profileId: v.id("cliProfiles"),
+    userId: v.id("users"),
+    projectId: v.id("projects"),
+    pathId: v.string(),
+    path: v.string(),
+    script: v.string(),
+    checkTimeoutSeconds: v.optional(v.number()),
+    env: v.record(v.string(), v.string()),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+    sessionId: v.optional(v.id("cliSessions")),
+  })
+    .index("by_source", ["source"])
+    .index("by_profile_and_session", ["profileId", "sessionId"]),
 
   // Filesystem git-worktree operations the web asks a connected CLI to run
   // outside any thread (rescan refs/worktrees, remove a worktree). The web

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePaginatedQuery } from "convex/react";
-import { AlertTriangle, CircleCheck, CircleSlash, CircleX } from "lucide-react";
+import { AlertTriangle, CircleCheck, CircleSlash, CircleX, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
@@ -12,7 +12,10 @@ import { missingText } from "./automation-catalog";
 
 const PAGE_SIZE = 10;
 
-const OUTCOME_LOOK: Record<"ran" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
+const OUTCOME_LOOK: Record<"ran" | "pending" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
+  pending: { icon: Clock, className: "text-muted-foreground" },
+  precheck: { icon: CircleSlash, className: "text-muted-foreground" },
+  precheck_failed: { icon: CircleX, className: "text-destructive" },
   ran: { icon: CircleCheck, className: "text-muted-foreground" },
   failed: { icon: CircleX, className: "text-destructive" },
   unavailable: { icon: AlertTriangle, className: "text-warning" },
@@ -23,6 +26,9 @@ const OUTCOME_LOOK: Record<"ran" | NonNullable<AutomationRunReturn["reason"]>, {
 /** What a run did, or why it was skipped (docs/specs/automations.md#automation-runs). It names who the run ran as. */
 function outcomeText(run: AutomationRunReturn): string {
   if (run.outcome === "ran") return "Ran";
+  if (run.outcome === "pending") return "Precheck pending";
+  if (run.reason === "precheck") return `Skipped: ${run.error ?? "Precheck returned exit 1"}`;
+  if (run.reason === "precheck_failed") return `Precheck failed: ${run.error ?? "the check did not finish"}`;
   if (run.reason === "unavailable") return run.missing ? `Skipped: ${missingText(run.missing, run.actingUserName)}` : "Skipped";
   if (run.reason === "run_limit") return "Skipped: Runs per hour reached, so the automation paused";
   if (run.reason === "round_limit") return "Skipped: round limit reached";
@@ -61,7 +67,7 @@ export function AutomationRuns({
       <ul className="divide-y rounded-md border text-sm">
         {results.map((run) => {
           // A failure reads red, a skip that needs a fix amber, a limit skip muted, as GitHub Actions marks runs.
-          const look = OUTCOME_LOOK[run.outcome === "ran" ? "ran" : (run.reason ?? "failed")];
+          const look = OUTCOME_LOOK[run.outcome === "skipped" ? (run.reason ?? "failed") : run.outcome];
           const about = aboutLink(run.about, organizationSlug, projectAlias);
           return (
             <li key={run._id} className="flex items-start gap-3 px-3 py-2.5">
@@ -76,7 +82,8 @@ export function AutomationRuns({
                     run.aboutLabel
                   )}
                 </div>
-                <div className="text-xs text-muted-foreground">{outcomeText(run)}</div>
+                <div className="wrap-anywhere text-xs text-muted-foreground">{outcomeText(run)}</div>
+                {run.exitCode !== undefined && <div className="text-xs text-muted-foreground">Exit {run.exitCode}</div>}
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
                 {run.taskRef ? (

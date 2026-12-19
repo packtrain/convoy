@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { format, isThisYear, isToday, isTomorrow } from "date-fns";
 import { Pause } from "lucide-react";
 import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
@@ -98,14 +99,32 @@ export function LastRunValue({
     </>
   ) : lastRun.outcome === "created" ? (
     "Created an occurrence"
+  ) : lastRun.outcome === "precheck" ? (
+    lastRun.precheck === "pending" ? "Precheck pending" : `${lastRun.precheck === "skipped" ? "Skipped" : "Precheck failed"}: ${lastRun.message}`
   ) : (
     SKIP_TEXT[lastRun.reason](lastRun, recurrence.actingUser)
   );
   const skipped = skippedSinceSpawn > 0 ? `${skippedSinceSpawn} ${skippedSinceSpawn === 1 ? "slot" : "slots"} skipped since the last occurrence` : undefined;
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-sm" title={skipped}>
-      <span className="truncate">{text}</span>
+      <span className="min-w-0 wrap-anywhere">{text}{lastRun.manual && " · Manual"}{lastRun.precheck === "bypassed" && " · Precheck bypassed"}</span>
       <span className="shrink-0 text-muted-foreground">{formatSlot(lastRun.slotAt, recurrence.timezone)}</span>
     </span>
+  );
+}
+
+export function RecentRuns({ recurrence }: { recurrence: RecurrenceReturn }) {
+  const [open, setOpen] = useState(false);
+  if (!recurrence.recentRuns?.length) return null;
+  return (
+    <details className="min-w-0 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-muted-foreground">Recent runs</summary>
+      {open && recurrence.recentRuns.map((run) => (
+        <div key={run.requestId ?? run.slotAt} className="border-b py-2">
+          <LastRunValue recurrence={{ ...recurrence, lastRun: run, skippedSinceSpawn: 0 }} />
+          {run.exitCode !== undefined && <span className="text-xs text-muted-foreground">Exit {run.exitCode}</span>}
+        </div>
+      ))}
+    </details>
   );
 }

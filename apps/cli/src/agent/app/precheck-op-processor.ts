@@ -1,0 +1,64 @@
+import { api } from "../../convex/_generated/api.js";
+import type { ConvoyClient } from "../../lib/config/convex-client.js";
+import { createScriptRunner } from "./script-runner.js";
+
+type Claim = { path: string; script: string; checkTimeoutSeconds?: number; env: Record<string, string> };
+
+export function createPrecheckProcessor(client: ConvoyClient, sessionId: string) {
+  const queued = new Set<string>();
+  let running = false;
+  let stopped = false;
+  let active: ReturnType<typeof createScriptRunner> | undefined;
+
+  async function execute(opId: string, claim: Claim) {
+    active = createScriptRunner();
+    try {
+      const execution = active.execute(claim.path, "", {
+        cliType: "claude-code", threadId: opId,
+        scriptRequest: { script: claim.script, timeoutMs: (claim.checkTimeoutSeconds ?? 60) * 1000, env: claim.env },
+      });
+      let next = await execution.next();
+      while (!next.done) next = await execution.next();
+      const result = next.value.scriptResult;
+      if (!result || stopped) return { error: "stopped" };
+      return result.timedOut ? { error: "timeout" } : { exitCode: result.exitCode };
+    } catch {
+      return { error: stopped ? "stopped" : "bash" };
+    } finally {
+      active = undefined;
+    }
+  }
+
+  async function drain() {
+    if (running) return;
+    running = true;
+    for (const opId of queued) {
+      if (stopped) break;
+      const args = { opId, sessionId };
+      try {
+        const claim: Claim | null = await client.mutation(api.cli.prechecks.claim, args);
+        if (!claim) continue;
+        const result = stopped ? { error: "stopped" } : await execute(opId, claim);
+        await client.mutation(api.cli.prechecks.complete, { ...args, ...result });
+      } catch {
+        console.error("[Precheck] Could not claim or report the check. See run history for its status.");
+      } finally {
+        queued.delete(opId);
+      }
+    }
+    running = false;
+  }
+
+  return {
+    enqueue(ops: { _id: string }[]) {
+      if (stopped) return;
+      for (const op of ops) queued.add(op._id);
+      void drain();
+    },
+    async stop() {
+      stopped = true;
+      queued.clear();
+      await active?.shutdown();
+    },
+  };
+}

@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { AppLink, appRoute } from "@/lib/navigation";
-import { formatRunsOn, formatSlot, isRunnable, LastRunValue, NextValue } from "./recurrence-next";
+import { formatRunsOn, formatSlot, isRunnable, LastRunValue, NextValue, RecentRuns } from "./recurrence-next";
 import { RecurrencePopover } from "./recurrence-popover";
 import { ActingUserWarning, AgentWarning, CliProfileWarning, TargetListWarning, WorkflowWarning } from "./recurrence-warning";
 import { CreateInLabel } from "./recurrence-create-in";
@@ -228,6 +228,7 @@ export function RecurrenceFields({
             ) : null}
           </Field>
           <Field label="Last run">{recurrence ? <LastRunValue recurrence={recurrence} /> : <Skeleton className="h-5 w-40" />}</Field>
+          {recurrence && <RecentRuns recurrence={recurrence} />}
         </>
       ) : null}
       {recurrence?.startThread && recurrence.thread ? (

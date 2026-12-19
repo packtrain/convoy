@@ -143,7 +143,7 @@ function AutomationRow({
   // A problem takes the last result's place (docs/specs/automations.md#ui).
   const problem = automationProblem(automation);
   const { lastRun } = automation;
-  const lastResult = lastRun ? `${lastRun.outcome === "ran" ? "ran" : lastRun.reason === "failed" ? "failed" : "skipped"} ${formatRelativeTime(lastRun.at).toLowerCase()}` : null;
+  const lastResult = lastRun ? `${lastRun.outcome === "pending" ? "precheck pending" : lastRun.reason === "failed" || lastRun.reason === "precheck_failed" ? "failed" : lastRun.outcome} ${formatRelativeTime(lastRun.at).toLowerCase()}` : null;
   return (
     <div className="flex w-full items-stretch transition-colors hover:bg-muted/50">
       <AppLink

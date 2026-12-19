@@ -16,6 +16,7 @@ import type { DetectedCli } from "../runtimes/contracts.js";
 import { createMessageHandler, type MessageHandler } from "./thread-processor.js";
 import { createInteractionRouter } from "./interaction-router.js";
 import { createWorktreeOpProcessor } from "./worktree-op-processor.js";
+import { createPrecheckProcessor } from "./precheck-op-processor.js";
 import { getGitRemoteUrl } from "../../lib/git/index.js";
 import { buildMcpUrl, resolveConvexSiteUrl, toConvexSiteUrl } from "../../lib/url.js";
 import type { ConvoyMcpServer } from "../../lib/constants.js";
@@ -175,7 +176,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   let signedOut: LoginRuntime[] = [...(options.signedOutClis ?? [])].sort();
   let profileId: string | null = null;
   let messageHandler: MessageHandler | null = null;
-  let stopSession: () => void = () => {};
+  let stopSession: () => Promise<void> = async () => {};
   let stopPromise: Promise<void> | null = null;
   // Settled during registration, once codex's version is known: the requested
   // transport, downgraded to exec when the installed codex is too old.
@@ -310,7 +311,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     console.log(chalk.dim(`[Heartbeat] ${message}, will retry...`));
   }
 
-  function exitReplaced(): void {
+  async function exitReplaced(): Promise<void> {
     // Exit code 3 tells supervisors not to respawn (another CLI took over).
     emitConnectEvent({
       event: "status",
@@ -320,6 +321,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     console.log(chalk.yellow("\nSession was replaced or its profile deleted."));
     console.log(chalk.dim("Exiting..."));
     running = false;
+    await stopSession();
     exitAfterFlush(EXIT_SESSION_REPLACED);
   }
 
@@ -336,9 +338,9 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       throw error;
     }
     if (!running) return;
-    stopSession();
+    await stopSession();
     await messageHandler?.shutdown();
-    stopSession = startSession();
+    if (running) stopSession = startSession();
   }
 
   async function handleHeartbeatResult(result: string): Promise<void> {
@@ -361,6 +363,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       });
       console.log(chalk.red("\nHeartbeat authentication failed. Exiting."));
       running = false;
+      await stopSession();
       exitAfterFlush(EXIT_FATAL);
     } else {
       // A status newer than this CLI: not a reason to exit.
@@ -434,7 +437,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   }
 
   /** Wire the subscriptions and message handler to the current session; returns their teardown. */
-  function startSession(): () => void {
+  function startSession(): () => Promise<void> {
     // Fulfill web-requested worktree ops (rescan/remove) and push the
     // initial worktree scan so synced entries appear in the selector.
     const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!);
@@ -462,6 +465,12 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         },
       }
     );
+
+    const prechecks = createPrecheckProcessor(client!, sessionId!);
+    const unsubscribePrechecks = client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
+      onUpdate: prechecks.enqueue,
+      onError: () => console.error(chalk.red("[Precheck] Could not subscribe to pending checks.")),
+    });
 
     // Route answered approval requests back to parked provider callbacks.
     const interactionRouter = createInteractionRouter();
@@ -514,10 +523,15 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     );
 
     const unsubscribe = subscribeToPendingChats();
+    let cleanup: Promise<void> | undefined;
     return () => {
+      if (cleanup) return cleanup;
+      cleanup = prechecks.stop();
       unsubscribe();
       unsubscribeInteractions();
       unsubscribeWorktreeOps();
+      unsubscribePrechecks();
+      return cleanup;
     };
   }
 
@@ -553,6 +567,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
       // Register agent
       await registerAgent();
+      if (!running) return;
 
       stopSession = startSession();
 
@@ -564,8 +579,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         const checkRunning = setInterval(() => {
           if (!running) {
             clearInterval(checkRunning);
-            stopSession();
-            resolve();
+            void stopSession().then(resolve);
           }
         }, 100);
       });
@@ -579,6 +593,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
       stopPromise = (async () => {
         running = false;
+        const cleanup = stopSession();
 
         // Clear heartbeat
         if (heartbeatInterval) {
@@ -586,10 +601,8 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           heartbeatInterval = null;
         }
 
-        if (messageHandler) {
-          await messageHandler.shutdown();
-          messageHandler = null;
-        }
+        await Promise.all([cleanup, messageHandler?.shutdown()]);
+        messageHandler = null;
 
         // The shared opencode serve process outlives per-thread runners.
         await shutdownOpencodeServer().catch(() => {});

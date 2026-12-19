@@ -39,7 +39,7 @@ export function RecurrenceMenuItems({
   task: Pick<Task, "_id" | "recurrence" | "status" | "isArchived">;
   Item: MenuItem;
   onRemove?: () => void;
-  onPickMachine?: () => void;
+  onPickMachine?: (skipPrecheck?: boolean) => void;
 }) {
   const { setPaused, runNow } = useRecurrenceMutations(task._id);
   if (!task.recurrence) return null;
@@ -51,6 +51,12 @@ export function RecurrenceMenuItems({
         <Item onClick={() => void runNow({ onNeedsProfile: onPickMachine })}>
           <CirclePlay className="mr-2 h-4 w-4" />
           Run now
+        </Item>
+      ) : null}
+      {isRunnable(task) && task.recurrence.hasPrecheck ? (
+        <Item onClick={() => void runNow({ skipPrecheck: true, onNeedsProfile: onPickMachine && (() => onPickMachine(true)) })}>
+          <CirclePlay className="mr-2 h-4 w-4" />
+          Skip precheck and run now
         </Item>
       ) : null}
       <Item onClick={() => void setPaused(!paused)}>

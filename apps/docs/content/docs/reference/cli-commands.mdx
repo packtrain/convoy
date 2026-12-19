@@ -592,7 +592,11 @@ List changes where they go.
 
 `convoy tasks recurrence pause <task>` and `resume <task>` stop and restart the
 schedule; resuming continues at the next future time.
-`convoy tasks recurrence run <task>` creates a copy of the task right away, due
+Use `convoy tasks recurrence set <task> --check-script 'test -f ready' --check-path /path/to/repo --skip-reason 'Not ready'` to authorize unattended Bash on your selected machine. It runs with your local permissions in the existing directory before creating an occurrence or worktree. Exit 0 continues, 1 skips, and other codes or a timeout fail. Convoy records the result, not the output. Remove it with `--no-check-script`.
+
+Recurring tasks and Automations default to 60 seconds. Pass `--check-timeout 120` with `--check-script` and `--check-path` to allow two minutes. Use a whole number from 1 to 600. Changing the timeout requires approving the check again.
+
+`convoy tasks recurrence run <task>` checks first and returns a pending request ID when configured. Match it in `convoy tasks get <task>` for the result. For another member's check, review it and pass `--authorized-script '<exact script>' --check-path /path/to/repo` on your own machine. Use `--skip-precheck` to bypass it once. Otherwise the command creates a copy of the task, due
 now: its first subtask, or the top task of the chosen List. It runs even while the task is paused or the last
 copy is still open, and fails when the member the repeat acts as has left the
 project or, while it starts threads, when its CLI profile or path is gone. `convoy tasks recurrence remove <task>` makes it a plain task again.
@@ -721,6 +725,7 @@ created (`task-created`) or changing status (`task-status-changed`), and
 checks failing on a branch's newest commit (`checks-failed`). The
 Actions are Start a thread (`--do thread`), Create a task (`--do task`), and
 Generate a PR Guide (`--do guide`).
+For Start a thread, `--check-script '<bash>'` and `--skip-reason '<text>'` work like recurring task checks. Pass `--check-path /path/to/repo` for task events. For GitHub events repeat `--check-path owner/repo=/path/to/repo` for every mapped checkout. Bash runs in the mapped local checkout, not the incoming PR branch. A skip or failure prevents both actions on a paired rule. Remove the check with `automations update <id> --no-check-script`.
 The commands use the standard `--project` / `--org` resolution and support
 `--output <text|json>`.
 

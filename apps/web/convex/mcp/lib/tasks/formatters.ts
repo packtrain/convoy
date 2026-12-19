@@ -134,6 +134,10 @@ export function projectRecurrenceDetail(recurrence: RecurrenceReturn): Record<st
     // Null while paused or while the task is closed or archived.
     nextSlotAt: recurrence.nextFireAt,
     lastRun: recurrence.lastRun,
+    recentRuns: recurrence.recentRuns,
+    checkScript: recurrence.checkScript,
+    checkTimeoutSeconds: recurrence.checkTimeoutSeconds,
+    skipReason: recurrence.skipReason,
     skippedSinceLastOccurrence: recurrence.skippedSinceSpawn,
     actingUser: recurrence.actingUser,
     list: recurrence.targetList,

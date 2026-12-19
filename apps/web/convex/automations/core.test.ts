@@ -29,7 +29,7 @@ async function setup() {
   const path = buildPathEntry({ kind: "repo" });
   const profile = await ctx.cliProfile(base.user._id, base.project._id, { paths: [path] });
   const action = threadAction(profile._id, path.id);
-  const create = (overrides: Partial<{ name: string; actions: AutomationAction[] }> = {}) =>
+  const create = (overrides: Partial<{ name: string; actions: AutomationAction[]; authorizePrecheck: string[]; apiKey: string }> = {}) =>
     base.asUser.mutation(api.automations.core.create, { projectId: base.project._id, name: "Review PRs", trigger: TRIGGER, actions: [action], ...overrides });
   /** A project member with `role`, their own profile, and an action on it. */
   const member = async (role: "member" | "viewer") => {
@@ -63,12 +63,38 @@ describe("automations CRUD", () => {
   });
 
   test("create refuses another member's profile, a missing path, two actions, and an empty name", async () => {
-    const { create, member, profile, action } = await setup();
+    const { create, member, profile, action, asUser, t, path } = await setup();
     const other = await member("member");
     await expect(create({ actions: [other.action] })).rejects.toThrow(errors.AUTOMATION_PROFILE_NOT_OWNED);
     await expect(create({ actions: [threadAction(profile._id, "gone")] })).rejects.toThrow(errors.AUTOMATION_PATH_NOT_FOUND);
     await expect(create({ actions: [action, action] })).rejects.toThrow(errors.AUTOMATION_ACTIONS);
     await expect(create({ name: " " })).rejects.toThrow(errors.AUTOMATION_NAME_REQUIRED);
+    const checked = { ...action, checkScript: "exit 1" };
+    for (const checkTimeoutSeconds of [601, 1.5]) {
+      await expect(create({ actions: [{ ...checked, checkTimeoutSeconds }], authorizePrecheck: [] })).rejects.toThrow(/whole number/i);
+    }
+    await expect(create({ actions: [checked] })).rejects.toThrow(/authorize/i);
+    const key = await asUser.mutation(api.apiKeys.core.create, { name: "MCP", expiresAt: Date.now() + 86400000 });
+    await t.run(({ db }) => db.patch("apiKeys", key.id, { kind: "mcp-oauth" }));
+    await expect(create({ actions: [checked], authorizePrecheck: [], apiKey: key.key })).rejects.toThrow(/authorize/i);
+    const automationId = await create({ actions: [checked], authorizePrecheck: [] });
+    await expect(t.mutation(api.automations.core.update, { automationId, actions: [checked], authorizePrecheck: [], apiKey: key.key })).rejects.toThrow(/authorize/i);
+    await asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...checked, background: false }] });
+    await expect(asUser.mutation(api.automations.core.update, { automationId, actions: [{ ...checked, checkScript: "exit 0" }] })).rejects.toThrow(/authorize/i);
+    const takeover = { automationId, actions: [{ ...other.action, checkScript: checked.checkScript }] };
+    await expect(other.asMember.mutation(api.automations.core.update, takeover)).rejects.toThrow(/authorize/i);
+    await other.asMember.mutation(api.automations.core.update, { ...takeover, authorizePrecheck: [] });
+    await other.asMember.mutation(api.automations.core.update, { automationId, actions: [other.action] });
+    expect((await asUser.query(api.automations.core.get, { automationId }))?.actions[0]).not.toHaveProperty("checkScript");
+    const taskRule = { automationId: await create(), trigger: { kind: "task.created" as const, conditions: [] }, actions: [checked] };
+    await asUser.mutation(api.automations.core.update, { ...taskRule, authorizePrecheck: [path.path] });
+    await t.run((ctx) => ctx.db.patch("cliProfiles", profile._id, { paths: [{ ...path, path: "/remapped" }] }));
+    await expect(asUser.mutation(api.automations.core.update, taskRule)).rejects.toThrow(/authorize/i);
+    await expect(asUser.mutation(api.automations.core.update, { ...taskRule, authorizePrecheck: [path.path] })).rejects.toThrow(/authorize/i);
+    await asUser.mutation(api.automations.core.update, { ...taskRule, authorizePrecheck: ["/remapped"] });
+    expect((await t.run((ctx) => ctx.db.get("automations", taskRule.automationId)))?.precheckTargets).toEqual([{ id: path.id, path: "/remapped" }]);
+    await expect(create({ actions: [{ ...checked, checkScript: "é".repeat(8193) }], authorizePrecheck: [] })).rejects.toThrow(/16 KiB/);
+    await create({ actions: [{ ...checked, checkScript: "x".repeat(16384), skipReason: "x".repeat(500) }], authorizePrecheck: [] });
   });
 
   // Closest: "create refuses another member's profile…" covers one Action's checks; this is the fit rule and the pair.

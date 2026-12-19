@@ -898,7 +898,7 @@ Soft-delete a task. Deleted tasks are permanently removed after 30 days.
 
 ### `run_recurring_task`
 
-Run now: create an occurrence of a recurring task immediately, due now, and
+With a Bash precheck, returns `{ pending: true, requestId }`. Check `get_task` for `recurrence.recentRuns`. Otherwise create an occurrence due now and
 start its thread if the recurrence starts one. Works while paused and does
 not move the schedule. Returns `{ occurrenceId, refId }`, plus a `note` when
 the Create in List is gone and the occurrence went to the default List.
@@ -906,6 +906,9 @@ the Create in List is gone and the occurrence went to the default List.
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `taskId` | `string` | Yes | The recurring task's ID or ref. |
+| `skipPrecheck` | `boolean` | No | Bypass the check once. Defaults to false. |
+| `authorizedScript` | `string` | No | For another member's repeat, pass the exact saved script after reviewing it for this run on your machine. |
+| `authorizedPath` | `string` | No | Absolute directory reviewed with `authorizedScript`. OAuth clients cannot approve scripts. |
 | `profileId` | `string` | No | Your CLI profile for this one occurrence, when the recurrence starts threads and acts as another member. Pass with `pathId`. |
 | `pathId` | `string` | No | A working path on that profile. |
 | `projectId` | `string` | When resolving bare refs without URL-configured project | |

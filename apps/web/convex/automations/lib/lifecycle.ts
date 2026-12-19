@@ -116,9 +116,11 @@ export function swapDefaultPrompts(actions: AutomationAction[], from: Automation
  * fit in one transaction (docs/specs/automations.md#conditions). Runtime fields are measured as the reserve, not as stored.
  */
 export function requireStoredSize(automation: Omit<Doc<"automations">, "_id" | "_creationTime"> | Doc<"automations">): void {
-  const { _id, _creationTime, runCount, runWindow, lastRun, pauseReason, ...rule } = automation as Doc<"automations">;
-  void [_id, _creationTime, runCount, runWindow, lastRun, pauseReason];
-  ensure(getDocumentSize(rule)).lte(MAX_AUTOMATION_BYTES - AUTOMATION_RUNTIME_RESERVE, errors.AUTOMATION_TOO_LARGE);
+  const { _id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision, ...rule } = automation as Doc<"automations">;
+  void [_id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision];
+  const reason = rule.actions.find((action) => action.kind === "start_thread")?.skipReason;
+  const lastRunBytes = reason ? new TextEncoder().encode(reason).byteLength : 0;
+  ensure(getDocumentSize(rule) + lastRunBytes).lte(MAX_AUTOMATION_BYTES - AUTOMATION_RUNTIME_RESERVE, errors.AUTOMATION_TOO_LARGE);
 }
 
 /** A field the Trigger has, an operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. */
@@ -273,6 +275,8 @@ export type CreatedTask = { taskId: Id<"tasks">; refId: string; created: boolean
  * reads the rounds and describes the thread only once the conditions pass.
  */
 export type AutomationSubject = {
+  env: Record<string, string>;
+  branch?: string;
   about: AutomationRunAbout;
   aboutLabel: string;
   fields: AutomationFieldValues;
@@ -377,6 +381,8 @@ export async function loadPullRequestSubject(
   const fromHead = WORKTREE_FROM_HEAD[automation.trigger.kind] && !pullRequest.fromFork;
   return {
     about: { kind: "pull_request", id: pullRequest._id, repositoryId: pullRequest.repositoryId, number: pullRequest.number },
+    env: { CONVOY_REPO: name, CONVOY_PR_NUMBER: String(pullRequest.number), CONVOY_COMMIT_SHA: pullRequest.headSha },
+    branch: fromHead ? pullRequest.headRef : pullRequest.baseRef,
     aboutLabel: `${name}#${pullRequest.number} ${pullRequest.title}`,
     fields,
     readRounds: () => pullRequestRounds(ctx, automation.projectId, pullRequest, repository),
@@ -441,7 +447,8 @@ export async function loadIssueSubject(
   ctx: MutationCtx,
   automation: Doc<"automations">,
   subject: Extract<AutomationEventSubject, { kind: "issue" }>,
-  project: Doc<"projects">
+  project: Doc<"projects">,
+  metadataOnly = false,
 ): Promise<AutomationSubject | typeof NEEDS_ISSUE_READ | null> {
   const issue = await getIssueById(ctx, subject.id);
   if (!issue) return null;
@@ -454,11 +461,12 @@ export async function loadIssueSubject(
   const linked = link?.status === "active" && link.projectId === automation.projectId && link.repositoryId === issue.repositoryId;
   if (!repository || !linked) return null;
   const needsBody = needsIssueBody(automation);
-  if (!read && needsBody) return NEEDS_ISSUE_READ;
+  if (!read && needsBody && !metadataOnly) return NEEDS_ISSUE_READ;
   const name = `${repository.owner}/${repository.name}`;
   const url = attachedIssueUrl({ ...repository, number: issue.number });
   return {
     about: { kind: "issue", id: issue._id, repositoryId: issue.repositoryId, number: issue.number },
+    env: { CONVOY_REPO: name, CONVOY_ISSUE_NUMBER: String(issue.number) },
     aboutLabel: `${name}#${issue.number} ${issue.title}`,
     fields,
     // A read the rule no longer needs, since an edit, does not fail it.
@@ -529,6 +537,7 @@ export async function loadCommitSubject(
   const titleAt = `${subject.branch.length > room ? `${subject.branch.slice(0, room - 1)}…` : subject.branch} @ ${short}`;
   return {
     about: { kind: "commit", repositoryId: subject.repositoryId, sha: subject.sha, repository: name },
+    env: { CONVOY_REPO: name, CONVOY_COMMIT_SHA: subject.sha },
     aboutLabel: `${name} ${at}`,
     fields,
     // Not known: the branch is often main, which people's threads and the Automation's share (docs/specs/automations.md#the-round-limit).
@@ -609,6 +618,7 @@ export async function loadTaskSubject(
   const ref = `${project.alias}-${task.refNumber}`;
   return {
     about: { kind: "task", id: task._id },
+    env: { CONVOY_TASK_REF: ref },
     aboutLabel: `${ref} ${task.name}`,
     fields: taskFields(task, subject, [automation.trigger.conditions]),
     // The fan-out read the causing thread's rounds once.

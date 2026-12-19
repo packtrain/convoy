@@ -8,6 +8,7 @@ import { buildPathEntry, createTestContext } from "../../convex-testing";
 import type { AutomationAction, AutomationCondition, AutomationTriggerKind, StartThreadAction } from "../lib/contracts/automations";
 import { NOTIFICATION_TYPES } from "../lib/contracts/notifications";
 import { getAuthorLabel } from "../cli/threads/lib/cliThreadsRepo";
+import { finishAutomationPrecheck, validateAutomationPrecheck } from "./runs";
 import { upsertIssue } from "../integrations/github/lib/integrationIssuesRepo";
 import type { Status } from "../../lib/tasks/status";
 
@@ -39,6 +40,8 @@ function pullRequestWebhook(number: number, action = "opened") {
 const REMOTE = "git@github.com:acme/repo-1.git";
 
 type AutomationOptions = {
+  checkScript?: string;
+  checkTimeoutSeconds?: number;
   kind?: AutomationTriggerKind;
   workspace?: "worktree";
   background?: boolean;
@@ -57,6 +60,7 @@ async function addAutomation(setup: Awaited<ReturnType<typeof connectedProject>>
   const profile = await setup.ctx.cliProfile(setup.user._id, projectId, { paths });
   const thread: StartThreadAction = {
     kind: "start_thread",
+    ...(options.checkScript ? { checkScript: options.checkScript, checkTimeoutSeconds: options.checkTimeoutSeconds, skipReason: "No matching PRs" } : {}),
     composer: {
       prompt: { displayContent: "Review it." },
       profileId: profile._id,
@@ -71,6 +75,7 @@ async function addAutomation(setup: Awaited<ReturnType<typeof connectedProject>>
     name: options.name ?? "Review PRs",
     trigger: { kind: options.kind ?? "pull_request.opened", conditions: options.conditions ?? [], ...(options.outsideAuthors ? { outsideAuthors: true } : {}) },
     actions: options.actions ? options.actions(thread) : [thread],
+    authorizePrecheck: options.checkScript ? [`acme/repo-1=${path.path}`] : undefined,
   });
   return { profile, path, automationId };
 }
@@ -166,13 +171,25 @@ describe("pull request opened starts a thread", () => {
     expect(thread.automationId).toBe(setup.automationId);
   });
 
-  test("a new worktree starts from the remote's copy of the PR branch, or the target branch for a fork", async () => {
-    const setup = await automationProject({ workspace: "worktree" });
+  test.each([undefined, "exit 0"])("a new worktree starts from the remote's copy of the PR branch, or the target branch for a fork (check: %s)", async (checkScript) => {
+    const setup = await automationProject({ workspace: "worktree", checkScript });
     openPull(setup.github, 3, { headRef: "fix-login", headSha: "1a2b3c4d5e" });
     openPull(setup.github, 4, { headRef: "patch-1", headSha: "9f8e7d6c5b", headRepositoryId: 999 });
     await signedWebhook(setup.t, "pull_request", pullRequestWebhook(3));
     await signedWebhook(setup.t, "pull_request", pullRequestWebhook(4));
     await drain(setup.t, 20_000);
+    if (checkScript) {
+      expect(await threads(setup)).toHaveLength(0);
+      const ops = await setup.t.run((run) => run.db.query("cliPrechecks").collect());
+      expect(ops).toHaveLength(2);
+      expect(ops.find((op) => op.env.CONVOY_PR_NUMBER === "3")).toMatchObject({ pathId: setup.path.id, env: { CONVOY_REPO: "acme/repo-1", CONVOY_COMMIT_SHA: "1a2b3c4d5e" } });
+      for (const op of ops) {
+        expect(await setup.t.run((ctx) => validateAutomationPrecheck(ctx, op))).toBe(true);
+        await setup.t.run((ctx) => finishAutomationPrecheck(ctx, op, { exitCode: 0 }));
+        await setup.t.run((ctx) => finishAutomationPrecheck(ctx, op, { exitCode: 0 }));
+      }
+      expect(await threads(setup)).toHaveLength(2);
+    }
     const byNumber = new Map((await threads(setup)).map((thread) => [thread.attachedPullRequest?.number, thread.git?.worktree]));
     expect(byNumber.get(3)).toMatchObject({ branch: expect.stringMatching(/^automation\/review-prs-3-1a2b3c4-[0-9a-z]{4}$/), baseRef: "fix-login", startFromOrigin: true });
     expect(byNumber.get(4)).toMatchObject({ branch: expect.stringMatching(/^automation\/review-prs-4-9f8e7d6-[0-9a-z]{4}$/), baseRef: "main", startFromOrigin: true });
@@ -462,6 +479,60 @@ describe("conditions", () => {
 
 // docs/specs/automations.md#the-run-limit. Closest: "a paused Automation starts nothing…" pauses by hand; here the limit does.
 describe("the run limit", () => {
+  test("skipped runs do not count toward the limit: pending checks compete for the final start", async () => {
+    const setup = await automationProject({ checkScript: "test -f ready", checkTimeoutSeconds: 120, conditions: [{ field: "title", operator: "contains", values: ["match"] }] });
+    await setup.asUser.mutation(api.automations.core.setRunLimit, { projectId: setup.project._id, runsPerHour: 1 });
+    for (const number of [3, 4, 5, 6, 7]) {
+      openPull(setup.github, number, { title: number === 3 ? "ignore" : "match" });
+      await signedWebhook(setup.t, "pull_request", pullRequestWebhook(number));
+      await drain(setup.t, 20_000);
+    }
+    expect(await threads(setup)).toHaveLength(0);
+    const ops = await setup.t.run((run) => run.db.query("cliPrechecks").collect());
+    expect(ops).toHaveLength(4);
+    expect(ops[0].checkTimeoutSeconds).toBe(120);
+    const { automationId } = setup;
+    const read = () => setup.asUser.query(api.automations.core.get, { automationId });
+    expect((await read())?.lastRun?.outcome).toBe("pending");
+    await setup.t.run((ctx) => finishAutomationPrecheck(ctx, ops[0], { exitCode: 1 }));
+    await setup.t.run((ctx) => finishAutomationPrecheck(ctx, ops[1], { error: "Timed out after 120 seconds" }));
+    expect((await read())?.lastRun?.outcome).toBe("pending");
+    expect((await read())?.runWindow).toBeUndefined();
+    await Promise.all(ops.slice(2).map((op) => setup.t.run((ctx) => finishAutomationPrecheck(ctx, op, { exitCode: 0 }))));
+    expect(await threads(setup)).toHaveLength(1);
+    expect(await read()).toMatchObject({ paused: true, runWindow: { count: 1 } });
+    const { page } = await setup.asUser.query(api.automations.core.runs, { automationId, paginationOpts: { numItems: 10, cursor: null } });
+    expect(page).toHaveLength(4);
+    expect(page).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reason: "precheck", exitCode: 1, error: "No matching PRs" }),
+      expect.objectContaining({ reason: "precheck_failed", error: "Timed out after 120 seconds" }),
+      expect.objectContaining({ reason: "run_limit" }),
+      expect.objectContaining({ outcome: "ran", exitCode: 0 }),
+    ]));
+  });
+
+  test.each(["disconnect", "pause", "edit", "move", "head", "access"])("a pending worktree check cannot launch after %s", async (change) => {
+    const setup = await automationProject({ checkScript: "exit 0", workspace: "worktree" });
+    const { automationId, asUser, t } = setup;
+    const pullRequestId = await t.run(async (ctx) => (await ctx.db.query("integrationPullRequests").first())!._id);
+    const job = { automationId, eventId: await anEventId(setup), ...prJob(setup, pullRequestId) };
+    await t.mutation(internal.automations.runs.run, job);
+    await t.mutation(internal.automations.runs.run, job);
+    expect(await threads(setup)).toHaveLength(0);
+    const ops = await t.run((ctx) => ctx.db.query("cliPrechecks").collect());
+    expect(ops).toHaveLength(1);
+    if (change === "disconnect") await asUser.mutation(api.integrations.github.core.disconnect, { projectId: setup.project._id, repositoryLinkId: setup.repositoryLinkId });
+    if (change === "pause") for (const paused of [true, false]) await asUser.mutation(api.automations.core.setPaused, { automationId, paused });
+    if (change === "edit") await asUser.mutation(api.automations.core.update, { automationId, name: "Edited" });
+    if (change === "move") await t.run((ctx) => ctx.db.patch("cliProfiles", setup.profile._id, { paths: [{ ...setup.path, path: "/other" }] }));
+    if (change === "head") await t.run((ctx) => ctx.db.patch("integrationPullRequests", pullRequestId, { headSha: "changed" }));
+    if (change === "access") await t.run((ctx) => ctx.db.patch("cliProfiles", setup.profile._id, { isDeleted: true }));
+    expect(await t.run((ctx) => validateAutomationPrecheck(ctx, ops[0]))).toBe(false);
+    await t.run((ctx) => finishAutomationPrecheck(ctx, ops[0], { exitCode: 0 }));
+    expect(await threads(setup)).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.query("automationRuns").collect())).toMatchObject([{ outcome: "skipped", reason: "precheck_failed" }]);
+  });
+
   test("at Runs per hour 2, the third pull request pauses the Automation, records the skip, and notifies its Acting user", async () => {
     const setup = await automationProject();
     await setup.asUser.mutation(api.automations.core.setRunLimit, { projectId: setup.project._id, runsPerHour: 2 });
@@ -645,10 +716,11 @@ describe("which project and checkout", () => {
       workspace: "worktree",
     });
     expect(listed.sort((a, b) => a.repository.localeCompare(b.repository))).toEqual([
-      { repository: "acme/repo-1", checkout: first.label },
-      { repository: "acme/repo-2", checkout: second.label },
+      { repository: "acme/repo-1", checkout: first.label, path: first.path },
+      { repository: "acme/repo-2", checkout: second.label, path: second.path },
       { repository: "acme/repo-3", checkout: null },
     ]);
+    await expect(addAutomation(setup, setup.project._id, { workspace: "worktree", paths: [first, folder, second], checkScript: "true" })).rejects.toThrow(/authorize/i);
   });
 
   test("one event schedules one fan-out, however many Automations match", async () => {
@@ -1084,6 +1156,20 @@ describe("issue Triggers and Create a task", () => {
     expect((await threads(setup)).map((thread) => thread.attachedIssue?.number).sort()).toEqual([7, 8]);
   });
 
+  test("unlike a direct description match, a checked issue import reads again without storing the body", async () => {
+    const setup = await automationProject({ kind: "issue.opened", checkScript: "true",
+      conditions: [{ field: "description", operator: "contains", values: ["private"] }],
+      actions: (thread) => [{ kind: "create_task", listKey: "system:backlog" }, thread] });
+    await issueWebhook(setup, openIssue(setup, 7, { body: "private details" }));
+    const [op] = await setup.t.run(({ db }) => db.query("cliPrechecks").collect());
+    expect(JSON.stringify(await setup.t.run(({ db }) => db.query("automationRuns").collect()))).not.toContain("private details");
+    expect(await setup.t.run((ctx) => validateAutomationPrecheck(ctx, op))).toBe(true);
+    await setup.t.run((ctx) => finishAutomationPrecheck(ctx, op, { exitCode: 0 }));
+    await drain(setup.t, 20_000);
+    expect(await threads(setup)).toHaveLength(1);
+    expect(JSON.stringify(await setup.t.run(({ db }) => db.query("tasks").collect()))).toContain("private details");
+  });
+
   test("a read that keeps failing retries with the sync backoff, then records a failed run", async () => {
     const setup = await automationProject({ kind: "issue.opened", conditions: [{ field: "description", operator: "contains", values: ["crash"] }] });
     // Too old to emit, so the run is started by hand below.
@@ -1226,13 +1312,17 @@ describe("issue Triggers and Create a task", () => {
   });
 
   // Closest: "a head branch a new worktree cannot start from…", which makes no task; here the task stays and counts.
-  test("a thread refused after the task was made records a failed run that links the task, and it counts toward Runs per hour", async () => {
+  test.each([undefined, "true"])("a thread refused after the task was made records a failed run that links the task, and it counts toward Runs per hour (check: %s)", async (checkScript) => {
     const setup = await connectedProject();
     await setup.asUser.mutation(api.automations.core.setRunLimit, { projectId: setup.project._id, runsPerHour: 1 });
-    const { automationId } = await addAutomation(setup, setup.project._id, { workspace: "worktree", actions: (thread) => [{ kind: "create_task", listKey: "system:backlog" }, thread] });
+    const { automationId } = await addAutomation(setup, setup.project._id, { checkScript, workspace: "worktree", actions: (thread) => [{ kind: "create_task", listKey: "system:backlog" }, thread] });
     openPull(setup.github, 3, { headRef: "release/v1.2+hotfix" });
     await signedWebhook(setup.t, "pull_request", pullRequestWebhook(3));
     await drain(setup.t, 20_000);
+    if (checkScript) {
+      const [op] = await setup.t.run(({ db }) => db.query("cliPrechecks").collect());
+      await setup.t.run((ctx) => finishAutomationPrecheck(ctx, op, { exitCode: 0 }));
+    }
     const [task] = await setup.t.run((run) => run.db.query("tasks").collect());
     expect(await runsOf(setup, automationId)).toMatchObject([{ outcome: "skipped", reason: "failed", taskId: task._id, error: expect.stringMatching(/branch/i) }]);
     openPull(setup.github, 4, { headRef: "release/v1.3+hotfix" });

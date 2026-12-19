@@ -47,7 +47,7 @@ describe("tasks recurrence commands", () => {
     });
   });
 
-  const run = async (command: Command, options: Record<string, string> = {}) => {
+  const run = async (command: Command, options: Record<string, string | number> = {}) => {
     resetCommandOptions(command);
     for (const [key, value] of Object.entries(options)) command.setOptionValue(key, value);
     await Reflect.get(command, "_actionHandler").call(command, ["task_1"]);
@@ -117,6 +117,10 @@ describe("tasks recurrence commands", () => {
       thread: { prompt: { displayContent: "Triage" }, profileId: "profile_1", pathId: "path_1", cliType: "codex", cliModel: "gpt-5", mode: "plan" },
     });
     expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Runs on: laptop · /code, as Alice");
+    await run(setRecurrenceCommand, { checkScript: "exit 1", checkPath: "/repo", skipReason: "No work", checkTimeout: 180 });
+    expect(mutation.mock.lastCall?.[1]).toMatchObject({ checkScript: "exit 1", authorizedPath: "/repo", skipReason: "No work", checkTimeoutSeconds: 180 });
+    await run(setRecurrenceCommand, { checkScript: false } as never);
+    expect(mutation.mock.lastCall?.[1]).toMatchObject({ checkScript: null });
 
     // A new runtime drops the old one's model; --no-start-thread sends only the switch.
     await run(setRecurrenceCommand, { cliType: "claude-code" });
@@ -208,6 +212,11 @@ describe("tasks recurrence commands", () => {
       taskId: "task_1", profileId: "prof_2", pathId: "path_2", attributionToken: "signed.context",
     });
     await expect(run(runRecurrenceCommand, { profileId: "prof_2" })).rejects.toThrow("Pass --profile-id and --path-id together");
+    await run(runRecurrenceCommand, { skipPrecheck: true } as never);
+    expect(mutation.mock.lastCall?.[1]).toMatchObject({ skipPrecheck: true });
+    mutation.mockResolvedValueOnce({ ok: true, pending: true, requestId: "request_1" });
+    await run(runRecurrenceCommand);
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Precheck pending: request_1");
     vi.unstubAllEnvs();
   });
 

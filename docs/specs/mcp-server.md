@@ -445,7 +445,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `move_task` | Move tasks to a new parent or to top-level, next to a task, or into a section | Sometimes** |
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
-| `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
+| `run_recurring_task` | Run a Recurring task, checking first if configured | Sometimes** |
 | `list_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100); each with its `preview`, if any | Sometimes** |
 | `get_artifact` | Get one artifact by ID, optionally with comment threads, or one of its versions with `versionId` | No |
 | `list_artifact_versions` | List an artifact's versions, newest (current) first, first 100, without content | No |
@@ -1316,9 +1316,14 @@ Soft-delete only. Permanent deletion is scheduled after 30 days.
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `taskId` | string | Yes | The Recurring task's ID or ref |
+| `skipPrecheck` | boolean | No | Bypass the check once, default false |
+| `authorizedScript` | string | No | Exact saved script reviewed for this run on the caller's own target |
+| `authorizedPath` | string | No | Absolute checkout directory reviewed with `authorizedScript`. OAuth clients cannot grant script approval. |
 | `profileId` | string | No | The caller's own CLI profile for this one Occurrence, when they are not the Acting user. Pass with `pathId` |
 | `pathId` | string | No | A working path on that profile |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
+
+Checked runs return `{ pending: true, requestId }`. Read `get_task` for `recurrence.recentRuns`. MCP cannot set a script. Another member must approve the exact saved script or explicitly bypass it.
 
 Run now ([recurring-tasks.md](recurring-tasks.md#run-now)): calls
 `tasks.recurrences.core.runNow` with the attribution token, as `create_task`

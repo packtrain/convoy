@@ -7,6 +7,8 @@ import { authorizeProjectAccess, requireAuthorizedProject } from "../../lib/acce
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { recurrenceRuleValidator, recurrenceThreadValidator, toTaskRecurrenceSummary } from "../../lib/contracts/recurrences";
 import { ensure } from "../../lib/shared/ensure";
+import { canApprovePrecheck } from "../../lib/prechecks";
+import { validPrecheckTimeout } from "../../../lib/threads/prechecks";
 import { firstSlotAfter, nextSlotAfter, normalizeRule, ruleError, rulesEqual } from "../../../lib/tasks/recurrence/rule";
 import { canonicalTimeZone } from "../../../lib/tasks/recurrence/timezone";
 import { errors } from "../errors";
@@ -14,7 +16,9 @@ import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/thre
 import { getActiveTaskById, getTaskById, getTasksByIds, patchTask } from "../lib/tasksRepo";
 import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
 import { getThreadTarget } from "../../cli/lib/cliProfilesRepo";
+import { getPrecheck } from "../../cli/lib/cliPrechecksRepo";
 import { TICK_PAGE_SIZE } from "./lib/constants";
+export { finishRecurrencePrecheck, validateRecurrencePrecheck } from "./lib/lifecycle";
 import {
   findUnavailable,
   getActingUserName,
@@ -22,6 +26,8 @@ import {
   getThreadWorkflow,
   isActingUserMember,
   isDelegatedAgentGone,
+  queueRecurrencePrecheck,
+  pendingPrecheck,
   requireOwnThreadTarget,
   runDueSlot,
   spawnOccurrence,
@@ -32,6 +38,8 @@ import { listAgentThreadWorkByTask } from "../lib/agentThreadWorkRepo";
 import { resolveOptionalProjectTaskList } from "../lib/lists/resolution";
 import {
   deleteRecurrence,
+  cancelPending,
+  historyOf,
   getRecurrenceById,
   getRecurrenceByTaskId,
   insertRecurrence,
@@ -69,12 +77,12 @@ export const get = query({
       ? await Promise.all(kept.map(async (occurrence) => recurrenceThreadStatus(await listAgentThreadWorkByTask(ctx, task.projectId, occurrence._id))))
       : [];
     const occurrences = kept.map((occurrence, i) => toOccurrenceSummary(occurrence, access.project.alias, threadStatuses[i])).reverse();
-    const lastRunId = row.lastRun?.occurrenceId;
-    // Usually the latest tracked one; an untracked one costs one read.
-    const lastRunTask = lastRunId ? (tracked.find((occurrence) => occurrence?._id === lastRunId) ?? (await getTaskById(ctx, lastRunId))) : null;
-    const lastRun = row.lastRun
-      ? { ...row.lastRun, occurrenceRefId: lastRunTask ? `${access.project.alias}-${lastRunTask.refNumber}` : undefined }
-      : null;
+    const recentRuns = await Promise.all(historyOf(row).map(async ({ run }) => {
+      const id = run.occurrenceId;
+      const occurrence = id ? tracked.find((item) => item?._id === id) ?? await getTaskById(ctx, id) : null;
+      return { ...run, occurrenceRefId: occurrence ? `${access.project.alias}-${occurrence.refNumber}` : undefined };
+    }));
+    const lastRun = recentRuns[0] ?? null;
     const targetList = target && { ref: target.ref, name: target.name, gone: target.gone };
     const thread =
       row.thread && threadTarget
@@ -86,7 +94,7 @@ export const get = query({
             workflow: workflow && { name: workflow.name, ...(workflow.color ? { color: workflow.color } : {}), gone: workflow.gone },
           }
         : null;
-    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun, targetList, thread, agentGone });
+    return toRecurrence(row, { actingUser: { name, isMember }, occurrences, lastRun, recentRuns, targetList, thread, agentGone });
   },
 });
 
@@ -101,6 +109,10 @@ export const set = mutation({
     targetList: v.optional(v.union(v.string(), v.null())),
     // "Start a thread for every occurrence", and the composer it starts. Passing one makes the caller the Acting user.
     startThread: v.optional(v.boolean()),
+    checkScript: v.optional(v.union(v.string(), v.null())),
+    checkTimeoutSeconds: v.optional(v.number()),
+    authorizedPath: v.optional(v.string()),
+    skipReason: v.optional(v.union(v.string(), v.null())),
     thread: v.optional(recurrenceThreadValidator),
     // The composer's agent is the task's delegated agent; null clears it. Written in the same transaction.
     delegatedToAgentId: v.optional(v.union(v.id("projectAgents"), v.null())),
@@ -159,12 +171,32 @@ export const set = mutation({
     }
     // docs/specs/recurring-tasks.md#thread: a running Recurrence, or turning the switch on, needs a profile
     // the Acting user can start threads on. A Pause may leave it broken, flagged.
-    const target = startThread && thread ? await getThreadTarget(ctx, { thread, actingUserId, projectId: task.projectId }) : null;
+    const target = (startThread || existing?.checkScript) && thread ? await getThreadTarget(ctx, { thread, actingUserId, projectId: task.projectId }) : null;
     const targetGone = startThread && !target?.available;
     const turnsOn = args.startThread === true && !existing?.startThread;
     ensure(targetGone && (!paused || turnsOn)).isFalse(errors.RECURRENCE_PROFILE_REQUIRED);
     // The stored profile is the Acting user's machine, so only they turn it back on without passing theirs.
     ensure(turnsOn && !args.thread && actingUserId !== user._id).isFalse(errors.RECURRENCE_PROFILE_REQUIRED);
+
+    const checkScript = args.checkScript === undefined ? existing?.checkScript : args.checkScript ?? undefined;
+    if (args.checkTimeoutSeconds !== undefined) {
+      ensure(validPrecheckTimeout(args.checkTimeoutSeconds)).isTrue(errors.RECURRENCE_CHECK_INVALID);
+      ensure(args.checkScript != null).isTrue(errors.RECURRENCE_CHECK_APPROVAL);
+    }
+    const checkTimeoutSeconds = checkScript ? args.checkTimeoutSeconds ?? existing?.checkTimeoutSeconds : undefined;
+    const reason = args.skipReason === undefined ? existing?.skipReason : args.skipReason?.trim();
+    const skipReason = checkScript && reason ? reason : undefined;
+    const sameTarget = existing?.actingUserId === actingUserId && existing.thread?.profileId === thread?.profileId && existing.thread?.pathId === thread?.pathId;
+    let authorizedPath = checkScript && sameTarget && target?.available && target.path === existing?.authorizedPath ? existing?.authorizedPath : undefined;
+    if (args.checkScript != null) {
+      ensure(Boolean(args.checkScript.trim()) && !args.checkScript.includes("\0") && args.checkScript.length <= 16384).isTrue(errors.RECURRENCE_CHECK_INVALID);
+      ensure(startThread && actingUserId === user._id && target?.available === true && target.path === args.authorizedPath && await canApprovePrecheck(ctx, args.apiKey)).isTrue(errors.RECURRENCE_CHECK_APPROVAL);
+      await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.CLI_THREAD);
+      await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_CREATE);
+      authorizedPath = target?.path ?? undefined;
+    }
+    ensure(!skipReason || skipReason.length <= 500).isTrue(errors.RECURRENCE_CHECK_INVALID);
+    const check = { checkScript, checkTimeoutSeconds, skipReason, authorizedPath };
 
     const now = Date.now();
     const scheduleChanged = !existing || !rulesEqual(existing.rule, rule) || existing.timezone !== timezone;
@@ -174,9 +206,10 @@ export const set = mutation({
     if (existing) {
       const pauseReason = paused ? existing.pauseReason : undefined;
       const patch = { rule, timezone, paused, pauseReason, firstSlotAt, nextFireAt, targetListKey, startThread, thread, datePrefix, backgroundThread, actingUserId };
-      await patchRecurrence(ctx, existing._id, { ...patch, savedAt: now });
+      await patchRecurrence(ctx, existing._id, { ...patch, ...check, ...cancelPending(existing), savedAt: now });
     } else {
       await insertRecurrence(ctx, {
+        ...check,
         projectId: task.projectId,
         taskId: task._id,
         rule,
@@ -201,16 +234,18 @@ export const set = mutation({
     const copy = task.recurrence;
     // An unchanged copy skips the write, so the task's List query does not re-run.
     const createsInList = targetListKey !== undefined;
+    const hasPrecheck = startThread && Boolean(checkScript);
     if (
       !copy ||
       !rulesEqual(copy.rule, rule) ||
       copy.timezone !== timezone ||
       copy.paused !== paused ||
+      Boolean(copy.hasPrecheck) !== hasPrecheck ||
       Boolean(copy.needsAttention) !== flagged ||
       Boolean(copy.createsInList) !== createsInList
     ) {
       const flag = flagged ? { needsAttention: true } : {};
-      await patchTask(ctx, task._id, { recurrence: { ...toTaskRecurrenceSummary({ rule, timezone, paused, createsInList }), ...flag } });
+      await patchTask(ctx, task._id, { recurrence: { ...toTaskRecurrenceSummary({ rule, timezone, paused, createsInList, hasPrecheck }), ...flag } });
     }
     return null;
   },
@@ -226,10 +261,14 @@ export const runNow = mutation({
     // Another member's own machine for this one Occurrence; ignored for the Acting user and with the switch off.
     profileId: v.optional(v.id("cliProfiles")),
     pathId: v.optional(v.string()),
+    skipPrecheck: v.optional(v.boolean()),
+    authorizedScript: v.optional(v.string()),
+    authorizedPath: v.optional(v.string()),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },
   returns: v.union(
+    v.object({ ok: v.literal(true), pending: v.literal(true), requestId: v.string(), taskRef: v.string() }),
     // `fallback`: the "Create in" List was gone, so the Occurrence went to the default List.
     v.object({ ok: v.literal(true), occurrenceId: v.id("tasks"), refId: v.string(), fallback: v.optional(v.object({ name: v.union(v.string(), v.null()) })) }),
     // `needsProfile`: the caller is not the Acting user and passed no profile, so the UI asks for one.
@@ -267,7 +306,19 @@ export const runNow = mutation({
     }
 
     const now = Date.now();
-    const { occurrenceId, refNumber, fallback } = await spawnOccurrence(ctx, { project, task, recurrence: runAs, slotAt: now, dueDate: now, attribution });
+    const checked = runAs.startThread && runAs.checkScript;
+    if (checked && !args.skipPrecheck) {
+      if (historyOf(recurrence).filter(({ run }) => run.precheck === "pending").length >= 10) {
+        return { ok: false as const, message: "Ten prechecks are pending. Wait for one to finish before running again." };
+      }
+      if (ownRun && (args.authorizedScript !== checked || !await canApprovePrecheck(ctx, args.apiKey))) return { ok: false as const, message: errors.RECURRENCE_CHECK_APPROVAL };
+      const requestId = await queueRecurrencePrecheck(ctx, { recurrence: ownRun ? { ...runAs, authorizedPath: args.authorizedPath } : runAs, project, task, slotAt: now, manual: true, attribution });
+      if (!requestId) return { ok: false as const, message: errors.RECURRENCE_CHECK_APPROVAL };
+      return { ok: true as const, pending: true as const, requestId, taskRef: `${project.alias}-${task.refNumber}` };
+    }
+    const { occurrenceId, refNumber, fallback } = await spawnOccurrence(ctx, {
+      project, task, recurrence: runAs, slotAt: now, dueDate: now, attribution, manual: true, precheck: checked ? "bypassed" : undefined,
+    });
     return { ok: true as const, occurrenceId, refId: `${project.alias}-${refNumber}`, ...(fallback ? { fallback } : {}) };
   },
 });
@@ -316,6 +367,18 @@ export const tick = internalMutation({
 });
 
 /** One due slot. A doubled run finds `nextFireAt` moved past now and does nothing. */
+export const spawnChecked = internalMutation({
+  args: { opId: v.id("cliPrechecks") },
+  returns: v.null(),
+  handler: async (ctx, { opId }) => {
+    const op = await getPrecheck(ctx, opId);
+    const pending = op && await pendingPrecheck(ctx, op);
+    if (!pending?.launch) throw new ConvexError(errors.RECURRENCE_CHECK_STALE);
+    await spawnOccurrence(ctx, { ...pending.launch, precheck: "passed" });
+    return null;
+  },
+});
+
 export const spawnDue = internalMutation({
   args: { recurrenceId: v.id("taskRecurrences") },
   returns: v.null(),

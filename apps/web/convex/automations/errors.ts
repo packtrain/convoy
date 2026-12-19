@@ -2,6 +2,8 @@ import { MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./lib/constant
 
 /** User-facing errors of the automations domain (docs/specs/automations.md). Tests assert on these strings. */
 export const errors = {
+  AUTOMATION_AUTHORIZE_PRECHECK: "Authorize the Bash precheck again for this target. In the CLI, pass --check-script and --check-path for every checkout.",
+  AUTOMATION_INVALID_PRECHECK: "Provide a nonempty Bash script up to 16 KiB and a skip reason up to 500 characters. Timeout must be a whole number from 1 to 600 seconds.",
   AUTOMATION_NOT_FOUND: "Automation not found",
   AUTOMATION_NAME_REQUIRED: "Automation name cannot be empty",
   AUTOMATION_ACTIONS: "An automation has one action, or Create a task followed by Start a thread",

@@ -1330,6 +1330,9 @@ export const duplicate = mutation({
       const { rule, timezone, firstSlotAt, targetListKey, thread, datePrefix, backgroundThread } = recurrence;
       const startThread = recurrence.startThread && recurrence.actingUserId === user._id;
       await insertRecurrence(ctx, {
+        checkScript: recurrence.checkScript,
+        checkTimeoutSeconds: recurrence.checkTimeoutSeconds,
+        skipReason: recurrence.skipReason,
         projectId: project._id,
         taskId: newTaskId,
         rule,
@@ -1345,7 +1348,7 @@ export const duplicate = mutation({
         skippedSinceSpawn: 0,
         occurrenceIds: [],
       });
-      await patchTask(ctx, newTaskId, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused: true, createsInList: targetListKey !== undefined }) });
+      await patchTask(ctx, newTaskId, { recurrence: toTaskRecurrenceSummary({ rule, timezone, paused: true, startThread, checkScript: recurrence.checkScript, createsInList: targetListKey !== undefined }) });
     }
 
     return newTaskId;

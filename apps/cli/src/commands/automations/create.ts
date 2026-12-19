@@ -42,6 +42,10 @@ export function addAutomationOptions(command: Command): Command {
     .option("--start-thread", "--do task: start a thread on the new task, with the thread flags below")
     .option("--profile-id <profileId>", "Your CLI profile to start threads on (see `profiles list`); makes you the member it runs as")
     .option("--path-id <pathId>", "Working path on that profile")
+    .option("--check-script <bash>", "Authorize unattended Bash in the local checkout. Exit 0 starts, 1 skips, other codes fail")
+    .option("--check-path <mapping>", "Reviewed directory: /path for task triggers or owner/repo=/path for each repository", (value: string, previous: string[] = []) => [...previous, value])
+    .option("--skip-reason <text>", "Reason to show on exit 1")
+    .option("--check-timeout <seconds>", "Bash timeout (1–600 seconds, default 60). Pass with --check-script and --check-path", Number)
     .option("--cli-type <type>", `Runtime: ${CLI_TYPES.join(", ")}`)
     .option("--cli-model <model>", "Model for the runtime")
     .option("--cli-effort <effort>", "Reasoning effort")
@@ -75,7 +79,9 @@ export const createAutomationCommand = addGlobalOptions(
     const targets = await resolveTaskTargets(client, projectId, options);
     // Without --prompt the server stores the Trigger's default prompt; without --workspace, a worktree per run.
     const actions = buildActions(options, undefined, { agentId, ...targets }) ?? [];
-    const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, { projectId, name: options.name, trigger, actions });
+    const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, {
+      projectId, name: options.name, trigger, actions, ...(options.checkScript ? { authorizePrecheck: options.checkPath ?? [] } : {}),
+    });
     const automation = await requireAutomation(client, automationId);
     const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), mergeNames(parsed.names, targets.names));
     printOutput(resolveOutputMode(options), automation, (value) => {

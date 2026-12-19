@@ -163,7 +163,7 @@ export function TaskContextMenu({
     : task.list?.ref ?? taskListMove.selectedListRef;
   const { handleOpenInNewTab, handleCopyLink } = useTaskLinkActions(task.refId);
   const [removingRepeat, setRemovingRepeat] = useState(false);
-  const [pickingRunMachine, setPickingRunMachine] = useState(false);
+  const [pickingRunMachine, setPickingRunMachine] = useState<"check" | "bypass" | null>(null);
 
   const handleDuplicateTask = useCallback(() => {
     onDuplicate(task);
@@ -232,7 +232,7 @@ export function TaskContextMenu({
           : handleUnarchive,
       onDelete: handleDelete,
       onRemoveRepeat: () => setRemovingRepeat(true),
-      onPickRunMachine: () => setPickingRunMachine(true),
+      onPickRunMachine: (skip) => setPickingRunMachine(skip ? "bypass" : "check"),
     }),
     [
       activeSelectionActions?.onArchive,
@@ -411,7 +411,7 @@ export function TaskContextMenu({
         <RemoveRepeatDialog taskId={task._id} refId={task.refId} open={removingRepeat} onOpenChange={setRemovingRepeat} />
       ) : null}
       {task.recurrence && properties?.projectId ? (
-        <RunOnMachineDialog taskId={task._id} projectId={properties.projectId} open={pickingRunMachine} onOpenChange={setPickingRunMachine} />
+        <RunOnMachineDialog taskId={task._id} projectId={properties.projectId} open={!!pickingRunMachine} skipPrecheck={pickingRunMachine==="bypass"} onOpenChange={() => setPickingRunMachine(null)} />
       ) : null}
     </>
   );

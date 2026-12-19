@@ -11,6 +11,8 @@ import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/a
 import { authorizeProjectAccess, hasAuthorizedProjectPermission, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
+import { canApprovePrecheck } from "../lib/prechecks";
+import { DEFAULT_PRECHECK_SECONDS, validPrecheckTimeout } from "../../lib/threads/prechecks";
 import {
   DEFAULT_RUNS_PER_HOUR,
   MAX_RUNS_PER_HOUR,
@@ -140,11 +142,11 @@ export const hasConnectedRepository = query({
 
 /**
  * Each Connected repository and the checkout on the profile its pull requests run in, null for none
- * (docs/specs/automations.md#which-checkout). Labels only: the profile may be another member's.
+ * (docs/specs/automations.md#which-checkout). Only the owner sees absolute paths.
  */
 export const checkouts = query({
   args: { projectId: v.id("projects"), profileId: v.id("cliProfiles"), pathId: v.string(), workspace: v.optional(projectAgentAutomationWorkspaceValidator) },
-  returns: v.array(v.object({ repository: v.string(), checkout: v.union(v.string(), v.null()) })),
+  returns: v.array(v.object({ repository: v.string(), checkout: v.union(v.string(), v.null()), path: v.optional(v.string()) })),
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx);
     if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW))) return [];
@@ -155,7 +157,8 @@ export const checkouts = query({
     return repositories.flatMap((repository) => {
       if (!repository) return [];
       const name = `${repository.owner}/${repository.name}`;
-      return [{ repository: name, checkout: findRepositoryCheckout(profile.paths, args, name)?.label ?? null }];
+      const checkout = findRepositoryCheckout(profile.paths, args, name);
+      return [{ repository: name, checkout: checkout?.label ?? null, path: profile.userId === auth.principal.userId ? checkout?.path : undefined }];
     });
   },
 });
@@ -233,7 +236,7 @@ export const repositories = query({
   },
 });
 
-async function listConnectedRepositories(ctx: QueryCtx, projectId: Id<"projects">) {
+async function listConnectedRepositories(ctx: QueryCtx | MutationCtx, projectId: Id<"projects">) {
   const links = await listActiveRepositoryLinksForProject(ctx, projectId);
   return (await Promise.all(links.map((link) => getRepositoryById(ctx, link.repositoryId)))).flatMap((row) => (row ? [row] : []));
 }
@@ -327,12 +330,50 @@ async function requireRule(
   return { trigger: validTrigger, actions: await Promise.all(actions.map(checked)) };
 }
 
+async function precheckTargets(ctx: MutationCtx, rule: AutomationInsert, args: { authorizePrecheck?: string[]; apiKey?: string }, previous?: Doc<"automations">): Promise<AutomationInsert["precheckTargets"]> {
+  const action = rule.actions.find((candidate) => candidate.kind === "start_thread");
+  if (!action || (action.checkScript === undefined && action.skipReason === undefined && action.checkTimeoutSeconds === undefined)) return undefined;
+  ensure(validPrecheckTimeout(action.checkTimeoutSeconds ?? DEFAULT_PRECHECK_SECONDS)).isTrue(errors.AUTOMATION_INVALID_PRECHECK);
+  const script = action.checkScript ?? "";
+  const valid = !!script.trim() && !script.includes("\0") && new TextEncoder().encode(script).byteLength <= 16 * 1024;
+  ensure(valid && (action.skipReason?.length ?? 0) <= 500).isTrue(errors.AUTOMATION_INVALID_PRECHECK);
+  const old = previous?.actions.find((candidate) => candidate.kind === "start_thread");
+  const { composer } = action;
+  const task = TRIGGER_CATALOG[rule.trigger.kind].about === "task";
+  const profile = await ensure(getCliProfileById(ctx, composer.profileId)).notNull(errors.AUTOMATION_PROFILE_NOT_OWNED);
+  const targets: NonNullable<AutomationInsert["precheckTargets"]> = task
+    ? profile.paths.filter((entry) => entry.id === composer.pathId).map(({ id, path }) => ({ id, path }))
+    : (await listConnectedRepositories(ctx, rule.projectId)).flatMap((repo) => {
+        const repository = `${repo.owner}/${repo.name}`;
+        const entry = findRepositoryCheckout(profile.paths, composer, repository);
+        return entry ? [{ id: entry.id, path: entry.path, repository }] : [];
+      });
+  if (args.authorizePrecheck) {
+    const reviewed = new Set(args.authorizePrecheck);
+    ensure(await canApprovePrecheck(ctx, args.apiKey) && reviewed.size === targets.length && targets.every(({ path, repository }) =>
+      reviewed.has(repository ? `${repository}=${path}` : path))).isTrue(errors.AUTOMATION_AUTHORIZE_PRECHECK);
+    return targets;
+  }
+  const unchanged =
+    previous?.actingUserId === rule.actingUserId &&
+    old?.checkScript === script &&
+    (old.checkTimeoutSeconds ?? DEFAULT_PRECHECK_SECONDS) === (action.checkTimeoutSeconds ?? DEFAULT_PRECHECK_SECONDS) &&
+    old.composer.profileId === composer.profileId &&
+    old.composer.pathId === composer.pathId &&
+    (old.composer.workspace ?? "local") === (composer.workspace ?? "local") &&
+    task === (TRIGGER_CATALOG[previous.trigger.kind].about === "task") &&
+    targets.every((target) => previous.precheckTargets?.some((saved) => saved.id === target.id && saved.path === target.path && saved.repository === target.repository));
+  ensure(unchanged).isTrue(errors.AUTOMATION_AUTHORIZE_PRECHECK);
+  return targets;
+}
+
 export const create = mutation({
   args: {
     projectId: v.id("projects"),
     name: v.string(),
     trigger: automationTriggerValidator,
     actions: v.array(automationActionValidator),
+    authorizePrecheck: v.optional(v.array(v.string())),
     apiKey: v.optional(v.string()),
   },
   returns: v.id("automations"),
@@ -350,6 +391,7 @@ export const create = mutation({
       trigger,
       actions,
     };
+    automation.precheckTargets = await precheckTargets(ctx, automation, args);
     requireStoredSize(automation);
     return insertAutomation(ctx, automation);
   },
@@ -373,6 +415,7 @@ export const update = mutation({
     name: v.optional(v.string()),
     trigger: v.optional(automationTriggerValidator),
     actions: v.optional(v.array(automationActionValidator)),
+    authorizePrecheck: v.optional(v.array(v.string())),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -381,7 +424,7 @@ export const update = mutation({
     const row = await ensure(getAutomationById(ctx, args.automationId)).notNull(errors.AUTOMATION_NOT_FOUND);
     // Outside the project, an ID that exists reads like one that does not.
     await requireAuthorizedProject(ctx, principal, row.projectId, ProjectPermission.PROJECT_VIEW, { convexErrorMessage: errors.AUTOMATION_NOT_FOUND });
-    const patch: AutomationPatch = {};
+    const patch: AutomationPatch = { revision: (row.revision ?? 0) + 1 };
     if (args.trigger || args.actions) {
       // The stored profile is the Acting user's, so another member passes their own.
       const trigger = args.trigger ?? row.trigger;
@@ -392,6 +435,7 @@ export const update = mutation({
       patch.actions = rule.actions;
       patch.trigger = rule.trigger;
       patch.actingUserId = principal.userId;
+      patch.precheckTargets = await precheckTargets(ctx, { ...row, ...patch }, args, row);
       // A new Acting user, profile, path, workspace, agent, List, or kind of Trigger can fix what an `unavailable` skip
       // found gone; a prompt or condition cannot.
       const target = (actions: AutomationAction[]) =>
@@ -426,7 +470,7 @@ export const setPaused = mutation({
     const row = await requireManaged(ctx, principal, args.automationId);
     // A repeated Resume or Pause changes nothing: only a paused Automation's resume starts a new hour.
     if (row.paused === args.paused) return null;
-    await patchAutomation(ctx, row._id, args.paused ? { paused: true } : { paused: false, pauseReason: undefined, runWindow: undefined });
+    await patchAutomation(ctx, row._id, args.paused ? { paused: true } : { paused: false, revision: (row.revision ?? 0) + 1, pauseReason: undefined, runWindow: undefined });
     return null;
   },
 });
