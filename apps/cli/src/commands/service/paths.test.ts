@@ -1,28 +1,41 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, linkSync, readFileSync, realpathSync, statSync, chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { acquireLock, leasePath, loginJobPath, removeLoginJob, servicePaths, privateFile, writeLoginJob } from "./paths.js";
+import { tsxImport } from "../../__tests__/test-helpers.js";
+import { acquireLock, leasePath, lockHolder, loginJobPath, removeLoginJob, servicePaths, privateFile, writeLoginJob } from "./paths.js";
 
+const windows = process.platform === "win32";
 const homes: string[] = [];
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
-function home() { const dir = mkdtempSync(join(tmpdir(), "cv-private-")); homes.push(dir); return dir; }
-it("rejects a shared directory and symlinked service state", () => {
+// The native spelling: CI's TEMP is an 8.3 name, which servicePaths reads as a link.
+function home() { const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "cv-private-")); homes.push(dir); return dir; }
+const PATHS = new URL("./paths.ts", import.meta.url).href;
+/** A process that takes the lock, prints its result, and holds it until killed. */
+function contender(file: string, holder: string) {
+  const child = spawn(process.execPath, ["--import", tsxImport(), "-e",
+    `import(${JSON.stringify(PATHS)}).then(({ acquireLock }) => { try { acquireLock(${JSON.stringify(file)}, ${JSON.stringify(holder)}); console.log("held"); } catch (e) { console.log(e.holder ?? e.message); } setInterval(() => {}, 1000); })`],
+  { stdio: ["ignore", "pipe", "inherit"] });
+  const result = new Promise<string>(resolve => { let out = ""; child.stdout.on("data", chunk => { out += chunk; if (out.includes("\n")) resolve(out.trim()); }); });
+  return { child, result };
+}
+const killed = (child: ReturnType<typeof spawn>) => new Promise(resolve => { child.once("exit", resolve); child.kill("SIGKILL"); });
+it.skipIf(windows)("rejects a shared directory and symlinked service state", () => {
   const dir = home(); mkdirSync(join(dir, ".convoy"), { mode: 0o755 });
   expect(() => servicePaths(dir)).toThrow("private control-account");
   chmodSync(join(dir, ".convoy"), 0o700);
   symlinkSync(dir, join(dir, ".convoy/service"));
   expect(() => servicePaths(dir)).toThrow("private control-account");
 });
-it("rejects public log/lock files and symlinks", () => {
+it.skipIf(windows)("rejects public log/lock files and symlinks", () => {
   const dir = home(); const file = join(dir, "file"); writeFileSync(file, "", { mode: 0o644 });
   expect(() => privateFile(file)).toThrow("Unsafe service file");
   chmodSync(file, 0o600); privateFile(file);
   symlinkSync(file, join(dir, "link"));
   expect(() => privateFile(join(dir, "link"))).toThrow();
 });
-it("rejects a private HOME beneath a writable non-sticky ancestor", () => {
+it.skipIf(windows)("rejects a private HOME beneath a writable non-sticky ancestor", () => {
   const dir = home(); chmodSync(dir, 0o777);
   mkdirSync(join(dir, "home"), { mode: 0o700 });
   expect(() => servicePaths(join(dir, "home"))).toThrow("ancestor");
@@ -41,16 +54,53 @@ describe("CLI lock", () => {
     expect(() => acquireLock(file, "connect")).toThrow(expect.objectContaining({ holder: "service" }));
     expect(() => acquireLock(file, "connect")).toThrow("Lock held by service.");
     release();
-    expect(existsSync(file)).toBe(false);
+    // Windows keeps the file: deleting it after the close could delete the next holder's.
+    expect(existsSync(file)).toBe(windows);
     acquireLock(file, "connect")();
   });
+
+  // A killed holder leaves its file behind; on Windows its kernel handle closes, elsewhere its PID is gone (OS-2986).
+  it("is exclusive across processes and frees a killed holder's lock", async () => {
+    const file = join(home(), "owner.lock");
+    const holder = contender(file, "connect");
+    try {
+      expect(await holder.result).toBe("held");
+      expect(() => acquireLock(file, "service")).toThrow(expect.objectContaining({ holder: "connect" }));
+      expect(lockHolder(file)).toBe("connect");
+    } finally { await killed(holder.child); }
+    expect(lockHolder(file)).toBeUndefined();
+    acquireLock(file, "service")();
+  }, 30000);
+
+  // CR1 #7: a scanner or indexer opens a file just written; that is not a holder.
+  it.runIf(windows)("waits out another program's brief open of a released lock", async () => {
+    const file = join(home(), "owner.lock");
+    acquireLock(file, "service")();
+    const scanner = spawn(process.execPath, ["-e", `const fs = require("fs"); const fd = fs.openSync(${JSON.stringify(file)}, "r"); console.log("open"); setTimeout(() => fs.closeSync(fd), 800);`],
+      { stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise(resolve => scanner.stdout.once("data", resolve));
+    expect(lockHolder(file)).toBeUndefined();
+    acquireLock(file, "connect")();
+    await new Promise(resolve => scanner.once("exit", resolve));
+  }, 30000);
+
+  it("gives a lock to exactly one of several processes that start at once", async () => {
+    const file = join(home(), "owner.lock");
+    const contenders = Array.from({ length: 4 }, () => contender(file, "service"));
+    try {
+      const results = await Promise.all(contenders.map(entry => entry.result));
+      expect(results.filter(result => result === "held")).toHaveLength(1);
+      expect(results.filter(result => result === "service")).toHaveLength(3);
+    } finally { await Promise.all(contenders.map(entry => killed(entry.child))); }
+  }, 60000);
 
   it("takes over a lock whose PID is no longer running", () => {
     const file = join(home(), "owner.lock");
     const child = spawnSync(process.execPath, ["-e", "0"]);
     writeFileSync(file, JSON.stringify({ pid: child.pid, start: "gone", holder: "service" }), { mode: 0o600 });
     const release = acquireLock(file, "connect");
-    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ pid: process.pid, holder: "connect" });
+    // No other handle may open Windows' locked file, so its role is beside it.
+    expect(JSON.parse(readFileSync(windows ? `${file}.holder` : file, "utf8"))).toMatchObject({ pid: process.pid, holder: "connect" });
     release();
   });
 
@@ -66,10 +116,56 @@ describe("CLI lock", () => {
     const dir = home();
     const lease = leasePath("a".repeat(64), dir);
     expect(lease).toBe(join(dir, ".convoy/service/leases", `${"a".repeat(64)}.lease`));
-    expect(statSync(join(dir, ".convoy/service/leases")).mode & 0o777).toBe(0o700);
+    if (!windows) expect(statSync(join(dir, ".convoy/service/leases")).mode & 0o777).toBe(0o700);
   });
 });
-it.each(["darwin", "linux"] as const)("writes the %s login job, refreshes only an existing one and removes it", (platform) => {
+
+describe.runIf(windows)("service state on Windows (OS-2986)", () => {
+  const grant = (target: string, rule: string) => execFileSync("icacls.exe", [target, "/grant", rule], { stdio: "ignore" });
+  const ACL_TIMEOUT = 30_000;
+
+  it("accepts a profile only this account can change, and creates private folders that pass rules to files", () => {
+    const dir = home();
+    const paths = servicePaths(dir);
+    expect(paths).toEqual({ directory: join(dir, ".convoy", "service"), socket: join(dir, ".convoy", "service", "control.json"), lock: join(dir, ".convoy", "service", "owner.lock") });
+    privateFile(join(paths.directory, "operations.ndjson"));
+    leasePath("a".repeat(64), dir);
+    expect(servicePaths(dir, false)).toEqual(paths);
+  }, ACL_TIMEOUT);
+
+  it("refuses a rule another account inherits, a junction, a hard-linked file and an ancestor others can rename in", () => {
+    // A process checks a HOME once, so each case sets up its state before the first check.
+    const inherited = home();
+    mkdirSync(join(inherited, ".convoy", "service"), { recursive: true });
+    grant(inherited, "*S-1-5-32-545:(OI)(CI)(RX)");
+    expect(() => servicePaths(inherited, false)).toThrow(/Unsafe service state: .*\.convoy grants access to S-1-5-32-545/);
+
+    const junction = home(), elsewhere = home();
+    mkdirSync(join(junction, ".convoy"));
+    symlinkSync(elsewhere, join(junction, ".convoy", "service"), "junction");
+    expect(() => servicePaths(junction)).toThrow("canonical, private");
+
+    const linked = home(), directory = join(linked, ".convoy", "service");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(linked, "outside"), "");
+    linkSync(join(linked, "outside"), join(directory, "operations.ndjson"));
+    expect(() => servicePaths(linked, false)).toThrow(`Unsafe service file ${join(directory, "operations.ndjson")}`);
+
+    const parent = home();
+    mkdirSync(join(parent, "home"));
+    grant(parent, "*S-1-5-32-545:(DC)");
+    expect(() => servicePaths(join(parent, "home"))).toThrow(`${parent} lets S-1-5-32-545 change it`);
+  }, ACL_TIMEOUT * 4);
+
+  it("refuses a profile another account can create folders in", () => {
+    const dir = home();
+    grant(dir, "*S-1-5-32-545:(AD)");
+    expect(() => servicePaths(dir)).toThrow(`${dir} lets S-1-5-32-545 change it`);
+    expect(existsSync(join(dir, ".convoy"))).toBe(false);
+  }, ACL_TIMEOUT);
+});
+// Windows has no login job yet (OS-2783), and reports no mode bits.
+it.skipIf(windows).each(["darwin", "linux"] as const)("writes the %s login job, refreshes only an existing one and removes it", (platform) => {
   const dir = home(), file = loginJobPath(dir, platform);
   expect(file).toBe(join(dir, platform === "linux" ? ".config/systemd/user/convoy.service" : "Library/LaunchAgents/build.convoy.service.plist"));
   expect(writeLoginJob("a", true, file)).toBe(false);

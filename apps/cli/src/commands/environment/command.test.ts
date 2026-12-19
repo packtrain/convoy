@@ -48,8 +48,10 @@ describe("on Windows (OS-2982)", () => {
   });
 
   it("keeps foreground commands and Linux remotes, isolated mode included", async () => {
-    for (const args of [["connect"], ["project", "add", "--mode", "shared"], ["attach"]]) await program().parseAsync(args, { from: "user" });
-    expect(reached).toHaveBeenCalledTimes(3);
+    for (const args of [["connect"], ["attach"]]) await program().parseAsync(args, { from: "user" });
+    expect(reached).toHaveBeenCalledTimes(2);
+    // A local registration waits for slice 08 (OS-2986); a Linux remote's is forwarded below.
+    await expect(program().parseAsync(["project", "add", "--mode", "shared"], { from: "user" })).rejects.toThrow("unsupported on Windows");
     mocks.forward.mockResolvedValue(0);
     vi.spyOn(process, "exit").mockImplementation(code => { throw new Error(`exit ${code}`); });
     await expect(program().parseAsync(["project", "add", "/srv/app", "--remote", "vm", "--mode", "isolated"], { from: "user" })).rejects.toThrow("exit 0");

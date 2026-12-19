@@ -1,10 +1,88 @@
-import { constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import { readWindowsSecuritySync, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
+import { pipeEndpointSchema, type PipeEndpoint } from "./validators.js";
 
+const STATE_ERROR = "Service state requires canonical, private control-account directories under HOME.";
+
+type Rule = "ancestor" | "home" | "folder" | "file";
+/** Throws unless each target passes its rule; one PowerShell call reads every descriptor. */
+function verifyWindows(home: string, targets: Array<[string, Rule]>, directory: string): void {
+  const { user, paths: security } = readWindowsSecuritySync(targets.map(([target]) => target), home);
+  targets.forEach(([target, rule], index) => {
+    const descriptor = security[index];
+    // A file the running service rotated away between the listing and the read is gone, not unsafe.
+    if (!descriptor && rule === "file" && !existsSync(target)) return;
+    const problem = !descriptor ? "could not be read"
+      : rule === "ancestor" || rule === "home" ? windowsWriteProblem(descriptor, user, rule === "home")
+      : windowsAccessProblem(descriptor, user, rule === "folder");
+    if (problem) throw new Error(`Unsafe service state: ${target} ${problem}. Only your account, SYSTEM and Administrators may change your profile or open ${directory}.`);
+  });
+}
+
+/** HOMEs this process checked; each check costs a PowerShell call. */
+const verifiedHomes = new Set<string>();
+// Windows refuses to follow a junction a standard user made, so existsSync misses one, and a path through it fails to lstat.
+const present = (target: string) => { try { return lstatSync(target, { throwIfNoEntry: false }) !== undefined; } catch { return true; } };
+/** A real folder at its own native path: a junction reads as a link, and realpath catches one above HOME. Case is spelling only. */
+function realFolder(target: string): void {
+  let info, native: string | undefined;
+  try { info = lstatSync(target); native = realpathSync.native(target); } catch { /* reported below */ }
+  if (!info?.isDirectory() || info.isSymbolicLink() || native?.toLowerCase() !== target.toLowerCase()) {
+    throw new Error(`${STATE_ERROR} ${target}${native && native !== target ? ` resolves to ${native}` : " is not a real folder Convoy can resolve"}.`);
+  }
+}
+/** A regular, singly linked file; false when it is gone. */
+function realFile(target: string): boolean {
+  const info = lstatSync(target, { throwIfNoEntry: false });
+  if (info && (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1)) throw new Error(`Unsafe service file ${target}. Only regular files belong in ${dirname(target)}.`);
+  return Boolean(info);
+}
+
+/**
+ * Windows: no other account may rename, replace or re-permission the profile or a folder above it, or create in the
+ * profile; the service folders and everything in them are private, real and singly linked. What exists is checked
+ * before anything is created, and created folders after, once per process. Spec: docs/specs/cli-windows.md#service-state
+ */
+function windowsServicePaths(home: string, create: boolean) {
+  const convoy = join(home, ".convoy"), directory = join(convoy, "service"), leases = join(directory, "leases");
+  const folders = [convoy, directory, leases];
+  const paths = { directory, socket: join(directory, "control.json"), lock: join(directory, "owner.lock") };
+  const asRule = (rule: Rule) => (target: string): [string, Rule] => [target, rule];
+  if (verifiedHomes.has(home) && folders.every(present)) return paths;
+  // Nothing private exists yet, and a client finds no endpoint record.
+  if (!create && !present(directory)) return paths;
+  const ancestors: string[] = [];
+  for (let parent = dirname(home); ; parent = dirname(parent)) { ancestors.push(parent); if (parent === dirname(parent)) break; }
+  /** Every folder present and every entry in it, in one call; true when all three folders were there. */
+  const check = () => {
+    const existing = folders.filter(present);
+    for (const folder of [home, ...existing]) realFolder(folder);
+    const files = [directory, leases].filter(folder => existing.includes(folder)).flatMap(folder => readdirSync(folder).map(name => join(folder, name)))
+      .filter(entry => entry !== leases && realFile(entry));
+    verifyWindows(home, [...ancestors.map(asRule("ancestor")), [home, "home"], ...existing.map(asRule("folder")), ...files.map(asRule("file"))], directory);
+    return existing.length === folders.length;
+  };
+  // Remembered only after a check that found every folder: an incomplete one proves nothing about what appears later.
+  verifiedHomes.delete(home);
+  let complete = check();
+  if (create && !complete) {
+    // A concurrent start may create one first: EEXIST is fine, and the whole state is checked again, contents too.
+    for (const folder of folders) {
+      try { mkdirSync(folder); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    }
+    complete = check();
+  }
+  if (complete) verifiedHomes.add(home);
+  return paths;
+}
+
+/** `socket` is the Unix socket, or on Windows the private record naming the pipe and its key. */
 export function servicePaths(home = homedir(), create = true) {
+  if (process.platform === "win32") return windowsServicePaths(home, create);
   for (let parent = dirname(home); ; parent = dirname(parent)) {
     const info = lstatSync(parent);
     const trustedOwner = info.uid === 0 || info.uid === process.getuid?.();
@@ -23,7 +101,7 @@ export function servicePaths(home = homedir(), create = true) {
     const info = lstatSync(target);
     if (!info.isDirectory() || realpathSync(target) !== target || info.uid !== process.getuid?.() ||
         (info.mode & (target === home ? 0o022 : 0o077))) {
-      throw new Error("Service state requires canonical, private control-account directories under HOME.");
+      throw new Error(STATE_ERROR);
     }
   }
   const socket = join(directory, "control.sock");
@@ -37,8 +115,13 @@ export function privateFile(file: string): void {
   validatePrivateFile(file);
 }
 
+/** On Windows the owner and access rules are `servicePaths`' check; files made after it inherit its private folder's rules. */
 export function validatePrivateFile(file: string): void {
   const info = lstatSync(file);
+  if (process.platform === "win32") {
+    if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1) throw new Error(`Unsafe service file in ${dirname(file)}.`);
+    return;
+  }
   if (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid?.() || (info.mode & 0o077)) {
     throw new Error(`Unsafe service file in ${dirname(file)}.`);
   }
@@ -52,7 +135,8 @@ export function leasePath(identity: string, home = homedir(), create = true): st
     mkdirSync(directory, { mode: 0o700 });
   }
   const info = lstatSync(directory);
-  if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077)) throw new Error("Service state requires canonical, private control-account directories under HOME.");
+  const unsafe = process.platform === "win32" ? info.isSymbolicLink() : info.uid !== process.getuid?.() || (info.mode & 0o077);
+  if (!info.isDirectory() || unsafe) throw new Error(STATE_ERROR);
   return join(directory, `${identity}.lease`);
 }
 
@@ -114,8 +198,66 @@ function liveHolder(content: string): string | undefined {
   return typeof entry.holder === "string" ? entry.holder : "unknown";
 }
 
+// libuv's UV_FS_O_EXLOCK: a handle that shares nothing, so no other process can open, read or delete the file.
+const EXCLUSIVE = 0x10000000;
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const holderFile = (file: string) => `${file}.holder`;
+/** The role and PID beside a held lock; undefined once released, or when its process is gone. */
+function liveHolderOf(file: string): string | undefined {
+  let entry: { pid?: unknown; holder?: unknown };
+  try { entry = JSON.parse(readFileSync(holderFile(file), "utf8")); } catch { return undefined; }
+  if (typeof entry.holder !== "string" || !Number.isSafeInteger(entry.pid)) return undefined;
+  try { process.kill(entry.pid as number, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EPERM") return undefined; }
+  return entry.holder;
+}
+
+/**
+ * Windows: the lock is an open handle that shares nothing, so the kernel releases it when its process ends and a
+ * reused PID never holds it. The role goes beside it, since no one else can read the locked file. Another program's
+ * brief open (a scanner, an indexer, lockHolder) also refuses the handle, so a busy file whose role names no live
+ * process is retried for 2 s before it counts as held. Spec: docs/specs/cli-windows.md#locks
+ */
+function acquireWindowsLock(file: string, holder: LockHolder): () => void {
+  if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`Unsafe service file ${file}.`);
+  let fd: number | undefined;
+  for (let attempt = 0; fd === undefined; attempt++) {
+    try { fd = openSync(file, constants.O_CREAT | constants.O_RDWR | EXCLUSIVE, 0o600); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EBUSY") throw error;
+      const live = liveHolderOf(file);
+      if ((live && attempt >= 4) || attempt >= 80) throw new LockHeldError(live ?? "unknown");
+      pause(25);
+    }
+  }
+  const content = JSON.stringify({ pid: process.pid, holder }) + "\n";
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.nlink !== 1) throw new Error(`Unsafe service file ${file}.`);
+    ftruncateSync(fd, 0); writeSync(fd, content, 0);
+    writeFileSync(holderFile(file), content);
+  } catch (error) { closeSync(fd); throw error; }
+  const release = () => {
+    process.off("exit", release);
+    // The lock file stays: deleting it after the close could delete the next holder's. Its role goes first.
+    try { writeFileSync(holderFile(file), ""); } catch { /* best effort; a dead PID reads as released */ }
+    try { closeSync(fd); } catch { /* already closed */ }
+  };
+  process.once("exit", release);
+  return release;
+}
+
 /** The live holder of a lock file; undefined when it is free or stale. */
 export function lockHolder(file: string): string | undefined {
+  if (process.platform === "win32") {
+    try { closeSync(openSync(file, "r")); return undefined; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") return undefined;
+      // Busy with no live role beside it: another program's brief open, not a holder.
+      if (code === "EBUSY") return liveHolderOf(file);
+      throw error;
+    }
+  }
   try { return liveHolder(readFileSync(file, "utf8")); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
 }
@@ -144,6 +286,7 @@ function reclaim(file: string, inode: number, stale: string, claimant: string): 
 
 /** Exclusive lock file holding the holder's PID and role; a dead holder's lock is taken over. Returns release. */
 export function acquireLock(file: string, holder: LockHolder): () => void {
+  if (process.platform === "win32") return acquireWindowsLock(file, holder);
   const content = JSON.stringify({ pid: process.pid, start: processStart(process.pid), holder }) + "\n";
   const temporary = (kind: string) => `${file}.${kind}-${process.pid}-${randomBytes(6).toString("hex")}`;
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -170,4 +313,24 @@ export function acquireLock(file: string, holder: LockHolder): () => void {
     reclaim(file, inode, current, content);
   }
   throw new LockHeldError("unknown");
+}
+
+/** Windows: writes the pipe's endpoint record whole, then checks it, so a reader never sees half of one. */
+export function writePipeEndpoint(file: string, endpoint: PipeEndpoint): void {
+  const temporary = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
+  writeFileSync(temporary, JSON.stringify(endpoint) + "\n", { flag: "wx" });
+  try { renameSync(temporary, file); } catch (error) { unlinkSync(temporary); throw error; }
+  validatePrivateFile(file);
+}
+
+/** The endpoint record, or undefined when there is none. */
+export function readPipeEndpoint(file: string): PipeEndpoint | undefined {
+  try {
+    validatePrivateFile(file);
+    return pipeEndpointSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  } catch (error) {
+    // Gone, also when a stopping service removed it between the two reads.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
 }

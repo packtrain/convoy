@@ -2,7 +2,7 @@
 
 OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
 (OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0), 05 (OS-2781, CLI
-0.241.0) and 06 (OS-2985, CLI 0.242.0).
+0.241.0), 06 (OS-2985, CLI 0.242.0) and 07 (OS-2986, CLI 0.254.0).
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
 that. Later slices extend it.
@@ -10,7 +10,12 @@ that. Later slices extend it.
 ## Scope
 
 - Supported: the published npm package and foreground commands on this
-  account. The service does not start on Windows yet (slice 07).
+  account. From slice 07 the owner can start, inspect, attach to, stop and
+  restart a private shared service (`service start [-b]`, `service status`,
+  `service logs`, `convoy attach`, `service stop`). It runs no projects:
+  `project add` and a start with a saved registration refuse until slice 08,
+  which checks `config.toml` like the service state. Enrollment is slice 08,
+  starting at sign-in slice 09, so `service enable` still refuses.
 - Runtimes: Codex installed with npm, on the app-server transport (slice 02)
   and on the exec transport, `convoy connect --codex-exec` (slice 03). Claude
   Code installed with npm or the native installer, on x64 (slice 04).
@@ -88,6 +93,7 @@ so the supervisor still gets its `failed` event:
 | A delegated `--env`/`--environment` flag, even an empty one, or `--target` naming a managed environment | `convoy attach --env demo` |
 | The `--isolated` sandbox, root or `connect` | `convoy --isolated connect` |
 | `--mode isolated` outside `remote` | `convoy project add . --mode isolated` |
+| `project add`, until slice 08 checks `config.toml` (slice 07) | `convoy project add .` |
 
 Saved state, checked by `refuseSavedOnWindows` in `runConnect`, so every
 connect path refuses it, including bare `convoy` and setup's auto-connect:
@@ -109,13 +115,14 @@ The same check runs earlier where a command would otherwise get further:
 
 The machine record, `~/.convoy/environment.json`, is not checked. Windows
 reports no private mode bits, so `readLocalEnvironment` rejects any record as
-unsafe before reading its mode. A record written on Windows, for example by a
-local `project add`, therefore breaks the next `connect` with "Unsafe
-environment record". That predates slice 01, and slice 08 fixes it with the
+unsafe before reading its mode. A record left on Windows, for example by a
+local `project add` before CLI 0.254.0, therefore breaks the next `connect`
+with "Unsafe environment record". From slice 07, `chooseEnvironmentMode`
+writes none on Windows, and `project add` refuses there. Slice 08 owns the
 local registration path.
 
-Later slices add the same rules at their own entry points (service,
-enrollment, Local TUI).
+Later slices add the same rules at their own entry points (enrollment, Local
+TUI). The service's are in [Service](#service).
 
 ## Runtime executables
 
@@ -528,6 +535,260 @@ it runs them with Git for Windows' Bash, and nothing else needs Bash.
   `"` and the backslashes before it, so a Workflow step near its
   32,000-character limit with many quotes fails to start. Not handled.
 
+## Service
+
+Slice 07. `convoy service start [-b]` runs the shared service as the account
+that started it. Only that account can reach it; a second standard account can
+neither control it nor stand in for it.
+
+Before anything is written, `startService` refuses:
+
+- a registration (`project_mode` or `project_isolation`) in a profile that
+  `refuseSavedOnWindows` rejects: an isolated registration, or one saved with
+  `isolated = true`;
+- a machine record, `~/.convoy/environment.json`, which reads as unsafe on
+  Windows (see [Refused before side effects](#refused-before-side-effects));
+- `--mode isolated` and `--env`, through the root hook.
+
+Windows writes no mode record: `chooseEnvironmentMode` and `startService`
+read the mode without saving it, and it is always shared. The POSIX root
+refusal stays; Windows has no `getuid`, and its absence no longer
+reads as root. No login job is written or refreshed (slice 09).
+
+`startService` spawns the entrypoint with `windowsHide`, in the private
+service folder as its working folder, with an allowlist of the environment,
+never all of it: `HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `USERNAME`,
+`USERDOMAIN`, `COMPUTERNAME`, `APPDATA`, `LOCALAPPDATA`, `ProgramData`,
+`ALLUSERSPROFILE`, `PUBLIC`, `SystemRoot`, `SystemDrive`, `windir`, the
+`ProgramFiles` and `CommonProgramFiles` variables, `PROCESSOR_ARCHITECTURE`,
+`NUMBER_OF_PROCESSORS`, `OS`, `TEMP`, `TMP`, `ComSpec`, `PATH`, `PATHEXT`,
+`NoDefaultCurrentDirectoryInExePath`, and the runtime overrides of
+[Execution](cli-shared-environments.md#execution). Shared workers get the
+same list and the profile as their working folder, so nothing they create
+lands in the checked service folder. Provider variables do not pass, as on
+POSIX.
+
+The service runs no projects in slice 07. Registrations live in
+`config.toml`, outside the checked service state, and supply worker keys,
+backend URLs and folders. So on Windows `project add` refuses, in the command hook and again in
+`addProject`, which the TUI's Add project and setup requests call directly (the
+TUI's Local target offers no Add project there and says why), and
+`sharedServiceSnapshot` refuses a saved shared registration: `startService`
+before it creates any folder, the entrypoint at startup, and reconciliation
+as an invalid configuration that keeps the running state: "Registered projects
+don't run in the Windows service yet. Run them with convoy connect --profile
+<key>, or remove them with convoy project remove." Slice 08 lifts this once it
+checks `config.toml` as it checks the service state.
+
+Readiness waits up to 30 s on Windows (15 s on POSIX): the state check runs
+through PowerShell in both the CLI and the entrypoint, and `-b` compiles its
+helper. Ctrl+C on a foreground start before `ready` ends the start ("Service
+start cancelled.") and kills only the starting service's tree; a `ready` line
+that arrives meanwhile is ignored, and the endpoint record, which may still
+name another service, is not used. After `ready` it opens one authenticated
+connection, asks for the status, and sends `stop` on that connection only if
+the status PID is the child's. A replacement at the endpoint is never stopped.
+The stop is joined after the child's exit, in either order: a stop the service
+rejects ("Worker cleanup could not be confirmed") is the start's error, and a
+pipe the exiting service closed is not. If the service hasn't exited 40 s
+later and its tree kill fails, the command ends with "The service (PID n)
+could not be stopped. End it in Task Manager." and lets go of the child, as
+it does when the tree kill of a cancelled start fails.
+
+### Background start
+
+Windows OpenSSH runs a session's processes in a job object that kills
+them when the session closes (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; on the VM
+the flags were `0x2800`, which also allow breakaway). libuv's `detached`
+doesn't leave the job, so a service started that way died with the SSH
+session. `service start -b` therefore starts the entrypoint through
+`spawnOutsideJob` (`process-group.ts`): one Windows PowerShell 5.1 call
+compiles a `CreateProcessW` helper (about 2 s, uncached, like slice 02's tree
+kill) and creates the service with `CREATE_BREAKAWAY_FROM_JOB`,
+`CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`, the allowlisted
+environment block and the service folder as its working folder. The
+command, environment and folder travel on stdin as base64 JSON; the command
+line is quoted by `windowsCommandLine` as `CommandLineToArgvW` reads it.
+
+The service inherits exactly two handles, through
+`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`: `NUL` as stdin and stderr, and the
+helper's stdout, so its `ready` line reaches `startService` as before.
+Nothing else the helper holds reaches the service. The helper prints the
+service's PID on its stderr, which `startService` uses to kill the service's
+tree on a startup timeout or an invalid readiness line; the service's end
+shows as stdout closing, since it isn't the CLI's child. The PID counts as
+soon as the helper prints it, also if the helper then exits abnormally. Until
+it arrives, only the helper is the CLI's to stop: a timeout kills the helper,
+waits for its output to end (it has PowerShell's 30 s limit), then kills the
+tree of the PID it printed. If it printed none, the service may exist without
+the CLI knowing it, and start warns to check `convoy service status`. A tree
+kill that fails warns that the PID may still run. After a failure the CLI
+releases the helper's pipes, which the service may still hold. When the service's output closes before `ready`, the helper's own
+error is shown first. An entrypoint that printed its failure ("Service
+already running") gets 2 s to exit before its tree is killed. If the
+service is ready but the helper's report is lost, start succeeds and warns
+that it could not confirm the service left the job. A job that forbids
+breakaway gets the service started inside it, and `service start -b` warns:
+"This terminal's job doesn't let a process leave it, so the service stops
+when the terminal closes." Foreground `service start` stays an ordinary
+child that ends with its terminal.
+
+### Service state
+
+`servicePaths` checks the state once per process and HOME, remembered only
+after a check that found all three folders and passed every folder and file
+in them (a refused folder stays on disk and is refused again, and a folder
+that appears after an incomplete check is checked when it is used), with one
+PowerShell call that reads every descriptor (`readWindowsSecuritySync`, the reader slice 04 uses,
+which now also returns each entry's access mask):
+
+- Every folder above the profile, and the profile itself, must be owned by
+  this account, SYSTEM, Administrators or TrustedInstaller (which owns
+  `C:\`). No allow entry that applies to the folder itself may give another
+  account `DELETE`, `WRITE_DAC`, `WRITE_OWNER`, `GENERIC_ALL` or
+  `FILE_DELETE_CHILD`, the rights to rename, replace or re-permission it or
+  what is in it (`windowsWriteProblem`). The profile also must not let
+  another account create in it (`FILE_ADD_FILE`, `FILE_ADD_SUBDIRECTORY`,
+  `GENERIC_WRITE`). Reading and traversing stay allowed: `C:\Users` lets
+  Everyone list it, `C:\` lets Authenticated Users create folders, and the
+  profile carries an app container's read rule.
+- `.convoy`, `.convoy\service` and `leases` must pass slice 04's private
+  rule (`windowsAccessProblem`): only this account, SYSTEM and
+  Administrators, inherited rules included, and a rule files inherit.
+- Each of those folders and the profile is a real folder (no junction or
+  link; a junction above it shows as a different native path), and each entry
+  in the service folder and `leases` is a regular file with one link, whose
+  own rules pass the private rule.
+- Anything else, or a descriptor that can't be read, refuses: "Unsafe service
+  state: <path> grants access to S-1-5-32-545. Only your account, SYSTEM and
+  Administrators may change your profile or open <folder>." A folder that
+  isn't real names itself and its native path; a stray entry names itself.
+
+What exists is checked before anything is created. `create` then makes each
+missing folder, `leases` included, and checks the whole state again, the
+contents of every folder too, so no lease path is handed out before its
+folder was checked. A concurrent start may create a folder first, even while
+the first batch is read, and put a file in it: `EEXIST` is no failure, and
+the second check reads it all, whoever made it. A folder whose native path can't be
+resolved is refused. A created folder inherits
+its parent's checked rules and is checked again. A
+read-only lookup (`service status`, any client) checks nothing when the
+service folder doesn't exist. `validatePrivateFile` and `leasePath` then
+check only the file type, links and link count on Windows: a file created in
+a checked folder inherits its rules. Windows refuses to follow a junction a
+standard user made, so presence is read with `lstat`, not `existsSync`.
+
+A process remembers a complete HOME it checked, so `service logs --follow`,
+`attach` reconnects, the TUI and `keys` don't pay again; a missing folder
+makes the next call check again. The cost of that: a long-running process doesn't
+see rules another administrator changes after its check. Cost: one
+PowerShell call, about 1 s on the VM, per process that opens the service,
+plus one when `service start` creates folders. Measured on the VM:
+`service status` 3.6 s against 2.4 s for `--version`; `service start -b`
+7.2 s.
+
+### Service control
+
+There is no Unix socket. The service listens on a named pipe,
+`\\.\pipe\convoy-service-<32 random hex>`, renamed at each start, and writes
+its private endpoint record `~/.convoy/service/control.json` (`{ pipe, key }`,
+a random 256-bit key) after it listens, by a rename. `servicePaths` returns
+the record's path as `socket`, so every client takes the same route:
+`ServiceClient.open` and `serviceRequest` (status, logs, stop, attach, runs,
+project and key commands, the TUI) read the record, connect, and run
+`pipeHandshake` (`parsers.ts`) before any service frame. Each handshake line
+is at most 512 bytes, however the reads split it; a service frame that shares
+the proof's read is handed on once. `service bridge`
+refuses on Windows: it is a Linux SSH target's end of the transport.
+
+1. The client sends a 256-bit nonce.
+2. The service answers with its own nonce and an HMAC-SHA256 under the key
+   of both nonces and its role.
+3. The client checks it, then sends the HMAC of both nonces and the client
+   role. The service checks it.
+
+Each side compares in constant time and sends nothing private before the
+other proved the key. A pipe that fails gets only the client's nonce, and the
+client fails with "The service pipe failed authentication, so nothing was
+sent to it. Another account may hold its name; restart the service with
+convoy service start -b." That and an invalid record are a
+`ServiceEndpointError`, which `attach` shows and stops on instead of
+retrying, as is unsafe or unreadable state found when the endpoint is looked
+up. A missing record or pipe stays "Service unavailable", which `attach`
+retries. An abort ends a pending open at once, while it connects or
+authenticates: `attach` aborts its open on Ctrl+C, and the TUI passes its own
+signal. A pipe that doesn't accept the connection within 10 s reads as
+unavailable. A connection that fails the client step is closed unanswered. A predictable name is no proof: any account can list pipe names,
+and another account can create a pipe at a name the service doesn't hold,
+for example once it stopped. It still can't read the key. While the service
+holds the name, no other account can add an instance of it: libuv creates
+the first instance with `FILE_FLAG_FIRST_PIPE_INSTANCE`. A fresh name at
+each start means a pipe another account squats on a stale name can't stop a
+new start.
+
+The default pipe rules (`D:(A;;FR;;;WD)(A;;FR;;;AN)…`) let Everyone and
+Anonymous open the pipe to read. Such a handle gets nothing, but it held one
+of the 64 connection slots for the 10 s handshake deadline. So once it
+listens, and before it writes the record, the service replaces the rules,
+protected from inheritance, with `D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;<this
+account>)` (`restrictWindowsPipe`, `lib/paths.ts`): one PowerShell call, about
+1 s, opens the pipe with `ChangePermissions` through .NET's
+`NamedPipeClientStream`, with no compile. The rules hold for the instances
+libuv creates later; on the VM a second account then got `EPERM` even to
+read. Its one connection fails the handshake and is dropped.
+
+Remote clients are not refused at the pipe. Windows' way,
+`PIPE_REJECT_REMOTE_CLIENTS`, is a flag when the pipe is created, which libuv
+doesn't expose. A deny rule for the NETWORK SID is no substitute: an SSH
+logon carries it, so the owner's own SSH session and the service started in
+it were refused on the VM. A network client therefore has to be this account
+(or SYSTEM, or an administrator) and hold the key from the private profile.
+The VM runs no SMB server, so this was not tried over the network. Creating
+the pipe natively with the flag is a follow-up task.
+
+On stop the service removes the record if it still names its pipe. A
+crashed service leaves it, and the next client gets "Service unavailable":
+the pipe is gone. The POSIX check for an older service's socket is skipped:
+no older service ran on Windows.
+
+### Stop
+
+`service stop` asks over the pipe: the service closes each worker's stdin and
+waits, as on POSIX. Windows has no `SIGTERM`, and a kill ends a process but
+not its children, so `endWorker`, which both `stop` and `halt` (remove,
+reload or pause with `--interrupt`) use, has one forced step on Windows: the
+slice 02 tree kill of the worker at 75% of the 35 s deadline, unless the
+worker already exited: then a child still holds its output, and its PID may
+be another process's, so only its close ends the wait. The worker counts as
+ended only when it closed and the kill succeeded (or found the
+worker already gone); a kill that fails or never ends fails the stop, though
+the worker closed. One deadline covers both, `max(35 s + 1 s, 75% + 10 s)`,
+36.25 s, which gives the 2 s helper room and ends before the client's 40 s
+request timeout and the foreground wrapper's 40 s, so "Worker cleanup could
+not be confirmed" reaches them. A foreground `service start` asks the service to
+stop over the pipe on Ctrl+C after `ready`, killing its tree only after 40 s.
+
+### Locks
+
+On Windows `acquireLock` opens the lock file with libuv's
+`UV_FS_O_EXLOCK` (`0x10000000`), a handle that shares nothing: no other
+process can open, read or delete the file while it is held. The kernel
+closes the handle when its process ends, however it ends, so there is no
+stale lock to take over and a reused PID never holds one; the `ps` start time
+and the link-and-reclaim steps are POSIX only. The role is written to
+`<lock>.holder` beside it, since no one else can read the lock. The file
+stays after release: deleting it after the close could delete the next
+holder's; release empties `.holder` first. Another program's brief open,
+such as a virus scanner or the indexer reading a file just written, also
+refuses the exclusive open. So a busy file whose `.holder` names a live
+process is reported held after five tries 25 ms apart, and one whose
+`.holder` is empty or names a dead PID is retried for 2 s, then reported held
+by "unknown". `lockHolder` opens the file to read: busy with a live role
+means held; busy without one is another program, and reads as free. The
+flag is libuv's, not a documented Node one; the cross-process lock tests fail
+if a Node upgrade drops it. Leases use the same lock, so a foreground `connect --profile`
+and a service worker never both own a project.
+
 ## Test suite
 
 `src/__tests__/setup.ts` gives every test file a disposable profile: `HOME`,
@@ -586,7 +847,8 @@ still holds.
 ## Native CI
 
 The `cli-windows` job in `.github/workflows/ci.yml` runs on `windows-latest`
-for every pull request. It has not run yet: slice 01 has not been pushed.
+for every pull request. It has not run yet, and as of slice 07 it is not in
+`ci.yml` on `main`: PR #87 merged without it.
 The Linux `cli` job also runs the packed smoke. Required steps:
 
 1. `pnpm install --frozen-lockfile` on a default checkout.
@@ -628,7 +890,15 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    step instead of skipping them. From
    `connect/workflow.test.ts` and `lib/config/toml.test.ts`, only the agent
    `convoy` tests and slice 05's folder registration tests: the rest maps
-   devcontainer folders with POSIX paths, and no slice owns that yet.
+   devcontainer folders with POSIX paths, and no slice owns that yet. From
+   slice 07, `src/commands/service` except `enrollments.test.ts`, whose
+   cases read the machine record (slice 08). `workflow-shared.test.ts` and the
+   tests that run shared registrations through the service skip on Windows,
+   which refuses registrations until slice 08. `bridge.test.ts` skips on Windows: the bridge is a Linux
+   target's end of the SSH transport. On Windows a viewer whose stdout pipe is
+   full blocks in its write, since Node writes pipes synchronously there; the
+   blocked-viewer test checks that the service drops it and serves the next
+   client.
 6. A real Codex from npm: the gated app-server test resolves npm's shim, gets
    the real server's answers up to `account/read` (the test profile has no
    login), and leaves no `codex` process. The gated exec test detects the
@@ -784,5 +1054,25 @@ runtime.
 | Two Workflow runs of a script with a background `sleep`, a background native `node` and a loop; Stop one from Convoy | The stopped run's tagged processes were gone; the other run's bash, `sleep`, `node` and loop kept going, then stopped the same way; no `sleep` or `bash` left, no cleanup warning |
 | A worktree setup script from Convoy | Not run live: approval needs a web session. Covered by the thread processor and setup queue tests above |
 | `cli-windows` CI job | Not run yet |
+
+Slice 07, 2026-12-19, same VM, owner `WindowsDev\convoy` and second standard
+account `WindowsDev\convoy2`, over SSH, no WSL, no interactive sign-in, no
+SMB server. Snapshot at `fe7503585` plus this change, hoisted install, in a
+folder with spaces; packed CLI 0.254.0 in a prefix with spaces.
+
+| Check | Result |
+|---|---|
+| `src/commands/service`, the service-state, lock, pipe, breakaway and tree-kill tests, the Windows refusals, 2 workers | 307 pass, 32 skipped, 5 fail: enrollment cases that read the machine record (slice 08) |
+| The same at HEAD | Every pipe and socket test timed out: Node can't listen on a file path on Windows |
+| Each round's new Windows test before its fix | Failed (stale-PID tree kill, scanner handle, pipe DACL `D:(A;;FR;;;WD)(A;;FR;;;AN)…`) |
+| Two `service start -b` at once | One ready, one "Service already running" |
+| `-b`, then `service status` from a new SSH session | Running; before the breakaway helper the session's job (flags `0x2800`) killed it |
+| Second account: read `.convoy`, `.convoy\service`, `control.json` | `EPERM` each |
+| Second account: open the pipe read-write, read-only; add an instance | `EPERM`, `EPERM`, `EADDRINUSE` |
+| Crash the service, second account listens at its stale name, open to everyone | The owner's `service status` failed authentication; the impostor received only the client nonce |
+| Restart with the impostor still listening | New pipe, ready; status, logs, stop; no owner `node` left |
+| `convoy project add .` | Refused before any write |
+| Timing | `service status` 3.6 s against `--version` 2.4 s; `service start -b` 7.2 s |
+| Remote client over SMB, desktop sign-in session, `cli-windows` CI job | Not verified: no SMB server or interactive session on the VM; the job isn't in `ci.yml` |
 
 The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.

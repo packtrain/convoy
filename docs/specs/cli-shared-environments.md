@@ -12,9 +12,9 @@ another project's files and use the same logins. It suits a personal laptop,
 dev box or VM. Isolated mode is for machines where projects must not see each
 other.
 
-Shared mode runs on macOS and Linux. On native Windows, only foreground
-connections run so far, and the service still refuses to start; see
-[CLI on native Windows](cli-windows.md).
+Shared mode runs on macOS and Linux. On native Windows the service starts
+from CLI 0.254.0 but runs no registered projects until slice 08; see
+[CLI on native Windows](cli-windows.md#service).
 
 ## Mode
 
@@ -160,6 +160,12 @@ variable: agy 1.5.14 keeps its state under `HOME/.gemini` and ignores
 with each set (OS-2474). So `GEMINI_HOME` is not passed, and the model
 inventory deletes its session files from `HOME/.gemini/antigravity-cli`.
 
+On Windows (OS-2986) the service and each worker get an allowlist instead:
+the profile, app data, system and temp folders, `ComSpec`, `PATH`, `PATHEXT`
+and the runtime overrides above. The service runs in its private service
+folder and workers in the profile, not `/`. See
+[cli-windows.md](cli-windows.md#service).
+
 In shared mode, `PATH` is the one the service was started with: the shell that
 ran `convoy service start`, or the TUI process. The service records it at start
 and passes it to every worker, so runtimes installed through Homebrew, nvm,
@@ -187,6 +193,11 @@ has that inode and content, so a contender that read it earlier never deletes
 the next owner's lock. A claim left by a crashed process is reported with the
 path to delete. A lock file without a readable holder, such
 as the empty `owner.lock` an older CLI left for flock, is stale.
+On Windows (CLI 0.254.0, OS-2986) the lock is instead a file handle that
+shares nothing (libuv's `UV_FS_O_EXLOCK`): the kernel frees it when its
+process ends, so there is no stale takeover, no start time and no reused PID;
+the role goes in `<lock>.holder`. See
+[cli-windows.md](cli-windows.md#locks).
 Leases live at `~/.convoy/service/leases/<identity>.lease`. A second owner
 fails with `project-active` and the same holder text as the launcher. A
 foreground `connect --profile <key>` for a shared registration takes the same

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ServiceResponse } from "./validators.js";
 
@@ -17,6 +17,7 @@ const { runService } = await import("./workflow.js");
 const { serviceRequest, ServiceClient } = await import("./client.js");
 const { sharedServiceSnapshot } = await import("./resolution.js");
 
+// Shared registrations run in the Windows service from slice 08, which checks config.toml first (OS-2986).
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); vi.clearAllMocks(); });
 const online = () => spawn(process.execPath, ["-e", "console.log(JSON.stringify({v:1,event:'status',status:'online'})); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));"], { stdio: "pipe" });
@@ -26,27 +27,27 @@ async function until(check: () => Promise<boolean>) {
   throw new Error("Condition timed out");
 }
 
-it("runs a shared registration through the shared worker, never the launcher, and reaches online", async () => {
+it.skipIf(process.platform === "win32")("runs a shared registration through the shared worker, never the launcher, and reaches online", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
-  let config = { profiles: { a: profile("/code/a") } };
+  let config = { profiles: { a: profile(resolve("/code/a")) } };
   const service = await runService(p, sharedServiceSnapshot(config), undefined, 1000, 35000, { snapshot: () => sharedServiceSnapshot(config) });
   cleanup.push(() => service.close());
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
-  expect(launcher.shared).toHaveBeenCalledWith(expect.objectContaining({ key: "a", path: "/code/a" }));
+  expect(launcher.shared).toHaveBeenCalledWith(expect.objectContaining({ key: "a", path: resolve("/code/a") }));
   expect(launcher.isolated).not.toHaveBeenCalled();
   // A moved folder is a changed registration, so the live worker reports pending.
-  config = { profiles: { a: profile("/code/moved") } };
+  config = { profiles: { a: profile(resolve("/code/moved")) } };
   expect((await serviceRequest(p.socket, { op: "reconcile" })).applied).toBe(false);
   expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].pending).toBe(true);
 });
 
-it("reports the service's mode in status, subscribe snapshots and inspect (OS-2249)", async () => {
+it.skipIf(process.platform === "win32")("reports the service's mode in status, subscribe snapshots and inspect (OS-2249)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
-  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile("/code/a") } });
+  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile(resolve("/code/a")) } });
   const service = await runService(p, snapshot(), undefined, 1000, 35000, { snapshot, mode: "shared" });
   cleanup.push(() => service.close());
   expect((await serviceRequest(p.socket, { op: "status" })).mode).toBe("shared");
@@ -59,14 +60,14 @@ it("reports the service's mode in status, subscribe snapshots and inspect (OS-22
   expect(inspection).toMatchObject({ mode: "shared", profiles: [{ profile: "a", mode: "shared" }] });
 });
 
-it("delivers a shared registration's managed credentials in its worker frame (OS-2248)", async () => {
+it.skipIf(process.platform === "win32")("delivers a shared registration's managed credentials in its worker frame (OS-2248)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
   const claudeAuth = { mode: "bedrock", secret: "s", region: "us-east-1" };
   launcher.auth.mockReturnValue({ claudeAuth });
   const auth = { mode: "native" as const, claude: { mode: "managed" as const, name: "bedrock-a", entryId: "e", revision: 1 } };
-  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile("/code/a") } }).map(entry => ({ ...entry, auth }));
+  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile(resolve("/code/a")) } }).map(entry => ({ ...entry, auth }));
   const service = await runService(p, snapshot(), undefined, 1000, 35000, { snapshot });
   cleanup.push(() => service.close());
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
@@ -74,12 +75,12 @@ it("delivers a shared registration's managed credentials in its worker frame (OS
   expect(launcher.shared).toHaveBeenCalledWith(expect.objectContaining({ config: expect.objectContaining({ mode: "shared", claudeAuth }) }));
 });
 
-it("runs shared registrations on the environment key and stops them at once when the environment is deleted (OS-2297)", async () => {
+it.skipIf(process.platform === "win32")("runs shared registrations on the environment key and stops them at once when the environment is deleted (OS-2297)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
   const keys = new Map<string, string | null>([["https://example.convex.cloud", "sk_environment"]]);
-  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile("/code/a") } }, undefined, keys);
+  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile(resolve("/code/a")) } }, undefined, keys);
   const enrollments = [{ url: "https://example.convex.cloud", environmentId: "e1", state: "online" as const }];
   const service = await runService(p, snapshot(), undefined, 1000, 35000, {
     snapshot, mode: "shared", enrollments: () => enrollments,
@@ -97,12 +98,12 @@ it("runs shared registrations on the environment key and stops them at once when
   expect(launcher.shared).toHaveBeenCalledTimes(1);
 });
 
-it("restarts an idle worker on the environment key after enroll, and a busy one once it is idle (OS-2297)", async () => {
+it.skipIf(process.platform === "win32")("restarts an idle worker on the environment key after enroll, and a busy one once it is idle (OS-2297)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
   const keys = new Map<string, string | null>();
-  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile("/code/a") } }, undefined, keys);
+  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile(resolve("/code/a")) } }, undefined, keys);
   const service = await runService(p, snapshot(), undefined, 1000, 35000, { snapshot, mode: "shared" });
   cleanup.push(() => service.close());
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
@@ -130,7 +131,7 @@ it("restarts an idle worker on the environment key after enroll, and a busy one 
   expect(launcher.shared).toHaveBeenLastCalledWith(expect.objectContaining({ config: expect.objectContaining({ apiKey: "sk_environment_2" }) }));
 });
 
-it("keeps a busy manual-key worker running while the first enrollment awaits its heartbeat (OS-2297)", async () => {
+it.skipIf(process.platform === "win32")("keeps a busy manual-key worker running while the first enrollment awaits its heartbeat (OS-2297)", async () => {
   const { EnrollmentMonitor } = await import("./enrollments.js");
   const { updateEnrollment } = await import("../environment/paths.js");
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
@@ -143,7 +144,7 @@ it("keeps a busy manual-key worker running while the first enrollment awaits its
   const accepted = new Promise<void>(resolve => { accept = resolve; });
   const monitor = new EnrollmentMonitor(directory, async () => { await accepted; return { status: "ok" as const, environmentId: "env", name: "Box" }; }, join(directory, "instances.json"));
   // Production wiring, as in service-entrypoint.ts.
-  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile("/code/a") } }, undefined, monitor.keys());
+  const snapshot = () => sharedServiceSnapshot({ profiles: { a: profile(resolve("/code/a")) } }, undefined, monitor.keys());
   const service = await runService(p, snapshot(), undefined, 1000, 35000, { snapshot, mode: "shared", revoked: entry => monitor.revoked(entry.config.convexUrl) });
   cleanup.push(() => service.close());
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0]?.activeRuns === 1);

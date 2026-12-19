@@ -28,6 +28,8 @@ export function windowsRefusal(action: Command, platform: NodeJS.Platform = proc
   if (options.environment !== undefined || (path[0] === "environment" && !["enroll", "unenroll"].includes(path[1]))) return windowsUnsupported("A managed Docker environment");
   if (options.isolated) return windowsUnsupported("The --isolated sandbox");
   if (options.mode === "isolated" && path[0] !== "remote") return windowsUnsupported("Isolated mode");
+  // config.toml is outside the service's checked state; slice 08 registers projects with checks of their own.
+  if (path[0] === "project" && path[1] === "add") return windowsUnsupported("Registering a project (convoy project add)");
 }
 
 /** Before a profile is used or rewritten. Windows rejects any machine record as unsafe, so only the profile counts (OS-2982). */
@@ -109,6 +111,12 @@ const fixedModeError = (mode: EnvironmentMode, platform: NodeJS.Platform) => new
 
 /** While the choice is open: `--mode`, else the prompt, else shared. Afterwards the fixed mode, which `--mode` must match. */
 export async function chooseEnvironmentMode(requested: EnvironmentMode | undefined, interactive: boolean, setup = localModeSetup()): Promise<EnvironmentMode> {
+  // Windows is shared and keeps no mode record, which reads as unsafe there. Spec: docs/specs/cli-windows.md#service
+  if (setup.platform === "win32") {
+    const mode = environmentMode(setup.home, setup.launcher);
+    if (requested && requested !== mode) throw fixedModeError(mode, setup.platform);
+    return mode;
+  }
   if (!modeChoiceOpen(setup)) {
     const mode = recordEnvironmentMode(setup.home, setup.launcher);
     if (requested && requested !== mode) throw fixedModeError(mode, setup.platform);

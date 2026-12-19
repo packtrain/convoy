@@ -19,11 +19,15 @@ vi.mock("../setup/prompts.js", () => ({
 vi.mock("@inquirer/prompts", () => ({ select: vi.fn().mockResolvedValue("org"), input: vi.fn().mockResolvedValue("NEW") }));
 const originalTTY = process.stdin.isTTY;
 afterEach(() => { Object.defineProperty(process.stdin, "isTTY", { value: originalTTY, configurable: true }); });
+// The registration logic on any host; Windows refuses it until slice 08 (OS-2986), tested where it sets win32 itself.
+const hostPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+beforeEach(() => { Object.defineProperty(process, "platform", { value: "linux" }); });
+afterEach(() => { Object.defineProperty(process, "platform", hostPlatform); });
 vi.mock("../service/client.js", () => ({ serviceRequest: mocks.service, serviceEndpoint: () => "endpoint" }));
 vi.mock("./launcher.js", () => ({ isProjectEnvironment: () => mocks.state.launcher,
   inspectProjectEnvironment: (...args: unknown[]) => { mocks.syncInspects.count++; return mocks.inspect(...args); },
   inspectProjectEnvironmentAsync: async () => mocks.inspect(), prepareProject: mocks.prepare, projectRequest: mocks.request, projectShell: mocks.shell, sharedShell: mocks.sharedShell, checkLauncher: mocks.check, projectAccounts: mocks.accounts, sharedRuntimeStates: mocks.runtimes }));
-vi.mock("../../lib/config/toml.js", () => ({
+vi.mock("../../lib/config/toml.js", () => ({ windowsUnsupported: (what: string) => `${what} is unsupported on Windows.`,
   readConfig: () => mocks.state.config,
   mutateConfig: (fn: (config: ConfigFile) => unknown) => {
     const next = structuredClone(mocks.state.config);
@@ -399,6 +403,17 @@ describe("creation local preflight", () => {
     ).rejects.toThrow(/Profile|overlap/);
     expect(mocks.mutation.mock.calls.length).toBe(0);
   });
+});
+
+// OS-2986 CR3 #6: the TUI and setup requests call this directly, past the command hook.
+it("refuses a local registration on Windows before any backend call or folder preparation", async () => {
+  const { stubPlatform } = await import("../../__tests__/test-helpers.js");
+  stubPlatform("win32");
+  await expect(addProject("a", { url: options.url, apiKey: "login-key", profileKey: "a", nonInteractive: true, create: true, org: "org", projectName: "New", projectAlias: "NEW" }))
+    .rejects.toThrow("unsupported on Windows");
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect(mocks.mutation).not.toHaveBeenCalled();
+  expect(mocks.prepare).not.toHaveBeenCalled();
 });
 
 it("rejects an unsuitable source before creating a remote project", async () => {

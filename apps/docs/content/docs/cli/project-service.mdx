@@ -7,7 +7,8 @@ The project service keeps registered projects connected after the terminal
 closes. An environment runs its projects in one of two modes:
 
 - **Shared** (the default): every project runs as your account, with your
-  logins. Works on macOS and Linux with no administrator setup. See
+  logins. Works on macOS and Linux with no administrator setup, and on
+  [Windows](#windows) without projects yet. See
   [Shared environments](#shared-environments).
 - **Isolated** (opt-in): each project gets its own Linux account, sandbox and
   private HOME. Needs the administrator setup from
@@ -131,6 +132,37 @@ filtering, recent output and the stopped-container limitation, see
 
 To restart every project, stop the service, then run `convoy service start -b`
 again. Normal project registration changes do not require this restart.
+
+## Windows
+
+The service runs on Windows as your own account, from CLI 0.254.0. It
+doesn't run projects yet. `convoy project add` exits with an error, and so
+does `convoy service start` while `config.toml` holds a registered project:
+run it with `convoy connect --profile <key>`, or remove it with
+`convoy project remove`. Registering projects, enrolling the machine and
+starting at sign-in come in later releases, so `convoy service enable` also
+exits with an error.
+
+```powershell
+convoy service start -b
+convoy service status
+convoy attach
+convoy service stop
+```
+
+Only your account can reach it. Other accounts on the PC can't read its
+state in `%USERPROFILE%\.convoy\service` or control it, and a program
+another account starts can't stand in for it. Before it starts, the CLI
+checks that only your account, SYSTEM and Administrators can change your
+profile folder or open the service folder. If another account can, start
+exits with the folder and the account it found, for example
+`Unsafe service state: C:\Users\you\.convoy grants access to S-1-5-32-545`.
+Remove that access, then start again. Isolated projects and managed
+environments stay unsupported on Windows; a saved isolated registration
+makes start exit before it changes anything.
+
+Each `service` command checks the folders with Windows PowerShell 5.1, which
+takes about a second.
 
 ## Start at login on macOS
 

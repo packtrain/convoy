@@ -197,4 +197,13 @@ describe("chooseEnvironmentMode", () => {
     await expect(chooseEnvironmentMode("isolated", true, setup(home))).rejects.toThrow("already shared");
     expect(mac.install).not.toHaveBeenCalled();
   }));
+
+  // A record reads as unsafe on Windows (OS-2986).
+  it("on Windows is shared with no record written", () => withHome(async home => {
+    const windows = setup(home, { platform: "win32" });
+    await expect(chooseEnvironmentMode(undefined, true, windows)).resolves.toBe("shared");
+    await expect(chooseEnvironmentMode("isolated", true, windows)).rejects.toThrow("Isolated mode needs Linux");
+    expect(readLocalEnvironment(home)).toBeUndefined();
+    expect(windows.ask).not.toHaveBeenCalled();
+  }));
 });

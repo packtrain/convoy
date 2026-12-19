@@ -17,7 +17,7 @@ import { api } from "../../convex/_generated/api.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { ConvexError } from "convex/values";
 import type { ConfigFile } from "../../lib/config/types.js";
-import { mutateConfig, readConfig } from "../../lib/config/toml.js";
+import { mutateConfig, readConfig, windowsUnsupported } from "../../lib/config/toml.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOptions } from "../setup/resolution.js";
 import { promptApiKey, promptProfileKey, promptUrl } from "../setup/prompts.js";
@@ -50,6 +50,8 @@ export async function addProjectGuided(directory: string, options: ProjectAddOpt
 }
 
 export async function addProject(directory: string, options: ProjectAddOptions, result?: ProjectAddResult): Promise<void> {
+  // Here, not only in the command hook: the TUI and setup requests call this directly. Spec: docs/specs/cli-windows.md#service
+  if (process.platform === "win32") throw new Error(windowsUnsupported("Registering a project (convoy project add)"));
   const log = result ? () => {} : (message: string) => console.log(message);
   const interactive = !options.nonInteractive && Boolean(process.stdin.isTTY);
   const shared = await chooseEnvironmentMode(options.mode, interactive) === "shared";

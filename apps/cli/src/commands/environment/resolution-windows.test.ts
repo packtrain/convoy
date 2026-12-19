@@ -13,7 +13,7 @@ describe("Windows refusals (OS-2982)", () => {
     let reached: Command | undefined;
     const leaf = (command: Command) => command.option("--env, --environment <name>").option("--mode <mode>").option("--target <name>").action((...args: unknown[]) => { reached = args.at(-1) as Command; });
     for (const name of ["run", "attach", "connect"]) leaf(program.command(name).argument("[folder]"));
-    for (const [root, subs] of [["environment", ["enroll", "unenroll", "status", "enrollment"]], ["remote", ["add"]], ["project", ["add"]]] as const) {
+    for (const [root, subs] of [["environment", ["enroll", "unenroll", "status", "enrollment"]], ["remote", ["add"]], ["project", ["add", "list"]]] as const) {
       const parent = program.command(root);
       if (root === "environment") parent.alias("env");
       for (const sub of subs) leaf(parent.command(sub).argument("[name]"));
@@ -24,11 +24,12 @@ describe("Windows refusals (OS-2982)", () => {
   it.each([[["run"], "convoy run"], [["env", "status"], "managed Docker"], [["environment", "enrollment"], "managed Docker"],
     [["environment", "enroll", "--env", "demo"], "managed Docker"], [["attach", "--environment", "demo"], "managed Docker"],
     [["attach", "--env", ""], "managed Docker"], [["environment", "enroll", "--environment="], "managed Docker"],
-    [["--isolated", "connect"], "--isolated"], [["project", "add", "--mode", "isolated"], "Isolated mode"]])("refuses %j", (argv, message) => {
+    [["--isolated", "connect"], "--isolated"], [["project", "add", "--mode", "isolated"], "Isolated mode"],
+    [["project", "add", "--mode", "shared"], "Registering a project"]])("refuses %j", (argv, message) => {
     expect(windowsRefusal(action(argv), "win32")).toContain(message);
     expect(windowsRefusal(action(argv), "linux")).toBeUndefined();
   });
-  it.each([[["environment", "enroll"]], [["env", "unenroll"]], [["remote", "add", "vm", "--mode", "isolated"]], [["project", "add", "--mode", "shared"]], [["connect"]]])("allows %j", argv => {
+  it.each([[["environment", "enroll"]], [["env", "unenroll"]], [["remote", "add", "vm", "--mode", "isolated"]], [["project", "list"]], [["connect"]]])("allows %j", argv => {
     expect(windowsRefusal(action(argv), "win32")).toBeUndefined();
   });
 
@@ -51,7 +52,9 @@ describe("Windows refusals (OS-2982)", () => {
 
 describe("the real command tree on Windows (OS-2982)", () => {
   it.each([["run"], ["env", "status", "--env", "demo"], ["environment", "enroll", "--env", "demo"], ["attach", "--env", "demo"], ["tui", "--env", "demo"],
-    ["service", "start", "--env", "demo"], ["keys", "status", "--env", "demo"], ["--isolated", "connect"], ["connect", "--isolated"], ["project", "add", ".", "--mode", "isolated"]])("refuses %j before its action", async (...argv) => {
+    ["service", "start", "--env", "demo"], ["keys", "status", "--env", "demo"], ["--isolated", "connect"], ["connect", "--isolated"], ["project", "add", ".", "--mode", "isolated"],
+    // Registered projects run in the service from slice 08, with their own privacy checks (OS-2986 CR2 #2).
+    ["project", "add", "."]])("refuses %j before its action", async (...argv) => {
     stubPlatform("win32");
     vi.resetModules(); // registerCommands extends module-level command singletons
     const { registerCommands } = await import("../../cli.js");

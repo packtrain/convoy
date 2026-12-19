@@ -1,5 +1,9 @@
 import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, unlinkSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { killWindowsTree } from "../../agent/sdk/runtime/process-group.js";
+import { readPipeEndpoint, writePipeEndpoint } from "./paths.js";
+import { restrictWindowsPipe } from "../../lib/paths.js";
 import { CAPABILITIES, serviceServer } from "./server.js";
 import { serviceRuns } from "./runs.js";
 import { authResultSchema, descriptorEntryNames } from "../../lib/config/credentials/validators.js";
@@ -157,11 +161,34 @@ export async function runService(
     if (worker.timer) { clearTimeout(worker.timer); timers.delete(worker.timer); worker.timer = undefined; }
     const child = worker.child;
     if (!child) return;
-    await new Promise<void>((resolve, reject) => {
-      const terminate = setTimeout(() => child.kill("SIGTERM"), shutdownMs * 0.9);
-      const kill = setTimeout(() => child.kill("SIGKILL"), shutdownMs);
-      const deadline = setTimeout(() => { clearTimeout(terminate); clearTimeout(kill); reject(new Error("Project cleanup could not be confirmed.")); }, shutdownMs + 1000);
-      child.once("close", () => { clearTimeout(terminate); clearTimeout(kill); clearTimeout(deadline); resolve(); });
+    await endWorker(child, "Project cleanup could not be confirmed.");
+  }
+
+  /**
+   * Stdin EOF, then on POSIX TERM at 90% of the deadline and KILL at it. Windows has no TERM, and a kill leaves the
+   * worker's children, so its one forced step ends the tree at 75%, and the worker counts as ended only when both it
+   * closed and the tree kill succeeded. The deadline gives that helper 10 s, 36.25 s in all at the default, which the
+   * client's and the foreground wrapper's 40 s outlast. Spec: docs/specs/cli-windows.md#stop
+   */
+  function endWorker(child: ChildProcess, failure: string): Promise<void> {
+    const windows = process.platform === "win32";
+    return new Promise<void>((resolve, reject) => {
+      let tree: Promise<void> | undefined;
+      const settle = (error?: Error) => { clearTimeout(terminate); clearTimeout(kill); clearTimeout(deadline); if (error) reject(error); else resolve(); };
+      const terminate = setTimeout(() => {
+        if (!windows) { child.kill("SIGTERM"); return; }
+        // Exited, with a child still holding its output: its PID may be another process's now. Only close ends the wait.
+        if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+        // 3: the worker ended on its own while the helper compiled.
+        tree = killWindowsTree(child.pid, Date.now()).catch((error: { code?: unknown }) => { if (error.code !== 3) throw error; });
+        tree.catch(() => settle(new Error(failure)));
+      }, shutdownMs * (windows ? 0.75 : 0.9));
+      const kill = setTimeout(() => { if (!windows) child.kill("SIGKILL"); }, shutdownMs);
+      const deadline = setTimeout(() => settle(new Error(failure)), windows ? Math.max(shutdownMs + 1000, shutdownMs * 0.75 + 10000) : shutdownMs + 1000);
+      child.once("close", () => {
+        clearTimeout(terminate); clearTimeout(kill);
+        void (tree ?? Promise.resolve()).then(() => settle(), () => settle(new Error(failure)));
+      });
       child.stdin?.end();
     });
   }
@@ -254,6 +281,9 @@ export async function runService(
     return { applied: await reconcile(request.interrupt ? request.profile : undefined) };
   }
 
+  // Windows: a new pipe name and key each start, published in the private record at `paths.socket`. Spec: docs/specs/cli-windows.md#service-control
+  const endpoint = process.platform === "win32"
+    ? { pipe: `\\\\.\\pipe\\convoy-service-${randomBytes(16).toString("hex")}`, key: randomBytes(32).toString("hex") } : undefined;
   const status = () => ({ pid: process.pid, stopping, profiles: states(), configurationError, mode: management?.mode, enrollments: management?.enrollments?.() });
   const control = serviceServer(
     status,
@@ -273,6 +303,7 @@ export async function runService(
       }
       return serialize(() => mutate(request));
     }, () => finish?.(),
+    endpoint && Buffer.from(endpoint.key, "hex"),
   );
   const server = control.server;
 
@@ -282,19 +313,7 @@ export async function runService(
     stopPromise = (async () => {
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
-      await Promise.all([...children].map((child) => new Promise<void>((resolve, reject) => {
-        const terminate = setTimeout(() => child.kill("SIGTERM"), shutdownMs * 0.9);
-        const kill = setTimeout(() => child.kill("SIGKILL"), shutdownMs);
-        const deadline = setTimeout(() => {
-          clearTimeout(terminate); clearTimeout(kill);
-          reject(new Error("Worker cleanup could not be confirmed before the shutdown deadline."));
-        }, shutdownMs + 1000);
-        child.once("close", () => {
-          clearTimeout(terminate); clearTimeout(kill); clearTimeout(deadline);
-          resolve();
-        });
-        child.stdin?.end();
-      })));
+      await Promise.all([...children].map((child) => endWorker(child, "Worker cleanup could not be confirmed before the shutdown deadline.")));
       await queue;
       for (const state of states()) state.status = "stopped";
       logs.add("service", "stopped; project data retained");
@@ -302,12 +321,23 @@ export async function runService(
     return stopPromise;
   }
   const signal = () => { void stop().then(() => finish?.(), () => finish?.()); };
+  // Only this service's record or socket: a later owner may have replaced either.
+  const removeEndpoint = () => {
+    if (!endpoint) { if (existsSync(paths.socket)) unlinkSync(paths.socket); return; }
+    try { if (readPipeEndpoint(paths.socket)?.pipe === endpoint.pipe) unlinkSync(paths.socket); } catch { /* left for the next start to replace */ }
+  };
   try {
-    if (existsSync(paths.socket)) unlinkSync(paths.socket);
+    if (!endpoint && existsSync(paths.socket)) unlinkSync(paths.socket);
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(paths.socket, () => { chmodSync(paths.socket, 0o600); resolve(); });
+      if (endpoint) server.listen(endpoint.pipe, resolve);
+      else server.listen(paths.socket, () => { chmodSync(paths.socket, 0o600); resolve(); });
     });
+    if (endpoint) {
+      // Before the record exists no client looks for the pipe; after it, no other account can open it.
+      await restrictWindowsPipe(endpoint.pipe.slice("\\\\.\\pipe\\".length));
+      writePipeEndpoint(paths.socket, endpoint);
+    }
     for (const name of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(name, signal);
     logs.add("service", "ready; live registration available");
     snapshot.forEach((entry) => { const worker = createWorker(entry); workers.set(entry.identity, worker); start(worker); });
@@ -325,13 +355,14 @@ export async function runService(
       for (const name of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.off(name, signal);
       control.dispose();
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      if (existsSync(paths.socket)) unlinkSync(paths.socket);
+      removeEndpoint();
       if (failure) throw failure;
     } };
   } catch (error) {
     await stop();
     control.dispose();
     server.close();
+    if (endpoint) removeEndpoint();
     throw error;
   }
 }

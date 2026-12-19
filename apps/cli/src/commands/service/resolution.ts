@@ -43,6 +43,10 @@ export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironm
 /** Shared mode: registrations the service runs as this account. Spec: docs/specs/cli-shared-environments.md#execution */
 /** `keys`: backend URL → environment key; null keeps that backend's registrations stopped. */
 export function sharedServiceSnapshot(config: ConfigFile, credentials?: CredentialData, keys = new Map<string, string | null>()): ServiceProfile[] {
+  // Windows: config.toml is outside the checked service state; slice 08 runs registrations with checks of their own.
+  if (process.platform === "win32" && Object.values(config.profiles).some(profile => profile.project_mode)) {
+    throw new ServiceStartupError("Registered projects don't run in the Windows service yet. Run them with convoy connect --profile <key>, or remove them with convoy project remove.");
+  }
   if (credentials) assertCredentialNames(credentials, config.keys);
   if (Object.values(config.profiles).some(profile => profile.project_isolation)) {
     throw new ServiceStartupError("This environment is shared, but config.toml holds isolated registrations. They need the project launcher; it never runs them unsandboxed. Remove them with convoy project remove.");

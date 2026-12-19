@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { tmpdir, userInfo } from "node:os";
 import { promisify } from "node:util";
 import path from "node:path";
-import { runPowerShell } from "../agent/sdk/runtime/process-group.js";
+import { runPowerShell, runPowerShellSync } from "../agent/sdk/runtime/process-group.js";
 
 /** The on-disk spelling Git prints: links and case resolved through the deepest existing ancestor. Spec: docs/specs/cli-windows.md#worktrees */
 export function canonicalPath(target: string): string {
@@ -18,14 +18,21 @@ export function canonicalPath(target: string): string {
   }
 }
 
-/** A security descriptor as Windows reports it: full SIDs and every DACL entry with its AceFlags; `dacl` null when there is none. */
-export type WindowsSecurity = { owner: string | null; dacl: Array<{ type: string; sid: string | null; flags: number }> | null };
+/** A security descriptor as Windows reports it: full SIDs and every DACL entry with its AceFlags and AccessMask; `dacl` null when there is none. */
+export type WindowsSecurity = { owner: string | null; dacl: Array<{ type: string; sid: string | null; flags: number; mask?: number }> | null };
 
 // SYSTEM and Administrators. Spec: docs/specs/cli-windows.md#private-settings
 const TRUSTED_WINDOWS = new Set(["S-1-5-18", "S-1-5-32-544"]);
 // CREATOR OWNER and OWNER RIGHTS stand for the owner, which is checked first.
 const OWNER_PLACEHOLDERS = new Set(["S-1-3-0", "S-1-3-4"]);
 const OBJECT_INHERIT = 1;
+const INHERIT_ONLY = 8;
+// TrustedInstaller owns C:\.
+const TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+// DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_ALL, MAXIMUM_ALLOWED, and FILE_DELETE_CHILD: rename, replace or re-permission it or a child.
+const SWAP_RIGHTS = 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x2000000 | 0x40;
+// FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, GENERIC_WRITE: put a new name in it.
+const CREATE_RIGHTS = 0x2 | 0x4 | 0x40000000;
 
 const trustedOwner = (sid: string | null, user: string) => sid === user || TRUSTED_WINDOWS.has(sid ?? "");
 
@@ -48,6 +55,22 @@ export function windowsAccessProblem(security: WindowsSecurity, user: string, ho
   return undefined;
 }
 
+/**
+ * Why `security` lets another account rename, replace or re-permission a folder above private state, or with
+ * `creates`, also put a new name in it; undefined when nothing does. Reading and traversing stay allowed. Spec: docs/specs/cli-windows.md#service-state
+ */
+export function windowsWriteProblem(security: WindowsSecurity, user: string, creates = false): string | undefined {
+  if (!trustedOwner(security.owner, user) && security.owner !== TRUSTED_INSTALLER) return "is owned by another account";
+  if (!security.dacl) return "has no access rules, so anyone can change it";
+  const unsafe = SWAP_RIGHTS | (creates ? CREATE_RIGHTS : 0);
+  for (const ace of security.dacl) {
+    if (ace.type === "AccessDenied" || ace.flags & INHERIT_ONLY) continue;
+    if (ace.type !== "AccessAllowed" || !ace.sid || ace.mask === undefined) return `has an access rule Convoy can't check (${ace.type})`;
+    if (!trustedOwner(ace.sid, user) && ace.sid !== TRUSTED_INSTALLER && !OWNER_PLACEHOLDERS.has(ace.sid) && (ace.mask >>> 0) & unsafe) return `lets ${ace.sid} change it`;
+  }
+  return undefined;
+}
+
 // Paths arrive on stdin as base64 UTF-8 JSON, so no name can change the script or lose characters to the console code page.
 const READ_SECURITY = String.raw`
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
@@ -58,21 +81,59 @@ foreach ($p in $paths) {
   try {
     $sd = New-Object System.Security.AccessControl.RawSecurityDescriptor ((Get-Acl -LiteralPath $p).Sddl)
     $dacl = $null
-    if ($null -ne $sd.DiscretionaryAcl) { $dacl = @($sd.DiscretionaryAcl | ForEach-Object { @{ type = [string]$_.AceType; flags = [int]$_.AceFlags; sid = $(if ($_.SecurityIdentifier) { $_.SecurityIdentifier.Value } else { $null }) } }) }
+    if ($null -ne $sd.DiscretionaryAcl) { $dacl = @($sd.DiscretionaryAcl | ForEach-Object { @{ type = [string]$_.AceType; flags = [int]$_.AceFlags; mask = [int]$_.AccessMask; sid = $(if ($_.SecurityIdentifier) { $_.SecurityIdentifier.Value } else { $null }) } }) }
     [void]$rows.Add(@{ owner = $(if ($sd.Owner) { $sd.Owner.Value } else { $null }); dacl = $dacl })
   } catch { [void]$rows.Add($null) }
 }
 ConvertTo-Json -Compress -Depth 5 -InputObject @{ user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; paths = @($rows) }`;
 
+const parseSecurity = (output: string, count: number) => {
+  const result = JSON.parse(output) as { user?: unknown; paths?: unknown };
+  if (typeof result.user !== "string" || !Array.isArray(result.paths) || result.paths.length !== count) throw new Error("unexpected output");
+  return result as { user: string; paths: Array<WindowsSecurity | null> };
+};
+const securityInput = (paths: string[]) => Buffer.from(JSON.stringify(paths)).toString("base64");
+
 /** The account's SID and each path's descriptor (null when unreadable), from one PowerShell call. */
 export async function readWindowsSecurity(paths: string[]): Promise<{ user: string; paths: Array<WindowsSecurity | null> }> {
   try {
-    const result = JSON.parse(await runPowerShell(READ_SECURITY, Buffer.from(JSON.stringify(paths)).toString("base64"))) as { user?: unknown; paths?: unknown };
-    if (typeof result.user !== "string" || !Array.isArray(result.paths) || result.paths.length !== paths.length) throw new Error("unexpected output");
-    return result as { user: string; paths: Array<WindowsSecurity | null> };
+    return parseSecurity(await runPowerShell(READ_SECURITY, securityInput(paths)), paths.length);
   } catch (error) {
     throw new Error("Windows PowerShell could not read the temp folder's access rules. Convoy needs Windows PowerShell 5.1 in Full Language mode to check them", { cause: error });
   }
+}
+
+/** `readWindowsSecurity` for synchronous callers; throws with `what` named. */
+export function readWindowsSecuritySync(paths: string[], what: string): { user: string; paths: Array<WindowsSecurity | null> } {
+  try {
+    return parseSecurity(runPowerShellSync(READ_SECURITY, securityInput(paths)), paths.length);
+  } catch (error) {
+    throw new Error(`Windows PowerShell could not read the access rules of ${what}. Convoy needs Windows PowerShell 5.1 in Full Language mode to check them`, { cause: error });
+  }
+}
+
+// Opens the pipe named on stdin with the right to change its rules (.NET derives the direction from ReadData), then
+// replaces them, protected from inheritance: Everyone and Anonymous could otherwise open it to read.
+const RESTRICT_PIPE = String.raw`
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+$name = [Console]::In.ReadToEnd()
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$open = [System.IO.Pipes.NamedPipeClientStream].GetConstructor([type[]]@([string], [string], [System.IO.Pipes.PipeAccessRights], [System.IO.Pipes.PipeOptions], [System.Security.Principal.TokenImpersonationLevel], [System.IO.HandleInheritability]))
+$client = $open.Invoke(@('.', $name, [System.IO.Pipes.PipeAccessRights]'ReadData, ReadPermissions, ChangePermissions', [System.IO.Pipes.PipeOptions]::None, [System.Security.Principal.TokenImpersonationLevel]::None, [System.IO.HandleInheritability]::None))
+try {
+  $client.Connect(10000)
+  $rules = $client.GetAccessControl()
+  $rules.SetSecurityDescriptorSddlForm("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;$user)", 'Access')
+  $client.SetAccessControl($rules)
+} finally { $client.Dispose() }`;
+
+/**
+ * Windows: gives the named pipe `\\.\pipe\<name>` only this account, SYSTEM and Administrators, so no other account
+ * can open it at all. Its one connection is the caller's own server's to drop. Spec: docs/specs/cli-windows.md#service-control
+ */
+export async function restrictWindowsPipe(name: string): Promise<void> {
+  try { await runPowerShell(RESTRICT_PIPE, name); }
+  catch (error) { throw new Error("Windows PowerShell could not restrict the service pipe. Convoy needs Windows PowerShell 5.1 in Full Language mode", { cause: error }); }
 }
 
 /** Why `ls -lde`'s output shows an ACL allow entry for anyone but `user`; macOS mode bits don't reflect ACLs. */

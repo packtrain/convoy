@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
-import { killProcessGroup, killThreadProcesses, killWindowsTree, parseDarwinPsEnvs, prepareWorkerProcess, signalProcessTree } from "../runtime/process-group.js";
+import { killProcessGroup, killThreadProcesses, killWindowsTree, parseDarwinPsEnvs, prepareWorkerProcess, signalProcessTree, spawnOutsideJob, windowsCommandLine } from "../runtime/process-group.js";
 import { isRunning } from "../../../__tests__/test-helpers.js";
 import { createFakeChildProcess } from "./test-helpers.js";
 
@@ -107,6 +108,32 @@ describe("process group", () => {
     } finally {
       kill.mockRestore();
     }
+  });
+
+  // OS-2986: an SSH session's job kills what is left in it when the session closes.
+  it.runIf(process.platform === "win32")("starts a process outside this job, with only the given folder, environment and stdout", async () => {
+    const cwd = realpathSync.native(tmpdir());
+    const env = { SystemRoot: process.env.SystemRoot!, PATH: process.env.PATH!, CONVOY_PROBE: "ü & \"quoted\"" };
+    const script = "console.log(JSON.stringify({ cwd: process.cwd(), env: Object.keys(process.env), probe: process.env.CONVOY_PROBE, arg: process.argv[1] })); setTimeout(() => {}, 60000)";
+    const started = spawnOutsideJob(process.execPath, ["-e", script, 'a "b" c\\'], { cwd, env });
+    let output = "";
+    started.stdout.on("data", (chunk: Buffer) => { output += chunk; });
+    const { pid, breakaway } = await started.started;
+    try {
+      // This suite runs in the VM's SSH session, whose job allows breakaway.
+      expect(breakaway).toBe(true);
+      await vi.waitFor(() => expect(output).toContain("\n"), { timeout: 10000 });
+      const seen = JSON.parse(output);
+      expect(seen).toMatchObject({ cwd, probe: "ü & \"quoted\"", arg: 'a "b" c\\' });
+      expect(seen.env.map((name: string) => name.toUpperCase()).sort()).toEqual(["CONVOY_PROBE", "PATH", "SYSTEMROOT"]);
+      expect(isRunning(pid)).toBe(true);
+    } finally { await killWindowsTree(pid, Date.now()).catch(() => {}); started.stdout.destroy(); }
+    expect(isRunning(pid)).toBe(false);
+  }, 60000);
+
+  it("quotes arguments as CommandLineToArgvW reads them", () => {
+    expect(windowsCommandLine(["C:\\Program Files\\node.exe", "-e", "x", "", 'a "b"', "c\\", "d\\\\\"e"]))
+      .toBe(String.raw`"C:\Program Files\node.exe" -e x "" "a \"b\"" c\ "d\\\\\"e"`);
   });
 
   it("signals the POSIX group, falling back to the child", () => {

@@ -152,14 +152,29 @@ export function sharedRuntimeEnv(): Record<string, string> {
   return env;
 }
 
+// Profile, app data, system folders, temp, the shell, PATH and PATHEXT: what Windows programs expect to find.
+const WINDOWS_SERVICE_ENV = ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "APPDATA", "LOCALAPPDATA",
+  "ProgramData", "ALLUSERSPROFILE", "PUBLIC", "SystemRoot", "SystemDrive", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+  "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS",
+  "TEMP", "TMP", "ComSpec", "PATH", "PATHEXT", "NoDefaultCurrentDirectoryInExePath"];
+
+/** Windows: the allowlisted variables the service and its workers keep; never the whole environment. Spec: docs/specs/cli-windows.md#service */
+export function serviceEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of WINDOWS_SERVICE_ENV) { const value = process.env[name]; if (value) env[name] = value; }
+  return env;
+}
+
 const WORKER = fileURLToPath(new URL(`./worker.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
 
 /** Shared mode: the service runs the worker itself, with the PATH it was started with. Spec: docs/specs/cli-shared-environments.md#execution */
 export function spawnSharedWorker(entry: ServiceProfile, worker = WORKER, execArgv = process.execArgv) {
   if (!entry.path || entry.config.mode !== "shared") throw new Error("Not a shared registration.");
-  const env: Record<string, string> = sharedRuntimeEnv();
-  for (const name of ["HOME", "PATH", "LANG", "TERM"]) if (process.env[name]) env[name] = process.env[name]!;
-  const child = spawn(process.execPath, [...execArgv, worker], { stdio: ["pipe", "pipe", "pipe"], cwd: "/", env });
+  const windows = process.platform === "win32";
+  const env: Record<string, string> = windows ? { ...serviceEnv(), ...sharedRuntimeEnv() } : sharedRuntimeEnv();
+  if (!windows) for (const name of ["HOME", "PATH", "LANG", "TERM"]) if (process.env[name]) env[name] = process.env[name]!;
+  // Windows: the profile, not the service's private folder, where a stray entry would fail the state check.
+  const child = spawn(process.execPath, [...execArgv, worker], { stdio: ["pipe", "pipe", "pipe"], cwd: windows ? homedir() : "/", env, windowsHide: true });
   child.stdin.on("error", () => {});
   child.stdin.write(`${JSON.stringify({ ...entry.config, paths: [entry.path], projectIdentity: entry.identity })}\n`);
   return child;

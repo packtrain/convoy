@@ -88,10 +88,12 @@ and the commands it started. A process that detaches from the script's
 environment can survive; if the CLI warns that some processes may still run,
 check for them before you retry.
 
-On Windows, Convoy runs foreground connections on your own account. These
+On Windows, Convoy runs foreground connections on your own account, and a
+private [project service](/docs/cli/project-service#windows) without projects
+yet. These
 exit with an error before changing anything: `convoy run`, managed
-environment commands and `--env`, `--isolated`, `--mode isolated`, and a
-profile saved with `isolated = true`. The CLI does not refuse `--remote`, but
+environment commands and `--env`, `--isolated`, `--mode isolated`,
+`convoy project add`, and a profile saved with `isolated = true`. The CLI does not refuse `--remote`, but
 managing a Linux machine from Windows is not verified yet. For isolation, use
 one of the [Windows isolation options](/docs/cli/isolation-options#windows).
 

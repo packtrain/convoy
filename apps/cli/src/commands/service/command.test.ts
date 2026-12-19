@@ -1,22 +1,27 @@
 import { EventEmitter } from "node:events";
 import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ spawn: vi.fn(), spawnSync: vi.fn(() => ({ status: 0, stderr: "" })), writeJob: vi.fn(), removeJob: vi.fn(() => true), systemdRunning: vi.fn(() => true), lingering: vi.fn(() => ({ linger: false, user: "ec2-user" })), request: vi.fn(), mode: vi.fn(() => "isolated"), choose: vi.fn(async () => "shared") }));
+const mocks = vi.hoisted(() => ({ open: vi.fn(), tree: vi.fn(async () => {}), outside: vi.fn(), paths: vi.fn(() => ({ directory: "/private", socket: "/private/control.sock", lock: "/private/lock" })), config: vi.fn(() => ({ profiles: {} as Record<string, unknown> })), spawn: vi.fn(), spawnSync: vi.fn(() => ({ status: 0, stderr: "" })), writeJob: vi.fn(), removeJob: vi.fn(() => true), systemdRunning: vi.fn(() => true), lingering: vi.fn(() => ({ linger: false, user: "ec2-user" })), request: vi.fn(), mode: vi.fn(() => "isolated"), choose: vi.fn(async () => "shared") }));
 vi.mock("../environment/resolution.js", async (original) => ({ ...await original<typeof import("../environment/resolution.js")>(), recordEnvironmentMode: mocks.mode, chooseEnvironmentMode: mocks.choose }));
+vi.mock("../../agent/sdk/runtime/process-group.js", async (original) => ({ ...await original<typeof import("../../agent/sdk/runtime/process-group.js")>(), spawnOutsideJob: mocks.outside, killWindowsTree: mocks.tree }));
+vi.mock("../../lib/config/toml.js", async (original) => ({ ...await original<typeof import("../../lib/config/toml.js")>(), readConfig: mocks.config }));
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: mocks.spawnSync, execFile: vi.fn() }));
 vi.mock("../project/launcher.js", async (original) => ({ ...await original<typeof import("../project/launcher.js")>(), isProjectEnvironment: () => true }));
-vi.mock("./client.js", () => ({ serviceEndpoint: () => "/test", serviceRequest: mocks.request }));
-vi.mock("./paths.js", () => ({ servicePaths: () => ({ directory: "/private", socket: "/private/control.sock", lock: "/private/lock" }), privateFile: () => {},
+vi.mock("./client.js", () => ({ serviceEndpoint: () => "/test", serviceRequest: mocks.request, ServiceClient: { open: mocks.open } }));
+vi.mock("./paths.js", () => ({ servicePaths: mocks.paths, privateFile: () => {},
   LAUNCH_AGENT_LABEL: "build.convoy.service", SYSTEMD_UNIT: "convoy.service", loginJobPath: () => "/home/u/.config/systemd/user/convoy.service",
   writeLoginJob: mocks.writeJob, removeLoginJob: mocks.removeJob, systemdRunning: mocks.systemdRunning, lingering: mocks.lingering }));
 import { serviceCommand, startService } from "./command.js";
 
-afterEach(() => { vi.restoreAllMocks(); mocks.spawn.mockReset(); for (const mock of [mocks.spawnSync, mocks.writeJob, mocks.removeJob, mocks.systemdRunning, mocks.lingering]) mock.mockClear(); mocks.request.mockReset(); process.exitCode = undefined; });
+// The POSIX cases run as Linux everywhere; the Windows ones set win32 themselves.
+let restorePlatform: () => void;
+beforeEach(() => { restorePlatform = onPlatform("linux"); mocks.tree.mockResolvedValue(undefined); });
+afterEach(() => { restorePlatform(); vi.restoreAllMocks(); mocks.spawn.mockReset(); for (const mock of [mocks.open, mocks.tree, mocks.outside, mocks.paths, mocks.mode, mocks.spawnSync, mocks.writeJob, mocks.removeJob, mocks.systemdRunning, mocks.lingering]) mock.mockClear(); mocks.request.mockReset(); process.exitCode = undefined; });
 function child() {
   return Object.assign(new EventEmitter(), {
-    stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), unref: vi.fn(),
+    pid: 1234, stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), unref: vi.fn(),
   });
 }
 it("exposes the shipped service management commands", () => {
@@ -101,6 +106,231 @@ it("waits for readiness before detaching and strips provider environment", async
   expect(Object.keys(mocks.spawn.mock.calls[0][2].env).sort()).toEqual(["HOME", "LANG", "PATH"]);
   vi.unstubAllEnvs();
 });
+// OS-2986: Windows forwards an allowlist, never the whole environment, and runs in the private service folder.
+it("starts the Windows service with the allowlisted environment, in its folder, without a mode record or login job", async () => {
+  const restore = onPlatform("win32");
+  for (const [name, value] of [["USERPROFILE", "C:\\Users\\me"], ["APPDATA", "C:\\Users\\me\\AppData\\Roaming"], ["SystemRoot", "C:\\Windows"],
+    ["PATHEXT", ".COM;.EXE"], ["TEMP", "C:\\Users\\me\\AppData\\Local\\Temp"], ["ComSpec", "C:\\Windows\\system32\\cmd.exe"], ["CODEX_HOME", "C:\\codex"],
+    ["AWS_BEARER_TOKEN_BEDROCK", "provider-secret"], ["GITHUB_TOKEN", "other-secret"]]) vi.stubEnv(name, value);
+  const worker = child(); vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  // -b leaves the terminal's job through the helper; the service writes its readiness to the helper's stdout.
+  mocks.outside.mockImplementation(() => ({ helper: worker, stdout: worker.stdout, pid: Promise.resolve(42), started: Promise.resolve({ pid: 42, breakaway: false }) }));
+  try {
+    const started = startService(true); worker.stdout.write("ready\n"); await started;
+    expect(mocks.spawn).not.toHaveBeenCalled();
+    const [command, args, options] = mocks.outside.mock.calls[0];
+    expect(command).toBe(process.execPath);
+    expect(args.at(-1)).toMatch(/service-entrypoint\.(ts|js)$/);
+    expect(options).toMatchObject({ cwd: "/private",
+      env: { USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming", SystemRoot: "C:\\Windows", PATHEXT: ".COM;.EXE", ComSpec: "C:\\Windows\\system32\\cmd.exe", CODEX_HOME: "C:\\codex" } });
+    expect(options.env).not.toHaveProperty("AWS_BEARER_TOKEN_BEDROCK");
+    expect(options.env).not.toHaveProperty("GITHUB_TOKEN");
+    expect(options.env).not.toHaveProperty("LANG");
+    // A job that forbids leaving it is said, not hidden.
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("stops when the terminal closes"));
+    expect(mocks.mode).not.toHaveBeenCalled();
+    expect(mocks.writeJob).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); restore(); }
+});
+// CR1 #1: before readiness the record may name another, running service.
+it("on Windows, Ctrl+C before readiness kills only the starting service, and after it asks the service it started", async () => {
+  const restore = onPlatform("win32");
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const early = child(); mocks.spawn.mockReturnValueOnce(early);
+    const cancelled = startService(false);
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce());
+    // CR2 #7: cancelling ends the start; a readiness line that arrives during the kill is ignored.
+    let finishKill!: () => void;
+    mocks.tree.mockImplementationOnce(() => new Promise<void>(resolve => { finishKill = resolve; }));
+    process.emit("SIGINT");
+    await vi.waitFor(() => expect(mocks.tree).toHaveBeenCalledWith(1234, expect.any(Number)));
+    early.stdout.write("ready\n");
+    finishKill(); early.emit("exit", 1);
+    await expect(cancelled).rejects.toThrow("Service start cancelled");
+    expect(console.log).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
+
+    // CR2 #8: on one authenticated connection, and only while the service there is the child.
+    const request = vi.fn(async (operation: { op: string }) => operation.op === "status" ? { pid: 1234 } : {});
+    const close = vi.fn();
+    mocks.open.mockResolvedValue({ request, close });
+    const ready = child(); mocks.spawn.mockReturnValueOnce(ready);
+    const running = startService(false);
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(2));
+    ready.stdout.write("ready\n");
+    await vi.waitFor(() => expect(console.log).toHaveBeenCalled());
+    process.emit("SIGINT");
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ op: "stop" }));
+    expect(mocks.open).toHaveBeenCalledWith("/private/control.sock");
+    ready.emit("exit", 0);
+    await running;
+
+    // A replacement at the endpoint is not stopped; a rejected stop is reported.
+    request.mockClear(); request.mockImplementation(async (operation: { op: string }) => operation.op === "status" ? { pid: 999 } : {});
+    const replaced = child(); mocks.spawn.mockReturnValueOnce(replaced);
+    const other = startService(false);
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(3));
+    replaced.stdout.write("ready\n");
+    await vi.waitFor(() => expect(console.log).toHaveBeenCalledTimes(2));
+    process.emit("SIGINT");
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ op: "status" }));
+    expect(request).not.toHaveBeenCalledWith({ op: "stop" });
+    replaced.emit("exit", 0);
+    await other;
+
+    const { ServiceRejectedError } = await import("./errors.js");
+    request.mockImplementation(async (operation: { op: string }) => { if (operation.op === "stop") throw new ServiceRejectedError("Worker cleanup could not be confirmed before the shutdown deadline."); return { pid: 1234 }; });
+    const refused = child(); mocks.spawn.mockReturnValueOnce(refused);
+    const third = startService(false);
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(4));
+    refused.stdout.write("ready\n");
+    await vi.waitFor(() => expect(console.log).toHaveBeenCalledTimes(3));
+    process.emit("SIGINT");
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ op: "stop" }));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    refused.emit("exit", 0);
+    await expect(third).rejects.toThrow("Worker cleanup could not be confirmed");
+  } finally { restore(); }
+});
+// CR3 #3: whichever of the child's exit and the stop reply comes first, a rejected stop is the start's error.
+it("on Windows, reports a stop the service rejected even when the child exits first", async () => {
+  const restore = onPlatform("win32");
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    let refuse!: (error: Error) => void;
+    const request = vi.fn((operation: { op: string }) => operation.op === "status" ? Promise.resolve({ pid: 1234 }) : new Promise((_, reject) => { refuse = reject; }));
+    mocks.open.mockResolvedValue({ request, close: vi.fn() });
+    const worker = child(); mocks.spawn.mockReturnValueOnce(worker);
+    const running = startService(false);
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalled());
+    worker.stdout.write("ready\n");
+    await vi.waitFor(() => expect(console.log).toHaveBeenCalled());
+    process.emit("SIGINT");
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ op: "stop" }));
+    worker.emit("exit", 1);
+    const { ServiceRejectedError } = await import("./errors.js");
+    refuse(new ServiceRejectedError("Worker cleanup could not be confirmed before the shutdown deadline."));
+    await expect(running).rejects.toThrow("Worker cleanup could not be confirmed");
+  } finally { restore(); }
+});
+// CR3 #4: a service that neither stops nor can be killed ends the command, which lets go of it.
+it("on Windows, gives up on a foreground service whose forced kill failed, before and after readiness", async () => {
+  const restore = onPlatform("win32");
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  mocks.tree.mockRejectedValue(new Error("helper failed"));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const stuck = child(); mocks.spawn.mockReturnValueOnce(stuck);
+    mocks.open.mockResolvedValue({ request: vi.fn(async (operation: { op: string }) => operation.op === "status" ? { pid: 1234 } : {}), close: vi.fn() });
+    const running = startService(false);
+    const failure = expect(running).rejects.toThrow("could not be stopped");
+    stuck.stdout.write("ready\n");
+    await vi.advanceTimersByTimeAsync(10);
+    process.emit("SIGINT");
+    await vi.advanceTimersByTimeAsync(41000);
+    await failure;
+    expect(stuck.unref).toHaveBeenCalled();
+
+    const early = child(); mocks.spawn.mockReturnValueOnce(early);
+    const cancelled = startService(false);
+    const refused = expect(cancelled).rejects.toThrow("cancelled");
+    await vi.advanceTimersByTimeAsync(10);
+    process.emit("SIGINT");
+    await vi.advanceTimersByTimeAsync(10);
+    await refused;
+    expect(early.unref).toHaveBeenCalled();
+  } finally { vi.useRealTimers(); restore(); }
+});
+// CR1 #2: the service outside the job is not our child; until the helper reports it, only the helper can be stopped.
+it("on Windows, a timed-out -b stops the helper, then the service it reports", async () => {
+  const restore = onPlatform("win32");
+  vi.useFakeTimers();
+  let report!: (pid: number | undefined) => void;
+  const helper = child();
+  mocks.outside.mockImplementation(() => ({ helper, stdout: helper.stdout, pid: new Promise(resolve => { report = resolve; }), started: new Promise(() => {}) }));
+  try {
+    const started = startService(true);
+    const failure = expect(started).rejects.toThrow("Service startup timed out");
+    await vi.advanceTimersByTimeAsync(31000);
+    expect(helper.kill).toHaveBeenCalled();
+    report(42);
+    await failure;
+    expect(mocks.tree).toHaveBeenCalledWith(42, expect.any(Number));
+  } finally { vi.useRealTimers(); restore(); }
+});
+// CR2 #3: the helper reported the service, then exited abnormally; the PID still names what to stop.
+it("on Windows, a -b that fails after the helper reported its PID stops that service, and warns when none was reported", async () => {
+  const restore = onPlatform("win32");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.useFakeTimers();
+  try {
+    const reported = child();
+    mocks.outside.mockImplementationOnce(() => ({ helper: reported, stdout: reported.stdout, pid: Promise.resolve(456), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
+    const first = expect(startService(true)).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(31000); await first;
+    expect(mocks.tree).toHaveBeenCalledWith(456, expect.any(Number));
+    const silent = child();
+    mocks.outside.mockImplementationOnce(() => ({ helper: silent, stdout: silent.stdout, pid: Promise.resolve(undefined), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
+    const second = expect(startService(true)).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(31000); await second;
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("convoy service status"));
+  } finally { vi.useRealTimers(); restore(); }
+});
+it("on Windows, a -b whose service is ready succeeds even if the helper's report is lost", async () => {
+  const restore = onPlatform("win32");
+  const helper = child(); vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  mocks.outside.mockImplementation(() => ({ helper, stdout: helper.stdout, pid: Promise.resolve(42), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
+  try {
+    const started = startService(true); helper.stdout.write("ready\n");
+    await expect(started).resolves.toBeUndefined();
+    expect(mocks.tree).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("could not confirm"));
+  } finally { restore(); }
+});
+it("on Windows, a -b that fails names the helper's cause, and an entrypoint that exits on its own is not killed", async () => {
+  const restore = onPlatform("win32");
+  try {
+    const broken = child();
+    mocks.outside.mockImplementationOnce(() => ({ helper: broken, stdout: broken.stdout, pid: Promise.resolve(undefined), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
+    const failed = startService(true); broken.stdout.end();
+    await expect(failed).rejects.toThrow("Windows PowerShell could not start the service.");
+    const running = child();
+    mocks.outside.mockImplementationOnce(() => ({ helper: running, stdout: running.stdout, pid: Promise.resolve(42), started: Promise.resolve({ pid: 42, breakaway: true }) }));
+    const duplicate = startService(true);
+    running.stdout.write(JSON.stringify({ error: "Service already running. Use convoy service status." }) + "\n");
+    setTimeout(() => running.stdout.destroy(), 100);
+    await expect(duplicate).rejects.toThrow("already running");
+    expect(mocks.tree).not.toHaveBeenCalled();
+  } finally { restore(); }
+});
+it("refuses root on POSIX but starts where getuid is missing", async () => {
+  const getuid = Object.getOwnPropertyDescriptor(process, "getuid");
+  try {
+    Object.defineProperty(process, "getuid", { value: () => 0, configurable: true });
+    await expect(startService(true)).rejects.toThrow("not root");
+    Object.defineProperty(process, "getuid", { value: undefined, configurable: true });
+    const worker = child(); mocks.spawn.mockReturnValue(worker); vi.spyOn(console, "log").mockImplementation(() => {});
+    const started = startService(true); worker.stdout.write("ready\n"); await started;
+    expect(mocks.spawn).toHaveBeenCalledOnce();
+  } finally { if (getuid) Object.defineProperty(process, "getuid", getuid); else delete (process as { getuid?: unknown }).getuid; }
+});
+it.each([
+  ["an isolated registration", { project_isolation: { identity: "a".repeat(64), organization_id: "o" } }, "unsupported on Windows"],
+  ["a shared registration saved with isolated = true", { project_mode: "shared", isolated: true }, "unsupported on Windows"],
+  ["a shared registration, until slice 08 checks config.toml (CR2 #2)", { project_mode: "shared", project_organization: "o" }, "Registered projects don't run in the Windows service yet"],
+])("refuses %s on Windows before any write", async (_, saved, message = "unsupported on Windows") => {
+  const restore = onPlatform("win32");
+  mocks.config.mockReturnValueOnce({ profiles: { a: { name: "A", url: "https://x", api_key: "k", project_id: "p", paths: ["C:\\a"], ...saved } } });
+  try {
+    await expect(startService(true)).rejects.toThrow(message);
+    expect(mocks.paths).not.toHaveBeenCalled();
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  } finally { restore(); }
+});
 it("runs the entrypoint itself instead of /usr/bin/flock, with the fixed PATH in isolated mode", async () => {
   const worker = child(); mocks.spawn.mockReturnValue(worker); vi.spyOn(console, "log").mockImplementation(() => {});
   const started = startService(true); worker.stdout.write("ready\n"); await started;
@@ -116,7 +346,8 @@ it("passes the starting PATH to a shared service so its workers find Homebrew an
     expect(mocks.spawn.mock.calls[0][2].env.PATH).toBe("/opt/homebrew/bin:/Users/me/.nvm/versions/node/v22/bin:/usr/bin:/bin");
   } finally { vi.unstubAllEnvs(); }
 });
-it.each(["linux", "darwin"] as const)("passes the runtimes' config homes to a shared service, as a foreground connect sees them, on %s (OS-2250)", async (platform) => {
+// The login job formats are POSIX; on a Windows host `resolve` gives a C:\ path they escape differently.
+it.skipIf(process.platform === "win32").each(["linux", "darwin"] as const)("passes the runtimes' config homes to a shared service, as a foreground connect sees them, on %s (OS-2250)", async (platform) => {
   const restore = onPlatform(platform);
   mocks.mode.mockReturnValueOnce("shared");
   vi.stubEnv("CODEX_HOME", "/home/node/.codex-local"); vi.stubEnv("CLAUDE_CONFIG_DIR", "/home/node/.claude");
@@ -127,7 +358,7 @@ it.each(["linux", "darwin"] as const)("passes the runtimes' config homes to a sh
   try {
     const started = startService(true); worker.stdout.write("ready\n"); await started;
     expect(mocks.spawn.mock.calls[0][2].env).toMatchObject({ CODEX_HOME: "/home/node/.codex-local", CLAUDE_CONFIG_DIR: "/home/node/.claude",
-      CONVOY_ANTIGRAVITY_EXECUTABLE: "/opt/agy/custom-agy", CONVOY_CLAUDE_EXECUTABLE: resolve("bin/my-claude") });
+      CONVOY_ANTIGRAVITY_EXECUTABLE: resolve("/opt/agy/custom-agy"), CONVOY_CLAUDE_EXECUTABLE: resolve("bin/my-claude") });
     // systemd's Environment= line, or the LaunchAgent's key and string (CR3 #8).
     expect(mocks.writeJob.mock.calls[0][0]).toMatch(platform === "linux" ? `CONVOY_CLAUDE_EXECUTABLE=${resolve("bin/my-claude")}`
       : new RegExp(`<key>CONVOY_CLAUDE_EXECUTABLE</key>\\s*<string>${resolve("bin/my-claude")}</string>`));

@@ -2,16 +2,18 @@ import { getCliVersion } from "../../lib/version.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type Socket } from "node:net";
 import { ServiceOperationError } from "./errors.js";
-import { frameParser } from "./parsers.js";
+import { frameParser, pipeHandshake } from "./parsers.js";
 import { FRAME_LIMIT, RESPONSE_LIMIT, requestSchema, type ServiceRequest, type ServiceResponse } from "./validators.js";
 
 export const CAPABILITIES = ["credentials-v1", "attach-v1", "runs-v1", "outcomes-v1", "host-cli-v1", "inspect-v1", "raw-logs-v1", "project-setup-v1", "local-shared-v1", "credentials-shared-v1", "project-configure-v1"];
 const MUTATIONS = new Set(["stop", "reconcile", "project.add", "project.remove", "credentials.mutate", "project.configure", "runs.cancel"]);
 
+/** With `key` (Windows), a connection is served only after it passes `pipeHandshake`. */
 export function serviceServer(
   snapshot: () => Omit<ServiceResponse, "v" | "id" | "ok">,
   execute: (request: ServiceRequest) => Promise<Partial<ServiceResponse>>,
   stopped: () => void,
+  key?: Buffer,
 ) {
   const epoch = randomUUID();
   let cursor = 0;
@@ -141,7 +143,9 @@ export function serviceServer(
         }
       }
     }, () => socket.destroy());
-    socket.on("data", parse); socket.on("end", () => parse.end());
+    const serve = (rest?: Buffer) => { socket.on("data", parse); socket.on("end", () => parse.end()); if (rest?.length) parse(rest); };
+    if (key) pipeHandshake(socket, key, "server").then(serve, () => {});
+    else serve();
   });
   server.maxConnections = 64;
   return { server, publish, dispose() { clearInterval(timer); for (const client of clients) client.destroy(); } };

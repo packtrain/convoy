@@ -1,11 +1,11 @@
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
-import { expect, it } from "vitest";
+import { spawn, spawnSync } from "node:child_process";
+import { expect, it, vi } from "vitest";
 import { serviceRequest } from "./client.js";
+import { isRunning, tsxImport } from "../../__tests__/test-helpers.js";
 import { projectIdentity } from "../project/validators.js";
 
 it.skipIf(process.platform !== "linux").each(["diagnostic", "closed-output"])("runs the real service entrypoint: %s", async (kind) => {
@@ -52,7 +52,7 @@ syncBuiltinESMExports();
 if (${JSON.stringify(kind)}==='closed-output' && process.argv[1].includes('service-entrypoint')) setTimeout(()=>process.stderr.write('late diagnostic\\n'),700);
 `);
   try {
-    const result = spawnSync(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), "--import", preload, entry, "service", "start", "-b"], {
+    const result = spawnSync(process.execPath, ["--import", tsxImport(), "--import", preload, entry, "service", "start", "-b"], {
       env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 30000,
     });
     if (kind === "diagnostic") {
@@ -76,32 +76,52 @@ if (${JSON.stringify(kind)}==='closed-output' && process.argv[1].includes('servi
 
 it("advertises service management without the removed serve command",()=>{
  const entry=fileURLToPath(new URL("../../../bin/convoy.ts",import.meta.url));
- const result=spawnSync(process.execPath,["--import",createRequire(import.meta.url).resolve("tsx"),entry,"--help"],{encoding:"utf8"});
+ const result=spawnSync(process.execPath,["--import",tsxImport(),entry,"--help"],{encoding:"utf8"});
  expect(result.status).toBe(0);
  expect(result.stdout).toMatch(/\n\s+service\b/);
  expect(result.stdout).not.toMatch(/\n\s+serve\b/);
 }, 30000);
 
-it.skipIf(process.platform === "win32")("starts a shared service without the launcher or flock and refuses a second owner", async () => {
-  const home = mkdtempSync(join(tmpdir(), "cv-shared-entry-"));
+// Windows runs it too (OS-2986): no mode record there, and its control endpoint is the pipe record.
+it("starts a shared service without the launcher or flock, gives two simultaneous starts one owner, and restarts", async () => {
+  const windows = process.platform === "win32";
+  const home = mkdtempSync(join(realpathSync.native(tmpdir()), "cv-shared-entry-"));
   const entry = fileURLToPath(new URL("../../../bin/convoy.ts", import.meta.url));
-  const socket = join(home, ".convoy/service/control.sock");
-  const start = () => spawnSync(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), entry, "service", "start", "-b"], {
-    env: { ...process.env, HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 30000,
+  const socket = join(home, ".convoy/service", windows ? "control.json" : "control.sock");
+  const start = () => new Promise<{ status: number | null; stderr: string }>((resolve) => {
+    const child = spawn(process.execPath, ["--import", tsxImport(), entry, "service", "start", "-b"], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, PATH: windows ? process.env.PATH : "/usr/bin:/bin" }, stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = ""; child.stderr.on("data", (chunk) => { stderr += chunk; });
+    const timer = setTimeout(() => child.kill(), 60000);
+    child.once("close", (status) => { clearTimeout(timer); resolve({ status, stderr }); });
   });
-  let pid: number | undefined;
+  let current: number | undefined;
   try {
-    const first = start();
-    expect(first.status, first.stderr || String(first.error)).toBe(0);
-    const status = await serviceRequest(socket, { op: "status" }); pid = status.pid;
+    const results = await Promise.all([start(), start()]);
+    expect(results.map(result => result.status).sort(), results.map(result => result.stderr).join("\n")).toEqual([0, 1]);
+    expect(results.find(result => result.status === 1)!.stderr).toContain("Service already running");
+    const status = await serviceRequest(socket, { op: "status" }); current = status.pid;
     expect(status.mode).toBe("shared");
-    expect(readFileSync(join(home, ".convoy/environment.json"), "utf8")).toContain('"shared"');
-    const second = start();
+    if (windows) expect(existsSync(join(home, ".convoy/environment.json"))).toBe(false);
+    else expect(readFileSync(join(home, ".convoy/environment.json"), "utf8")).toContain('"shared"');
+    const second = await start();
     expect(second.status).toBe(1);
     expect(second.stderr).toContain("Service already running");
     await serviceRequest(socket, { op: "stop" });
+    await vi.waitFor(() => expect(isRunning(status.pid!)).toBe(false), { timeout: 15000 });
+    current = undefined;
+    const restarted = await start();
+    expect(restarted.status, restarted.stderr).toBe(0);
+    const again = await serviceRequest(socket, { op: "status" }); current = again.pid;
+    expect(again.epoch).not.toBe(status.epoch);
+    await serviceRequest(socket, { op: "stop" });
+    await vi.waitFor(() => expect(isRunning(again.pid!)).toBe(false), { timeout: 15000 });
+    current = undefined;
   } finally {
-    if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* Owner already stopped. */ } }
-    rmSync(home, { recursive: true, force: true });
+    // Whatever failed, a service this HOME started is stopped through its own endpoint, never by a PID (CR2 #11).
+    await serviceRequest(socket, { op: "stop" }).catch(() => {});
+    if (current) await vi.waitFor(() => expect(isRunning(current!)).toBe(false), { timeout: 15000 }).catch(() => {});
+    await vi.waitFor(() => rmSync(home, { recursive: true, force: true }), { timeout: 15000 });
   }
-}, 75000);
+}, 120000);
