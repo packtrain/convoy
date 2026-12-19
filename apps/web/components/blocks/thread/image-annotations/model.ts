@@ -166,18 +166,27 @@ export function arrowHeadPoints(from: Point, to: Point, head: number): Point[] {
   return [{ x: base.x + nx, y: base.y + ny }, to, { x: base.x - nx, y: base.y - ny }];
 }
 
-/** Touch zoom: a CSS `translate(x, y) scale(scale)` on the image, origin top-left. */
+/** Zoom: a CSS `translate(x, y) scale(scale)` on the image, origin top-left. */
 export type View = { scale: number; x: number; y: number };
 export const NO_ZOOM: View = { scale: 1, x: 0, y: 0 };
-const MAX_ZOOM = 4;
+export const MAX_ZOOM = 4;
 
 /** The view after a pinch from `from` to `to`, keeping the content under the fingers' midpoint under it. `origin`: the image's unzoomed top-left on screen. */
-export function pinchView(view: View, origin: Point, from: [Point, Point], to: [Point, Point]): View {
+export function pinchView(view: View, origin: Point, from: [Point, Point], to: [Point, Point], max = MAX_ZOOM): View {
   const mid = ([a, b]: [Point, Point]) => ({ x: (a.x + b.x) / 2 - origin.x, y: (a.y + b.y) / 2 - origin.y });
   const gap = ([a, b]: [Point, Point]) => Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const m0 = mid(from);
   const m1 = mid(to);
-  const scale = Math.min(MAX_ZOOM, Math.max(1, (view.scale * gap(to)) / gap(from)));
+  const scale = Math.min(max, Math.max(1, (view.scale * gap(to)) / gap(from)));
   const k = scale / view.scale;
   return { scale, x: m1.x - (m0.x - view.x) * k, y: m1.y - (m0.y - view.y) * k };
+}
+
+/** The view after zooming by `factor` around `at`, which stays put; back at 1× it is `NO_ZOOM`. */
+export function zoomAt(view: View, origin: Point, at: Point, factor: number, max: number): View {
+  const scale = Math.min(max, Math.max(1, view.scale * factor));
+  if (scale === 1) return NO_ZOOM;
+  const k = scale / view.scale;
+  const p = { x: at.x - origin.x, y: at.y - origin.y };
+  return { scale, x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k };
 }

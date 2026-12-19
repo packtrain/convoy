@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { arrowHead, cropsFor, markScale, pinchView, fromStoredMarks, marksSignature, moveShape, newMarkId, notesInCrop, toStoredMarks, type Point, type Shape } from "./model";
+import { arrowHead, cropsFor, markScale, pinchView, zoomAt, NO_ZOOM, fromStoredMarks, marksSignature, moveShape, newMarkId, notesInCrop, toStoredMarks, type Point, type Shape } from "./model";
 
 const note = (id: string, y: number, comment = ""): Shape => ({ kind: "note", id, at: { x: 100, y }, comment });
 const tall = { width: 1200, height: 6000 };
@@ -104,4 +104,11 @@ describe("pinchView", () => {
     expect(pinchView(start, origin, from, [{ x: 0, y: 100 }, { x: 1000, y: 100 }]).scale).toBe(4);
     expect(pinchView(start, origin, from, [{ x: 140, y: 100 }, { x: 160, y: 100 }]).scale).toBe(1);
   });
+});
+
+test("zoomAt keeps the point under the cursor in place, stops at the given maximum, and resets at 1×", () => {
+  const origin = { x: 100, y: 100 };
+  expect(zoomAt(NO_ZOOM, origin, { x: 200, y: 300 }, 2, 8)).toEqual({ scale: 2, x: -100, y: -200 });
+  expect(zoomAt(NO_ZOOM, origin, { x: 200, y: 300 }, 20, 8).scale).toBe(8);
+  expect(zoomAt({ scale: 2, x: -100, y: -200 }, origin, { x: 200, y: 300 }, 0.4, 8)).toBe(NO_ZOOM);
 });

@@ -131,7 +131,8 @@ test("an image that fails to load says so instead of spinning", async () => {
   expect(await screen.findByText("Couldn't load this image.")).toBeTruthy();
 });
 
-test("a new arrow far from the other marks scrolls its own new crop into view", async () => {
+// Was "a new arrow far from the other marks scrolls its own new crop into view": a tall image no longer scrolls.
+test("a tall image fits the screen like any other; ⌘ or Ctrl with the wheel zooms it, and the plain wheel then pans", async () => {
   vi.stubGlobal(
     "Image",
     class {
@@ -143,25 +144,20 @@ test("a new arrow far from the other marks scrolls its own new crop into view", 
       }
     }
   );
-  // jsdom has no PointerEvent, so fired pointer events would carry no coordinates.
-  vi.stubGlobal("PointerEvent", MouseEvent);
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
-  vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
-  Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
-  Object.assign(Element.prototype, { setPointerCapture: () => {}, scrollBy: () => {} });
-  const scrolled: (string | null)[] = [];
-  Object.assign(Element.prototype, { scrollIntoView(this: Element) { scrolled.push(this.getAttribute("data-crop")); } });
-  const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "top" }] };
 
-  render(<ImageAnnotator src="blob:tall" fileName="page.png" marks={marks} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: /Arrow/ }));
-  const svg = document.querySelector('svg[viewBox="0 0 1200 6000"]')!;
-  fireEvent.pointerDown(svg, { clientX: 100, clientY: 5000 });
-  fireEvent.pointerMove(svg, { clientX: 400, clientY: 5000 });
-  fireEvent.pointerUp(svg, { clientX: 400, clientY: 5000 });
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+  render(<ImageAnnotator src="blob:tall" fileName="page.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  await screen.findByRole("button", { name: /Arrow/ });
+  const zoomed = document.querySelector('svg[viewBox="0 0 1200 6000"]')!.parentElement!;
+  expect(zoomed.parentElement!.className).not.toContain("overflow-y-auto");
 
-  expect(scrolled).toEqual(["1"]);
+  fireEvent.wheel(zoomed, { deltaY: 40 });
+  expect(zoomed.style.transform).toBe("");
+  fireEvent.wheel(zoomed, { deltaY: -100, ctrlKey: true });
+  expect(zoomed.style.transform).toContain("scale(");
+  const before = zoomed.style.transform;
+  fireEvent.wheel(zoomed, { deltaY: 40 });
+  expect(zoomed.style.transform).not.toBe(before);
 });
 
 test("a filled rectangle is drawn corner to corner and saved; a note added before it still paints on top", async () => {

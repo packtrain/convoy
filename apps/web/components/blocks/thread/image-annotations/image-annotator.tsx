@@ -24,18 +24,18 @@ import {
   DOT_RADIUS,
   DOT_RING,
   MIN_FRAME,
+  MAX_ZOOM,
   NO_ZOOM,
   annotatedName,
   clampMove,
   cropsFor,
-  extent,
   isTall,
   markScale,
   marksSignature,
   moveShape,
   newMarkId,
-  overlaps,
   pinchView,
+  zoomAt,
   type Handle,
   type Band,
   type ImageSize,
@@ -183,7 +183,7 @@ function AnnotatorContent({
   /** The note whose comment box is open; set on pointer up, only when the press didn't drag. */
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const bottomBand = (caption ? CAPTION_BOTTOM_BAND : BOTTOM_BAND) + (narrow ? TOOLS_BAND : 0);
   const crops = cropsFor(size, { shapes, frames, whole });
   const unsaved = marksSignature({ shapes, frames, whole }) !== savedSignature;
@@ -278,12 +278,6 @@ function AnnotatorContent({
     setDraft(tool === "pen" ? { kind: "pen", id, points: [at] } : tool === "arrow" ? { kind: "arrow", id, from: at, to: at } : { kind: "rect", id, from: at, to: at, filled: tool === "filled" });
   };
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    const box = scrollRef.current?.getBoundingClientRect();
-    if (box && (drag || frameDrag || draft)) {
-      // ponytail: scrolls only while the pointer moves; a timer would keep scrolling while it rests at the edge.
-      if (e.clientY > box.bottom - 48) scrollRef.current!.scrollBy(0, 24);
-      else if (e.clientY < box.top + 48) scrollRef.current!.scrollBy(0, -24);
-    }
     const at = toPoint(e);
     if (frameDrag) {
       const { base, index, edge } = frameDrag;
@@ -318,13 +312,6 @@ function AnnotatorContent({
     // A click without a drag leaves no stray dot or zero-length arrow.
     const long = !draft || draft.kind === "note" ? false : draft.kind === "pen" ? draft.points.length > 2 : Math.hypot(draft.to.x - draft.from.x, draft.to.y - draft.from.y) > 20 * k;
     const next = draft && long ? [...shapes, draft] : shapes;
-    const moved = drag?.moved ? shapes.find((x) => x.id === drag.id) : long ? draft : null;
-    if (moved) {
-      // The crops with this mark in, so a new band far from the others is found too.
-      const i = cropsFor(size, { shapes: next, frames, whole }).findIndex((c) => overlaps(c, extent(moved, size)));
-      // After the frame re-renders, so a crop that just grew is measured at its new size.
-      requestAnimationFrame(() => scrollRef.current?.querySelector(`[data-crop="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
-    }
     setDrag(null);
     setFrameDrag(null);
     if (!draft) return;
@@ -334,6 +321,22 @@ function AnnotatorContent({
     }
     setDraft(null);
   };
+
+  /** At least 4×, and enough to show a tall image at its natural size. */
+  const maxZoom = () => Math.max(MAX_ZOOM, size.width / (zoomRef.current?.offsetWidth || size.width));
+  // ⌘ or Ctrl with the wheel (a trackpad pinch) zooms at the cursor; the plain wheel pans a zoomed image. Not passive, so the page doesn't zoom.
+  useEffect(() => {
+    const stage = stageRef.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const box = stage.getBoundingClientRect();
+      const origin = { x: box.left + zoomRef.current!.offsetLeft, y: box.top + zoomRef.current!.offsetTop };
+      if (e.ctrlKey || e.metaKey) setView((v) => zoomAt(v, origin, { x: e.clientX, y: e.clientY }, Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100), maxZoom()));
+      else setView((v) => (v.scale > 1 ? { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY } : v));
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  });
 
   // Touch only, in the capture phase, so a second finger never reaches the drawing handlers. Spec: #touch-screens-os-3124.
   const pair = (): [Point, Point] => {
@@ -370,7 +373,7 @@ function AnnotatorContent({
     if (g?.kind === "pinch") {
       e.stopPropagation();
       if (fingers.current.size < 2) return;
-      g.now = pinchView(g.view, g.origin, g.from, pair());
+      g.now = pinchView(g.view, g.origin, g.from, pair(), maxZoom());
       setView(g.now);
       return;
     }
@@ -379,9 +382,7 @@ function AnnotatorContent({
     if (!g.grabbed) {
       const dx = at.x - g.last.x;
       const dy = at.y - g.last.y;
-      // ponytail: no momentum, a tall image's scroll stops with the finger.
       if (view.scale > 1) setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
-      else scrollRef.current?.scrollBy(0, -dy);
     }
     g.last = at;
   };
@@ -481,22 +482,21 @@ function AnnotatorContent({
         else setConfirmClose(true);
       }}
     >
-      {/* A tall image scrolls at a readable width instead of shrinking to fit the screen. */}
       <div
-        ref={scrollRef}
+        ref={stageRef}
         onClick={onBackdropClick}
         onPointerDownCapture={onTouchDown}
         onPointerMoveCapture={onTouchMove}
         onPointerUpCapture={onTouchUp}
         onPointerCancelCapture={onTouchUp}
-        className={cn("absolute inset-x-0 flex touch-none justify-center px-4", tall ? "items-start overflow-y-auto" : "items-center")}
+        className="absolute inset-x-0 flex touch-none items-center justify-center px-4"
         style={{ top: TOP_BAND, bottom: bottomBand }}
       >
         <div
           ref={zoomRef}
-          className={cn("relative origin-top-left", tall && "mb-6", tool !== "select" ? "cursor-crosshair" : "cursor-default")}
+          className={cn("relative origin-top-left", tool !== "select" ? "cursor-crosshair" : "cursor-default")}
           style={{
-            width: tall ? "min(100%, 48rem)" : `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + bottomBand + 16}px) * ${size.width / size.height}))`,
+            width: `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + bottomBand + 16}px) * ${size.width / size.height}))`,
             transform: view === NO_ZOOM ? undefined : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
           }}
         >

@@ -44,8 +44,10 @@ to them.
   annotated. While the current image has unsaved marks they're disabled: save
   or undo first, so nothing is lost by moving on.
 - A composer image pill opens the annotator directly.
-- An image more than twice as tall as it is wide is shown at a readable width
-  (up to 48rem) and scrolls. Other images fit the overlay.
+- Every image fits the overlay whole, a tall one too; you zoom in to read it.
+  ⌘ or Ctrl with the mouse wheel, or a trackpad pinch, zooms around the
+  cursor, up to 4× or the image's natural size, whichever is more. The plain
+  wheel pans a zoomed image; zooming back out to 1× resets it.
 - Tools, each with a key: Select (V), Note (N), Arrow (A), Rectangle (R),
   Filled rectangle (F), Draw (D). Undo (⌘Z), Delete (⌫).
   - Each tool is an icon button with its key in small type in the bottom-right
@@ -68,11 +70,8 @@ to them.
     white dot with an ink ring, radius 7.7 and ring 2.8 at 1200px wide. The arrowhead's tip sits exactly on its end point.
   - Marks can't leave the image: a drag stops at the edge, and a new note is
     pulled in so its whole dot shows.
-  - While you drag near the top or bottom of a scrolling image, it scrolls.
-    After the drag, the view scrolls so the mark's whole crop is on screen.
   - Drawing tools show a crosshair cursor. Select shows the default one.
-  - On touch, a swipe scrolls a tall image with Select. A drawing tool draws,
-    and a mark always drags.
+  - On touch, a drawing tool draws, and a mark always drags.
 
 ### Touch screens (OS-3124)
 
@@ -81,15 +80,14 @@ or a swipe left a trail of dots and never zoomed or moved on.
 
 - On a touch screen the annotator opens in Select, and you pick a tool to
   mark something.
-- Two fingers pinch to zoom (up to 4×) and pan, whatever the tool. A second
+- Two fingers pinch to zoom (as far as the wheel does) and pan, whatever the tool. A second
   finger cancels the mark the first one started, so a pinch never leaves a
   dot or a stroke behind. Pinching back to about 1× resets the view.
 - One finger that doesn't draw or drag a mark (Select, or the black margin
-  around the image) scrolls a tall image, and a sideways swipe moves to the
-  previous or next image. On a zoomed image it pans instead. Unsaved marks
+  around the image) swipes sideways to the previous or next image. On a
+  zoomed image it pans instead. Unsaved marks
   block the swipe, like the arrows. The side arrows and the key letters
   on the tool buttons are hidden on touch.
-- Zoom is touch only: a mouse wheel scrolls as before.
 - On a screen narrower than 640px the toolbar moves to the bottom, under the
   file name's card, with the tools, Undo and Delete spread across its full
   width at about 44px each. The top band holds the X on the left, Save on the
