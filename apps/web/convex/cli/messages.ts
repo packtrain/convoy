@@ -118,7 +118,7 @@ import {
 import { getCliProfileById, setProfileKeyUsageLimits } from "./lib/cliProfilesRepo";
 import { clearKeyUsageLimits, recordKeyUsageLimit, tracksKeyUsageLimits } from "./lib/keyUsageLimits";
 import { getRuntimeCatalog } from "./lib/cliRuntimeCatalogsRepo";
-import { RUNTIME_FACT_SLASH_COMMANDS, upsertRuntimeFact } from "./lib/cliRuntimeFactsRepo";
+import { upsertSlashCommandsFact } from "./lib/cliRuntimeFactsRepo";
 import { getSessionById, sessionSupportsSteeringForCliType } from "./lib/cliSessionsRepo";
 import {
   deleteCliMessage,
@@ -2341,12 +2341,11 @@ async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentA
         chunks: args.chunks,
       });
       if (slashCommands !== null) {
-        await upsertRuntimeFact(ctx, {
+        await upsertSlashCommandsFact(ctx, {
           profileId: chat.profileId,
           cliType: message.cliType,
           pathId: chat.pathId,
-          key: RUNTIME_FACT_SLASH_COMMANDS,
-          payload: JSON.stringify({ commands: slashCommands }),
+          ...slashCommands,
           now,
         });
       }

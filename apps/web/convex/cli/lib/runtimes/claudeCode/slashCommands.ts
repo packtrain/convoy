@@ -9,24 +9,26 @@ function toCommands(values: unknown[]): RuntimeSlashCommand[] {
 }
 
 /**
- * Slash commands advertised by the Agent SDK: the `system/init` event
- * (`slash_commands: string[]`: built-ins plus user/project custom commands
- * and skills) and mid-session `system/commands_changed` events
- * (`commands: [{ name, description, argumentHint }]`). The last event in the
- * batch wins. Returns null when the incoming chunks carry neither event.
- *
- * The stream carries names only, so the runner reports descriptions and
- * argument hints through the synthetic `convoy.commands` chunk, which wins the
- * batch whenever it is there (OS-1806, docs/specs/cli-runtime-commands.md).
+ * Full command lists for the batch: the runner's synthetic `convoy.commands`
+ * chunk (from `supportedCommands()`, OS-1806) wins, else the last mid-session
+ * `system/commands_changed` event. Null when neither is there.
+ * Spec: docs/specs/cli-runtime-commands.md.
  */
 export function getClaudeCodeSlashCommandsFromIncomingChunks(
   incomingChunks: RawCliChunk[],
 ): RuntimeSlashCommand[] | null {
-  const reported = getSyntheticSlashCommandsFromIncomingChunks(incomingChunks);
-  if (reported) {
-    return reported;
-  }
+  return getSyntheticSlashCommandsFromIncomingChunks(incomingChunks) ?? lastSystemCommands(incomingChunks, "commands_changed");
+}
 
+/** Names from the `system/init` event's `slash_commands`, which carries no descriptions. */
+export function getClaudeCodeInitSlashCommandsFromIncomingChunks(
+  incomingChunks: RawCliChunk[],
+): RuntimeSlashCommand[] | null {
+  return lastSystemCommands(incomingChunks, "init");
+}
+
+function lastSystemCommands(incomingChunks: RawCliChunk[], subtype: "init" | "commands_changed"): RuntimeSlashCommand[] | null {
+  const field = subtype === "init" ? "slash_commands" : "commands";
   let commands: RuntimeSlashCommand[] | null = null;
 
   for (const chunk of incomingChunks) {
@@ -46,10 +48,9 @@ export function getClaudeCodeSlashCommandsFromIncomingChunks(
     }
 
     const obj = parsed as Record<string, unknown>;
-    if (obj.subtype === "init" && Array.isArray(obj.slash_commands)) {
-      commands = toCommands(obj.slash_commands);
-    } else if (obj.subtype === "commands_changed" && Array.isArray(obj.commands)) {
-      commands = toCommands(obj.commands);
+    const values = obj[field];
+    if (obj.subtype === subtype && Array.isArray(values)) {
+      commands = toCommands(values);
     }
   }
 

@@ -18,7 +18,7 @@ import {
 } from "./models";
 import { claudeCodeEffortCatalog } from "./effort";
 import { getClaudeCodeContinuationIdFromIncomingChunks } from "./continuation";
-import { getClaudeCodeSlashCommandsFromIncomingChunks } from "./slashCommands";
+import { getClaudeCodeInitSlashCommandsFromIncomingChunks, getClaudeCodeSlashCommandsFromIncomingChunks } from "./slashCommands";
 import {
   isClaudeCodeEphemeralChunk,
   normalizeClaudeCodeChunk,
@@ -70,5 +70,7 @@ export const claudeCodeRuntime: CliRuntimeDefinition = {
   },
   extractSlashCommandsFromChunks: (chunks: RawCliChunk[]): RuntimeSlashCommand[] | null =>
     getClaudeCodeSlashCommandsFromIncomingChunks(chunks),
+  extractInitSlashCommandsFromChunks: (chunks: RawCliChunk[]): RuntimeSlashCommand[] | null =>
+    getClaudeCodeInitSlashCommandsFromIncomingChunks(chunks),
   buildResumeCommand: buildClaudeCodeResumeCommand,
 };
