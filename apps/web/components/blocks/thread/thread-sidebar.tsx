@@ -626,7 +626,7 @@ export const ThreadSidebar = memo(
   areThreadSidebarPropsEqual
 );
 
-function ThreadViewHeader({ view, onClose }: { view: ThreadSidebarView; onClose: () => void }) {
+export function ThreadViewHeader({ view, onClose }: { view: ThreadSidebarView; onClose: () => void }) {
   const { icon: Icon, label } = THREAD_SIDEBAR_VIEWS[view];
   return (
     <>
@@ -654,7 +654,7 @@ function ThreadViewHeader({ view, onClose }: { view: ThreadSidebarView; onClose:
  * invokes it — calling it inline made the React Compiler drop the sidebar's
  * manual memoization.
  */
-function ThreadViewList({
+export function ThreadViewList({
   view,
   threads,
   isLoading,

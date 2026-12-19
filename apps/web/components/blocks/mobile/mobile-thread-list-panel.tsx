@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useCliThreads } from "@/lib/threads/hooks/use-cli-threads";
+import { useSidebarViewThreads, type ThreadSidebarView } from "@/lib/threads/hooks/use-sidebar-view-threads";
 import { useUserPreferences } from "@/lib/preferences/use-user-preferences";
 import { MOBILE_NAV_BAR_CLEARANCE } from "@/lib/mobile/constants";
 import { DeleteThreadDialog } from "@/components/blocks/thread/delete-thread-dialog";
@@ -15,6 +16,7 @@ import {
   type ThreadListItemData,
 } from "@/components/blocks/thread/thread-list-item";
 import { ThreadListSections } from "@/components/blocks/thread/thread-list-sections";
+import { ThreadViewHeader, ThreadViewList } from "@/components/blocks/thread/thread-sidebar";
 import { ThreadConnectedClisSection } from "@/components/blocks/thread/thread-connected-clis-section";
 
 interface MobileThreadListPanelProps {
@@ -24,6 +26,9 @@ interface MobileThreadListPanelProps {
   projectAlias: string;
   currentThreadId: string | undefined;
   onClose: () => void;
+  /** The open Shared or Background threads view; the layout owns it so it survives opening a thread. */
+  view: ThreadSidebarView | null;
+  onViewChange: (view: ThreadSidebarView | null) => void;
 }
 
 export function MobileThreadListPanel({
@@ -33,6 +38,8 @@ export function MobileThreadListPanel({
   projectAlias,
   currentThreadId,
   onClose,
+  view,
+  onViewChange,
 }: MobileThreadListPanelProps) {
   const {
     threadSortBy,
@@ -67,6 +74,8 @@ export function MobileThreadListPanel({
     // right mode instead of flashing an ungrouped list (OS-1394).
     enabled: !preferencesLoading,
   });
+
+  const viewThreads = useSidebarViewThreads(projectId, view);
 
   const [pendingRename, setPendingRename] = useState<ThreadListItemData | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ThreadListItemData | null>(null);
@@ -146,15 +155,22 @@ export function MobileThreadListPanel({
     <>
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
-          <span className="text-sm font-medium text-foreground">Threads</span>
-          <ThreadSidebarSettings
-            sortBy={threadSortBy}
-            compactLayout={threadCompactLayout}
-            groupDone={threadGroupDone}
-            onSortByChange={setThreadSortBy}
-            onCompactLayoutChange={setThreadCompactLayout}
-            onGroupDoneChange={setThreadGroupDone}
-          />
+          {view !== null ? (
+            <ThreadViewHeader view={view} onClose={() => onViewChange(null)} />
+          ) : (
+            <>
+              <span className="text-sm font-medium text-foreground">Threads</span>
+              <ThreadSidebarSettings
+                sortBy={threadSortBy}
+                compactLayout={threadCompactLayout}
+                groupDone={threadGroupDone}
+                onSortByChange={setThreadSortBy}
+                onCompactLayoutChange={setThreadCompactLayout}
+                onGroupDoneChange={setThreadGroupDone}
+                onOpenView={onViewChange}
+              />
+            </>
+          )}
         </div>
 
         {/* The list scrolls under the floating global nav bar; the clearance
@@ -163,7 +179,18 @@ export function MobileThreadListPanel({
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           style={{ paddingBottom: MOBILE_NAV_BAR_CLEARANCE }}
         >
-          {isLoading ? (
+          {view !== null ? (
+            <ThreadViewList
+              view={view}
+              threads={viewThreads.threads}
+              isLoading={viewThreads.isLoading}
+              compactLayout={threadCompactLayout}
+              hasMore={viewThreads.hasMore}
+              isLoadingMore={viewThreads.isLoadingMore}
+              onLoadMore={viewThreads.loadMore}
+              renderRow={renderThreadRow}
+            />
+          ) : isLoading ? (
             <MobileThreadRowsSkeleton />
           ) : (
             <>

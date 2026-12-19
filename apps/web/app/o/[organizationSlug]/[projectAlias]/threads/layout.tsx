@@ -10,7 +10,11 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { NEW_THREAD_HOTKEY } from "@/lib/browser/hotkeys";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCliThreads } from "@/lib/threads/hooks/use-cli-threads";
-import { useSidebarViewFromUrl, useSidebarViewThreads } from "@/lib/threads/hooks/use-sidebar-view-threads";
+import {
+  useSidebarViewFromUrl,
+  useSidebarViewThreads,
+  type ThreadSidebarView,
+} from "@/lib/threads/hooks/use-sidebar-view-threads";
 import { useUserPreferences } from "@/lib/preferences/use-user-preferences";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
 import {
@@ -55,6 +59,8 @@ interface ThreadSidebarContainerProps {
   projectName: string;
   clearSuppressionIfMatches: (threadId: Id<"cliThreads">) => void;
   setSuppressedAutoReadThreadId: Dispatch<SetStateAction<Id<"cliThreads"> | undefined>>;
+  sidebarView: ThreadSidebarView | null;
+  setSidebarView: (view: ThreadSidebarView | null) => void;
 }
 
 function ThreadSidebarContainer({
@@ -66,6 +72,8 @@ function ThreadSidebarContainer({
   projectName,
   clearSuppressionIfMatches,
   setSuppressedAutoReadThreadId,
+  sidebarView,
+  setSidebarView,
 }: ThreadSidebarContainerProps) {
   const navigation = useNavigation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -106,21 +114,6 @@ function ThreadSidebarContainer({
     // right mode instead of flashing an ungrouped list (OS-1394).
     enabled: !preferencesLoading,
   });
-  // Shared / Background threads view (OS-1576, OS-2513): browser-local and
-  // deliberately not a stored preference — it is a place you visit, not a way
-  // you like your list. The main list's queries stay mounted underneath so
-  // leaving the view restores it with its loaded pages.
-  const [sidebarView, setSidebarView] = useSidebarViewFromUrl();
-
-  // Switching projects leaves the view, the way it resets multiselect (the
-  // sidebar is keyed on `projectId` for that). This container is not keyed, so
-  // it adjusts the state during render instead of remounting and losing the
-  // resolved sidebar width.
-  const [sidebarViewProjectId, setSidebarViewProjectId] = useState(projectId);
-  if (sidebarViewProjectId !== projectId) {
-    setSidebarViewProjectId(projectId);
-    setSidebarView(null);
-  }
   const {
     threads: viewThreads,
     isLoading: isLoadingView,
@@ -346,6 +339,16 @@ export default function ThreadLayout({
   const { isLoading: profilesLoading, hasProfiles } = useCliProfiles(project?._id, { withModelCatalogs: true });
   const [suppressedAutoReadThreadId, setSuppressedAutoReadThreadId] = useState<Id<"cliThreads"> | undefined>(undefined);
   const threadListCollapse = useThreadListCollapseState();
+  // Shared / Background threads view (OS-1576, OS-2513): browser-local, not a
+  // stored preference. Held here, above both thread lists, so the mobile list
+  // keeps it while a thread is open (OS-3110).
+  const [sidebarView, setSidebarView] = useSidebarViewFromUrl();
+  // Switching projects leaves the view, the way it resets multiselect.
+  const [sidebarViewProjectAlias, setSidebarViewProjectAlias] = useState(projectAlias);
+  if (sidebarViewProjectAlias !== projectAlias) {
+    setSidebarViewProjectAlias(projectAlias);
+    setSidebarView(null);
+  }
 
   // The route may point at a group child, whose sidebar row is the container (children aren't in
   // the list; the group row stays highlighted while any tab is open — OS-1477). The workspace
@@ -432,6 +435,8 @@ export default function ThreadLayout({
                   projectName={project.name}
                   clearSuppressionIfMatches={clearSuppressionIfMatches}
                   setSuppressedAutoReadThreadId={setSuppressedAutoReadThreadId}
+                  sidebarView={sidebarView}
+                  setSidebarView={setSidebarView}
                 />
               </div>
             ) : null}
@@ -444,6 +449,8 @@ export default function ThreadLayout({
                   projectAlias={projectAlias}
                   currentThreadId={undefined}
                   onClose={() => {}}
+                  view={sidebarView}
+                  onViewChange={setSidebarView}
                 />
               </div>
             ) : null}

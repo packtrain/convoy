@@ -59,6 +59,8 @@ interface SheetMenuProps {
   description: string;
   /** Hosts that pass raw Radix items keep the dropdown on mobile. */
   dropdownOnly?: boolean;
+  /** Desktop dropdown alignment to the trigger. */
+  align?: "start" | "end";
   contentRef?: Ref<HTMLDivElement>;
   contentClassName?: string;
   children: ReactNode;
@@ -71,6 +73,7 @@ export function SheetMenu({
   title,
   description,
   dropdownOnly = false,
+  align = "start",
   contentRef,
   contentClassName,
   children,
@@ -88,7 +91,7 @@ export function SheetMenu({
         onOpenChange={onOpenChange}
       >
         <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-        <DropdownMenuContent ref={contentRef} align="start" className={contentClassName}>
+        <DropdownMenuContent ref={contentRef} align={align} className={contentClassName}>
           {children}
         </DropdownMenuContent>
       </DropdownMenu>

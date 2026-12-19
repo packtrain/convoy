@@ -1337,8 +1337,8 @@ the other conditions ("and 2 more conditions pass").
   for Start a thread, the real thread composer in config mode with its agent
   and model selectors labeled, the **Runs in** list under it
   ([Which checkout](#which-checkout)) for a pull request Trigger, and the Background thread checkbox,
-  whose description links to Watch Tower and, on desktop, the Background
-  threads view (the mobile thread list has no such view). A repository with
+  whose description links to Watch Tower and the Background threads view,
+  on mobile too (OS-3110). A repository with
   no checkout on the profile says, in warning color on a line of its own,
   that runs skip until it has one, and under Create a task that they create
   no task either. On someone else's
