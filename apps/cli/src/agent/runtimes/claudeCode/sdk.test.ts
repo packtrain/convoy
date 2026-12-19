@@ -2646,6 +2646,30 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       } finally { timer?.mockRestore(); clock.mockRestore(); }
     });
 
+    /** The shell ceiling bounds a hold, not a resumed turn: it killed a pending AskUserQuestion. */
+    it("restarts the shell ceiling when the foreground resumes after a result", async () => {
+      const progress = () => makeSdkMessage({ type: "system", subtype: "task_progress", task_id: "shell" });
+      const foreground = (text: string) => makeSdkMessage({ type: "assistant", parent_tool_use_id: null, message: { role: "assistant", content: [{ type: "text", text }] } });
+      const { createQuery } = createQueryMock({
+        messages: [SESSION_MESSAGE, taskStarted("shell", "local_bash"),
+          backgroundTasksChanged([{ task_id: "shell", task_type: "local_bash" }]), SUCCESS_RESULT,
+          progress(), progress(), foreground("resumed"), progress(), progress(), foreground("asking now")],
+      });
+      let now = 1_000_000;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        const chunks = [];
+        for await (const chunk of createClaudeCodeRunner({ createQuery }).execute("/repo", "prompt", {
+          threadId: "thread_test", cliType: "claude-code", cliMode: "agent", steerEnabled: true,
+        })) {
+          chunks.push(chunk);
+          if (chunk.data.includes("task_progress")) now += 600_000;
+        }
+        expect(chunks.find((c) => c.type === TIMEOUT_CHUNK_TYPE)).toBeUndefined();
+        expect(chunks.map((c) => c.data).join("\n")).toContain("asking now");
+      } finally { clock.mockRestore(); }
+    });
+
     it("reports the ceiling instead of an idle timeout when the agent goes silent", async () => {
       const { createQuery } = createQueryMock({
         messages: [...spawnAgentMessages, SUCCESS_RESULT],
