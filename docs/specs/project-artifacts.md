@@ -433,7 +433,15 @@ is disabled until the artifact has two versions, and the rail says why
   gets an outline in the same token, outside the block. The fill is important
   (`!`), because a code block has a fill of its own. Every change highlight
   has square corners, also on a code block, image, or diagram that is rounded
-  elsewhere, and in the Source diff. A row's tint goes on each of its cells, because header cells have
+  elsewhere, and in the Source diff. A changed block's fill reaches 0.5rem
+  past its text on each side, and a list item's also covers its number or
+  bullet, so the text never touches the fill's edge. The bleed is drawn in
+  box-shadows, so the text sits and wraps exactly as its unchanged
+  neighbors do. Two blocks don't bleed:
+  a code block, whose padded box is already its fill, and a table row or
+  cell, which would break the grid. An image or diagram gets a 0.5rem band
+  of fill all round, with the outline outside it. The active change's ring
+  goes around the bleed. A row's tint goes on each of its cells, because header cells have
   their own fill. In a code block, deleted lines sit on lines of their own
   above the new ones, and each added or removed blank line shows a `↵` mark
   ("blank line" to screen readers), also inside a longer run, since it has

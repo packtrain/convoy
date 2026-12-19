@@ -203,10 +203,10 @@ function sourcePair(older: string, newer: string, reserialize: boolean) {
 
 const endInNewline = (text: string) => text.replace(/\n*$/, "\n");
 
-/** A ring on the active change's pieces. A row's goes inside its cells: a row draws no shadow, and neighbors cover a cell's. */
+/** A ring on the active change's pieces, around a block's bleed (`--diff-ring`). A row's goes inside its cells: a row draws no shadow, and neighbors cover a cell's. */
 const activeChangeStyle = (active: number) => {
   const piece = `[data-version-compare] [${CHANGE_ATTR}="${active}"]`;
-  return `${piece}:not(tr) { box-shadow: 0 0 0 2px var(--ring) !important; } ${piece} > :is(td, th) { box-shadow: inset 0 0 0 2px var(--ring) !important; }`;
+  return `${piece}:not(tr) { box-shadow: var(--diff-ring, 0 0 0 2px var(--ring)) !important; } ${piece} > :is(td, th) { box-shadow: inset 0 0 0 2px var(--ring) !important; }`;
 };
 
 function MarkdownDiff({ older, newer, spellingOnly, fullWidth, active, onCount }: { older: string; newer: string; spellingOnly: boolean; fullWidth: boolean } & ChangesProps) {

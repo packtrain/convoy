@@ -392,13 +392,28 @@ const INSERTED_CLASS = "bg-success/30 no-underline box-decoration-clone";
 // A text block gets the fill only; an opaque one (an image, a diagram) covers it, so it gets an outline outside it.
 // Important: the image node's own stylesheet sets a transparent outline. Rows tint every cell, since header cells
 // have their own fill. The fill and square corners are important: a code block, image, or diagram has its own.
+// The fill bleeds past the text in box-shadows, which leave layout alone; `--diff-ring` keeps it under the active ring.
+// --diff-fill is the /30 fill made opaque, so the ring under it can't show through.
+const DELETED_FILL = "bg-destructive/30! [--diff-fill:color-mix(in_srgb,var(--color-destructive)_30%,var(--background))]";
+const INSERTED_FILL = "bg-success/30! [--diff-fill:color-mix(in_srgb,var(--color-success)_30%,var(--background))]";
+const BLEED = "shadow-(--diff-bleed) [--diff-bleed:-0.5rem_0_var(--diff-fill),0.5rem_0_var(--diff-fill)] [--diff-ring:var(--diff-bleed),-0.5rem_0_0_2px_var(--ring),0.5rem_0_0_2px_var(--ring)]";
+// A list item's marker sits in its list's 1.5em padding: the fill reaches past it.
+const ITEM_BLEED =
+  "shadow-(--diff-bleed) [--diff-bleed:calc(-1.5em_-_0.5rem)_0_var(--diff-fill),0.5rem_0_var(--diff-fill)] [--diff-ring:var(--diff-bleed),calc(-1.5em_-_0.5rem)_0_0_2px_var(--ring),0.5rem_0_0_2px_var(--ring)]";
+const OPAQUE = "outline-2 outline-offset-[0.5rem] shadow-[0_0_0_0.5rem_var(--diff-fill)] [--diff-ring:0_0_0_0.5rem_var(--diff-fill),0_0_0_calc(0.5rem_+_4px)_var(--ring)]";
 const BLOCK_CLASS = {
-  deleted: { opaque: "rounded-none! outline-2 outline-offset-2 outline-destructive/60! bg-destructive/30!", text: "rounded-none! bg-destructive/30!", row: "*:bg-destructive/30!", cell: "bg-destructive/30!" },
-  inserted: { opaque: "rounded-none! outline-2 outline-offset-2 outline-success/60! bg-success/30!", text: "rounded-none! bg-success/30!", row: "*:bg-success/30!", cell: "bg-success/30!" },
+  deleted: { fill: DELETED_FILL, opaque: `outline-destructive/60! ${OPAQUE}`, row: "*:bg-destructive/30!", cell: "bg-destructive/30!" },
+  inserted: { fill: INSERTED_FILL, opaque: `outline-success/60! ${OPAQUE}`, row: "*:bg-success/30!", cell: "bg-success/30!" },
 };
 const blockClass = (node: Node, side: keyof typeof BLOCK_CLASS) => {
   const role = node.type.spec.tableRole;
-  return BLOCK_CLASS[side][role === "row" ? "row" : role === "cell" || role === "header_cell" ? "cell" : comparesInside(node) ? "text" : "opaque"];
+  const { fill, opaque, row, cell } = BLOCK_CLASS[side];
+  if (role === "row") return row;
+  if (role === "cell" || role === "header_cell") return cell;
+  if (!comparesInside(node)) return cn("rounded-none!", fill, opaque);
+  // A code block's own padded box is its fill, as wide as an unchanged one's.
+  if (node.type.name === "codeBlock") return cn("rounded-none!", fill);
+  return cn("rounded-none!", fill, node.type.name === "listItem" ? ITEM_BLEED : BLEED);
 };
 const TEXT_HOSTS = "p, h1, h2, h3, h4, h5, h6, pre";
 
