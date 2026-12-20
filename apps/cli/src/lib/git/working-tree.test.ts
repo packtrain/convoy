@@ -55,13 +55,18 @@ describe("diffWorkingTree (real git)", () => {
     expect(result.patch).toContain("+++ b/tracked.txt");
   });
 
-  it("caps the result by serialized bytes, not characters", async () => {
-    // 3-byte characters: 300k of them is 900 kB on the wire.
-    await writeFile(join(repo, "fresh.txt"), "€".repeat(300_000));
+  it.each([
+    ["serialized byte limit", "€", 300_000],
+    ["git output buffer", "x", 12 * 1024 * 1024],
+  ] as const)("returns a partial patch when an untracked file exceeds the %s", async (_, character, count) => {
+    await writeFile(join(repo, "tracked.txt"), "two\n");
+    await writeFile(join(repo, "untracked.txt"), character.repeat(count));
 
     const result = await diffWorkingTree(repo);
 
     expect(result.truncated).toBe(true);
+    expect(result.patch).toContain("+two");
+    expect(result.patch).toContain("+++ b/untracked.txt");
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(MAX_FILE_OP_BYTES);
   });
 

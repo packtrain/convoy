@@ -81,11 +81,14 @@ export async function diffWorkingTree(cwd: string, base?: string): Promise<FileD
   const patch = await withWorkingTreeIndex(cwd, async (env) => {
     // --cached compares the temp index with HEAD (or the empty tree on an
     // unborn branch), so untracked files show as additions.
-    const result = await runGit(cwd, [...DIFF_ARGS, "--cached", ...(base ? [base] : [])], { env, timeoutMs: CAPTURE_TIMEOUT_MS });
-    return result.stdout;
+    return runGit(cwd, [...DIFF_ARGS, "--cached", ...(base ? [base] : [])], {
+      env,
+      timeoutMs: CAPTURE_TIMEOUT_MS,
+      allowTruncatedOutput: true,
+    });
   });
-  const capped = capFileOpText(patch);
-  return { patch: capped.text, truncated: capped.truncated };
+  const capped = capFileOpText(patch.stdout);
+  return { patch: capped.text, truncated: capped.truncated || patch.truncated === true };
 }
 
 /**
