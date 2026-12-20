@@ -32,6 +32,22 @@ interface CreateThreadOptions extends OutputOptions {
   worktreeBranch?: string;
   baseRef?: string;
   fromOrigin?: boolean;
+  subscribe?: boolean | string;
+}
+
+const SUBSCRIPTION_EVENTS = ["finished", "failed", "stopped"] as const;
+type SubscriptionEvent = (typeof SUBSCRIPTION_EVENTS)[number];
+
+/** `--subscribe` alone means every event; a value names some, comma-separated (docs/specs/thread-subscriptions.md). */
+export function parseSubscribe(value: boolean | string | undefined): SubscriptionEvent[] | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return [...SUBSCRIPTION_EVENTS];
+  const events = value.split(",").map((event) => event.trim()).filter(Boolean);
+  const unknown = events.filter((event) => !(SUBSCRIPTION_EVENTS as readonly string[]).includes(event));
+  if (events.length === 0 || unknown.length > 0) {
+    throw new Error(`--subscribe takes ${SUBSCRIPTION_EVENTS.join(", ")}, comma-separated, or no value for all of them.`);
+  }
+  return events as SubscriptionEvent[];
 }
 
 export const createThreadCommand = addGlobalOptions(
@@ -52,6 +68,7 @@ export const createThreadCommand = addGlobalOptions(
       .option("--worktree-branch <branch>", "Run in a new git worktree on this new branch, branched from the path")
       .option("--base-ref <ref>", "Ref the worktree starts from (default: the repo's HEAD)")
       .option("--from-origin", "Start the worktree from the remote's copy of the base ref")
+      .option("--subscribe [events]", `Message your own thread when this one changes status: ${SUBSCRIPTION_EVENTS.join(", ")} (default: all)`)
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
 ).action(async (options: CreateThreadOptions, cmd: Command) => {
@@ -73,6 +90,7 @@ export const createThreadCommand = addGlobalOptions(
     if (!options.worktreeBranch && (options.baseRef !== undefined || options.fromOrigin)) {
       throw new Error("--base-ref and --from-origin need --worktree-branch.");
     }
+    const subscribe = parseSubscribe(options.subscribe);
 
     // Resolved lazily and memoized: with --source the target's project comes from
     // the source thread, so an unconfigured default must not fail the call — but a
@@ -120,6 +138,8 @@ export const createThreadCommand = addGlobalOptions(
         ...(options.title === undefined ? {} : { title: options.title }),
         ...(taskId === undefined ? {} : { taskId }),
         ...(attachments.length === 0 ? {} : { attachments }),
+        // The server subscribes the thread CONVOY_THREAD_CONTEXT names, not --source (docs/specs/thread-subscriptions.md).
+        ...(subscribe ? { subscribe } : {}),
         // An agent's spawn carries on its thread's Automation rounds (docs/specs/automations.md#the-round-limit).
         ...threadAttributionArgs(),
         // The server validates the branch and that the parent is not a worktree (cli-worktrees.md).
@@ -154,13 +174,16 @@ export const createThreadCommand = addGlobalOptions(
     } catch (error) {
       console.error(chalk.yellow(`Warning: could not read the stored model: ${error instanceof Error ? error.message : String(error)}`));
     }
-    const output = { ...result, ...selection };
+    const output = { ...result, ...selection, ...(subscribe ? { subscribed: subscribe } : {}) };
 
     printOutput(outputMode, output, (value) => {
       console.log(chalk.green("✓") + " Thread created");
       console.log(`  ID: ${value.threadId}`);
       if (value.containerId) {
         console.log(`  Group: ${value.containerId}`);
+      }
+      if (subscribe) {
+        console.log(`  Subscribed: ${subscribe.join(", ")}`);
       }
       console.log(selection
         ? `  Model: ${selection.cliModel ?? "machine default"} (effort: ${selection.cliEffort ?? "machine default"})`

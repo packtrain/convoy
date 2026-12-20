@@ -1,12 +1,13 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { CalendarClock, CornerDownLeft, Github, ServerCrash, TimerReset, Zap, type LucideIcon } from "lucide-react";
+import { BellOff, BellRing, CalendarClock, CornerDownLeft, Github, ServerCrash, TimerReset, Zap, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { CliMessageSentBy } from "@/convex/lib/contracts/validators";
 import { AppLink } from "@/lib/navigation/app-link";
 import { appRoute } from "@/lib/navigation/routes";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const LABEL = "Sent by another thread's agent. Click to open";
 
@@ -75,14 +76,18 @@ export const AUTOMATED_SENDERS = {
   usageLimit: { Icon: TimerReset, label: "Usage limit", title: "Scheduled by Convoy to continue after the usage limit resets" },
   apiError: { Icon: ServerCrash, label: "API error", title: "Scheduled by Convoy to continue after an API error" },
   automation: { Icon: Zap, label: "Automation", title: "Sent by an automation" },
+  threadSubscription: { Icon: BellRing, label: "Subscription", title: "Sent by Convoy: a thread this one subscribed to changed status" },
 } satisfies Record<AutomatedSenderKind, { Icon: LucideIcon; label: string; title: string }>;
 
 /** A sender that is not a thread, as the message stores it. */
 export type AutomatedSentBy = Exclude<CliMessageSentBy, { kind: "thread" }>;
 
 /** An Automation's badge reads its name, or "Automation" once it is deleted (docs/specs/automations.md#the-first-message). */
-export function AutomatedSenderBadge({ sentBy }: { sentBy: AutomatedSentBy }) {
+export function AutomatedSenderBadge({ sentBy, onUnsubscribe }: { sentBy: AutomatedSentBy; onUnsubscribe?: (threadId: Id<"cliThreads">) => void }) {
   if (sentBy.kind === "automation") return <AutomationSenderBadge automationId={sentBy.automationId} />;
+  if (sentBy.kind === "threadSubscription" && onUnsubscribe) {
+    return <ThreadSubscriptionMenu threadId={sentBy.threadId} onUnsubscribe={onUnsubscribe} />;
+  }
   const { Icon, label, title } = AUTOMATED_SENDERS[sentBy.kind];
   return (
     <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={title}>
@@ -100,6 +105,30 @@ function AutomationSenderBadge({ automationId }: { automationId: Id<"automations
       <Icon className="size-3.5 shrink-0" />
       <span className="truncate">{name ?? label}</span>
     </span>
+  );
+}
+
+/** A subscription message's badge in its subscriber's own transcript (docs/specs/thread-subscriptions.md#the-message-badge). */
+function ThreadSubscriptionMenu({ threadId, onUnsubscribe }: { threadId: Id<"cliThreads">; onUnsubscribe: (threadId: Id<"cliThreads">) => void }) {
+  const { Icon, label, title } = AUTOMATED_SENDERS.threadSubscription;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        type="button"
+        className="-m-1 flex shrink-0 cursor-pointer items-center gap-1 rounded-sm p-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        title={title}
+        aria-label={`${label}: ${title}`}
+      >
+        <Icon className="size-3.5" />
+        {label}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem className="whitespace-nowrap" onClick={() => onUnsubscribe(threadId)}>
+          <BellOff className="size-4" />
+          Unsubscribe
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

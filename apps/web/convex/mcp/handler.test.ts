@@ -7756,6 +7756,30 @@ describe("handleMcpRequest create_thread", () => {
     });
   });
 
+  test("subscribe passes the events to either create path; a bad event list is refused before any call (OS-3031)", async () => {
+    const { ctx, runQuery, runMutation } = createThreadCtx();
+    const call = (args: Record<string, unknown>) => handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0", id: "create-thread-subscribe", method: "tools/call",
+      params: { name: "create_thread", arguments: { content: "Review the diff", ...args } },
+    });
+
+    expect((await call({ sourceThreadId: "thread_source", subscribe: ["finished", "stopped"] }))?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenCalledWith(api.cli.threads.groups.addThreadToGroup, expect.objectContaining({
+      sourceThreadId: "thread_source", spawnedByThreadId: "thread_source", subscribe: ["finished", "stopped"],
+    }));
+    // The server names the subscriber from the thread context, so no source is needed.
+    expect((await call({ profileId: "profile_a", pathId: "path_a", cliType: "claude-code", subscribe: ["failed"] }))?.error).toBeUndefined();
+    expect(runMutation).toHaveBeenLastCalledWith(api.cli.threads.core.create, expect.objectContaining({ subscribe: ["failed"] }));
+
+    runQuery.mockClear();
+    runMutation.mockClear();
+    for (const args of [{ sourceThreadId: "thread_source", subscribe: ["question"] }, { sourceThreadId: "thread_source", subscribe: [] }]) {
+      expect((await call(args))?.error?.code).toBe(-32602);
+    }
+    expect(runQuery).not.toHaveBeenCalled();
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+
   test("a container source reaches addThreadToGroup as a member, lineage on the container", async () => {
     const { ctx, runMutation } = createThreadCtx({
       sourceSummary: {
@@ -8888,6 +8912,16 @@ describe("stop_thread (OS-2875)", () => {
       .toEqual([{ threadId: "thread_1", apiKey: "sk_user_test", stoppedBy: { kind: "thread", threadId: "thread_2" } }]);
   });
 
+  test("forwards the request's thread context, which names the stopper to subscriptions (OS-3031)", async () => {
+    const runMutation = vi.fn().mockResolvedValue(null);
+    await handleMcpRequest({ runMutation } as unknown as ActionCtx, "sk_user_test", {
+      jsonrpc: "2.0", id: "stop", method: "tools/call",
+      params: { name: "stop_thread", arguments: { threadId: "thread_1" } },
+    }, "", "ctx.sig");
+    expect(runMutation.mock.calls.map(([, args]) => args))
+      .toEqual([{ threadId: "thread_1", apiKey: "sk_user_test", attributionToken: "ctx.sig" }]);
+  });
+
   test("rejects a missing thread ID before mutation", async () => {
     const runMutation = vi.fn();
     const response = await handleMcpRequest({ runMutation } as unknown as ActionCtx, "sk_user_test", {
@@ -8896,6 +8930,20 @@ describe("stop_thread (OS-2875)", () => {
     });
     expect(response?.error?.code).toBe(-32602);
     expect(runMutation).not.toHaveBeenCalled();
+  });
+});
+
+describe("unsubscribe_thread (OS-3031)", () => {
+  test("routes the subscribed-to thread with the API key", async () => {
+    const runMutation = vi.fn().mockResolvedValue(true);
+    const response = await handleMcpRequest({ runMutation } as unknown as ActionCtx, "sk_user_test", {
+      jsonrpc: "2.0", id: "unsubscribe", method: "tools/call",
+      params: { name: "unsubscribe_thread", arguments: { threadId: "thread_1" } },
+    });
+    expect(response?.error).toBeUndefined();
+    expect(runMutation.mock.calls.map(([fn, args]) => [getFunctionName(fn), args]))
+      .toEqual([["cli/threads/subscriptions:unsubscribe", { threadId: "thread_1", apiKey: "sk_user_test" }]]);
+    expect(parseToolContentJson(response)).toEqual({ threadId: "thread_1", unsubscribed: true });
   });
 });
 

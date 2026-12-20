@@ -262,6 +262,12 @@ nothing.
   that stop keeps the owner as actor and stays muted. An
   unattributed stop keeps the owner as actor and stays muted, as the Stop
   button's does. A parked or idle stop emits nothing either way.
+- Every stop's `thread.failed` carries `stopped: true`, so a
+  [thread subscription](thread-subscriptions.md) reports a stop, not a crash.
+  `stoppedByThreadId` names the stopping thread: `stoppedBy`, else the
+  caller's signed thread context (`attributionToken`, which `convoy threads
+  stop` and MCP `stop_thread` send). The context changes nothing else.
+  `stoppedByUser` marks a stop made without an API key, a person in the app.
 - A group or workflow run container is rejected with `errors.STOP_CONTAINER`
   ("Groups and workflow runs cannot be stopped"). It has no run of its own, so
   a stop there would report success while every member kept running. The error

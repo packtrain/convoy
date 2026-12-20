@@ -352,6 +352,8 @@ interface ThreadMessageListProps {
   /** The connection's known usage limits, shown on the "Continue on" rows (OS-2974). */
   keyUsageLimits?: readonly CliKeyUsageLimit[];
   onRetry?: (messageId: Id<"cliMessages">) => void;
+  /** Host-only: unsubscribes this thread from a subscription message's thread; absent, the badge is static. */
+  onUnsubscribe?: (childThreadId: Id<"cliThreads">) => void;
   /** Retries with no confirm, for "Approve and retry" on a run blocked by a setup script (OS-2584). */
   onRetryWithoutConfirm?: (messageId: Id<"cliMessages">) => Promise<void>;
   /** Forks the thread at a completed reply (OS-1397). */
@@ -428,6 +430,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   availableClis,
   keyUsageLimits,
   onRetry,
+  onUnsubscribe,
   onRetryWithoutConfirm,
   onBranchFromHere,
   onBranchIntoTab,
@@ -871,7 +874,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           {/* Rightmost: the arrow points back down-left into its
                               own bubble, so it reads as a terminal accent. */}
                           {automatedSender && (
-                            <AutomatedSenderBadge sentBy={automatedSender} />
+                            <AutomatedSenderBadge sentBy={automatedSender} onUnsubscribe={onUnsubscribe} />
                           )}
                           {sentByThreadId === message.threadId && <MessageScheduledBySelfBadge />}
                           {sentByThreadId && sentByThreadId !== message.threadId && organizationSlug && projectAlias && (

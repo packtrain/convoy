@@ -30,6 +30,7 @@ import {
   cliMessageRoleValidator,
   cliMessageSentByValidator,
   cliMessageThreadSenderValidator,
+  threadSubscriberValidator,
   cliScheduledMessageSenderValidator,
   cliRunDiffSummaryValidator,
   cliScriptRequestValidator,
@@ -1299,6 +1300,8 @@ export default defineSchema({
     // honest (the index has no `userId`). Not a resolvability guarantee: the spawner can be
     // soft-deleted later, so readers must tolerate a dangling pointer.
     spawnedByThreadId: v.optional(v.id("cliThreads")),
+    // Threads told about this one's status changes (docs/specs/thread-subscriptions.md). Set at creation by the spawner.
+    subscribers: v.optional(v.array(threadSubscriberValidator)),
     // Parent run this thread was branched from (OS-1397). Set once at creation;
     // `threadId` may dangle after the parent is deleted. Spec: cli-thread-fork.md.
     forkedFrom: v.optional(cliThreadForkedFromValidator),

@@ -1328,6 +1328,19 @@ run then names your thread, and the owner gets a notification. A thread group or
 is rejected; stop a member thread, or use `convoy workflows runs cancel`. JSON
 output is `{ "threadId": "..." }`.
 
+### `convoy threads unsubscribe <threadId>`
+
+```bash
+convoy threads unsubscribe <threadId>
+convoy threads unsubscribe <threadId> --json
+```
+
+Stops the status messages you asked for with `convoy threads create
+--subscribe`. `<threadId>` is the thread you subscribed to, not your own.
+Neither thread stops, and messages already queued stay. Prints
+`✓ Unsubscribed`, or `No subscription to stop`. JSON output is
+`{ "threadId": "...", "unsubscribed": true }`.
+
 ### `convoy threads attach-task <threadId> <task>`
 
 ```bash

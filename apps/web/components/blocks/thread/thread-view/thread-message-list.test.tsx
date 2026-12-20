@@ -845,6 +845,23 @@ describe("ThreadMessageList assistant timestamp (OS-1480)", () => {
       expect(screen.queryByLabelText(SENT_BY_LABEL)).toBeNull();
     });
 
+    // docs/specs/thread-subscriptions.md#the-message-badge: the menu acts for the host thread only.
+    test("a subscription message's badge unsubscribes through the host, and is static without it (OS-3031)", async () => {
+      const child = "thread-child" as Id<"cliThreads">;
+      const message = createUserMessage({ sentBy: { kind: "threadSubscription", threadId: child } });
+      const onUnsubscribe = vi.fn();
+      renderList({ visibleMessages: [message], latestThreadMessageId: USER_MESSAGE_ID, onUnsubscribe });
+      fireEvent.keyDown(screen.getByRole("button", { name: /^Subscription:/ }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Unsubscribe" }));
+      expect(onUnsubscribe).toHaveBeenCalledWith(child);
+
+      cleanup();
+      // A fork prefix or a shared viewer passes no handler.
+      renderList({ visibleMessages: [message], latestThreadMessageId: USER_MESSAGE_ID });
+      expect(screen.getByText("Subscription")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Subscription:/ })).toBeNull();
+    });
+
     // The slugs are optional props, and a badge with no route is worse than none.
     test("omits the badge when the route is unknown", () => {
       renderList({

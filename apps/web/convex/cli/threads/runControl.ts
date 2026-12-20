@@ -1,4 +1,6 @@
 import { mutation, query, internalMutation, type MutationCtx } from "../../_generated/server";
+import { recordSubscriptionOutcome } from "./lib/cliThreadsRepo";
+import { attributionTokenArgs, verifyThreadContext } from "../../lib/access/threadContext";
 import { internal } from "../../_generated/api";
 import { v } from "convex/values";
 import {
@@ -136,6 +138,7 @@ export async function failStreamingChat(
   });
 
   if (windDown.emitFailedEvent) {
+    await recordSubscriptionOutcome(ctx, chat._id, "failed");
     await emitEvent(ctx, {
       type: "thread.failed",
       actorUserId,
@@ -467,6 +470,8 @@ export const cancelProcessing = mutation({
     superseded: v.optional(v.boolean()),
     /** The agent thread asking for the stop (OS-2875); it is shown on the stopped run and notifies the owner. */
     stoppedBy: v.optional(cliMessageThreadSenderValidator),
+    // Without `stoppedBy`, the caller's thread context names the stopper for subscriptions only (docs/specs/thread-subscriptions.md).
+    ...attributionTokenArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -484,7 +489,12 @@ export const cancelProcessing = mutation({
       ensure(active?.status).eq("streaming", errors.SELECTED_RUN_CHANGED);
     }
 
-    await cancelThreadProcessing(ctx, chat, user._id, args.superseded === true, args.stoppedBy);
+    const caller = args.stoppedBy ? undefined : await verifyThreadContext(args.attributionToken, user._id);
+    await cancelThreadProcessing(ctx, chat, user._id, args.superseded === true, args.stoppedBy, {
+      stoppedByThreadId: args.stoppedBy?.threadId ?? (caller?.kind === "thread" ? caller.threadId : undefined),
+      // No API key: a person pressed Stop in the app.
+      stoppedByUser: args.apiKey === undefined,
+    });
     return null;
   },
 });
@@ -514,7 +524,8 @@ async function cancelThreadProcessing(
   chat: Doc<"cliThreads">,
   actorUserId: Id<"users">,
   superseded: boolean,
-  stoppedBy?: CliMessageThreadSender
+  stoppedBy?: CliMessageThreadSender,
+  eventStop: { stoppedByThreadId?: Id<"cliThreads">; stoppedByUser?: boolean } = {}
 ): Promise<void> {
   const now = Date.now();
   const pendingUserMessages = await listUnprocessedUserMessages(ctx, chat._id);
@@ -656,10 +667,15 @@ async function cancelThreadProcessing(
     // The owner's own stop sets them as actor, so fan-out self-suppresses it (OS-1243).
     // Another thread's agent stop has no actor, like a CLI failure, so the owner hears of it (OS-2875).
     // An agent stopping its own thread ends its own turn, so it stays muted like the owner's.
+    const stop = {
+      stopped: true as const,
+      ...(eventStop.stoppedByThreadId ? { stoppedByThreadId: eventStop.stoppedByThreadId } : {}),
+      ...(eventStop.stoppedByUser ? { stoppedByUser: true as const } : {}),
+    };
     await emitEvent(ctx, stoppedBy && stoppedBy.threadId !== chat._id
       ? { type: "thread.failed", projectId: chat.projectId, subject: { kind: "thread", id: chat._id },
-        payload: { stoppedByAgent: true, ...(stoppedMessageId ? { messageId: stoppedMessageId } : {}) } }
-      : { type: "thread.failed", actorUserId, projectId: chat.projectId, subject: { kind: "thread", id: chat._id }, payload: {} });
+        payload: { stoppedByAgent: true, ...stop, ...(stoppedMessageId ? { messageId: stoppedMessageId } : {}) } }
+      : { type: "thread.failed", actorUserId, projectId: chat.projectId, subject: { kind: "thread", id: chat._id }, payload: stop });
   }
 }
 

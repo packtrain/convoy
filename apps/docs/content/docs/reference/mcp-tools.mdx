@@ -1309,6 +1309,7 @@ machine and checkout.
 | `runtimeCommand` | `boolean` | No | Open the thread by running `content` as the target agent's own slash command instead of sending it as a prompt. |
 | `projectAgentId` | `string` | No | Project agent to run the thread as, from [`list_project_agents`](#list_project_agents). |
 | `worktree` | `object` | No | Run in a fresh git worktree: `{ parentPathId, branch, baseRef?, startFromOrigin? }`. |
+| `subscribe` | `string[]` | No | Subscribe your own thread to these status changes of the new thread: `finished`, `failed`, `stopped`. Convoy messages your thread on each of its runs: a finished or failed run with its last reply, a stop with who stopped it. It ends when you call `unsubscribe_thread`, or after 5 failed runs in a row. Convoy knows your thread from your run's signed context, so this works only from a Convoy thread's run. |
 
 With `sourceThreadId`, the target — `profileId`, `pathId`, `cliType` — is
 inherited from that thread. Without a source, all three are required.
@@ -1510,6 +1511,15 @@ You can stop only your own threads, in projects your API key can reach. A
 thread group or workflow run is rejected: stop a member thread, or cancel the
 workflow run with `convoy workflows runs cancel`. Stopping your own thread ends
 your run.
+
+---
+
+### `unsubscribe_thread`
+
+Stop the status messages a `create_thread` `subscribe` asked for. Requires
+`threadId`, the thread you subscribed to, not your own. Neither thread stops,
+and messages already queued stay. Unsubscribing again changes nothing. Returns
+`{ threadId, unsubscribed }`; `unsubscribed` is false when there was nothing to stop.
 
 ---
 
