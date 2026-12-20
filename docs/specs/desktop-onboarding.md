@@ -1,5 +1,19 @@
 # Desktop Onboarding (OS-1238)
 
+## Playground proposal
+
+`/playground/desktop-onboarding` previews Convoy Connect. Sign in through
+the browser, follow the provider's installation guide for one agent, choose
+a project and confirm its working folder. Each project suggests its own
+`~/Documents/Convoy/<project>` folder. Change opens a simulated folder picker.
+The preview remembers each project's choice until restart and shows the
+project and path on the final screen. Only the provider guide links and
+Open Convoy navigate outside the mockup. This visual prototype adds no CLI command and changes none
+of the shipped behavior described below. Provider keys and embedded provider
+sign-in are outside this experiment.
+
+## Current desktop app
+
 First-launch wizard in the desktop app (`apps/desktop`). Shows when
 `~/.config/convoy/config.toml` has no profiles; otherwise the window opens
 on the settings window (see `desktop-app.md`, OS-1239). Settings' "New

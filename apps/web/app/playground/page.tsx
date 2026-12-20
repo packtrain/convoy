@@ -29,6 +29,7 @@ interface Demo {
 }
 
 const demos: Demo[] = [
+  { topic: "projects", slug: "desktop-onboarding", title: "Convoy Connect · Desktop onboarding" },
   { topic: "projects", slug: "artifact-sidebar", title: "Artifact sidebar", ref: "OS-3074" },
   { topic: "threads", slug: "image-annotations", title: "Image annotations", ref: "OS-2773" },
   { topic: "projects", slug: "backend-behind", title: "Backend behind the app", ref: "OS-2999" },
