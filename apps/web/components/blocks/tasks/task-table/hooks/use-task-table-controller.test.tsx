@@ -53,7 +53,7 @@ function createMouseEvent(
 
 function createController(
   tasks: Task[],
-  options: { canUpdateTask?: boolean; allowAddTask?: boolean; statusFilter?: StatusFilterKey; currentUserId?: string; selectedTaskRefId?: string; revealGroupRow?: (clientId: string) => void; allowRootAddTask?: boolean; onCreateSection?: (name: string) => void; resolveDraft?: (draft: import("@/lib/tasks/types").InlineTaskDraftRow) => { defaults: Partial<Task>; options?: import("@/lib/tasks/types").AddTaskOptions } | undefined } = {}
+  options: { canUpdateTask?: boolean; allowAddTask?: boolean; statusFilter?: StatusFilterKey; currentUserId?: string; selectedTaskRefId?: string; revealGroupRow?: (clientId: string) => void; allowRootAddTask?: boolean; groupAddRowAfter?: (rows: import("@/lib/tasks/types").FlattenedRow[], clientId: string) => string | undefined; onCreateSection?: (name: string) => void; resolveDraft?: (draft: import("@/lib/tasks/types").InlineTaskDraftRow) => { defaults: Partial<Task>; options?: import("@/lib/tasks/types").AddTaskOptions } | undefined } = {}
 ) {
   const addTask = vi.fn();
   const updateTask = vi.fn();
@@ -96,6 +96,7 @@ function createController(
         statusFilter: options.statusFilter,
         allowRootAddTask: options.allowRootAddTask,
         resolveDraft: options.resolveDraft,
+        groupAddRowAfter: options.groupAddRowAfter,
         onCreateSection: options.onCreateSection,
         currentUserId: options.currentUserId,
         selectedTaskRefId: options.selectedTaskRefId,
@@ -344,6 +345,31 @@ describe("useTaskTableController", () => {
     expect(hook.addTask).not.toHaveBeenCalled();
 
     addRootInput.remove();
+    hook.unmount();
+    hook.container.remove();
+  });
+
+  // Closest test is the add-root one above; grouped views have no add-root row (OS-3037).
+  test("pressing Enter after the last task in a group focuses that group's add input", async () => {
+    const lastTask = createTask();
+    const groupAddRowAfter = vi.fn((_rows: unknown, clientId: string) =>
+      clientId === lastTask.clientId ? "group-add:owner:alice" : undefined
+    );
+    const hook = createController([lastTask], { allowRootAddTask: false, groupAddRowAfter });
+    const groupAddInput = document.createElement("input");
+    document.body.appendChild(groupAddInput);
+
+    act(() => {
+      hook.result.current.registerAddTaskInput("group-add:owner:alice", groupAddInput);
+      hook.result.current.beginInlineTaskDraft({ afterClientId: lastTask.clientId, parentId: null });
+    });
+
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(groupAddInput);
+    });
+    expect(hook.result.current.inlineDraft).toBeNull();
+
+    groupAddInput.remove();
     hook.unmount();
     hook.container.remove();
   });

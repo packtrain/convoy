@@ -13,6 +13,8 @@ export const errors = {
   CHECKLIST_NAME_TAKEN: "A checklist with this name already exists",
   CHECK_ARTIFACT_DIFFERENT_PROJECT: "Artifact must belong to this project",
   checkArtifactNotFound: (id: string) => `Artifact '${id}' was not found`,
+  checkArtifactPrivate: (id: string) =>
+    `Artifact '${id}' is private, and everyone who sees the check would see its name. Share it first with \`convoy artifacts update ${id} --team\`.`,
   checkNoteRequired: (status: string) => `A ${status} check needs a note`,
   checkNoteTooLong: (max: number) => `Check note must be at most ${max} characters`,
   checkValueTooLong: (max: number) => `Check value can be at most ${max} characters`,

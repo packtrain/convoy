@@ -86,3 +86,38 @@ export async function resolveTaskIdForCommand({ client, config, cmd, taskIdOrRef
     projects,
   });
 }
+
+const MAX_REFS_PER_LOOKUP = 25;
+
+/**
+ * Resolves many IDs or refs, keeping their order. Bare refs go through one `getByRefs`
+ * call per 25; raw IDs and scoped refs use `resolveTaskIdOrRef`.
+ */
+export async function resolveTaskIdsOrRefs(
+  client: ConvoyClient,
+  args: Omit<ResolveTaskIdOrRefArgs, "value" | "label"> & { values: { value: string; label: string }[] }
+): Promise<Id<"tasks">[]> {
+  const bare = [...new Map(args.values.filter(({ value }) => isTaskRef(value)).map((item) => [item.value, item])).values()];
+  const idByRef = new Map<string, Id<"tasks">>();
+  if (bare.length > 0 && !args.projectId) {
+    throw new Error(`${bare[0].label} ref "${bare[0].value}" requires a project. Pass --project or configure a default project.`);
+  }
+  for (let start = 0; start < bare.length; start += MAX_REFS_PER_LOOKUP) {
+    const chunk = bare.slice(start, start + MAX_REFS_PER_LOOKUP);
+    const result = await client.query(api.tasks.core.getByRefs, {
+      refs: chunk.map(({ value }) => value),
+      projectId: args.projectId!,
+    });
+    chunk.forEach(({ value, label }, index) => {
+      const task = result.results[index]?.task;
+      if (!task) {
+        throw new Error(`${label} ref "${value}" was not found.`);
+      }
+      idByRef.set(value, task._id);
+    });
+  }
+
+  return Promise.all(
+    args.values.map(({ value, label }) => idByRef.get(value) ?? resolveTaskIdOrRef(client, { ...args, value, label }))
+  );
+}

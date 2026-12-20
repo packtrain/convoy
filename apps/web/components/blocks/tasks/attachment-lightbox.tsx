@@ -126,13 +126,19 @@ export function AttachmentLightbox({
       on={{ view: ({ index: viewIndex }) => setViewed({ from: initialIndex, index: viewIndex }) }}
       slides={slides}
       plugins={[Zoom, Video, DownloadPlugin]}
+      zoom={{ maxZoomPixelRatio: 4 }}
       carousel={{ imageFit: "contain", finite: true }}
       animation={{
         swipe: GALLERY_SWIPE_ANIMATION_MS,
         navigation: GALLERY_NAVIGATION_ANIMATION_MS,
       }}
       controller={{ closeOnBackdropClick: false }}
-      toolbar={{ buttons: ["download", "close"] }}
+      toolbar={{
+        buttons: [
+          "download",
+          "close",
+        ],
+      }}
       video={{ controls: true, autoPlay: true, playsInline: true }}
       styles={{
         container: {
@@ -164,7 +170,7 @@ export function AttachmentLightbox({
 
           return (
             <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center p-4">
-              <div className="flex max-w-[min(80vw,40rem)] items-baseline gap-2 rounded-full border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
+              <div className="flex max-w-[min(80vw,40rem)] items-baseline gap-2 rounded-lg border border-border bg-background/90 px-4 py-2 text-sm text-foreground shadow-sm backdrop-blur-sm">
                 <span className="shrink-0 tabular-nums text-muted-foreground">{index + 1}/{slides.length}</span>
                 <span className="truncate">{matched.fileName}</span>
               </div>

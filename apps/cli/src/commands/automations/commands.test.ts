@@ -1,0 +1,472 @@
+import type { Command } from "commander";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// New command group; worktree-setups/commands.test.ts calls other functions, so it cannot be extended.
+const { runOneShotCommandMock } = vi.hoisted(() => ({ runOneShotCommandMock: vi.fn() }));
+
+vi.mock("../../lib/one-shot-command.js", () => ({ runOneShotCommand: runOneShotCommandMock }));
+vi.mock("../../cli.js", () => ({
+  addGlobalOptions: <T extends { option: (...args: string[]) => T }>(cmd: T) =>
+    cmd.option("--profile <name>", "Profile key").option("--project <id>", "Project ID"),
+}));
+
+import { api } from "../../convex/_generated/api.js";
+import { resetCommandOptions } from "../test-helpers.js";
+import { createAutomationCommand } from "./create.js";
+import { limitAutomationsCommand } from "./limit.js";
+import { runsAutomationCommand } from "./runs.js";
+import { formatCondition } from "./formatters.js";
+import { parseWhere } from "./parsers.js";
+import { deleteAutomationCommand } from "./delete.js";
+import { getAutomationCommand } from "./get.js";
+import { listAutomationsCommand } from "./list.js";
+import { pauseAutomationCommand, resumeAutomationCommand } from "./pause.js";
+import { updateAutomationCommand } from "./update.js";
+
+const projects = [
+  { _id: "proj_1", name: "Web", alias: "WEB", organizationId: "org_1", organizationName: "Acme", organizationSlug: "acme", role: { name: "org-owner", permissions: ["*"] } },
+];
+const composer = { prompt: { displayContent: "Review it." }, profileId: "profile_1", pathId: "path_1", cliType: "codex", cliModel: "gpt-5" };
+const stored = {
+  _id: "auto_1",
+  projectId: "proj_1",
+  name: "Review PRs",
+  paused: false,
+  trigger: { kind: "pull_request.opened", conditions: [] },
+  actions: [{ kind: "start_thread", composer, background: true }],
+  actingUser: { _id: "user_1", name: "Alice" },
+};
+
+function invoke(command: Command, options: Record<string, unknown>, args: unknown[] = []): Promise<void> {
+  resetCommandOptions(command);
+  for (const [key, value] of Object.entries(options)) command.setOptionValue(key, value);
+  Reflect.set(command, "optsWithGlobals", () => ({ project: "WEB" }));
+  return Reflect.get(command, "_actionHandler").call(command, args);
+}
+
+const output = () => vi.mocked(console.log).mock.calls.flat().join("\n");
+
+describe("automations commands", () => {
+  const query = vi.fn();
+  const mutation = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    query.mockReset();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
+      await run({
+        client: { query, mutation, subscribe: vi.fn(), close: vi.fn(), client: {} as never },
+        config: { convexUrl: "https://example.convex.cloud", apiKey: "sk_user_test", projectId: undefined },
+      });
+    });
+  });
+
+  it("create needs --name, --on, --do, and a profile; it sends the Trigger and one Start a thread Action", async () => {
+    await expect(invoke(createAutomationCommand, { on: "pr-opened", do: "thread" })).rejects.toThrow("--name is required");
+    await expect(invoke(createAutomationCommand, { name: "Review", on: "push", do: "thread" })).rejects.toThrow('Invalid --on "push"');
+    query.mockResolvedValueOnce(projects);
+    await expect(invoke(createAutomationCommand, { name: "Review", on: "pr-opened", do: "thread" })).rejects.toThrow("--profile-id and --path-id are required");
+
+    query.mockImplementation(async (fn: FunctionReference<"query">) => (getFunctionName(fn) === getFunctionName(api.automations.core.get) ? stored : projects));
+    mutation.mockResolvedValueOnce("auto_1");
+    // Without --workspace, a new worktree per run, as in the form.
+    await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", foreground: true });
+    expect(mutation).toHaveBeenCalledWith(api.automations.core.create, {
+      projectId: "proj_1",
+      name: "Review PRs",
+      trigger: { kind: "pull_request.opened", conditions: [] },
+      actions: [{ kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree" }, background: false }],
+    });
+    expect(output()).toContain("Rule: When a pull request opens, start a thread");
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", workspace: "local" });
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([
+      { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "local" }, background: true },
+    ]);
+
+    // Slice 3's and slice 7's Triggers (docs/specs/automations.md#cli).
+    for (const [on, kind, words] of [
+      ["pr-merged", "pull_request.merged", "When a pull request is merged, start a thread"],
+      ["pr-closed", "pull_request.closed", "When a pull request is closed without merging, start a thread"],
+      ["checks-failed", "commit.checks_failed", "When checks fail on a branch, start a thread"],
+    ] as const) {
+      query.mockImplementation(async (fn: FunctionReference<"query">) =>
+        getFunctionName(fn) === getFunctionName(api.automations.core.get) ? { ...stored, trigger: { kind, conditions: [] } } : projects
+      );
+      mutation.mockResolvedValueOnce("auto_1");
+      await invoke(createAutomationCommand, { name: "On finish", on, do: "thread", profileId: "profile_1", pathId: "path_1" });
+      expect(mutation.mock.lastCall?.[1].trigger).toEqual({ kind, conditions: [] });
+      expect(output()).toContain(`Rule: ${words}`);
+    }
+  });
+
+  it("update keeps the stored composer, and a new runtime drops the old model", async () => {
+    query.mockResolvedValue(stored);
+    await invoke(updateAutomationCommand, { name: "Renamed" }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, { automationId: "auto_1", name: "Renamed" });
+
+    await invoke(updateAutomationCommand, { cliType: "claude-code" }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, {
+      automationId: "auto_1",
+      actions: [{ kind: "start_thread", composer: { prompt: composer.prompt, profileId: "profile_1", pathId: "path_1", cliType: "claude-code" }, background: true }],
+    });
+  });
+
+  // Closest: "create needs --name, --on, --do…", which sends one Start a thread; this is the other Action and its pair.
+  it("--do task sends Create a task with its List and label resolved, and --start-thread adds the thread; update keeps or drops them", async () => {
+    const options = { lists: [{ key: "list:l1", ref: "BUGS", name: "Bugs" }], labels: [{ id: "label_1", name: "Frontend", color: "blue" }] };
+    const taskStored = { ...stored, trigger: { kind: "issue.labeled", conditions: [], outsideAuthors: true }, actions: [{ kind: "create_task", listKey: "list:l1" }, { kind: "start_thread", composer, background: true }] };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return taskStored;
+      if (name === getFunctionName(api.automations.core.taskConditionOptions)) return options;
+      return projects;
+    });
+    await expect(invoke(createAutomationCommand, { name: "Triage", on: "issue-opened", do: "task" })).rejects.toThrow("--list is required for --do task");
+    await expect(invoke(createAutomationCommand, { name: "Triage", on: "pr-opened", do: "thread", list: "Bugs", profileId: "profile_1", pathId: "path_1" })).rejects.toThrow(
+      "--list, --task-type, --label, and --start-thread are for --do task"
+    );
+    await expect(invoke(createAutomationCommand, { name: "Triage", on: "pr-opened", do: "task", list: "Bugs", outsideAuthors: true })).rejects.toThrow("--outside-authors is for the issue triggers");
+
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Triage", on: "issue-labeled", do: "task", list: "bugs", taskType: "Bug", label: "frontend", outsideAuthors: true });
+    expect(mutation.mock.lastCall?.[1]).toMatchObject({
+      trigger: { kind: "issue.labeled", conditions: [], outsideAuthors: true },
+      actions: [{ kind: "create_task", listKey: "list:l1", taskTypeKey: "bug", labelId: "label_1" }],
+    });
+    const optionReads = () => query.mock.calls.filter(([fn]) => getFunctionName(fn) === getFunctionName(api.automations.core.taskConditionOptions)).length;
+    const before = optionReads();
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Triage", on: "issue-opened", do: "task", list: "BUGS", startThread: true, profileId: "profile_1", pathId: "path_1" });
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([
+      { kind: "create_task", listKey: "list:l1" },
+      { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree" }, background: true },
+    ]);
+    expect(output()).toContain("Task: list BUGS");
+    // The --list read names the List for printing too: one read for that create.
+    expect(optionReads() - before).toBe(1);
+    expect(output()).toContain("Outside authors: on");
+
+    // A thread flag changes the stored thread and keeps the task; --no-start-thread drops the thread; --no-outside-authors turns it off.
+    await invoke(updateAutomationCommand, { cliModel: "gpt-6" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toMatchObject([{ kind: "create_task", listKey: "list:l1" }, { kind: "start_thread", composer: { cliModel: "gpt-6" } }]);
+    await invoke(updateAutomationCommand, { startThread: false, outsideAuthors: false }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, {
+      automationId: "auto_1",
+      trigger: { kind: "issue.labeled", conditions: [], outsideAuthors: false },
+      actions: [{ kind: "create_task", listKey: "list:l1" }],
+    });
+    await invoke(updateAutomationCommand, { name: "Renamed" }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, { automationId: "auto_1", name: "Renamed" });
+  });
+
+  // Closest: "--do task sends Create a task…", the other Action that is not Start a thread; a Guide keeps the composer and stores no prompt.
+  it("--do guide sends Generate a PR Guide with the composer and no prompt, takes --prompt as a custom Guide prompt, refuses the agent, foreground, and task flags, and update turns a thread into one", async () => {
+    const guide = { kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" }, workspace: "worktree" } };
+    let current: unknown = { ...stored, actions: [guide] };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return current;
+      if (name === getFunctionName(api.agents.projectAgents.listByProject)) return [{ _id: "agent_1", name: "Reviewer" }];
+      return projects;
+    });
+    for (const flag of [{ agent: "Reviewer" }, { foreground: true }]) {
+      await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", profileId: "profile_1", pathId: "path_1", ...flag })).rejects.toThrow(
+        "--agent and --foreground are not for --do guide"
+      );
+    }
+    await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", taskType: "bug" })).rejects.toThrow("are for --do task");
+    await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", profileId: "profile_1", pathId: "path_1", workspace: "local" })).rejects.toThrow(
+      "A Guide runs in a new worktree"
+    );
+    await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide" })).rejects.toThrow("--profile-id and --path-id are required");
+
+    mutation.mockResolvedValueOnce("auto_1");
+    // --no-foreground and --no-agent ask for what a Guide already is.
+    await invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", profileId: "profile_1", pathId: "path_1", foreground: false, agent: false });
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([
+      { kind: "generate_pr_guide", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree" } },
+    ]);
+    expect(output()).toContain("Rule: When a pull request opens, generate a PR Guide");
+    expect(output()).toContain("Prompt: the project's Guide prompt");
+    expect(output()).not.toContain("Background thread:");
+    // --prompt replaces only the project's Guide prompt.
+    mutation.mockResolvedValueOnce("auto_1");
+    current = { ...stored, actions: [{ ...guide, guidePrompt: "Only check the tests." }] };
+    await invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", profileId: "profile_1", pathId: "path_1", prompt: "Only check the tests." });
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([
+      { kind: "generate_pr_guide", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree" }, guidePrompt: "Only check the tests." },
+    ]);
+    expect(output()).toContain("Guide prompt:\n    Only check the tests.");
+    // Update keeps a stored custom prompt, and --no-prompt goes back to the project's.
+    await invoke(updateAutomationCommand, { cliModel: "gpt-6" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([{ ...guide, composer: { ...guide.composer, cliModel: "gpt-6" }, guidePrompt: "Only check the tests." }]);
+    // A reset beside a prompt file is a conflict, not a silent reset.
+    const calls = mutation.mock.calls.length;
+    await expect(invoke(updateAutomationCommand, { prompt: false, promptFile: "rules.md" }, ["auto_1"])).rejects.toThrow("Cannot use --no-prompt and --prompt-file together");
+    expect(mutation.mock.calls).toHaveLength(calls);
+    await invoke(updateAutomationCommand, { prompt: false }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([guide]);
+    current = stored;
+    await expect(invoke(updateAutomationCommand, { prompt: false }, ["auto_1"])).rejects.toThrow("--no-prompt is for --do guide");
+    current = { ...stored, actions: [guide] };
+
+    // A runtime flag changes the stored Guide; a thread's composer carries over to a Guide, its prompt dropped.
+    await invoke(updateAutomationCommand, { cliModel: "gpt-6" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([{ ...guide, composer: { ...guide.composer, cliModel: "gpt-6" } }]);
+    current = stored;
+    await invoke(updateAutomationCommand, { do: "guide" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([guide]);
+    // And back: the Guide's profile, worktree, and runtime carry over, and the server gives the thread its Trigger's prompt.
+    current = { ...stored, actions: [guide] };
+    await invoke(updateAutomationCommand, { do: "thread" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([{ kind: "start_thread", composer: guide.composer, background: true }]);
+  });
+
+  // Closest: the test above, whose stored Action has no label; Convex returns fields sorted by name.
+  it("a rename leaves a labeled Create a task alone; a task-only rule takes a thread only with --start-thread or --do thread, as a new one gets it", async () => {
+    const sorted = { kind: "create_task", labelId: "label_1", listKey: "list:l1", taskTypeKey: "bug" };
+    let current: unknown = { ...stored, trigger: { kind: "issue.opened", conditions: [] }, actions: [sorted] };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => (getFunctionName(fn) === getFunctionName(api.automations.core.get) ? current : projects));
+    await invoke(updateAutomationCommand, { name: "Renamed" }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, { automationId: "auto_1", name: "Renamed" });
+    // A thread flag with no thread to change is refused, not ignored.
+    await expect(invoke(updateAutomationCommand, { prompt: "Look" }, ["auto_1"])).rejects.toThrow("--start-thread");
+    await invoke(updateAutomationCommand, { startThread: true, profileId: "profile_1", pathId: "path_1" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([
+      sorted,
+      { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree" }, background: true },
+    ]);
+    await invoke(updateAutomationCommand, { do: "thread", profileId: "profile_1", pathId: "path_1", workspace: "local" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([
+      { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "local" }, background: true },
+    ]);
+    current = stored;
+  });
+
+  it("list prints each rule; pause, resume, and delete call their mutations", async () => {
+    query.mockResolvedValueOnce(projects).mockResolvedValueOnce([stored]);
+    await invoke(listAutomationsCommand, {});
+    expect(output()).toMatch(/auto_1 {2}Review PRs\n.*When a pull request opens, start a thread/);
+
+    query.mockResolvedValue(stored);
+    await invoke(pauseAutomationCommand, {}, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.setPaused, { automationId: "auto_1", paused: true });
+    await invoke(resumeAutomationCommand, {}, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.setPaused, { automationId: "auto_1", paused: false });
+    await invoke(deleteAutomationCommand, {}, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.remove, { automationId: "auto_1" });
+    expect(output()).toContain("Review PRs deleted");
+  });
+
+  it("--where repeats into conditions; a repository is named owner/name and sent as its ID", async () => {
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return stored;
+      if (name === getFunctionName(api.automations.core.repositories)) return [{ id: "repo_1", name: "acme/web" }];
+      if (name === getFunctionName(api.automations.core.taskConditionOptions)) return { lists: [{ key: "list:l1", ref: "NOW", name: "Now" }], labels: [{ id: "label_1", name: "Bug" }] };
+      return projects;
+    });
+    // A task Trigger's List is typed by ref and sent as its list key.
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Develop", on: "task-status-changed", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["list=NOW", "new-status=In Review"] });
+    expect(mutation.mock.lastCall?.[1].trigger).toEqual({
+      kind: "task.status_changed",
+      conditions: [
+        { field: "list", operator: "any_of", values: ["list:l1"] },
+        { field: "new_status", operator: "any_of", values: ["In Review"] },
+      ],
+    });
+    // A label alone reads the options too.
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Bugs", on: "task-created", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["task-label=Bug"] });
+    expect(mutation.mock.lastCall?.[1].trigger.conditions).toEqual([{ field: "task_label", operator: "any_of", values: ["label_1"] }]);
+    mutation.mockResolvedValueOnce("auto_1");
+    const where = ["repository=Acme/Web", "target-branch=main,release", "labels=bug+ui", "author=octocat", "title~login"];
+    await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where });
+    expect(mutation.mock.lastCall?.[1].trigger).toEqual({
+      kind: "pull_request.opened",
+      conditions: [
+        { field: "repository", operator: "any_of", values: ["repo_1"] },
+        { field: "target_branch", operator: "any_of", values: ["main", "release"] },
+        { field: "labels", operator: "all_of", values: ["bug", "ui"] },
+        { field: "author", operator: "any_of", values: ["octocat"] },
+        { field: "title", operator: "contains", values: ["login"] },
+      ],
+    });
+    await expect(
+      invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["repository=acme/api"] })
+    ).rejects.toThrow('Repository "acme/api" is not connected to this project. Connected: acme/web');
+    await expect(invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["title"] })).rejects.toThrow(
+      'Invalid --where "title"'
+    );
+
+    // On update, --where replaces the conditions and keeps the Trigger; --no-where drops them.
+    await invoke(updateAutomationCommand, { where: ["title~fix"] }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, {
+      automationId: "auto_1",
+      trigger: { kind: "pull_request.opened", conditions: [{ field: "title", operator: "contains", values: ["fix"] }] },
+    });
+    query.mockResolvedValue({ ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "title", operator: "contains", values: ["fix"] }] } });
+    await invoke(updateAutomationCommand, { where: false }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, { automationId: "auto_1", trigger: { kind: "pull_request.opened", conditions: [] } });
+  });
+
+  it("runs prints each run with why it was skipped; limit prints and sets Runs per hour", async () => {
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return stored;
+      if (name === getFunctionName(api.automations.core.runs))
+        return {
+          page: [
+            { _id: "run_2", at: 0, aboutLabel: "acme/web#5 PR 5", outcome: "skipped", reason: "unavailable", missing: "cli_profile", actingUserName: "Bob" },
+            { _id: "run_1", at: 0, aboutLabel: "acme/web#4 PR 4", outcome: "ran", taskId: "task_1", taskRef: "WEB-12", threadId: "thread_1" },
+          ],
+          isDone: true,
+          continueCursor: "",
+        };
+      if (name === getFunctionName(api.automations.core.runLimit)) return { runsPerHour: 100, canChange: true };
+      return projects;
+    });
+    await invoke(runsAutomationCommand, { limit: "5" }, ["auto_1"]);
+    expect(query).toHaveBeenCalledWith(api.automations.core.runs, { automationId: "auto_1", paginationOpts: { numItems: 5, cursor: null } });
+    // Each run names the member it ran as, not today's Acting user.
+    expect(output()).toContain("acme/web#5 PR 5\n    skipped: Bob's CLI profile is gone");
+    expect(output()).toContain("acme/web#4 PR 4\n    ran · task WEB-12 · thread thread_1");
+    await expect(invoke(runsAutomationCommand, { limit: "500" }, ["auto_1"])).rejects.toThrow("--limit must be a whole number from 1 to 100");
+
+    await invoke(limitAutomationsCommand, {});
+    expect(output()).toContain("Runs per hour: 100");
+    await invoke(limitAutomationsCommand, {}, ["2"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.setRunLimit, { projectId: "proj_1", runsPerHour: 2 });
+  });
+
+  it("+ means all of on labels only; a backslash keeps a literal separator, and get prints conditions back the same way", () => {
+    const options = {
+      repositories: [{ id: "repo_1", name: "acme/web" }],
+      lists: [{ key: "list:l1", ref: "NOW", name: "Now" }],
+      labels: [{ id: "label_1", name: "UI" }],
+    };
+    expect(parseWhere("task-label=ui", options)).toEqual({ field: "task_label", operator: "any_of", values: ["label_1"] });
+    expect(parseWhere("labels=c\\+\\+", options)).toEqual({ field: "labels", operator: "any_of", values: ["c++"] });
+    expect(parseWhere("target-branch=release+hotfix", options)).toEqual({ field: "target_branch", operator: "any_of", values: ["release+hotfix"] });
+    expect(parseWhere("labels=a\\,b,c", options)).toEqual({ field: "labels", operator: "any_of", values: ["a,b", "c"] });
+    // A backslash before anything else is part of the name.
+    expect(parseWhere("labels=team\\ops", options)).toEqual({ field: "labels", operator: "any_of", values: ["team\\ops"] });
+    expect(parseWhere("labels=a\\\\", options)).toEqual({ field: "labels", operator: "any_of", values: ["a\\"] });
+    expect(() => parseWhere("labels=a+", options)).toThrow('Invalid --where "labels=a+"');
+    expect(() => parseWhere("labels=a+b,c", options)).toThrow("Use either , (one of) or + (all of)");
+    for (const condition of [
+      { field: "labels", operator: "all_of" as const, values: ["c++", "a,b"] },
+      { field: "target_branch", operator: "any_of" as const, values: ["release+hotfix", "main"] },
+      { field: "title", operator: "contains" as const, values: ["a, b + c"] },
+      { field: "title", operator: "ends_with" as const, values: ["fix"] },
+      { field: "target_branch", operator: "starts_with" as const, values: ["release/"] },
+      { field: "target_branch", operator: "contains" as const, values: ["hot"] },
+      { field: "repository", operator: "any_of" as const, values: ["repo_1"] },
+      { field: "list", operator: "any_of" as const, values: ["list:l1"] },
+      { field: "task_label", operator: "any_of" as const, values: ["label_1"] },
+      { field: "new_status", operator: "any_of" as const, values: ["In Review", "Done"] },
+    ]) {
+      expect(parseWhere(formatCondition(condition, options), options)).toEqual(condition);
+    }
+    expect(formatCondition({ field: "repository", operator: "any_of", values: ["repo_1"] }, options)).toBe("repository=acme/web");
+    // A List is typed by its ref or name, a label by its name, ignoring case.
+    expect(formatCondition({ field: "list", operator: "any_of", values: ["list:l1"] }, options)).toBe("list=NOW");
+    expect(parseWhere("list=now,Now", options)).toEqual({ field: "list", operator: "any_of", values: ["list:l1", "list:l1"] });
+    expect(parseWhere("old-status=To Do", options)).toEqual({ field: "old_status", operator: "any_of", values: ["To Do"] });
+    expect(() => parseWhere("list=Later", options)).toThrow('List "Later" not found. Lists: NOW.');
+    expect(() => parseWhere("constructor=x", options)).not.toThrow();
+    // A ref wins over another List's name, in either order, so a printed rule pastes back to its own List.
+    const colliding = [{ key: "list:a", ref: "SPRINT", name: "Now" }, { key: "list:b", ref: "NOW", name: "Current work" }, { key: "system:backlog", ref: "BACKLOG", name: "Backlog" }];
+    for (const lists of [colliding, [...colliding].reverse()]) {
+      const named = { ...options, lists };
+      expect(parseWhere(formatCondition({ field: "list", operator: "any_of", values: ["list:b"] }, named), named).values).toEqual(["list:b"]);
+      expect(parseWhere("list=now", named).values).toEqual(["list:b"]);
+      expect(parseWhere("list=Current work", named).values).toEqual(["list:b"]);
+    }
+    expect(parseWhere("target-branch^=release/", options)).toEqual({ field: "target_branch", operator: "starts_with", values: ["release/"] });
+    expect(parseWhere("title$=fix", options)).toEqual({ field: "title", operator: "ends_with", values: ["fix"] });
+  });
+
+  it("Commander collects repeated --where; --no-where is on update only and drops the conditions", async () => {
+    const parse = async (command: Command, argv: string[]) => {
+      resetCommandOptions(command);
+      await command.parseAsync(argv, { from: "user" });
+      return command.opts();
+    };
+    query.mockResolvedValue(stored);
+    expect((await parse(updateAutomationCommand, ["auto_1", "--where", "title~a", "--where", "labels=b"])).where).toEqual(["title~a", "labels=b"]);
+    expect((await parse(updateAutomationCommand, ["auto_1", "--no-where", "--where", "title~a"])).where).toEqual(["title~a"]);
+    expect((await parse(updateAutomationCommand, ["auto_1", "--no-where"])).where).toBe(false);
+    // Neither flag keeps the stored conditions: a fresh command, since resetting options rewrites the defaults.
+    vi.resetModules();
+    const fresh = await import("./update.js");
+    expect(fresh.updateAutomationCommand.getOptionValue("where")).toBeUndefined();
+    expect(createAutomationCommand.options.some((option) => option.long === "--no-where")).toBe(false);
+  });
+
+  it("list shows each rule's conditions", async () => {
+    const filtered = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "any_of", values: ["main"] }] } };
+    query.mockResolvedValueOnce(projects).mockResolvedValueOnce([filtered]).mockResolvedValueOnce([]);
+    await invoke(listAutomationsCommand, {});
+    expect(output()).toContain("where target-branch=main");
+  });
+
+  it("repository names for printing come from the parse, a failed lookup only drops them, and JSON reads none", async () => {
+    const repositories = vi.fn(async () => [{ id: "repo_1", name: "acme/web" }]);
+    const withRepository = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "repository", operator: "any_of", values: ["repo_1"] }] } };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return withRepository;
+      if (name === getFunctionName(api.automations.core.repositories)) return repositories();
+      if (name === getFunctionName(api.automations.core.list)) return [withRepository];
+      return projects;
+    });
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", where: ["repository=acme/web"] });
+    expect(repositories).toHaveBeenCalledTimes(1);
+    expect(output()).toContain("Where: repository=acme/web");
+
+    // A write that saved still succeeds when the names cannot be read; the ID stands in.
+    repositories.mockRejectedValueOnce(new Error("offline"));
+    await invoke(getAutomationCommand, {}, ["auto_1"]);
+    expect(output()).toContain("Where: repository=repo_1");
+
+    repositories.mockClear();
+    await invoke(getAutomationCommand, { output: "json" }, ["auto_1"]);
+    await invoke(listAutomationsCommand, { output: "json" });
+    expect(repositories).not.toHaveBeenCalled();
+  });
+
+  // Closest: "list shows each rule's conditions"; a row prints no task target, so a task-only rule reads no Lists.
+  it("list reads no Lists for a task-only rule with no conditions", async () => {
+    const taskOnly = { ...stored, trigger: { kind: "issue.opened", conditions: [] }, actions: [{ kind: "create_task", listKey: "list:l1" }] };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => (getFunctionName(fn) === getFunctionName(api.automations.core.list) ? [taskOnly] : projects));
+    await invoke(listAutomationsCommand, {});
+    expect(query.mock.calls.some(([fn]) => getFunctionName(fn) === getFunctionName(api.automations.core.taskConditionOptions))).toBe(false);
+    expect(output()).toContain("When an issue opens, create a task");
+  });
+
+  // Closest: the test above, whose names come from `--where`; here `--list` reads the Lists and the repository is still named.
+  it("changing only --list on a repository-filtered rule still prints the repository by name, reading it once", async () => {
+    const repositories = vi.fn(async () => [{ id: "repo_1", name: "acme/web" }]);
+    const rule = {
+      ...stored,
+      trigger: { kind: "issue.opened", conditions: [{ field: "repository", operator: "any_of", values: ["repo_1"] }] },
+      actions: [{ kind: "create_task", listKey: "list:l1" }],
+    };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return rule;
+      if (name === getFunctionName(api.automations.core.repositories)) return repositories();
+      if (name === getFunctionName(api.automations.core.taskConditionOptions)) return { lists: [{ key: "list:l1", ref: "BUGS", name: "Bugs" }, { key: "list:l2", ref: "NOW", name: "Now" }], labels: [] };
+      return projects;
+    });
+    await invoke(updateAutomationCommand, { list: "Now" }, ["auto_1"]);
+    expect(output()).toContain("Where: repository=acme/web");
+    expect(repositories).toHaveBeenCalledTimes(1);
+  });
+});

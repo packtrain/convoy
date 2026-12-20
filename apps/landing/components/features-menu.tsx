@@ -69,7 +69,7 @@ export function FeaturesMenu({ pages, className }: { pages: FeaturePage[]; class
         ref={trigger}
         type="button"
         aria-expanded={open}
-        className={`flex h-[61px] items-center ${className} ${open ? "text-[#f2f3f5]" : ""}`}
+        className={`${className} ${open ? "text-[#f2f3f5]" : ""}`}
         onPointerEnter={(event) => {
           if (event.pointerType !== "mouse") return;
           apex.current = { x: event.clientX, y: event.clientY };

@@ -239,11 +239,11 @@ describe("ConvoyTaskWriterPart", () => {
     expect(container.querySelector("[data-slot='tool-surface']")).toBeNull();
   });
 
-  test("keeps a body that carries more than the row", () => {
+  test.each(["move_tasks_to_list", "move_task"] as const)("keeps a body that carries more than the row (%s)", (kind) => {
     const { container } = render(
       <ConvoyTaskWriterPart
         payload={{
-          kind: "move_tasks_to_list",
+          kind,
           toolCallId: "call_5",
           server: "contoso",
           state: "output-available",

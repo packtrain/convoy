@@ -30,6 +30,20 @@ export async function listGuidesForPullRequest(
     .take(limit);
 }
 
+/** How many of the pull request's newest Guides `hasLiveGuideForHead` looks through. */
+const RECENT_GUIDES = 20;
+
+/** Whether the project has a ready or writing Guide for the pull request's head, whoever asked for it. */
+export async function hasLiveGuideForHead(
+  ctx: Ctx,
+  projectId: Id<"projects">,
+  pullRequest: Pick<Doc<"integrationPullRequests">, "repositoryId" | "number" | "headSha">
+): Promise<boolean> {
+  // ponytail: the newest 20 Guides only; an index on the head if a pull request outgrows that.
+  const guides = await listGuidesForPullRequest(ctx, { projectId, repositoryId: pullRequest.repositoryId, number: pullRequest.number }, RECENT_GUIDES);
+  return guides.some((guide) => guide.headSha === pullRequest.headSha && guide.status !== "failed");
+}
+
 /** `guidePrompt` is the project's Guide prompt at the request; null is the built-in default. */
 export async function insertGuide(
   ctx: MutationCtx,

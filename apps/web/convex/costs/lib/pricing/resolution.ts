@@ -14,6 +14,7 @@ export const modelAliases: Readonly<Record<string, string>> = {
   "openai/gpt-6-luna": "gpt-6-luna",
   "openai/gpt-5.3-codex": "gpt-5.3-codex",
   // Codex on Mantle reports bare model IDs (OS-2105); LiteLLM keys Mantle rates by provider.
+  "openai.gpt-6.3-astra": "bedrock_mantle/openai.gpt-6.3-astra",
   "openai.gpt-6.2-astra": "bedrock_mantle/openai.gpt-6.2-astra",
   "openai.gpt-6.2-sol": "bedrock_mantle/openai.gpt-6.2-sol",
   "openai.gpt-6-astra": "bedrock_mantle/openai.gpt-6-astra",

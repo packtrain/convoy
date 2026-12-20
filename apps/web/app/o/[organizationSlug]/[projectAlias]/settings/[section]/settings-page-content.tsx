@@ -15,13 +15,13 @@ import { ChecksSettingsSection } from "@/components/blocks/checks";
 import { WorktreeSetupsSettingsSection } from "@/components/blocks/worktree-setups";
 import { ProjectEnvironmentsSection } from "@/components/blocks/project/settings/environments";
 import {
-  AutomationsSection,
   CustomizationSection,
   ImportExportSection,
   RecurringTasksSection,
   TemplatesSection,
 } from "@/components/blocks/project/settings/project-settings-sections";
 import { ProjectIntegrationsPage, PullRequestSettingsSection } from "@/components/blocks/integrations";
+import { ProjectAutomationsSection } from "@/components/blocks/automations";
 import { DangerZoneSection } from "@/components/blocks/project/settings/danger-section";
 import { ProjectUsageDashboard } from "@/components/blocks/project/usage/project-usage-dashboard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -167,7 +167,7 @@ export function ProjectSettingsPageContent({
     return <RecurringTasksSection />;
   }
   if (section === "automations") {
-    return <AutomationsSection />;
+    return <ProjectAutomationsSection projectId={projectId} organizationSlug={organizationSlug} projectAlias={projectAlias} />;
   }
   if (section === "pull-requests") {
     return (

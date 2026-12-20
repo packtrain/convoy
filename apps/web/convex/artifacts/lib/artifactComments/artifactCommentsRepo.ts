@@ -30,9 +30,9 @@ export async function listArtifactCommentsByArtifact(
 
 /**
  * Every comment for an artifact, unbounded. For whole-artifact passes — the
- * delete cascade and the move re-anchor — where skipping a row is a correctness
- * bug: `taskId` is the permission anchor, and the caller-supplied limit above
- * caps one list query, not the stored rows.
+ * delete cascade and the move re-anchor — where skipping a row leaves a stale
+ * or orphaned comment, and the caller-supplied limit above caps one list query,
+ * not the stored rows.
  */
 export async function listAllArtifactCommentsByArtifact(
   ctx: Ctx,
@@ -63,7 +63,8 @@ export async function insertArtifactComment(
   ctx: MutationCtx,
   props: {
     artifactId: Id<"artifacts">;
-    taskId: Id<"tasks">;
+    projectId: Id<"projects">;
+    taskId?: Id<"tasks">;
     content: string;
     parentId?: Id<"artifactComments">;
     anchor?: ArtifactCommentAnchor;
@@ -74,6 +75,7 @@ export async function insertArtifactComment(
   const now = Date.now();
   return ctx.db.insert("artifactComments", {
     artifactId: props.artifactId,
+    projectId: props.projectId,
     taskId: props.taskId,
     parentId: props.parentId,
     authorId,

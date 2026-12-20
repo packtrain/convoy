@@ -1,12 +1,13 @@
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx } from "../../../_generated/server";
 import { internal } from "../../../_generated/api";
-import { WATCH_EVALUATION_DELAY_MS, WATCH_EVALUATION_STALE_MS } from "./constants";
+import { BACK_LINK_LABEL_NAME, TRIGGER_EVENT_FRESH_MS, WATCH_EVALUATION_DELAY_MS, WATCH_EVALUATION_STALE_MS } from "./constants";
+import type { AppEvent } from "../../../lib/contracts/appEvents";
 import { getStalestOpenPullRequest } from "./integrationPullRequestsRepo";
 import { HISTORIES, findRepositoryByIdentity, getRepositoryById, historyFloor, listHistoryFloor, updateRepositorySync, type HistoryKind } from "./integrationRepositoriesRepo";
 import { setLinkedPullRequest, setTrackedTask } from "./integrationIssuesRepo";
 import { listLinksForPullRequest } from "./integrationIssuePullRequestsRepo";
-import { isSameLinkedPullRequest, toLinkedPullRequest, type LinkedPullRequest, type NormalizedPullRequest } from "../../../lib/contracts/github";
+import { isSameLinkedPullRequest, toLinkedPullRequest, type IssueState, type LinkedPullRequest, type NormalizedIssue, type NormalizedPullRequest } from "../../../lib/contracts/github";
 import { deleteTrackedIssue, getTrackedIssue, insertTrackedIssue, listTrackedIssuesForTask } from "./integrationTrackedIssuesRepo";
 import { deactivateRepositoryLink, getActiveRepositoryLinkForRepository } from "./integrationRepositoryLinksRepo";
 import { getThreadById, setThreadPullRequestChecksRunning } from "../../../cli/threads/lib/cliThreadsRepo";
@@ -14,6 +15,60 @@ import { deleteWatch, listWatchesForProjectRepository, patchWatch } from "./inte
 
 /** A reconciliation pass reads PRs updated since this far before its start time, for clock skew between GitHub and Convoy. */
 export const RECONCILE_MARGIN_MS = 5 * 60_000;
+
+/**
+ * The Trigger event this write is, if any (docs/specs/automations.md#github-transitions): opened when first stored
+ * open and not a draft, or a stored draft marked ready; merged or closed when a stored open row becomes so, unless
+ * it closed as a draft. Only a fresh one.
+ */
+export function pullRequestEvent(
+  write: { id: Id<"integrationPullRequests">; previous: LinkedPullRequest | null },
+  incoming: NormalizedPullRequest,
+  projectId: Id<"projects">,
+  now: number
+): AppEvent | null {
+  const { previous } = write;
+  const subject = { kind: "pull_request" as const, id: write.id };
+  if (incoming.state === "open") {
+    if (incoming.draft) return null;
+    // A draft marked ready opened when it was last updated.
+    const openedAt = previous === null ? incoming.providerCreatedAt : previous.state === "open" && previous.draft ? incoming.providerUpdatedAt : null;
+    if (openedAt === null || now - openedAt > TRIGGER_EVENT_FRESH_MS) return null;
+    return { type: "pull_request.opened", projectId, subject, key: `pull_request.opened:${write.id}`, payload: {} };
+  }
+  // GitHub never merges a draft, and one closed as a draft never opened; a row first seen finished is no event either.
+  if (previous?.state !== "open" || incoming.draft || now - incoming.providerUpdatedAt > TRIGGER_EVENT_FRESH_MS) return null;
+  return { type: incoming.state === "merged" ? "pull_request.merged" : "pull_request.closed", projectId, subject, payload: {} };
+}
+
+/**
+ * The Trigger events this issue write is (docs/specs/automations.md#github-transitions): opened when first stored
+ * open, closed when a stored open row closes, and labeled once per label a stored row gained. Only fresh ones.
+ */
+export function issueEvents(
+  write: { id: Id<"integrationIssues">; previousState: IssueState | null; previousLabels: readonly string[] },
+  incoming: NormalizedIssue,
+  projectId: Id<"projects">,
+  now: number
+): AppEvent[] {
+  const subject = { kind: "issue" as const, id: write.id };
+  if (write.previousState === null) {
+    const fresh = incoming.state === "open" && now - incoming.providerCreatedAt <= TRIGGER_EVENT_FRESH_MS;
+    return fresh ? [{ type: "issue.opened", projectId, subject, key: `issue.opened:${write.id}`, payload: {} }] : [];
+  }
+  if (now - incoming.providerUpdatedAt > TRIGGER_EVENT_FRESH_MS) return [];
+  const labeled = labeledEvents(write.id, write.previousLabels, incoming.labels, projectId);
+  const closed: AppEvent[] = write.previousState === "open" && incoming.state !== "open" ? [{ type: "issue.closed", projectId, subject, payload: {} }] : [];
+  return [...labeled, ...closed];
+}
+
+/** One `issue.labeled` per label the sync's last read lacked. The back-link label is Convoy's own and emits none. */
+function labeledEvents(id: Id<"integrationIssues">, previousLabels: readonly string[], labels: readonly { name: string }[], projectId: Id<"projects">): AppEvent[] {
+  const had = new Set([...previousLabels, BACK_LINK_LABEL_NAME].map((name) => name.toLowerCase()));
+  return labels
+    .filter((label) => !had.has(label.name.toLowerCase()))
+    .map((label) => ({ type: "issue.labeled", projectId, subject: { kind: "issue", id }, payload: { label: label.name } }));
+}
 
 /**
  * Start a reconciliation pass under `link`: PRs changed since the last pass,

@@ -173,7 +173,8 @@ export function TaskTableSurface({
 
   const navigateRow = controller.navigateRow;
   const focusPreviousRow = controller.focusPreviousRow;
-  const renderGroupRow = useCallback((row: import("@/lib/tasks/types").TaskSectionRow) => grouping?.renderHeader(row, { onNavigate: navigateRow, onFocusPrevious: focusPreviousRow }), [grouping, navigateRow, focusPreviousRow]);
+  const registerAddTaskInput = controller.registerAddTaskInput;
+  const renderGroupRow = useCallback((row: import("@/lib/tasks/types").TaskSectionRow) => grouping?.renderHeader(row, { onNavigate: navigateRow, onFocusPrevious: focusPreviousRow, registerInput: registerAddTaskInput }), [grouping, navigateRow, focusPreviousRow, registerAddTaskInput]);
   const collapseTasks = controller.collapseAll;
   const collapseGroups = grouping?.collapseAll;
   const handleCollapseAll = useCallback(() => {

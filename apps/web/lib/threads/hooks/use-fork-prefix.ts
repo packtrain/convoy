@@ -61,7 +61,7 @@ export interface ForkPrefixView {
   userTextById: Map<string, string>;
   userMessageResponseMap: ReturnType<typeof deriveUserMessageResponseMap>;
   askUserQuestionResponses: AskUserQuestionResponseMap;
-  getUserMessageAttachments: (messageId: string) => MessageEnvelope["attachments"] | undefined;
+  getSteeredUserMessage: (messageId: string) => Pick<MessageEnvelope, "attachments" | "artifacts"> | undefined;
   hasOlder: boolean;
   isLoadingOlder: boolean;
   loadOlder: () => void;
@@ -263,8 +263,8 @@ export function useForkPrefix(args: { forkedFrom: CliThreadForkedFrom }): ForkPr
     [messages, userTextById]
   );
 
-  const getUserMessageAttachments = useCallback(
-    (messageId: string) => messages.find((message) => message._id === messageId)?.attachments,
+  const getSteeredUserMessage = useCallback(
+    (messageId: string) => messages.find((message) => message._id === messageId),
     [messages]
   );
 
@@ -279,7 +279,7 @@ export function useForkPrefix(args: { forkedFrom: CliThreadForkedFrom }): ForkPr
     userTextById,
     userMessageResponseMap,
     askUserQuestionResponses,
-    getUserMessageAttachments,
+    getSteeredUserMessage,
     hasOlder,
     isLoadingOlder: current?.isLoadingOlder ?? false,
     loadOlder,

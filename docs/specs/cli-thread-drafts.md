@@ -54,6 +54,8 @@ automation dialog's draft slot is ephemeral and keeps the old behavior.
 - `useThreadMessageAttachmentUpload(projectId, { attachments, save })` owns
   `draft.attachments`. It writes `uploaded` when an upload finishes or the user
   removes one, and the hosts no longer write `pending` themselves.
+- An annotated pill stores its original reference and marks, never crops. See
+  [cli-thread-image-annotations.md](cli-thread-image-annotations.md#stored-data).
 - `filePartId` is the composer file-part ID, so restored `#filename` reference
   pills in `composerContent` find their file again.
 - `url` is the blob's storage URL, returned by

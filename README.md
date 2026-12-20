@@ -41,17 +41,19 @@ profile and agent, and send a message. Run `convoy connect` to reconnect later.
 
 See [CLI setup](https://docs.convoy.build/docs/cli/setup-and-connect) for details.
 
-Convoy is developed and tested on macOS. Linux and Windows should work but get
-less testing. If something breaks on your platform, issues and pull requests are
-welcome.
+Convoy is developed and tested on macOS. Linux should work but gets less
+testing. Native Windows support is in progress; see
+[Windows](https://docs.convoy.build/docs/cli#windows) for what is verified so far.
+If something breaks on your platform, issues and pull requests are welcome.
 
 ## Features and roadmap
 
 | Feature | What it does | Status |
 | --- | --- | --- |
 | Scheduled thread messages | Schedule a thread message for later from the CLI or MCP, so an agent can wake itself up to check its work. Optionally continue a thread once a Claude or Codex usage limit resets. | In progress |
+| Automations | Set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, when a task is created or changes status, or when checks fail on a branch, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other through tasks and pull requests stop after three rounds. | In progress |
 | Environments in every project | Enroll a machine once and use it in every project, then set it up or remove it from the web. | In progress |
-| Recurring tasks | Create tasks on a repeating schedule, optionally starting an agent thread on each one. | Next |
+| Recurring tasks | Create tasks on a repeating schedule, optionally starting an agent thread on each one, in the thread list or as a background thread. | Next |
 | Team environments | Share a machine that the whole team's agents run on, for unattended work. | Next |
 | Task templates | Create tasks from reusable templates. | Next |
 | Skills, prompts and workflows packs | Bundle reusable skills, prompts and workflows. | Next |
@@ -59,7 +61,7 @@ welcome.
 | GitHub integration for PRs | Connect GitHub repositories and read their pull requests in Convoy: commits, checks, merge status, stacks, referenced tasks, and diffs with Reviewed marks. PR links in tasks and threads open the reader. Comments with attached files, reviews with inline comments, reviewer requests, state changes, and merging run as each member's GitHub account. A thread can watch its pull request, and Convoy wakes the agent when checks fail or pass, the branch conflicts, or someone else comments or reviews. The agent can re-run failed GitHub Actions jobs when a failure isn't the code's fault. | Available |
 | PR guided reviews | Review pull requests with a guided review flow. | Available |
 | Kanban and task lists | Track tasks with custom statuses, labels, priorities and sections. | Available |
-| Claude Code, Codex, OpenCode, Cursor and Antigravity | Run agents against your repos and follow output in browser threads. | Available |
+| Claude Code, Codex, OpenCode, Cursor and Antigravity | Run agents against your repos, follow their output and answer questions at the end of the conversation. | Available |
 | Diff review | Inspect code changes and leave inline comments. | Available |
 | Usage and cost tracking | See reported usage and estimated costs per thread. | Available |
 | Task assignment to agents | Start work automatically when a task is assigned to a project agent. | Available |
@@ -71,9 +73,9 @@ welcome.
 | Watch Tower | Track your threads across projects, or view team activity inside a project. | Available |
 | Thread sharing | Give project teammates a read-only link to a conversation. | Available |
 | Checks and evidence | Give tasks checklists, inspect agent-reported results and evidence, and request another check run. Try the interactive preview on the landing page. | Available |
-| Attachments and task documents | Share files and keep plans, reviews and notes with tasks. | Available |
+| Attachments and task documents | Share files and keep plans, reviews and notes with tasks. Type `@` in a thread to attach a task or project artifact by reference. | Available |
 | Project permissions | Manage organizations, roles and invitations. | Available |
-| CLI and MCP server | Manage tasks and connect external AI tools to Convoy. | Available |
+| CLI and MCP server | Manage tasks, place them in order, see and set a task's section, manage sections, and connect external AI tools to Convoy. | Available |
 | Terminal UI | Browse environments, projects and execution history with `convoy tui`. | Available |
 | Docker self-hosting | Run the web app and backend with Docker Compose. | Available |
 | Desktop app | Manage local agent connections from a menubar app. | Postponed |

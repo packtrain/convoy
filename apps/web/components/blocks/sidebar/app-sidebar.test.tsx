@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { NOTIFICATION_TYPES } from "@/convex/lib/contracts/notifications";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
@@ -366,7 +367,7 @@ describe("AppSidebar", () => {
     expect(container.contains(filter)).toBe(false);
     await click(filter);
     expect(screen.getByRole("heading", { name: "Notifications" })).toBeDefined();
-    expect(usePaginatedQueryMock.mock.lastCall?.[1]).toEqual({ organizationId: "org_1", unreadOnly: false });
+    expect(usePaginatedQueryMock.mock.lastCall?.[1]).toEqual({ organizationId: "org_1", unreadOnly: false, renders: [...NOTIFICATION_TYPES] });
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Notification settings" }), { key: "ArrowDown" });
     const setting = screen.getAllByRole("menuitemcheckbox")[0];

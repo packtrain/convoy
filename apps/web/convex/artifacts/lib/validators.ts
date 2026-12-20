@@ -1,5 +1,6 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
+import { attributionValidator } from "../../lib/contracts/attribution";
 
 const artifactSourceValidator = v.union(v.literal("user"), v.literal("agent"));
 
@@ -7,17 +8,64 @@ export const artifactContentTypeValidator = v.union(v.literal("markdown"), v.lit
 
 export type TaskArtifactContentType = Infer<typeof artifactContentTypeValidator>;
 
+export const artifactVisibilityValidator = v.union(v.literal("private"), v.literal("team"));
+
+export type ArtifactVisibility = Infer<typeof artifactVisibilityValidator>;
+
+/** The page's owner filter (docs/specs/project-artifacts.md#artifacts-page); `team` is every member's team artifacts, for the CLI. */
+export const artifactOwnerFilterValidator = v.union(
+  v.literal("anyone"),
+  v.literal("you"),
+  v.literal("sharedWithYou"),
+  v.literal("sharedByYou"),
+  v.literal("private"),
+  v.literal("team")
+);
+export type ArtifactOwnerFilter = Infer<typeof artifactOwnerFilterValidator>;
+
+export const artifactListSortValidator = v.union(v.literal("updatedAt"), v.literal("createdAt"), v.literal("name"));
+export type ArtifactListSort = Infer<typeof artifactListSortValidator>;
+
 /** Only Markdown artifacts get a live doc (docs/specs/task-artifacts.md#live-editing); HTML never does. */
 export function canHaveLiveDoc(artifact: Pick<Doc<"artifacts">, "contentType">): boolean {
   return artifact.contentType === "markdown";
 }
 
+/** Why a version exists: a person's editing session, an agent write, or a restore (docs/specs/project-artifacts.md#versions). */
+export const artifactVersionReasonValidator = v.union(v.literal("edit"), v.literal("agent"), v.literal("restore"));
+export type ArtifactVersionReason = Infer<typeof artifactVersionReasonValidator>;
+
+/** A version as the rail, the CLI and MCP list it: no content, with its author's name and avatar. */
+export const artifactVersionValidator = v.object({
+  _id: v.id("artifactVersions"),
+  artifactId: v.id("artifacts"),
+  name: v.string(),
+  createdBy: v.id("users"),
+  attribution: v.optional(attributionValidator),
+  reason: artifactVersionReasonValidator,
+  createdAt: v.number(),
+  authorName: v.string(),
+  authorAvatarUrl: v.union(v.string(), v.null()),
+});
+export type ArtifactVersion = Infer<typeof artifactVersionValidator>;
+
+export function toArtifactVersion(
+  { _creationTime: _created, ...version }: Doc<"artifactVersions">,
+  author: Pick<Doc<"users">, "name" | "avatarUrl"> | null
+): ArtifactVersion {
+  void _created;
+  return { ...version, authorName: author?.name ?? "Unknown", authorAvatarUrl: author?.avatarUrl ?? null };
+}
+
 export const taskArtifactSummaryValidator = v.object({
   _id: v.id("artifacts"),
   _creationTime: v.number(),
-  taskId: v.id("tasks"),
+  projectId: v.id("projects"),
+  taskId: v.optional(v.id("tasks")),
+  visibility: v.optional(artifactVisibilityValidator),
   name: v.string(),
   fileName: v.string(),
+  preview: v.optional(v.string()),
   contentType: artifactContentTypeValidator,
   source: artifactSourceValidator,
   runId: v.optional(v.string()),
@@ -30,10 +78,15 @@ export const taskArtifactSummaryValidator = v.object({
 export const taskArtifactValidator = v.object({
   _id: v.id("artifacts"),
   _creationTime: v.number(),
-  taskId: v.id("tasks"),
+  projectId: v.id("projects"),
+  taskId: v.optional(v.id("tasks")),
+  visibility: v.optional(artifactVisibilityValidator),
   name: v.string(),
   fileName: v.string(),
+  preview: v.optional(v.string()),
   content: v.string(),
+  /** With a `versionId` read: the version whose content and name this is. */
+  version: v.optional(artifactVersionValidator),
   contentType: artifactContentTypeValidator,
   source: artifactSourceValidator,
   runId: v.optional(v.string()),
@@ -43,12 +96,12 @@ export const taskArtifactValidator = v.object({
   updatedAt: v.number(),
 });
 
-/** The artifact as list reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md). */
+/** The artifact as list reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md); the sort key is internal. */
 export function toTaskArtifactSummary(artifact: Doc<"artifacts">) {
-  const { createdAttribution: _created, updatedAttribution: _updated, projectId: _projectId, ...summary } = artifact;
+  const { createdAttribution: _created, updatedAttribution: _updated, nameSortKey: _sortKey, ...summary } = artifact;
   void _created;
   void _updated;
-  void _projectId;
+  void _sortKey;
   return summary;
 }
 
@@ -57,3 +110,13 @@ export function toTaskArtifact(artifact: Doc<"artifacts">, content: string) {
 }
 
 export type TaskArtifactSummary = Infer<typeof taskArtifactSummaryValidator>;
+
+/** A project's pinned artifacts, for the sidebar (docs/specs/project-artifacts.md#pins). */
+export const pinnedArtifactsEntryValidator = v.object({
+  projectId: v.id("projects"),
+  artifacts: v.array(v.object({ _id: v.id("artifacts"), name: v.string(), contentType: artifactContentTypeValidator })),
+});
+
+export function toPinnedArtifact({ artifactId, name, contentType }: Doc<"artifactPins">) {
+  return { _id: artifactId, name, contentType };
+}

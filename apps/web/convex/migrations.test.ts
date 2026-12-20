@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { migrations } from "./migrations";
 import { createTestContext } from "../convex-testing/context";
 
@@ -33,6 +34,30 @@ describe("migrations.runAll", () => {
       row: await c.db.query("cliThreadStreamMetadata").withIndex("by_threadId", (q) => q.eq("threadId", threadId)).unique(),
     }))));
 
+    // OS-2860: Markdown artifacts saved before previews, and comments saved before comment projects.
+    // More artifacts than one preview batch holds, so the backfill spans batches.
+    const task = await ctx.task(project._id, user._id);
+    const artifactIds: Id<"artifacts">[] = [];
+    for (let index = 0; index < 10; index++) {
+      artifactIds.push(
+        await ctx.asUser(user).mutation(api.artifacts.artifacts.createTaskArtifact, { taskId: task._id, name: "Plan", content: `# Plan\n\nShip ${index}` })
+      );
+    }
+    // Comments too: more than one comment batch.
+    const commentIds: Id<"artifactComments">[] = [];
+    for (const artifactId of artifactIds) {
+      commentIds.push(await ctx.asUser(user).mutation(api.artifacts.artifactComments.create, { artifactId, content: "Ok" }));
+    }
+    await t.run(async (c) => {
+      for (const id of artifactIds) await c.db.patch("artifacts", id, { preview: undefined });
+      for (const id of commentIds) await c.db.patch("artifactComments", id, { projectId: undefined });
+    });
+    const readArtifactState = () =>
+      t.run(async (c) => [
+        await Promise.all(artifactIds.map(async (id) => (await c.db.get("artifacts", id))?.preview)),
+        await Promise.all(commentIds.map(async (id) => (await c.db.get("artifactComments", id))?.projectId)),
+      ]);
+
     const deploy = async () => {
       await t.mutation(internal.migrations.runAll, {});
       await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -46,6 +71,7 @@ describe("migrations.runAll", () => {
     expect(moved[0]).toMatchObject({ metadata: { cli }, row: { plan: legacyPlan, contextWindow: { usedTokens: 1, maxTokens: 2 } } });
     expect(moved[0].metadata).toEqual({ cli });
     expect(moved[1]).toMatchObject({ metadata: null, row: { plan: newerPlan } });
+    expect(await readArtifactState()).toEqual([artifactIds.map((_, index) => `Ship ${index}`), commentIds.map(() => project._id)]);
 
     expect(await deploy()).toEqual(first);
     expect(await readState()).toEqual(moved);

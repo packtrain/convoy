@@ -310,8 +310,9 @@ Copy follows the product where a draft did not:
 
 ### Agent threads
 
-Eight sections: overview, how to start and use a thread, what keeps it going,
-how to branch it and put an attempt away, how to share it, then the CLI. One story runs through it:
+Nine sections: overview, how to start and use a thread, how to mark up a
+screenshot, what keeps it going, how to branch it and put an attempt away,
+how to share it, then the CLI. One story runs through it:
 NS-142's "Implement retries" thread on Codex, started in a new worktree,
 `retry-backoff`. The step 3 composer's message is that thread's first
 message in the stages, and NS-142 comes from `product-preview/fixtures.ts`.
@@ -340,7 +341,7 @@ on `/playground/agent-threads`.
    section has a thread and the runtime choice in one frame. Tabs per runtime
    showed the same picker five times, and a CLI list inside the mock repeated
    the picker's own runtime list. Runtime limits (steering, approvals, forks)
-   are said where they apply, in sections 4 and 6. Below `lg` the wall is two
+   are said where they apply, in sections 4 and 7. Below `lg` the wall is two
    bordered columns of 48px cells with the fifth spanning the row, above the
    picker; on a phone
    both menus narrow to sit side by side, the submenu keeps its Model list,
@@ -362,7 +363,16 @@ on `/playground/agent-threads`.
    ends 56px below it, and there is no fade. Cells: Claude Code's "Claude
    wants to use Bash" card (Allow, Always allow, Deny) and the Changes card
    with a row's Mention and Revert actions.
-5. **Usage limits** (split, mock left): "Keep threads moving while you're
+5. **Annotations** (stage plus two cells): "Mark up the agent's screenshot"
+   ([cli-thread-image-annotations.md](cli-thread-image-annotations.md)). The
+   stage is the annotator in edit mode on the agent's screenshot of the
+   NS-142 deliveries page, drawn as an SVG: two numbered notes, an arrow,
+   note 1's comment box open, and the toolbar (Select, Note, Arrow, Draw,
+   Undo, Delete, Cancel, Add to message). It is a `data-fit` stage on the
+   annotator's black overlay. Cells: the text block Claude Code reads before
+   the image, and the sent message with the image and its numbered notes.
+   The body names the crops for long pages, which the stage doesn't show.
+6. **Usage limits** (split, mock left): "Keep threads moving while you're
    away". The queue strip after a run stopped: Convoy's "Continue where you
    stopped." row with the time and the `TimerReset` "Usage limit" label,
    then a wake-up an agent scheduled, each with Send now and Delete
@@ -373,7 +383,7 @@ on `/playground/agent-threads`.
    it is opt-in without the settings path, and gives scheduling one sentence.
    On a phone a row shows its icon, text and icon buttons, and the
    usage-limit row swaps its icon for `TimerReset`, as the product does.
-6. **Fork and handoff** (cells): left, a plan reply's menu with Handoff
+7. **Fork and handoff** (cells): left, a plan reply's menu with Handoff
    from here open on its submenu (In a new thread, In a new tab), captioned
    "Plan in Claude Code, build in Codex". The submenu lists no runtimes; you
    pick the CLI and model in the seeded new-thread composer, so the caption
@@ -389,20 +399,20 @@ on `/playground/agent-threads`.
    came from Multi-agent work's review loop, rewritten for one reader
    instead of a coordinator. The body leads with handoff to match. The
    section links to Multi-agent work.
-7. **Sharing** (stage plus two cells): "Let your team watch the run live".
+8. **Sharing** (stage plus two cells): "Let your team watch the run live".
    A teammate's view of the thread, streaming, with the Read-only badge and
    no composer; it is a 500px `data-fit` stage like section 4. Cells: the
    owner's thread actions menu with Share with project team, and a group's
    tab strip. The strip is one line per tab in the 56px header row (task ref,
    then title, the selected tab underlined), as `thread-sidebar-tabs.tsx`
    draws it; on a phone the third tab goes, as if moved to the overflow menu.
-8. **CLI and MCP** (split, mock right): `convoy threads --help`, its
+9. **CLI and MCP** (split, mock right): `convoy threads --help`, its
    descriptions wrapping under their column. `scheduled` and `watch-pr` come
    with `unschedule` and `unwatch-pr`; the guide commands are left out. On a
    phone it lists the command names only, in two columns.
 
-The former Use cases section is gone. Its handoff card became section 6's
-second cell, its share card section 7, and its group card section 7's
+The former Use cases section is gone. Its handoff card became section 7's
+second cell, its share card section 8, and its group card section 8's
 second cell. Its worktree card repeated step 2.
 
 Copy follows the product where the outline did not:

@@ -79,6 +79,7 @@ export interface RunnerExecutionOptions {
   /** A team Space's run: no agent-files instructions, since its credential can't write them yet. */
   team?: boolean;
   continuationId?: string;
+  claudeResumeFallbacks?: (string | null)[];
   /** Codex: `continuationId` is another thread's session; fork it through this turn instead of resuming (OS-2073). */
   forkTurnId?: string;
   cliMode?: CliMode;
@@ -276,12 +277,20 @@ export interface ChunkStreamPolicy {
   stream?(chunk: ContentChunk): string;
 }
 
+/** The part of a crop's annotation the agent reads (docs/specs/cli-thread-image-annotations.md#cli-delivery). */
+export interface RuntimeAttachmentAnnotation {
+  original: { fileName: string; height: number };
+  crop: { y0: number; y1: number };
+  marks: Array<{ kind: string; n?: number; y?: number; comment?: string }>;
+}
+
 export interface RuntimeResolvedAttachment {
   storageId: string;
   fileName: string;
   contentType: string;
   localPath: string;
   inlineImage: boolean;
+  annotation?: RuntimeAttachmentAnnotation;
 }
 
 export interface RuntimeUserMessageInput {
@@ -294,6 +303,8 @@ export interface RuntimeUserMessageInput {
   pullRequest?: { owner: string; name: string; number: number };
   /** The message's Attached issue; the agent reads it with `gh issue view`. */
   issue?: { owner: string; name: string; number: number };
+  /** Referenced artifacts; the agent reads each with `convoy tasks artifacts get` (OS-3036). */
+  artifacts?: Array<{ artifactId: string; name: string }>;
   contentText: string;
   /**
    * Message is a runtime slash command ("/compact", "/my-skill args"). The

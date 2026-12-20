@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { canonicalPath } from "../paths.js";
 import * as os from "node:os";
 import { randomUUID } from "node:crypto";
 import * as TOML from "smol-toml";
@@ -147,12 +148,24 @@ export function getProfileByKey(key: string): Profile | undefined {
   return config.profiles[key];
 }
 
+/** The end of every Windows refusal. Spec: docs/specs/cli-windows.md#refused-before-side-effects */
+export const windowsUnsupported = (what: string) =>
+  `${what} is unsupported on Windows. There, Convoy runs foreground connections (convoy connect) on this account; use a Linux machine for isolation or managed Docker.`;
+
+/** Windows can't honor a saved sandbox, so it never uses or rewrites one; deleting it stays allowed (OS-2982). */
+export function requireHonoredOnWindows(profile?: Pick<Profile, "isolated">, isolated?: boolean, platform: NodeJS.Platform = process.platform): void {
+  if (platform === "win32" && (isolated || profile?.isolated)) {
+    throw new Error(`${windowsUnsupported("The profile's isolated sandbox")} Delete the profile with convoy config delete, or connect on Linux or macOS.`);
+  }
+}
+
 /**
  * Set a profile by key
  */
 export function setProfile(key: string, profile: Profile): void {
   return mutateConfig((config) => {
     requireUnregisteredProfile(config.profiles[key]);
+    requireHonoredOnWindows(config.profiles[key]);
     config.profiles[key] = profile;
   });
 }
@@ -191,11 +204,12 @@ export function addPathToProfile(key: string, newPath: string): void {
   return mutateConfig((config) => {
     const profile = config.profiles[key];
     requireUnregisteredProfile(profile);
+    requireHonoredOnWindows(profile);
     if (!profile) {
       throw new Error(`Profile "${key}" not found`);
     }
-    const resolved = path.resolve(newPath);
-    if (profile.paths.some((p) => path.resolve(p) === resolved)) {
+    const resolved = canonicalPath(path.resolve(newPath));
+    if (profile.paths.some((p) => canonicalPath(path.resolve(p)) === resolved)) {
       return; // already present
     }
     profile.paths.push(resolved);
@@ -213,8 +227,14 @@ export function removePathFromProfile(key: string, targetPath: string): void {
     if (!profile) {
       throw new Error(`Profile "${key}" not found`);
     }
+    // The saved spelling first, then the one `addPathToProfile` would save, if only one entry has it.
     const resolved = path.resolve(targetPath);
-    const idx = profile.paths.findIndex((p) => path.resolve(p) === resolved);
+    let idx = profile.paths.findIndex((p) => path.resolve(p) === resolved);
+    if (idx === -1) {
+      const canonical = canonicalPath(resolved);
+      const aliases = profile.paths.flatMap((p, index) => canonicalPath(path.resolve(p)) === canonical ? [index] : []);
+      if (aliases.length === 1) idx = aliases[0];
+    }
     if (idx === -1) {
       throw new Error(`Path "${targetPath}" not found in profile "${key}"`);
     }

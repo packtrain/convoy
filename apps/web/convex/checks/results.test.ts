@@ -5,6 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 import { connectedProject, drain, stubGithubAppEnv } from "../../convex-testing/github";
 import { errors as githubErrors } from "../integrations/github/errors";
+import { errors } from "./errors";
 import { getAppUrlBase } from "../lib/shared/appUrl";
 import { deleteStorageIfUnreferenced } from "../lib/storageRepo";
 
@@ -350,19 +351,23 @@ describe("a result's artifact (OS-2385)", () => {
   const createArtifact = (as: Pick<ReturnType<ReturnType<typeof createTestContext>["asUser"]>, "mutation">, taskId: Id<"tasks">, name: string) =>
     as.mutation(api.artifacts.artifacts.createTaskArtifact, { taskId, name, content: "# Cases" });
 
-  test("an artifact on the result's task, or another task in the project, is recorded with its name", async () => {
+  test("an artifact on the result's task, another task, or the project itself is recorded with its name", async () => {
     const { ctx, user, project, task, attach, asUser } = await setupLiveRun();
     const own = await createArtifact(asUser, task._id, "Test plan");
     const parent = await ctx.task(project._id, user._id);
     const shared = await createArtifact(asUser, parent._id, "Architecture");
 
+    const report = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Report" });
+
     await attach({ key: "tests", status: "passed", value: "12 cases", artifactId: own });
     await attach({ key: "ui", status: "passed", artifactId: shared });
+    await attach({ key: "spec", status: "passed", artifactId: report });
 
     const checks = await asUser.query(api.checks.checklists.getForTask, { taskId: task._id });
-    expect(checks?.checks.slice(0, 2).map((check) => check.results[0])).toMatchObject([
+    expect(checks?.checks.slice(0, 3).map((check) => check.results[0])).toMatchObject([
       { artifactId: own, artifactName: "Test plan", value: "12 cases" },
       { artifactId: shared, artifactName: "Architecture" },
+      { artifactId: report, artifactName: "Report" },
     ]);
   });
 
@@ -377,6 +382,18 @@ describe("a result's artifact (OS-2385)", () => {
     const doomedTask = await ctx.task(project._id, user._id);
     const onDeletedTask = await createArtifact(asUser, doomedTask._id, "Gone");
     await t.run((runCtx) => runCtx.db.patch("tasks", doomedTask._id, { isDeleted: true }));
+    const member = await ctx.user();
+    await ctx.orgMember(org._id, member._id, "member");
+    await ctx.projectMember(project._id, member._id, "member");
+    const theirPrivate = await ctx.asUser(member).mutation(api.artifacts.artifacts.createTaskArtifact, {
+      projectId: project._id,
+      name: "Private",
+      visibility: "private",
+    });
+    await expect(attach({ key: "tests", status: "passed", artifactId: theirPrivate })).rejects.toThrow(`Artifact '${theirPrivate}' was not found`);
+    // The owner's own private artifact would show its name to every viewer of the result.
+    const ownPrivate = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Mine", visibility: "private" });
+    await expect(attach({ key: "tests", status: "passed", artifactId: ownPrivate })).rejects.toThrow(errors.checkArtifactPrivate(ownPrivate));
 
     await expect(attach({ key: "tests", status: "passed", artifactId: elsewhere })).rejects.toThrow("Artifact must belong to this project");
     await expect(attach({ key: "tests", status: "passed", artifactId: hidden })).rejects.toThrow(`Artifact '${hidden}' was not found`);

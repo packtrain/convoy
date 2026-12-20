@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type DragEvent,
   type MouseEvent,
 } from "react";
 import { useQuery, useMutation } from "convex/react";
@@ -42,6 +43,8 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import {
   BotMessageSquare,
+  FileCode,
+  FileText,
   TowerControl,
   GitPullRequest,
   Github,
@@ -96,6 +99,10 @@ import {
   saveCollapsedProjectIds,
 } from "./project-list-collapse-storage";
 import { useSidebarTaskDrop } from "./use-sidebar-task-drop";
+import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
+import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { ARTIFACT_UNPINNED_TOAST } from "@/lib/artifacts/hooks/use-artifact-pin";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 interface NavProjectsProps {
@@ -109,6 +116,23 @@ type PinnedSidebarList = FunctionReturnType<
 >[number]["lists"][number];
 
 const EMPTY_PINNED_LISTS: PinnedSidebarList[] = [];
+
+type PinnedSidebarArtifact = FunctionReturnType<
+  typeof api.artifacts.artifacts.listPinnedArtifactsForOrganization
+>[number]["artifacts"][number];
+
+const EMPTY_PINNED_ARTIFACTS: PinnedSidebarArtifact[] = [];
+
+function arePinnedArtifactsEqual(prev: PinnedSidebarArtifact[], next: PinnedSidebarArtifact[]): boolean {
+  return (
+    prev === next ||
+    (prev.length === next.length &&
+      prev.every((artifact, index) => {
+        const other = next[index];
+        return artifact._id === other._id && artifact.name === other.name && artifact.contentType === other.contentType;
+      }))
+  );
+}
 
 // Stable identity for a pinned entry; persisted Lists key by id, system Lists
 // by their key namespaced to avoid colliding with a List id.
@@ -152,8 +176,91 @@ const SUB_ITEM_ACTIVE_RULE_CLASS =
   "before:absolute before:-left-2.75 before:bottom-1 before:top-1 before:w-0.5 before:bg-sidebar-foreground/50 before:content-['']";
 const SUB_ITEM_HOVER_RULE_CLASS =
   "hover:before:absolute hover:before:-left-2.75 hover:before:bottom-1 hover:before:top-1 hover:before:w-0.5 hover:before:bg-sidebar-foreground/25 hover:before:content-['']";
+// A sub-item a drag can drop on: pinned Lists take tasks, Artifacts takes task artifacts.
+const SUB_ITEM_DROP_TARGET_CLASS =
+  "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-ring hover:bg-sidebar-accent data-active:bg-sidebar-accent";
 const SUB_ITEM_BUTTON_CLASS =
   "relative w-full bg-transparent hover:bg-transparent active:bg-transparent data-active:bg-transparent data-active:font-semibold data-active:text-sidebar-foreground data-active:hover:bg-transparent";
+
+// Hidden until hover only where the input can hover; on touch the action stays in view, with room kept for it.
+const UNPIN_ROOM_CLASS =
+  "[@media(hover:none)]:pr-6 group-hover/menu-sub-item:pr-6 group-focus-within/menu-sub-item:pr-6";
+
+/** A pinned sub-item's Unpin button: a pinned system List's, or a pinned artifact's. */
+function SidebarUnpinAction({ name, onUnpin }: { name: string; onUnpin: () => void }) {
+  return (
+    <SidebarMenuAction
+      aria-label={`Unpin ${name} from sidebar`}
+      title="Unpin from sidebar"
+      className="top-1 right-1 data-open:opacity-100 [@media(hover:hover)]:opacity-0 group-hover/menu-sub-item:opacity-100 group-focus-within/menu-sub-item:opacity-100 [&>svg]:!size-3"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onUnpin();
+      }}
+    >
+      <PinOff />
+    </SidebarMenuAction>
+  );
+}
+
+/** Pinned artifacts under the Artifacts item, with an unpin action on hover (docs/specs/project-artifacts.md#pins). */
+function ProjectPinnedArtifacts({
+  projectId,
+  getArtifactHref,
+  pinnedArtifacts,
+  activeArtifactId,
+  canMove,
+}: {
+  projectId: Id<"projects">;
+  getArtifactHref: (artifactId: Id<"artifacts">) => string;
+  pinnedArtifacts: PinnedSidebarArtifact[];
+  activeArtifactId: string | null;
+  /** Members unpin, and drag a pinned row onto a task's Resources to move it (docs/specs/project-artifacts.md#moving). */
+  canMove: boolean;
+}) {
+  const unpin = useMutation(api.artifacts.artifacts.unpinArtifact);
+  return pinnedArtifacts.map((artifact) => {
+    const isActive = activeArtifactId === artifact._id;
+    const Icon = artifact.contentType === "html" ? FileCode : FileText;
+    return (
+      <SidebarMenuSubItem key={artifact._id} className={isActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}>
+        <SidebarMenuSubButton
+          asChild
+          isActive={isActive}
+          // One step in from Artifacts, so a pin reads as its child rather than another fixed item.
+          className={cn(SUB_ITEM_BUTTON_CLASS, "pl-5", canMove && UNPIN_ROOM_CLASS)}
+        >
+          <AppLink
+            href={getArtifactHref(artifact._id)}
+            aria-current={isActive ? "page" : undefined}
+            className="cursor-pointer"
+            {...(canMove && {
+              draggable: true,
+              onDragStart: (event: DragEvent<HTMLElement>) => {
+                setResourceDragPayload(event.dataTransfer, { kind: "artifact", projectId, resourceId: artifact._id, name: artifact.name, isPinned: true });
+                event.dataTransfer.effectAllowed = "move";
+              },
+            })}
+          >
+            <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">{artifact.name}</span>
+          </AppLink>
+        </SidebarMenuSubButton>
+        {canMove ? (
+          <SidebarUnpinAction
+            name={artifact.name}
+            onUnpin={() =>
+              unpin({ artifactId: artifact._id })
+                .then(() => toast.success(ARTIFACT_UNPINNED_TOAST))
+                .catch((error) => showConvexErrorToast(error, "Could not unpin the artifact"))
+            }
+          />
+        ) : null}
+      </SidebarMenuSubItem>
+    );
+  });
+}
 
 function ProjectPinnedLists({
   projectId,
@@ -203,11 +310,9 @@ function ProjectPinnedLists({
                 isActive={isActive}
                 className={cn(
                   SUB_ITEM_BUTTON_CLASS,
-                  canUnpin
-                    ? "group-hover/menu-sub-item:pr-6 group-focus-within/menu-sub-item:pr-6"
-                    : "",
+                  canUnpin && UNPIN_ROOM_CLASS,
                   isDropTarget &&
-                    "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-ring hover:bg-sidebar-accent data-active:bg-sidebar-accent"
+                    SUB_ITEM_DROP_TARGET_CLASS
                 )}
               >
                 <AppLink
@@ -217,21 +322,7 @@ function ProjectPinnedLists({
                   <TaskListIdentity list={list} size="compact" />
                 </AppLink>
               </SidebarMenuSubButton>
-              {canUnpin ? (
-                <SidebarMenuAction
-                  aria-label={`Unpin ${list.name} from sidebar`}
-                  title="Unpin from sidebar"
-                  className="top-1 right-1 data-open:opacity-100 md:opacity-0 md:group-hover/menu-sub-item:opacity-100 md:group-focus-within/menu-sub-item:opacity-100 [&>svg]:!size-3"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    systemActions.onUnpin?.(list.key);
-                  }}
-                >
-                  <PinOff />
-                  <span className="sr-only">Unpin from sidebar</span>
-                </SidebarMenuAction>
-              ) : null}
+              {canUnpin ? <SidebarUnpinAction name={list.name} onUnpin={() => systemActions.onUnpin?.(list.key)} /> : null}
             </SidebarMenuSubItem>
           );
         }
@@ -265,7 +356,7 @@ function ProjectPinnedLists({
                   ? "group-hover/menu-sub-item:pr-6 group-focus-within/menu-sub-item:pr-6"
                   : "",
               isDropTarget &&
-                "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-ring hover:bg-sidebar-accent data-active:bg-sidebar-accent"
+                SUB_ITEM_DROP_TARGET_CLASS
             )}
           >
             <AppLink
@@ -318,22 +409,28 @@ function ProjectPinnedLists({
 function ProjectPinnedListsDropdown({
   project,
   threadsHref,
+  artifactsHref,
   watchTowerHref,
   pullRequestsHref,
   issuesHref,
   getListEntryHref,
   pinnedLists,
+  getArtifactHref,
+  pinnedArtifacts,
   open,
   onOpenChange,
 }: {
   project: ProjectItemProps["project"];
   /** Null when the caller has no threads access in this project. */
   threadsHref: string | null;
+  artifactsHref: string;
   watchTowerHref: string | null;
   pullRequestsHref: string;
   issuesHref: string | null;
   getListEntryHref: (list: PinnedSidebarList) => string;
   pinnedLists: PinnedSidebarList[];
+  getArtifactHref: (artifactId: Id<"artifacts">) => string;
+  pinnedArtifacts: PinnedSidebarArtifact[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -366,6 +463,23 @@ function ProjectPinnedListsDropdown({
             </AppLink>
           </DropdownMenuItem>
         ) : null}
+        <DropdownMenuItem asChild className="cursor-pointer gap-2">
+          <AppLink href={artifactsHref}>
+            <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">Artifacts</span>
+          </AppLink>
+        </DropdownMenuItem>
+        {pinnedArtifacts.map((artifact) => {
+          const Icon = artifact.contentType === "html" ? FileCode : FileText;
+          return (
+            <DropdownMenuItem key={artifact._id} asChild className="cursor-pointer gap-2">
+              <AppLink href={getArtifactHref(artifact._id)}>
+                <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">{artifact.name}</span>
+              </AppLink>
+            </DropdownMenuItem>
+          );
+        })}
         {watchTowerHref ? (
           <DropdownMenuItem asChild className="cursor-pointer gap-2">
             <AppLink href={watchTowerHref}>
@@ -425,6 +539,7 @@ interface ProjectItemProps {
   projectPath: string;
   isActive: boolean;
   isThreadsActive: boolean;
+  isArtifactsActive: boolean;
   isWatchTowerActive: boolean;
   isPullRequestsActive: boolean;
   isIssuesActive: boolean;
@@ -433,6 +548,9 @@ interface ProjectItemProps {
   myRole: ProjectRole | null;
   orgRole: OrgRole | null | undefined;
   pinnedLists: PinnedSidebarList[];
+  pinnedArtifacts: PinnedSidebarArtifact[];
+  /** A pinned artifact open on its page; the Artifacts item yields its highlight to it. */
+  activePinnedArtifactId: string | null;
   activeListRef: string | null;
   isListViewActive: boolean;
   isListsCollapsed: boolean;
@@ -449,6 +567,7 @@ const ProjectItem = memo(
     projectPath,
     isActive,
     isThreadsActive,
+    isArtifactsActive,
     isWatchTowerActive,
     isPullRequestsActive,
     isIssuesActive,
@@ -456,6 +575,8 @@ const ProjectItem = memo(
     myRole,
     orgRole,
     pinnedLists,
+    pinnedArtifacts,
+    activePinnedArtifactId,
     activeListRef,
     isListViewActive,
     isListsCollapsed,
@@ -495,6 +616,13 @@ const ProjectItem = memo(
     const watchTowerHref = canUseThreads
       ? href(appRoute.projectWatchTower(organizationSlug, project.alias))
       : null;
+    // Every member reads the project's artifacts (docs/specs/project-artifacts.md#artifacts-page).
+    const artifactsHref = href(appRoute.projectArtifacts(organizationSlug, project.alias));
+    // A task artifact dropped on Artifacts moves to the project (docs/specs/project-artifacts.md#moving).
+    // Read-only members get an inert item (docs/specs/read-only-viewer-ux.md).
+    const canMoveArtifacts = hasProjectPermission(myRole, ProjectPermission.TASK_UPDATE);
+    const artifactsDrop = useArtifactMoveDrop({ projectId: canMoveArtifacts ? project._id : undefined, to: "project" });
+    const getArtifactHref = (artifactId: Id<"artifacts">) => href(appRoute.projectArtifact(organizationSlug, project.alias, artifactId));
     // Every member reads PRs, viewers included (docs/specs/github-integration.md).
     const pullRequestsHref = href(appRoute.projectPullRequests(organizationSlug, project.alias));
     // Off until an admin turns Issues on (docs/specs/github-issues.md#turning-issues-on).
@@ -556,11 +684,14 @@ const ProjectItem = memo(
             <ProjectPinnedListsDropdown
               project={project}
               threadsHref={threadsHref}
+              artifactsHref={artifactsHref}
               watchTowerHref={watchTowerHref}
               pullRequestsHref={pullRequestsHref}
               issuesHref={issuesHref}
               getListEntryHref={getListEntryHref}
               pinnedLists={pinnedLists}
+              getArtifactHref={getArtifactHref}
+              pinnedArtifacts={pinnedArtifacts}
               open={pinnedListsOpen}
               onOpenChange={setPinnedListsOpen}
             />
@@ -586,6 +717,7 @@ const ProjectItem = memo(
           <ProjectActionsDropdown
             organizationSlug={organizationSlug}
             projectAlias={project.alias}
+            projectName={project.name}
             myRole={myRole}
             orgRole={orgRole}
             onDelete={handleDelete}
@@ -615,6 +747,29 @@ const ProjectItem = memo(
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
               ) : null}
+              <SidebarMenuSubItem
+                {...artifactsDrop.dropProps}
+                className={isArtifactsActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}
+              >
+                {artifactsDrop.dialog}
+                <SidebarMenuSubButton
+                  asChild
+                  isActive={isArtifactsActive}
+                  className={cn(SUB_ITEM_BUTTON_CLASS, artifactsDrop.isOver && SUB_ITEM_DROP_TARGET_CLASS)}
+                >
+                  <AppLink href={artifactsHref} aria-current={isArtifactsActive ? "page" : undefined} className="cursor-pointer">
+                    <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">Artifacts</span>
+                  </AppLink>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+              <ProjectPinnedArtifacts
+                projectId={project._id}
+                getArtifactHref={getArtifactHref}
+                pinnedArtifacts={pinnedArtifacts}
+                activeArtifactId={activePinnedArtifactId}
+                canMove={canMoveArtifacts}
+              />
               {watchTowerHref ? (
                 <SidebarMenuSubItem
                   className={isWatchTowerActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}
@@ -701,6 +856,7 @@ const ProjectItem = memo(
     prevProps.projectPath === nextProps.projectPath &&
     prevProps.isActive === nextProps.isActive &&
     prevProps.isThreadsActive === nextProps.isThreadsActive &&
+    prevProps.isArtifactsActive === nextProps.isArtifactsActive &&
     prevProps.isWatchTowerActive === nextProps.isWatchTowerActive &&
     prevProps.isPullRequestsActive === nextProps.isPullRequestsActive &&
     prevProps.isIssuesActive === nextProps.isIssuesActive &&
@@ -708,6 +864,8 @@ const ProjectItem = memo(
     prevProps.myRole === nextProps.myRole &&
     prevProps.orgRole === nextProps.orgRole &&
     arePinnedListsEqual(prevProps.pinnedLists, nextProps.pinnedLists) &&
+    arePinnedArtifactsEqual(prevProps.pinnedArtifacts, nextProps.pinnedArtifacts) &&
+    prevProps.activePinnedArtifactId === nextProps.activePinnedArtifactId &&
     prevProps.activeListRef === nextProps.activeListRef &&
     prevProps.isListViewActive === nextProps.isListViewActive &&
     prevProps.isListsCollapsed === nextProps.isListsCollapsed &&
@@ -728,12 +886,15 @@ interface ProjectViewModel {
   projectPath: string;
   isActive: boolean;
   isThreadsActive: boolean;
+  isArtifactsActive: boolean;
   isWatchTowerActive: boolean;
   isPullRequestsActive: boolean;
   isIssuesActive: boolean;
   canUseThreads: boolean;
   myRole: ProjectRole | null;
   pinnedLists: PinnedSidebarList[];
+  pinnedArtifacts: PinnedSidebarArtifact[];
+  activePinnedArtifactId: string | null;
   activeListRef: string | null;
   isListViewActive: boolean;
   isListsCollapsed: boolean;
@@ -760,6 +921,7 @@ export function NavProjects({
       iconOnly={iconOnly}
       activeProjectAlias={routeState.activeProjectAlias}
       activeSection={routeState.activeSection}
+      activeArtifactId={routeState.activeArtifactId ?? null}
       activeListRef={activeListRef}
     />
   );
@@ -768,6 +930,7 @@ export function NavProjects({
 interface NavProjectsContentProps extends NavProjectsProps {
   activeProjectAlias: string | null;
   activeSection: ProjectRouteSection;
+  activeArtifactId: string | null;
   activeListRef: string | null;
 }
 
@@ -777,6 +940,7 @@ const NavProjectsContent = memo(function NavProjectsContent({
   iconOnly = false,
   activeProjectAlias,
   activeSection,
+  activeArtifactId,
   activeListRef,
 }: NavProjectsContentProps) {
   const navigation = useNavigation();
@@ -818,6 +982,13 @@ const NavProjectsContent = memo(function NavProjectsContent({
     }
     return map;
   }, [pinnedListEntries]);
+
+  // One subscription for the org's pinned artifacts, like the pinned Lists above.
+  const pinnedArtifactEntries = useQuery(api.artifacts.artifacts.listPinnedArtifactsForOrganization, { organizationId });
+  const pinnedArtifactsByProject = useMemo(
+    () => new Map((pinnedArtifactEntries ?? []).map((entry) => [entry.projectId, entry.artifacts])),
+    [pinnedArtifactEntries]
+  );
 
   const deleteProjectMutation = useMutation(api.projects.core.remove);
 
@@ -913,7 +1084,13 @@ const NavProjectsContent = memo(function NavProjectsContent({
       const isPullRequestsActive = isCurrentProject && activeSection === "pull-requests";
       const isIssuesActive = isCurrentProject && activeSection === "issues";
       const isKanbanActive = isCurrentProject && activeSection === "kanban";
-      const isArtifactsActive = isCurrentProject && activeSection === "artifacts";
+      const pinnedArtifacts = pinnedArtifactsByProject.get(project._id) ?? EMPTY_PINNED_ARTIFACTS;
+      const isArtifactsSection = isCurrentProject && activeSection === "artifacts";
+      const activePinnedArtifactId =
+        isArtifactsSection && pinnedArtifacts.some((artifact) => artifact._id === activeArtifactId) ? activeArtifactId : null;
+      // While pins load, an artifact page highlights nothing rather than Artifacts first, then its pinned row.
+      const isArtifactsActive =
+        isArtifactsSection && activePinnedArtifactId === null && !(pinnedArtifactEntries === undefined && activeArtifactId !== null);
       // The task page highlights its project, like the artifact page (docs/specs/task-page.md).
       const isTaskPageActive = isCurrentProject && activeSection === "tasks";
       const isListActive = isCurrentProject && activeSection === "list";
@@ -926,18 +1103,21 @@ const NavProjectsContent = memo(function NavProjectsContent({
           isListActive ||
           isKanbanActive ||
           isChatActive ||
-          isArtifactsActive ||
+          isArtifactsSection ||
           isTaskPageActive ||
           isWatchTowerActive ||
           isPullRequestsActive ||
           isIssuesActive,
         isThreadsActive: isChatActive,
+        isArtifactsActive,
         isWatchTowerActive,
         isPullRequestsActive,
         isIssuesActive,
         canUseThreads: hasProjectPermission(project.myRole, ProjectPermission.CLI_THREAD),
         myRole: project.myRole,
         pinnedLists: pinnedListsByProject.get(project._id) ?? EMPTY_PINNED_LISTS,
+        pinnedArtifacts,
+        activePinnedArtifactId,
         activeListRef: isTaskListSelectionActive ? activeListRef : null,
         isListViewActive: isTaskListSelectionActive,
         isListsCollapsed: collapsedProjectIds.has(project._id),
@@ -947,8 +1127,11 @@ const NavProjectsContent = memo(function NavProjectsContent({
     activeListRef,
     activeProjectAlias,
     activeSection,
+    activeArtifactId,
     collapsedProjectIds,
     organizationSlug,
+    pinnedArtifactEntries,
+    pinnedArtifactsByProject,
     pinnedListsByProject,
     projects,
   ]);
@@ -979,6 +1162,7 @@ const NavProjectsContent = memo(function NavProjectsContent({
                   projectPath={projectRow.projectPath}
                   isActive={projectRow.isActive}
                   isThreadsActive={projectRow.isThreadsActive}
+                  isArtifactsActive={projectRow.isArtifactsActive}
                   isWatchTowerActive={projectRow.isWatchTowerActive}
                   isPullRequestsActive={projectRow.isPullRequestsActive}
                   isIssuesActive={projectRow.isIssuesActive}
@@ -986,6 +1170,8 @@ const NavProjectsContent = memo(function NavProjectsContent({
                   myRole={projectRow.myRole}
                   orgRole={orgRole}
                   pinnedLists={projectRow.pinnedLists}
+                  pinnedArtifacts={projectRow.pinnedArtifacts}
+                  activePinnedArtifactId={projectRow.activePinnedArtifactId}
                   activeListRef={projectRow.activeListRef}
                   isListViewActive={projectRow.isListViewActive}
                   isListsCollapsed={projectRow.isListsCollapsed}

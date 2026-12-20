@@ -2,13 +2,13 @@ import { ConvexError } from "convex/values";
 import type { Id } from "../../../_generated/dataModel";
 import type { MutationCtx } from "../../../_generated/server";
 import type { CliMessageAttachmentInput, CliMessageRole } from "../../../lib/contracts/validators";
-import { MAX_ATTACHMENT_CAPTION_LENGTH, MAX_MESSAGE_ATTACHMENTS } from "../../../lib/constants";
+import { MAX_ANNOTATION_MARKS, MAX_ANNOTATION_PEN_POINTS, MAX_ATTACHMENT_CAPTION_LENGTH, MAX_MESSAGE_ATTACHMENTS } from "../../../lib/constants";
 import { ensure } from "../../../lib/shared/ensure";
 import { isSafeFileName } from "../../../lib/shared/strings";
 import { deleteStorageIfUnreferenced, getStorageSize } from "../../../lib/storageRepo";
 import { errors } from "../../errors";
 import { deletePendingUpload, listPendingUploadsByStorageId } from "../cliMessagePendingUploadsRepo";
-import { deleteAttachmentRef, insertAttachmentRef, listAttachmentRefsByMessage } from "../cliMessageAttachmentRefsRepo";
+import { deleteAttachmentRef, insertAttachmentRef, isStorageReferencedInThread, listAttachmentRefsByMessage } from "../cliMessageAttachmentRefsRepo";
 
 export function assertValidMessageAttachments(attachments: CliMessageAttachmentInput[] | undefined): CliMessageAttachmentInput[] {
   const normalized = attachments ?? [];
@@ -20,8 +20,59 @@ export function assertValidMessageAttachments(attachments: CliMessageAttachmentI
     ensure(attachment.display !== "inline" || attachment.contentType === "text/html").isTrue(errors.ATTACHMENT_INLINE_NOT_HTML);
     ensure(attachment.caption?.length ?? 0).lte(MAX_ATTACHMENT_CAPTION_LENGTH, errors.attachmentCaptionTooLong(MAX_ATTACHMENT_CAPTION_LENGTH));
   }
+  assertValidAnnotations(normalized);
 
   return normalized;
+}
+
+/** Limits per annotated image, and crops of one group agreeing on everything but their crop (OS-2773). */
+function assertValidAnnotations(attachments: CliMessageAttachmentInput[]): void {
+  const groups = new Map<string, string>();
+  for (const { annotation } of attachments) {
+    if (!annotation) continue;
+    const { marks, original, frames, whole } = annotation;
+    ensure(marks.length).lte(MAX_ANNOTATION_MARKS, errors.ANNOTATION_TOO_LARGE);
+    const points = marks.reduce((sum, mark) => sum + (mark.kind === "pen" ? mark.points.length : 0), 0);
+    ensure(points).lte(MAX_ANNOTATION_PEN_POINTS, errors.ANNOTATION_TOO_LARGE);
+    for (const mark of marks) {
+      if (mark.kind === "note") {
+        ensure(mark.comment.length).lte(MAX_ATTACHMENT_CAPTION_LENGTH, errors.attachmentCaptionTooLong(MAX_ATTACHMENT_CAPTION_LENGTH));
+      }
+    }
+    ensure(isSafeFileName(original.fileName)).isTrue(errors.ATTACHMENT_FILE_NAME_INVALID);
+    const shared = JSON.stringify({ original, marks, frames, whole });
+    ensure(groups.get(annotation.group) ?? shared).eq(shared, errors.ANNOTATION_GROUP_MISMATCH);
+    groups.set(annotation.group, shared);
+  }
+}
+
+/** The originals behind a message's annotated crops, once each. */
+export function annotationOriginalIds(attachments: Pick<CliMessageAttachmentInput, "annotation">[]): Id<"_storage">[] {
+  return [...new Set(attachments.flatMap(({ annotation }) => (annotation ? [annotation.original.storageId] : [])))];
+}
+
+/** Every blob a message holds a ref for: its files plus their originals. */
+export function attachmentStorageIds(attachments: Pick<CliMessageAttachmentInput, "storageId" | "annotation">[]): Id<"_storage">[] {
+  return [...new Set([...attachments.map((attachment) => attachment.storageId), ...annotationOriginalIds(attachments)])];
+}
+
+/**
+ * An original is the sender's pending upload, whose claim is spent, or a blob a message
+ * of the same thread already references, such as the agent's screenshot (OS-2773).
+ */
+async function claimAnnotationOriginal(
+  ctx: MutationCtx,
+  owner: { userId: Id<"users">; projectId: Id<"projects"> },
+  threadId: Id<"cliThreads">,
+  storageId: Id<"_storage">
+): Promise<void> {
+  const pendingRows = await listPendingUploadsByStorageId(ctx, storageId);
+  const owned = pendingRows.filter((row) => row.userId === owner.userId && row.projectId === owner.projectId);
+  if (owned.length > 0) {
+    await Promise.all(owned.map((row) => deletePendingUpload(ctx, row._id)));
+    return;
+  }
+  ensure(await isStorageReferencedInThread(ctx, storageId, threadId)).isTrue(errors.ANNOTATION_ORIGINAL_NOT_FOUND);
 }
 
 /** Reject a `fileSize` that disagrees with the stored blob (OS-1676). Call only once ownership is proven. */
@@ -58,28 +109,26 @@ export async function createAttachmentRefs(
     owner: { userId: Id<"users">; projectId: Id<"projects"> };
     attachments: CliMessageAttachmentInput[];
     now: number;
+    /** Blobs the message already references: neither claimed nor referenced again. */
+    existingIds?: ReadonlySet<Id<"_storage">>;
   }
 ): Promise<void> {
-  const { messageId, threadId, role, owner, attachments, now } = args;
-  if (attachments.length === 0) {
-    return;
-  }
+  const { messageId, threadId, role, owner, attachments, now, existingIds } = args;
+  const added = attachments.filter((attachment) => !existingIds?.has(attachment.storageId));
+  const attachedIds = new Set(attachments.map((attachment) => attachment.storageId));
+  // A ref keeps each original alive while the message exists, though it isn't sent.
+  const originals = annotationOriginalIds(attachments).filter((id) => !attachedIds.has(id) && !existingIds?.has(id));
 
-  await Promise.all(
-    attachments.map(async (attachment) => {
+  await Promise.all([
+    ...added.map(async (attachment) => {
       await claimPendingAttachmentUpload(ctx, owner, attachment);
-      await insertAttachmentRef(
-        ctx,
-        {
-          messageId,
-          threadId,
-          storageId: attachment.storageId,
-          role,
-        },
-        now
-      );
-    })
-  );
+      await insertAttachmentRef(ctx, { messageId, threadId, storageId: attachment.storageId, role }, now);
+    }),
+    ...originals.map(async (storageId) => {
+      await claimAnnotationOriginal(ctx, owner, threadId, storageId);
+      await insertAttachmentRef(ctx, { messageId, threadId, storageId, role }, now);
+    }),
+  ]);
 }
 
 /** Release a deleted message's refs; a blob another ref or family still holds survives. */

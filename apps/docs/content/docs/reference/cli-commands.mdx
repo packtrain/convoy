@@ -317,10 +317,22 @@ both steps.
 | `worktree-setups get [repo]` | Print a repo's worktree setup script |
 | `worktree-setups set [repo]` | Save a repo's worktree setup script |
 | `worktree-setups delete [repo]` | Remove a repo's worktree setup script |
+| `automations list` | List the project's Automations with each rule in words |
+| `automations get <automationId>` | Show an Automation |
+| `automations create` | Create an Automation that runs as you |
+| `automations update <automationId>` | Change an Automation; flags left out keep their value |
+| `automations pause\|resume <automationId>` | Stop or restart an Automation |
+| `automations delete <automationId>` | Delete an Automation. The threads it started stay |
+| `automations runs <automationId>` | List an Automation's recent runs, newest first, and why a skipped one was skipped |
+| `automations limit [<runsPerHour>]` | Print the project's Runs per hour, or set it |
 | `lists list` | List project Lists (Backlog and friends) |
 | `lists create` | Create a project List |
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
 | `labels list` | List project labels (in board-column order) |
+| `sections list` | List a List's sections in board order |
+| `sections create` | Add a section at the end of a List |
+| `sections update <section>` | Rename, recolor or move a section |
+| `sections delete <section>` | Delete a section; its tasks move to No section |
 | `prompts list` | List project or organization prompts |
 | `prompts create` | Create a prompt |
 | `prompts update <promptId>` | Update a prompt |
@@ -364,6 +376,12 @@ as an alias.
 | `--include-links` | Print each task's external links in text output |
 | `--recurring` | Only recurring tasks, from every List unless `--list` is given. Their subtasks and occurrences are not listed; use `tasks get` or `tasks occurrences` |
 
+When the List has sections, text output groups its tasks under section
+headings in board order: "No section" first, then each section by rank, with
+subtasks under their root's section. `--archived` and `--recurring` print flat.
+In `--json`, each root task has `section: { id, name } | null`; subtasks have
+`null`.
+
 A recurring task's row ends with its rule, e.g.
 `[recurring: every 1w on mon at 09:00 Europe/Berlin]`. `tasks search` marks it
 the same way.
@@ -394,8 +412,8 @@ tasks included.
 ### `convoy tasks get <taskId>`
 
 Get a task with external links, artifacts, files, subtasks, and optional
-comments (`--comments <n>`, 1–50). Text output prints `Assignee:` (the human
-owner) and, when the task is delegated, `Delegated to:` (the executing
+comments (`--comments <n>`, 1–50). Text output prints `Section:` for a root
+task, `Assignee:` (the human owner) and, when the task is delegated, `Delegated to:` (the executing
 agent). The description prints as Markdown under `Description:`, and
 `--json` returns it as Markdown too. Write it back with
 `convoy tasks update <taskId> --description "<markdown>"`, or change one part
@@ -435,6 +453,7 @@ Get tasks by refs (e.g. `convoy tasks refs ABC-1 ABC-2`). Supports
 | `--tags <tag...>` | Tags (repeat and/or comma-separate) |
 | `--list <list>` | List ID or bare List ref |
 | `--label <label>` | Label ID or exact name |
+| `--section <section>` | Section ID or exact name (case-insensitive) in the task's List; the task goes to its end. Not with `--parent-id` |
 
 ### `convoy tasks update <taskId>`
 
@@ -468,10 +487,30 @@ edit merges into the live document, like `update --description`.
 No match, or several matches without `--replace-all`, exits with an error and
 leaves the description unchanged.
 
-### `convoy tasks move <task>`
+### `convoy tasks move <tasks...>`
 
-Move a task (ID or ref) to a new parent (`--parent <task>`) or to
-top-level (`--top-level`).
+Move 1-25 tasks (IDs or refs) to a new parent or to top-level, or place them
+at a position in their List. The tasks keep the order you list them in.
+
+| Flag | Purpose |
+|---|---|
+| `--parent <task>` | Make the tasks subtasks of this task |
+| `--top-level` | Make the tasks top-level |
+| `--after <task>` | Place the tasks right after this task, under its parent |
+| `--before <task>` | Place the tasks right before this task, under its parent |
+| `--first` | Place the tasks first in the group from `--parent` or `--top-level`, or in their current group; with `--section`, at the top of the section |
+| `--section <section>` | Make the tasks top-level at the end of this section. Section ID or exact name (case-insensitive) in the tasks' List; `none` for No section |
+
+Pass at least one flag. `--after` and `--before` can't be combined with
+`--parent` or `--top-level`, because the anchor task sets the parent. With only
+`--parent` or `--top-level`, the tasks go to the end of that group. The tasks
+must be in the same List, and archived tasks can't be placed. To move tasks to
+another List, use `move-to-list`.
+
+`--section` takes only `--first`: the section sets the parent and the place. A
+name two sections share fails with both IDs; pass one of them. An empty
+section, and `none`, put the tasks at the end of the List, or the top with
+`--first`. `convoy sections list` shows a List's sections.
 
 ### `convoy tasks move-to-list <tasks...>`
 
@@ -529,6 +568,8 @@ repeats, flags you leave out keep their value.
 | `--under-task` | Create each copy as a subtask of the task again (the default) |
 | `--start-thread` | Start a thread on every copy; needs a CLI profile and path, stored or given |
 | `--no-start-thread` | Stop starting threads; the prompt and settings are kept |
+| `--background` | Start each thread as a background thread: it shows under Background threads, not in the thread list. Off by default, doesn't turn on `--start-thread`, and a Workflow run ignores it |
+| `--no-background` | Start threads in the thread list again |
 | `--prompt <text>` | First message of each thread; may be empty |
 | `--profile-id <id>` | One of your CLI profiles (`convoy profiles list`); the repeat then acts as you |
 | `--path-id <id>` | Working path on that profile |
@@ -670,6 +711,121 @@ approves it in the web app. There is no draft: a changed script replaces the
 current one, and new worktrees for that repo fail for every teammate until
 they approve it. An agent uses your API key, so it can change a script but
 cannot make one run. There is no approve command.
+
+## Automations
+
+An Automation starts a thread or creates a task when something happens in
+the project. The Triggers are a pull request in a connected repository
+opening (`pr-opened`), being merged (`pr-merged`), or being closed without
+merging (`pr-closed`), an issue opening (`issue-opened`), being closed
+(`issue-closed`), or getting a label (`issue-labeled`), a task being
+created (`task-created`) or changing status (`task-status-changed`), and
+checks failing on a branch's newest commit (`checks-failed`). The
+Actions are Start a thread (`--do thread`), Create a task (`--do task`), and
+Generate a PR Guide (`--do guide`).
+The commands use the standard `--project` / `--org` resolution and support
+`--output <text|json>`.
+
+```bash
+convoy automations create --name "Review PRs" --on pr-opened --do thread \
+  [--where <condition>]... \
+  --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
+  [--prompt <text> | --prompt-file <path>] [--workspace worktree|local] \
+  [--agent <id|name>] [--foreground]
+
+convoy automations create --name "Triage bugs" --on issue-labeled --do task \
+  --where "added-label=bug" --list Bugs [--task-type bug] [--label <label>] \
+  [--start-thread --profile-id <profileId> --path-id <pathId> ...] [--outside-authors]
+
+convoy automations create --name "Guide PRs" --on pr-opened --do guide \
+  --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
+  [--prompt <text> | --prompt-file <path>]
+```
+
+- `--do guide` writes a Guide for the pull request, as Generate guide on its
+  Guide tab does, with you as the requester. It is for the pull request
+  Triggers. Convoy writes the prompt from the project's Guide prompt in
+  Settings → Pull requests. `--prompt` or `--prompt-file` replaces that part
+  for this Automation; Convoy still adds the pull request, its review
+  threads, and how to submit the Guide. On `update`, leaving out both keeps
+  the current choice, and `--no-prompt` goes back to the project's. `--agent` and `--foreground` are refused. Each Guide runs in a new worktree, since its agent checks out the
+  pull request. A commit that already has a Guide, ready or being written,
+  gets no second one. The prompt lists the resolved and outdated review
+  threads started by the repository's people.
+
+- `--do task` creates a task in the `--list` you name, by ref or name, with
+  an optional `--task-type` and `--label`. A pull request's task is named
+  after it and links to it. An issue becomes the task as Import as task makes
+  it, and an issue the project already tracks gets no second task.
+  `--start-thread` also starts a thread on the new task and takes the thread
+  flags. On `update`, `--no-start-thread`, `--no-task-type`, and `--no-label`
+  drop them.
+- `issue-labeled` runs for a label added to an issue Convoy already has. A
+  label the issue opens with sets nothing off; an `issue-opened` Automation
+  with `--where labels=<label>` catches those. Convoy's own `convoy` label,
+  which it adds when it tracks an issue, sets nothing off either.
+- Issue Triggers run only for issues from the repository's people, as pull
+  requests do. `--outside-authors` also runs them for anyone else's issue;
+  `--no-outside-authors` on `update` turns that off. Anyone can open an issue
+  in a public repository, so a thread started from one reads what a stranger
+  wrote.
+
+- `--profile-id` and `--path-id` must be your own, and saving makes you the
+  member the Automation runs as. A pull request runs in the profile's checkout
+  of its own repository, found by its `origin` remote. A repository with no
+  checkout on the profile is skipped. A task runs in the path you gave, with
+  the task attached.
+- A new thread without `--prompt` or `--prompt-file` stores the Trigger's
+  default prompt. Without
+  `--workspace`, each run gets a new worktree: from the pull request's branch
+  when it opens, from its target branch when it is merged or closed, since
+  its branch may be deleted by then, and from the path's current commit for a
+  task.
+- An Automation runs at most 3 times in a row on its own work. When its own
+  thread, or a thread that came from it through other Automations, sets it
+  off a fourth time, the run is skipped as `round limit reached`. A change you
+  make yourself starts the count again. Convoy can trace that only through
+  tasks and pull requests: each failing commit starts `checks-failed` at one,
+  and the hourly run limit bounds a loop through it.
+- Threads stay out of the thread list and show under Background threads.
+  `--foreground` keeps them in the list.
+- `update` keeps every flag you leave out. `--no-agent` drops the Project
+  agent, and `--no-foreground` moves threads back to Background threads. One
+  exception: `--on` swaps the old Trigger's default prompt, if you never
+  edited it, for the new Trigger's.
+- `--where` adds a condition, and every condition must pass. `field=value`
+  matches one value, `field=a,b` any of them, `labels=a+b` all of them, and
+  `field~text`, `field^=text`, and `field$=text` text it contains, starts
+  with, or ends with. The target branch takes `~` and `^=`, the title all
+  three, and the description `~`. In a `=` value, `\,`, `\+`,
+  and `\\` stand for a literal comma, plus, and backslash, so
+  `--where 'labels=c\+\+'` matches `c++` and `--where 'labels=team\\ops'`
+  matches `team\ops`. A backslash before any other character is part of the
+  name: `--where 'labels=team\ops'` also matches `team\ops`. The pull request
+  fields are `repository` (as `owner/name`), `target-branch`, `labels`,
+  `author`, `title`, and `description`. The task fields are `list` (its ref or
+  name), `task-type`, `task-label`, `title`, `description`, and for
+  `task-status-changed` `new-status` and `old-status`. The issue fields are
+  `repository`, `labels`, `author`, `title`, and `description`, and
+  `issue-labeled` takes `added-label` in place of `labels` and `author`.
+  The `checks-failed` fields are `repository` and `branch`, which takes `~`
+  and `^=` too; with no `branch`, a failure on any branch runs it, pull
+  request branches included.
+  Convoy reads an issue's description from GitHub only when a condition
+  tests it or the Action creates a task. Matching ignores case. On `update`, `--where`
+  replaces the stored conditions and `--no-where` drops them.
+
+  ```bash
+  convoy automations update <automationId> --where "target-branch=main" --where "title~login"
+  ```
+
+- Each Automation runs at most the project's Runs per hour. After that many
+  runs in an hour, its next matching event pauses it, and the member it runs
+  as gets a notification. Resume it with
+  `convoy automations resume`. `convoy automations limit 50` sets the number,
+  which needs project admin rights.
+- `convoy automations runs <automationId> [--limit <n>]` lists up to 100 recent
+  runs.
 
 ## Prompts
 
@@ -927,6 +1083,49 @@ soft-deleted and archived tasks) in one mutation.
 Label reordering is not exposed on the CLI — board-column order is managed in
 the web UI.
 
+## Sections
+
+A section is a named, ordered part of one List. Sections in different Lists
+are unrelated, even with the same name.
+
+### `convoy sections list`
+
+List a List's sections in board order, empty ones included, with ID, name
+and color.
+
+| Flag | Purpose |
+|---|---|
+| `--list <list>` | List ID or bare List ref (default: the project's default List) |
+
+Supports `--output <text|json>` and `--org <org>`.
+
+### `convoy sections create`
+
+Add a section at the end of a List. Prints its ID; JSON is `{ sectionId }`.
+
+| Flag | Purpose |
+|---|---|
+| `--name <name>` | Section name (required, max 100 chars) |
+| `--list <list>` | List ID or bare List ref (default: the project's default List) |
+| `--color <hex>` | Color from the extended palette (default: none) |
+
+### `convoy sections update <section>`
+
+Rename, recolor or move a section within its List. `<section>` is a section
+ID or exact name, matched case-insensitively, in the List `--list` names.
+
+| Flag | Purpose |
+|---|---|
+| `--list <list>` | The section's List (default: the project's default List) |
+| `--name <name>` | New name |
+| `--color <hex>` / `--clear-color` | New color, or none |
+| `--after <section>` / `--before <section>` / `--first` | Move next to another section of the List, or to the top. Pick one |
+
+### `convoy sections delete <section>`
+
+Delete a section. Its tasks stay in the List under No section. Takes
+`--list <list>` like `update`.
+
 ## Task links
 
 ### `convoy tasks links ...`
@@ -941,20 +1140,26 @@ upserts update instead of duplicating. The link URL flag is `--link-url`
 | `links upsert <taskId> --id <id> --kind <kind>` | Create or replace a link. Kinds: `commit` (requires `--sha`), `branch` (requires `--name`), `pull_request` / `url` (require `--link-url`). Optional: `--title`, `--repo`, `--branch`, `--identifier` |
 | `links delete <taskId> --id <id>` | Delete a link (idempotent) |
 
-## Task artifacts
+## Artifacts
 
-### `convoy tasks artifacts ...`
+### `convoy artifacts ...`
+
+Artifacts live on a task or on the project. `convoy tasks artifacts ...` still
+works and runs the same commands.
 
 | Subcommand | Purpose |
 |---|---|
-| `artifacts list <taskId>` | List markdown artifacts for a task (ID or ref) |
-| `artifacts get <artifactId>` | Get an artifact by ID |
-| `artifacts create <taskId> --name <name>` | Create an artifact on a task ID or ref (`--content <md>` or `--content-file <path>`, optional `--run-id <id>`) |
-| `artifacts update <artifactId>` | Update fields (`--name`, `--content`, `--content-file`, `--clear-content`, `--run-id`, `--clear-run-id`). `--content` replaces the whole content; for part of it, use `artifacts replace` |
+| `artifacts list [<taskId>]` | List a task's artifacts (ID or ref, or `--task <ref>`), or without one the project's own artifacts you can see: the team's and your private ones. `--private` or `--team` lists only those. `--json` includes each preview there is |
+| `artifacts get <artifactId>` | Get an artifact by ID. `--version <versionId>` shows that version's name and content instead |
+| `artifacts create [<taskId>] --name <name>` | Create an artifact on a task ID or ref (or `--task <ref>`), or with `--project` and no task an artifact of the project: Team, or with `--private` only you and your agents see it (`--private` or `--team` alone also means the project). With neither a task nor `--project`, an agent in a Convoy thread puts it on the thread's attached task, or makes it a private project artifact when the thread has none. Content from `--content <text>` or `--content-file <path>`; `--content-type markdown\|html`; `--preview <text>` for html card text; optional `--run-id <id>` |
+| `artifacts update <artifactId>` | Update fields (`--name`, `--content`, `--content-file`, `--clear-content`, `--preview`, `--run-id`, `--clear-run-id`). `--private` or `--team` changes who sees a project artifact you own. `--content` replaces the whole content; for part of it, use `artifacts replace` |
 | `artifacts replace <artifactId>` | Replace an exact string (`--old-string` / `--old-string-file`, `--new-string` / `--new-string-file`, `--replace-all`) |
-| `artifacts move <artifactId> --to-task <taskId>` | Move an artifact to another task (ID or ref) in the same project |
+| `artifacts pin <artifactId>` / `artifacts unpin <artifactId>` | Pin a project's Team artifact to the project sidebar for everyone in the project, or unpin it. Needs edit access. Task artifacts and private artifacts can't be pinned; a project holds 20 pins |
+| `artifacts versions <artifactId>` | List an artifact's versions, newest first, with who wrote each, when, and why (`edit`, `agent`, `restore`). The first is the current content |
+| `artifacts restore <artifactId> --version <versionId>` | Make an earlier version's content the current content. The restore is a new version, so history is kept. A version that already matches the current content changes nothing. Needs edit access |
+| `artifacts move <artifactId> (--to-task <taskId> \| --to-project)` | Move an artifact to another task (ID or ref) in the same project, or out of its task to the project as a Team artifact. A private project artifact moved into a task becomes Team. An artifact already there is left as it is |
 | `artifacts delete <artifactId>` | Delete an artifact |
-| `artifacts upload-image <taskId> <file>` | Upload an image to the task's project and print the Markdown that shows it, `![name](/files/<id>)`. Images up to 50 MB. Anyone with the link can view the image, and deleting the artifact doesn't revoke it |
+| `artifacts upload-image <taskId> <file>` | Upload an image to the task's project and print the Markdown that shows it, `![name](/files/<id>)`. Any task of the project works for a project artifact. Images up to 50 MB. Anyone with the link can view the image, and deleting the artifact doesn't revoke it |
 
 ## CLI profiles
 
@@ -981,7 +1186,7 @@ list that group's members instead.
 | Flag | Purpose |
 |---|---|
 | `--include-done` | Include threads marked done (default: off) |
-| `--background` | List background threads (Guide and checks runs) instead of your own |
+| `--background` | List background threads (Guide, checks, Automation and Recurring task runs) instead of your own |
 | `--include-context` | Add each thread's context window usage to its row (JSON `contextWindow`). Default: off |
 | `--limit <n>` | Page size, 1–50 (default: 20). Ignored for a group's members |
 | `--cursor <cursor>` | Pagination cursor. Not used for a group's members |

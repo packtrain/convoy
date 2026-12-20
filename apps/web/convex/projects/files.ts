@@ -17,20 +17,29 @@ import { getProjectFileByUnsafeId, insertProjectFile } from "./lib/projectFilesR
 
 // Project files: images in Markdown artifacts, behind a stable public link (docs/specs/project-files.md).
 
-/** Whoever can edit the task's artifacts may add files to its project. */
-async function requireTaskEditor(ctx: MutationCtx, taskId: Id<"tasks">, apiKey: string | undefined) {
+const uploadTargetArgs = { taskId: v.optional(v.id("tasks")), projectId: v.optional(v.id("projects")) };
+
+/** Whoever can edit the task's (or the project's) artifacts may add files to its project. */
+async function requireArtifactEditor(
+  ctx: MutationCtx,
+  target: { taskId?: Id<"tasks">; projectId?: Id<"projects"> },
+  apiKey: string | undefined
+) {
   const { user, principal } = await getAuthenticatedAccess(ctx, apiKey, AGENT);
-  const task = await ensure(getTaskById(ctx, taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
-  await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
-  return { user, projectId: task.projectId };
+  ensure((target.taskId === undefined) !== (target.projectId === undefined)).isTrue(errors.PROJECT_FILE_TARGET_REQUIRED);
+  const projectId = target.taskId
+    ? (await ensure(getTaskById(ctx, target.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND)).projectId
+    : target.projectId!;
+  await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_UPDATE);
+  return { user, projectId };
 }
 
 /** Step 1 of an upload: a storage upload URL. */
 export const generateUploadUrl = mutation({
-  args: { taskId: v.id("tasks"), apiKey: v.optional(v.string()) },
+  args: { ...uploadTargetArgs, apiKey: v.optional(v.string()) },
   returns: v.string(),
-  handler: async (ctx, { taskId, apiKey }) => {
-    await requireTaskEditor(ctx, taskId, apiKey);
+  handler: async (ctx, { apiKey, ...target }) => {
+    await requireArtifactEditor(ctx, target, apiKey);
     return ctx.storage.generateUploadUrl();
   },
 });
@@ -40,13 +49,13 @@ export const generateUploadUrl = mutation({
  * A bad name, a blob over the cap or one of no supported image type is deleted and returned as `ok: false`, since a throw would undo the delete.
  */
 export const createProjectFile = mutation({
-  args: { taskId: v.id("tasks"), storageId: v.id("_storage"), fileName: v.string(), apiKey: v.optional(v.string()) },
+  args: { ...uploadTargetArgs, storageId: v.id("_storage"), fileName: v.string(), apiKey: v.optional(v.string()) },
   returns: v.union(
     v.object({ ok: v.literal(true), fileId: v.id("projectFiles"), url: v.string() }),
     v.object({ ok: v.literal(false), error: v.string() })
   ),
-  handler: async (ctx, { taskId, storageId, fileName, apiKey }) => {
-    const { user, projectId } = await requireTaskEditor(ctx, taskId, apiKey);
+  handler: async (ctx, { storageId, fileName, apiKey, ...target }) => {
+    const { user, projectId } = await requireArtifactEditor(ctx, target, apiKey);
     const blob = await getStorageBlob(ctx, storageId);
     // A claimed blob is someone else's file; registering it again would hand out a second link.
     if (!blob || (await isStorageClaimed(ctx, storageId))) throw new ConvexError(errors.PROJECT_FILE_NOT_UPLOADED);

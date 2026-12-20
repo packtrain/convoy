@@ -203,7 +203,11 @@ export default function PullRequestChecksPlaygroundPage() {
             <ChecksCard
               data={data}
               title="Pull request checks"
-              onFix={(failed) => setLog(`Fix → drafts in Activity:\n${failed.map((row) => `- ${row.label}${row.note ? `: ${row.note}` : ""}`).join("\n")}`)}
+              fix={(failed) => (
+                <Button size="xs" variant="ghost" onClick={() => setLog(`Fix → drafts in Activity:\n${failed.map((row) => `- ${row.label}${row.note ? `: ${row.note}` : ""}`).join("\n")}`)}>
+                  Fix
+                </Button>
+              )}
               action={
                 // The real button opens the thread composer; its disabled reasons are the same function.
                 <span title={reason ?? undefined}>

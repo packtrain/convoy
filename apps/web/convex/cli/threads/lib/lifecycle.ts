@@ -17,9 +17,9 @@ import { findLinkedPullRequest } from "../../../integrations/github/lib/integrat
 import { listActiveRepositoryLinksForProject } from "../../../integrations/github/lib/integrationRepositoryLinksRepo";
 import { getGuideById, insertGuide, restartGuide } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import { errors } from "../../errors";
-import { assertValidMessageAttachments, createAttachmentRefs } from "../../lib/messages/attachments";
+import { assertValidMessageAttachments, attachmentStorageIds, createAttachmentRefs } from "../../lib/messages/attachments";
 import { createUserMessage, normalizeMessageSelection } from "../../lib/messages/normalize";
-import { requireAccessibleCliTask } from "../../lib/permissions";
+import { requireAccessibleCliTask, requireMessageArtifacts } from "../../lib/permissions";
 import { copyMessageChunkRows, insertMessageChunkRows } from "../../lib/chunks/lifecycle";
 import { insertAttachmentRef } from "../../lib/cliMessageAttachmentRefsRepo";
 import { requireThreadOwnership } from "../../lib/permissions";
@@ -49,6 +49,8 @@ import {
 } from "./cliThreadsRepo";
 import { getThreadAgentFiles } from "./cliThreadAgentFilesRepo";
 import type { ThreadAgentFiles } from "../../../lib/contracts/agentFiles";
+import { verifyThreadContext, type AttributionCaller } from "../../../lib/access/threadContext";
+import type { AutomationRounds } from "../../../lib/contracts/automations";
 import { deriveForkTabTitle, deriveTitleFromSeed, normalizeChatTitle, normalizeExecutionBranch } from "./naming";
 import type { createThreadArgs, threadSelectionArgs } from "./validators";
 
@@ -234,6 +236,21 @@ export async function createEmptyThreadCore(
 }
 
 /**
+ * The rounds an agent's spawn carries on (docs/specs/automations.md#the-round-limit): its run's thread, known by the signed
+ * thread context, else the thread it named. A person's create has neither.
+ */
+export async function spawnedAutomationRounds(
+  ctx: MutationCtx,
+  caller: AttributionCaller,
+  attributionToken: string | undefined,
+  spawner?: Doc<"cliThreads"> | null
+): Promise<AutomationRounds | undefined> {
+  const attribution = await verifyThreadContext(attributionToken, caller);
+  const thread = attribution?.kind === "thread" ? await getThreadById(ctx, attribution.threadId) : spawner;
+  return thread?.automationRounds;
+}
+
+/**
  * Shared create pipeline for `core.create` and `groups.addThreadToGroup` (OS-1474):
  * validates the selection, inserts the thread, writes its initial user message.
  * `lineage.parentThreadId` births it as a group child; `spawnedByThreadId` is
@@ -261,10 +278,17 @@ export async function createThreadCore(
     workflowRunStepId?: Id<"workflowRunSteps">;
     /** A Bash step opening its lane thread (OS-1886): the first message is a script request. */
     scriptRequest?: CliScriptRequest;
+    /** An Automation's thread: its first message is sent by the Automation (docs/specs/automations.md#the-thread). */
+    automation?: { automationId: Id<"automations">; background: boolean };
+    /** The Automations behind the thread: an Automation's own, or a spawning thread's copied (docs/specs/automations.md#the-round-limit). */
+    automationRounds?: AutomationRounds;
+    /** A Recurrence's thread on a new Occurrence (docs/specs/recurring-tasks.md#starting-the-thread). */
+    recurrence?: { recurrenceId: Id<"taskRecurrences">; background: boolean };
   }
 ): Promise<{ threadId: Id<"cliThreads">; userMessageId: Id<"cliMessages"> }> {
   const { user } = access;
-  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest } = lineage ?? {};
+  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, automationRounds, recurrence } =
+    lineage ?? {};
   const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args, args.title ?? args.content);
   const guidePullRequest = args.pullRequestGuide
     ? await requireStoredPullRequestAtHead(ctx, profile.projectId, pullRequest, args.pullRequestGuide.headSha, {
@@ -279,13 +303,14 @@ export async function createThreadCore(
 
   const now = Date.now();
   const attachments = assertValidMessageAttachments(args.attachments);
+  const artifacts = await requireMessageArtifacts(ctx, access.principal, args.artifactIds, profile.projectId);
   const trimmedContent = args.content.trim();
-  if (trimmedContent.length === 0 && attachments.length === 0 && !task && !pullRequest && !issue) {
+  if (trimmedContent.length === 0 && attachments.length === 0 && artifacts.length === 0 && !task && !pullRequest && !issue) {
     throw new ConvexError(errors.MESSAGE_CONTENT_REQUIRED);
   }
   // Same invariants as `cli.messages.send`: the command is the whole message, so
   // attachments and org-command expansion don't apply.
-  const runtimeCommand = args.runtimeCommand === true && attachments.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
+  const runtimeCommand = args.runtimeCommand === true && attachments.length === 0 && artifacts.length === 0 && trimmedContent.startsWith("/") ? true : undefined;
   await requireRuntimeCommandRunner(ctx, { profileId: profile._id, cliType: args.cliType, content: trimmedContent, runtimeCommand });
   if (runtimeCommand) {
     // A fresh session's first message carries the bootstrap on some runtimes, which a
@@ -306,7 +331,7 @@ export async function createThreadCore(
   }
   // Group children share one task, so the task name would title every tab identically
   // (OS-1559) — inside a group the prompt wins, elsewhere the task name does.
-  const promptSeed = trimmedContent.length > 0 ? trimmedContent : attachments[0]?.fileName;
+  const promptSeed = trimmedContent.length > 0 ? trimmedContent : (attachments[0]?.fileName ?? artifacts[0]?.name);
   const seed = parentThreadId ? (promptSeed ?? task?.name) : (task?.name ?? promptSeed);
   const fallback = pullRequest ? attachedPullRequestName(pullRequest) : issue ? attachedIssueName(issue) : "New thread";
   const title = args.title === undefined ? deriveTitleFromSeed(seed ?? fallback) : normalizeChatTitle(args.title);
@@ -323,6 +348,10 @@ export async function createThreadCore(
       workflowRunId,
       workflowLaneId,
       workflowRunStepId: workflowLaneType === "parallel" ? workflowRunStepId : undefined,
+      automationId: automation?.automationId,
+      automationRounds,
+      recurrenceId: recurrence?.recurrenceId,
+      background: automation?.background || recurrence?.background ? true : undefined,
     },
     now
   );
@@ -364,17 +393,20 @@ export async function createThreadCore(
     taskId: task?._id,
     pullRequest,
     issue,
+    artifacts,
     content: trimmedContent,
     processedContent,
     runtimeCommand,
     workflowRunStepId,
     scriptRequest,
+    sentBy: automation ? { kind: "automation", automationId: automation.automationId } : undefined,
     attachments: attachments.map((attachment) => ({
       storageId: attachment.storageId,
       fileName: attachment.fileName,
       fileSize: attachment.fileSize,
       contentType: attachment.contentType,
       dimensions: attachment.dimensions,
+      annotation: attachment.annotation,
       uploadedAt: now,
     })),
     timestamp: now,
@@ -469,6 +501,7 @@ function toForkedMessageInsert(message: Doc<"cliMessages">, threadId: Id<"cliThr
     taskId: message.taskId,
     pullRequest: message.pullRequest,
     issue: message.issue,
+    artifacts: message.artifacts,
     attachments: message.attachments,
     nextChunkOrder: message.nextChunkOrder,
     content: message.content,
@@ -584,8 +617,8 @@ export async function forkThreadCore(
       afterChunkOrder: -1,
       createdAt: stamp,
     }));
-    for (const attachment of message.attachments ?? []) {
-      await insertAttachmentRef(ctx, { messageId: copyId, threadId: forkId, storageId: attachment.storageId, role: message.role }, now);
+    for (const storageId of attachmentStorageIds(message.attachments ?? [])) {
+      await insertAttachmentRef(ctx, { messageId: copyId, threadId: forkId, storageId, role: message.role }, now);
     }
   }
   const replyStamp = now + users.length;
@@ -597,8 +630,8 @@ export async function forkThreadCore(
     createdAt: replyStamp,
     messageIdMap,
   }));
-  for (const attachment of reply.attachments ?? []) {
-    await insertAttachmentRef(ctx, { messageId: replyCopyId, threadId: forkId, storageId: attachment.storageId, role: reply.role }, now);
+  for (const storageId of attachmentStorageIds(reply.attachments ?? [])) {
+    await insertAttachmentRef(ctx, { messageId: replyCopyId, threadId: forkId, storageId, role: reply.role }, now);
   }
   if (copiesInFlight > 0) {
     const fork = await getThreadById(ctx, forkId);

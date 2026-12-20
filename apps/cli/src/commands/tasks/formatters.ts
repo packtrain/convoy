@@ -67,12 +67,14 @@ export function formatLastRun(recurrence: Pick<Recurrence, "lastRun" | "actingUs
 }
 
 /** "laptop · /code/convoy, as Alice", with a note once the profile is gone; null when no thread starts. Older servers return no field. */
-export function formatRunsOn(recurrence: Pick<Recurrence, "startThread" | "thread" | "actingUser"> & { agentGone?: boolean }): string | null {
+export function formatRunsOn(
+  recurrence: Pick<Recurrence, "startThread" | "thread" | "actingUser"> & { agentGone?: boolean; backgroundThread?: boolean }
+): string | null {
   const { thread } = recurrence;
   if (!recurrence.startThread || !thread) return null;
   const worktree = thread.workspace === "worktree" ? " · new worktree" : "";
-  // Older servers return no `workflow`.
-  const workflow = thread.workflow ? ` · workflow ${thread.workflow.name ?? "that was deleted"}` : "";
+  // Older servers return no `workflow` or `backgroundThread`; a Workflow run ignores the latter.
+  const workflow = thread.workflow ? ` · workflow ${thread.workflow.name ?? "that was deleted"}` : recurrence.backgroundThread ? " · background thread" : "";
   const runsOn = `${thread.profileName ?? "a deleted CLI profile"} · ${thread.path ?? "a removed path"}${worktree}${workflow}, as ${recurrence.actingUser.name}`;
   if (!thread.available) return `${runsOn}: the CLI profile is gone, pass --profile-id and --path-id`;
   if (thread.workflow?.gone) return `${runsOn}: the workflow is gone, pass --workflow or --no-workflow`;
@@ -120,9 +122,16 @@ export function formatExternalLinkLine(link: TaskExternalLinkSummary): string {
   return `[${link.kind}] ${label} (${link.id})${urlSuffix}`;
 }
 
+/** Where an artifact lives, for text output: its task, or the project and who sees it. */
+export function formatArtifactPlacement(artifact: Pick<TaskArtifactSummary, "taskId" | "visibility">): string {
+  if (artifact.taskId) return `Task ID: ${artifact.taskId}`;
+  return artifact.visibility === "private" ? "Private project artifact: only you and your agents see it" : "Team project artifact";
+}
+
 export function formatArtifactSummaryLine(artifact: TaskArtifactSummary): string {
   const runIdSuffix = artifact.runId ? ` runId=${artifact.runId}` : "";
-  return `${artifact.name} (${artifact._id}) [${artifact.fileName}]${runIdSuffix}`;
+  const privateSuffix = artifact.visibility === "private" ? " private" : "";
+  return `${artifact.name} (${artifact._id}) [${artifact.fileName}]${privateSuffix}${runIdSuffix}`;
 }
 
 /**

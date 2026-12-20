@@ -196,8 +196,28 @@ A named, ordered part of one List that root tasks can belong to. Sections are no
 _Avoid_: Group (taken by Board group and Thread group)
 
 **Artifact**:
-A markdown document associated with a Task, authored by a user or produced by an agent.
+A Markdown or HTML document owned by a Task or by a project, authored by a user or produced by an agent.
 _Avoid_: Attachment for this concept; attachments are binary files
+
+**Project artifact**:
+An Artifact owned by a project, not a task. A task artifact moves to the project and back without changing identity.
+_Avoid_: Shared artifact, global artifact
+
+**Private artifact**:
+A project artifact only its owner and the owner's agents can see. The other visibility is **Team**: every project member.
+_Avoid_: Draft, personal doc
+
+**Artifact pin**:
+A team-wide shortcut to a project's Team artifact in the project's sidebar. Everyone in the project sees the same pins.
+_Avoid_: Favorite, bookmark
+
+**Artifact version**:
+A saved state of an Artifact's content, with the name it had, that people view and restore (a restore brings back the content only). A person's edits within 10 minutes share one; every agent write or restore that changes the content starts a new one. The newest is the current content.
+_Avoid_: Revision, snapshot (a snapshot is the live doc's sync state)
+
+**Artifact preview**:
+An Artifact's plain-text summary of at most 500 characters, shown on cards and lists without loading its content. Markdown Artifacts derive it on save; the writer supplies it for HTML.
+_Avoid_: Excerpt, description
 
 **Evidence**:
 Files or an Artifact an agent attaches to its reply to show its work. Evidence may answer a Check or stand alone.

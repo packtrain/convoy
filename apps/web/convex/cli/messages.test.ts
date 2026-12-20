@@ -8,6 +8,7 @@ import { STRANDED_ASSISTANT_SCAN_LIMIT } from "./lib/cliMessagesRepo";
 import { CHUNK_DELETE_BATCH_SIZE } from "./lib/chunks/lifecycle";
 import { ENVELOPE_WINDOW_LIMIT, PENDING_UPLOAD_RETENTION_MS } from "./lib/constants";
 import { MAX_ATTACHMENT_CAPTION_LENGTH } from "../lib/constants";
+import type { ImageAnnotationMark } from "../lib/contracts/validators";
 import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
 
 /**
@@ -1598,6 +1599,16 @@ describe("cliMessages", () => {
       expect(await asUser.query(api.cli.messages.getLatestContinuationForThread, { threadId: fork._id })).toBe("session-seed");
       // A Claude seed resumes with forkSession, so nothing to fork through.
       expect(await asUser.query(api.cli.messages.getResumeHandleForThread, { threadId: fork._id })).toEqual({ continuationId: "session-seed" });
+      const fresh = await ctx.cliThread(user._id, project._id, profile._id);
+      for (const thread of [fork, fresh]) {
+        await ctx.cliMessage(thread._id, profile._id, {
+          role: "assistant", status: "failed", errorMessage: "Response stopped by user",
+          cliContext: { continuationId: "stopped" },
+        });
+        expect(await asUser.query(api.cli.messages.getResumeHandleForThread, { threadId: thread._id })).toEqual({
+          continuationId: "stopped", claudeResumeFallbacks: [thread === fork ? "session-seed" : null],
+        });
+      }
     });
 
     test("never resumes another thread's Codex session without the turn to fork through (OS-2073)", async () => {
@@ -1757,6 +1768,19 @@ describe("cliMessages", () => {
       });
 
       expect(continuationId).toBe("session-failed");
+
+      const handle = () => asUser.query(api.cli.messages.getResumeHandleForThread, { threadId: chat._id });
+      expect(await handle()).toEqual({ continuationId: "session-failed" });
+      for (const [index, session] of ["stop-one", "stop-two", "rejected-init"].entries()) {
+        await ctx.cliMessage(chat._id, profile._id, {
+          role: "assistant", cliType: "claude-code", status: "failed", content: [], createdAt: 3000 + index,
+          cliContext: { continuationId: session },
+          errorMessage: index === 2 ? "No conversation found with session ID: stop-two" : "Response stopped by user",
+        });
+        if (index >= 1) expect.soft(await handle()).toEqual({
+          continuationId: "stop-two", claudeResumeFallbacks: ["stop-one", "session-failed"],
+        });
+      }
     });
 
     // A turn with no persisted continuation is stranded, not a dead end: resume
@@ -5487,8 +5511,18 @@ describe("cliMessages", () => {
       });
     });
 
-    test("removeQueued with preserveAttachments keeps blobs as pending uploads and returns summaries", async () => {
-      const { user, asUser, t, chat } = await setupStreamingRun();
+    test("removeQueued with preserveAttachments keeps blobs as pending uploads and returns summaries and artifacts (OS-3036)", async () => {
+      const { ctx, user, asUser, t, chat } = await setupStreamingRun();
+      const task = await ctx.task(chat.projectId, user._id);
+      const artifactId = await t.run((runCtx) => runCtx.db.insert("artifacts", {
+        projectId: task.projectId, taskId: task._id, name: "Plan", fileName: "plan.md", contentType: "markdown",
+        source: "user", createdBy: user._id, updatedBy: user._id, createdAt: Date.now(), updatedAt: Date.now(),
+      }));
+      // A project artifact has no task to check (docs/specs/project-artifacts.md).
+      const projectArtifactId = await t.run((runCtx) => runCtx.db.insert("artifacts", {
+        projectId: task.projectId, visibility: "team", name: "Runbook", fileName: "runbook.md", contentType: "markdown",
+        source: "user", createdBy: user._id, updatedBy: user._id, createdAt: Date.now(), updatedAt: Date.now(),
+      }));
       let storageId!: Id<"_storage">;
       await t.run(async (runCtx) => {
         storageId = await runCtx.storage.store(new Blob(["img"]));
@@ -5498,6 +5532,7 @@ describe("cliMessages", () => {
         threadId: chat._id,
         content: "with file",
         attachments: [{ storageId, fileName: "f.png", fileSize: 3, contentType: "image/png" }],
+        artifactIds: [artifactId, projectArtifactId],
       });
 
       const restored = await asUser.mutation(api.cli.messages.removeQueued, {
@@ -5507,6 +5542,7 @@ describe("cliMessages", () => {
 
       // Edit restores this text, not the client's possibly unloaded copy (OS-2422).
       expect(restored.text).toBe("with file");
+      expect(restored.artifacts).toEqual([{ artifactId, name: "Plan" }, { artifactId: projectArtifactId, name: "Runbook" }]);
       expect(restored.attachments).toHaveLength(1);
       expect(restored.attachments[0]).toMatchObject({
         storageId,
@@ -5675,6 +5711,19 @@ describe("cliMessages", () => {
       expect((await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId)))?.issue?.ref).toBe("contoso/convoy#412");
     });
 
+    test("keeps the message's artifacts, and artifacts alone resend (OS-3036)", async () => {
+      const { ctx, user, asUser, t, chat, lastMessageId } = await setupStoppedRun();
+      const task = await ctx.task(chat.projectId, user._id);
+      const artifacts = [{ artifactId: await t.run((runCtx) => runCtx.db.insert("artifacts", {
+        projectId: task.projectId, taskId: task._id, name: "Plan", fileName: "plan.md", contentType: "markdown",
+        source: "user", createdBy: user._id, updatedBy: user._id, createdAt: Date.now(), updatedAt: Date.now(),
+      })), name: "Plan" }];
+      await t.run((runCtx) => runCtx.db.patch("cliMessages", lastMessageId, { artifacts }));
+
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: "" });
+      expect((await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId)))?.artifacts).toEqual(artifacts);
+    });
+
     test("reopens a done thread (OS-2176)", async () => {
       const { asUser, t, chat, lastMessageId } = await setupStoppedRun();
       await asUser.mutation(api.cli.threads.core.markDone, { threadId: chat._id });
@@ -5758,6 +5807,32 @@ describe("cliMessages", () => {
         expect(new Set(refs.map((item) => item.storageId))).toEqual(new Set([stored.keep, stored.added]));
         expect(await runCtx.storage.getUrl(stored.old)).toBeNull();
         expect(await runCtx.storage.getUrl(stored.keep)).not.toBeNull();
+      });
+    });
+
+    test("edit composer keeps an annotated original while its crops are replaced (OS-2773)", async () => {
+      const { asUser, t, chat, lastMessageId } = await setupStoppedRun();
+      const [original, oldCrop, newCrop] = await t.run((runCtx) => Promise.all(["orig", "old", "new"].map((body) => runCtx.storage.store(new Blob([body])))));
+      const annotated = (storageId: Id<"_storage">, comment: string) => ({
+        storageId,
+        fileName: "shot-annotated.png",
+        fileSize: 3,
+        contentType: "image/png",
+        annotation: { group: "g1", original: { storageId: original, fileName: "shot.png", width: 10, height: 10 }, crop: { y0: 0, y1: 10 }, marks: [{ kind: "note" as const, n: 1, x: 1, y: 1, comment }] },
+      });
+      for (const storageId of [original, oldCrop]) {
+        await asUser.mutation(api.cli.messages.registerPendingUploadedAttachment, { projectId: chat.projectId, storageId });
+      }
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: "", attachments: [annotated(oldCrop, "a")] });
+      await asUser.mutation(api.cli.messages.registerPendingUploadedAttachment, { projectId: chat.projectId, storageId: newCrop });
+
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: "", attachments: [annotated(newCrop, "b")] });
+
+      await t.run(async (runCtx) => {
+        const refs = await runCtx.db.query("cliMessageAttachmentRefs").withIndex("by_messageId", (q) => q.eq("messageId", lastMessageId)).collect();
+        expect(new Set(refs.map((ref) => ref.storageId))).toEqual(new Set([original, newCrop]));
+        expect(await runCtx.storage.getUrl(oldCrop)).toBeNull();
+        expect(await runCtx.storage.getUrl(original)).not.toBeNull();
       });
     });
 
@@ -8019,6 +8094,95 @@ describe("cliMessages", () => {
 
       expect(await refsFor(t, started.assistantMessageId)).toHaveLength(0);
       expect(await t.run((runCtx) => runCtx.storage.getUrl(file.storageId))).toBeNull();
+    });
+  });
+
+  describe("image annotations (OS-2773)", () => {
+    async function setupAnnotation() {
+      const ctx = createTestContext();
+      const { user, project, asUser, t } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const chat = await ctx.cliThread(user._id, project._id, profile._id);
+      const upload = async (body: string) => {
+        const storageId = await t.run((runCtx) => runCtx.storage.store(new Blob([body])));
+        await asUser.mutation(api.cli.messages.registerPendingUploadedAttachment, { projectId: project._id, storageId });
+        return storageId;
+      };
+      const crop = (storageId: Id<"_storage">, original: Id<"_storage">, y0: number, y1: number, marks: ImageAnnotationMark[] = [{ kind: "note", n: 1, x: 10, y: 10, comment: "Owner, not Admin" }]) => ({
+        storageId,
+        fileName: "shot-annotated.png",
+        fileSize: 4,
+        contentType: "image/png",
+        annotation: { group: "g1", original: { storageId: original, fileName: "shot.png", width: 100, height: 300 }, crop: { y0, y1 }, marks },
+      });
+      const refsFor = (messageId: Id<"cliMessages">) =>
+        t.run(async (runCtx) => (await runCtx.db.query("cliMessageAttachmentRefs").withIndex("by_messageId", (q) => q.eq("messageId", messageId)).collect()).map((ref) => ref.storageId));
+      return { ctx, t, asUser, user, profile, chat, upload, crop, refsFor };
+    }
+
+    test("send keeps the sender's own original as a ref, spends its claim, and resolves its URL", async () => {
+      const { t, asUser, chat, upload, crop, refsFor } = await setupAnnotation();
+      const original = await upload("orig");
+      const cropId = await upload("crop");
+
+      const messageId = await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "", attachments: [crop(cropId, original, 0, 300)] });
+
+      expect(new Set(await refsFor(messageId))).toEqual(new Set([cropId, original]));
+      const pending = await t.run((runCtx) => runCtx.db.query("cliMessagePendingUploads").withIndex("by_storageId", (q) => q.eq("storageId", original)).collect());
+      expect(pending).toEqual([]);
+      const [summary] = await asUser.query(api.cli.messages.getMessageAttachmentUrls, { messageId });
+      expect(summary?.annotation?.marks).toEqual([{ kind: "note", n: 1, x: 10, y: 10, comment: "Owner, not Admin" }]);
+      expect(summary?.originalUrl).toBeTruthy();
+      const unprocessed = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id });
+      expect(unprocessed[0]?.attachments[0]?.annotation?.original.fileName).toBe("shot.png");
+    });
+
+    test("send accepts an agent screenshot of the same thread as the original, and rejects one from another thread", async () => {
+      const { ctx, t, asUser, user, profile, chat, upload, crop, refsFor } = await setupAnnotation();
+      const shot = await t.run((runCtx) => runCtx.storage.store(new Blob(["shot"])));
+      // A branch's copy refs the same blob first; the lookup must still find this thread's ref.
+      const branch = await ctx.cliThread(user._id, chat.projectId, profile._id);
+      const branchReply = await ctx.cliMessage(branch._id, profile._id, { role: "assistant", status: "completed" });
+      await t.run((runCtx) => runCtx.db.insert("cliMessageAttachmentRefs", { threadId: branch._id, messageId: branchReply._id, storageId: shot, role: "assistant", createdAt: 1 }));
+      const reply = await ctx.cliMessage(chat._id, profile._id, { role: "assistant", status: "completed", attachments: [{ storageId: shot, fileName: "shot.png", fileSize: 4, contentType: "image/png", uploadedAt: 1 }] });
+      await t.run((runCtx) => runCtx.db.insert("cliMessageAttachmentRefs", { threadId: chat._id, messageId: reply._id, storageId: shot, role: "assistant", createdAt: 1 }));
+
+      const messageId = await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "", attachments: [crop(await upload("crp1"), shot, 0, 150), crop(await upload("crp2"), shot, 150, 300)] });
+      expect(await refsFor(messageId)).toContain(shot);
+
+      const otherChat = await ctx.cliThread(user._id, chat.projectId, profile._id);
+      await expect(
+        asUser.mutation(api.cli.messages.send, { threadId: otherChat._id, content: "", attachments: [crop(await upload("crp3"), shot, 0, 300)] })
+      ).rejects.toThrow(errors.ANNOTATION_ORIGINAL_NOT_FOUND);
+    });
+
+    test("rejects too many marks and crops of one image that disagree", async () => {
+      const { asUser, chat, upload, crop } = await setupAnnotation();
+      const original = await upload("orig");
+      const notes = Array.from({ length: 51 }, (_, i): ImageAnnotationMark => ({ kind: "note", n: i + 1, x: 1, y: 1, comment: "" }));
+      await expect(
+        asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "", attachments: [crop(await upload("crp1"), original, 0, 300, notes)] })
+      ).rejects.toThrow(errors.ANNOTATION_TOO_LARGE);
+      await expect(
+        asUser.mutation(api.cli.messages.send, {
+          threadId: chat._id,
+          content: "",
+          attachments: [crop(await upload("crp2"), original, 0, 150), crop(await upload("crp3"), original, 150, 300, [])],
+        })
+      ).rejects.toThrow(errors.ANNOTATION_GROUP_MISMATCH);
+    });
+
+    test("removeQueued with preserveAttachments returns the annotation and keeps the original as a pending upload", async () => {
+      const { t, asUser, user, chat, upload, crop } = await setupAnnotation();
+      const original = await upload("orig");
+      const messageId = await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "", attachments: [crop(await upload("crop"), original, 0, 300)] });
+
+      const restored = await asUser.mutation(api.cli.messages.removeQueued, { messageId, preserveAttachments: true });
+
+      expect(restored.attachments[0]?.annotation?.original.storageId).toBe(original);
+      expect(restored.attachments[0]?.originalUrl).toBeTruthy();
+      const pending = await t.run((runCtx) => runCtx.db.query("cliMessagePendingUploads").withIndex("by_storageId", (q) => q.eq("storageId", original)).collect());
+      expect(pending.map((row) => row.userId)).toEqual([user._id]);
     });
   });
 });

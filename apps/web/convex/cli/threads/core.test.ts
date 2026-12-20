@@ -1,7 +1,7 @@
 import { expect, test, describe, vi } from "vitest";
 import { listAgentThreadWorkByTask } from "../../tasks/lib/agentThreadWorkRepo";
 import { api } from "../../_generated/api";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { buildCliThread, createTestContext, setupFakeTimers } from "../../../convex-testing";
 import { CHUNK_COPY_BATCH_CHARS, CHUNK_COPY_BATCH_SIZE } from "../lib/chunks/lifecycle";
 import { errors } from "../errors";
@@ -9,6 +9,13 @@ import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { MAX_GROUP_CHILDREN } from "../../../lib/threads/constants";
 
 setupFakeTimers();
+
+async function insertArtifact(t: ReturnType<typeof createTestContext>["t"], task: Doc<"tasks">, name: string) {
+  return await t.run((runCtx) => runCtx.db.insert("artifacts", {
+    projectId: task.projectId, taskId: task._id, name, fileName: `${name.toLowerCase()}.md`, contentType: "markdown",
+    source: "user", createdBy: task.createdBy, updatedBy: task.createdBy, createdAt: Date.now(), updatedAt: Date.now(),
+  }));
+}
 
 describe("create", () => {
   test.each(["feat/execution", undefined])("keeps the initial branch until the CLI reports %s", async (reportedBranch) => {
@@ -2671,12 +2678,14 @@ describe("fork", () => {
     await t.run(async (runCtx) => {
       storageId = await runCtx.storage.store(new Blob(["img"]));
     });
+    const artifactId = await insertArtifact(t, task, "Plan");
     const user2 = await ctx.cliMessage(parent._id, profile._id, {
       role: "user", content: [], nextChunkOrder: 1, processedAt: BASE + 21, runId: "run-2",
       cliMode: "plan", cliModel: "opus",
       attachments: [{ storageId, fileName: "f.png", fileSize: 3, contentType: "image/png", uploadedAt: BASE + 20 }],
       pullRequest: FORK_PR,
       issue: FORK_ISSUE,
+      artifacts: [{ artifactId, name: "Plan" }],
       createdAt: BASE + 20, updatedAt: BASE + 20,
     });
     await t.run(async (runCtx) => {
@@ -2772,6 +2781,7 @@ describe("fork", () => {
     expect(messages).toHaveLength(2);
     const [copiedUser, copiedReply] = messages;
     expect(copiedUser).toMatchObject({ role: "user", runId: "run-2", cliMode: "plan", cliModel: "opus", nextChunkOrder: 1, pullRequest: FORK_PR, issue: FORK_ISSUE });
+    expect(copiedUser?.artifacts?.map((artifact) => artifact.name)).toEqual(["Plan"]);
     expect(copiedUser?.processedAt).toBeDefined();
     expect(copiedUser?.attachments?.[0]?.storageId).toBe(storageId);
     expect(copiedReply).toMatchObject({
@@ -3480,5 +3490,61 @@ describe("attached issues (docs/specs/github-issues.md#attached-issues)", () => 
 
     expect(result).toEqual({ url: `${getAppUrlBase()}/o/${org.slug}/${project.alias}/issues?repo=Contoso%2FConvoy&issue=412` });
     expect((await t.run((dbCtx) => dbCtx.db.get("cliThreads", thread._id)))?.attachedIssue).toEqual(ATTACHED_412);
+  });
+});
+
+// Its own describe: "attached issues" sets up issue URLs, which these tests don't send.
+describe("message artifacts (OS-3036, docs/specs/task-artifacts.md)", () => {
+  async function setup() {
+    const ctx = createTestContext();
+    const project = await ctx.setupProject();
+    const profile = await ctx.cliProfile(project.user._id, project.project._id, { paths: [{ id: "repo", path: "/repo", label: "repo" }] });
+    const task = await ctx.task(project.project._id, project.user._id);
+    const plan = await insertArtifact(project.t, task, "Plan");
+    const notes = await insertArtifact(project.t, task, "Notes");
+    return { ctx, ...project, profile, task, plan, notes };
+  }
+
+  test("create stores the artifacts once each on the first message, and artifacts alone are a message", async () => {
+    const { asUser, profile, plan, notes } = await setup();
+    const threadId = await asUser.mutation(api.cli.threads.core.create, {
+      profileId: profile._id, pathId: "repo", cliType: "codex", content: "", artifactIds: [plan, notes, plan],
+    });
+
+    expect((await asUser.query(api.cli.threads.core.get, { threadId }))?.title).toBe("Plan");
+    const messages = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId });
+    expect(messages.map((message) => message.artifacts)).toEqual([[{ artifactId: plan, name: "Plan" }, { artifactId: notes, name: "Notes" }]]);
+  });
+
+  test("send carries the artifacts, and a message with artifacts is never a raw runtime command", async () => {
+    const { asUser, t, profile, plan } = await setup();
+    const threadId = await asUser.mutation(api.cli.threads.core.create, { profileId: profile._id, pathId: "repo", cliType: "claude-code", content: "Hello" });
+
+    const messageId = await asUser.mutation(api.cli.messages.send, { threadId, content: "/review", runtimeCommand: true, artifactIds: [plan] });
+
+    const message = await t.run((runCtx) => runCtx.db.get("cliMessages", messageId));
+    expect(message?.artifacts).toEqual([{ artifactId: plan, name: "Plan" }]);
+    expect(message?.runtimeCommand).toBeUndefined();
+  });
+
+  test("rejects an artifact of another project, another member's private one, and more than 10", async () => {
+    const { ctx, user, org, project, asUser, t, profile, task } = await setup();
+    const otherProject = await ctx.project(org._id, user._id);
+    const foreign = await insertArtifact(t, await ctx.task(otherProject._id, user._id), "Foreign");
+    const many = await Promise.all(Array.from({ length: 11 }, (_, index) => insertArtifact(t, task, `A${index}`)));
+    const member = await ctx.user();
+    await ctx.orgMember(org._id, member._id, "member");
+    await ctx.projectMember(project._id, member._id, "member");
+    const theirs = await ctx.asUser(member).mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Theirs", visibility: "private" });
+    const mine = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Mine", visibility: "private" });
+    const threadId = await asUser.mutation(api.cli.threads.core.create, { profileId: profile._id, pathId: "repo", cliType: "codex", content: "Hello" });
+
+    await expect(asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: [foreign] }))
+      .rejects.toThrow(errors.MESSAGE_ARTIFACT_NOT_FOUND);
+    await expect(asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: [theirs] }))
+      .rejects.toThrow(errors.MESSAGE_ARTIFACT_NOT_FOUND);
+    await asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: [mine] });
+    await expect(asUser.mutation(api.cli.messages.send, { threadId, content: "Read", artifactIds: many }))
+      .rejects.toThrow(errors.TOO_MANY_MESSAGE_ARTIFACTS);
   });
 });

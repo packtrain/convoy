@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vites
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api.js";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import {
   createMessageHandler,
   sliceRunMessagesAtSoloRunBoundary,
   type PendingChat,
+  type ThreadResumeHandle,
   type SteerRequestedUserMessage,
   type UnprocessedUserMessage,
 } from "./thread-processor.js";
@@ -26,7 +27,10 @@ import { createWorktree, inspectWorktreeMoveTarget, resolveExecutionWorkspace, s
 import type { ConvoyClient } from "../../lib/config/convex-client.js";
 import { lookupRepoPullRequests } from "../../lib/pull-requests.js";
 import { killThreadProcesses } from "../sdk/runtime/process-group.js";
+import { hasScriptShell, isRunning } from "../../__tests__/test-helpers.js";
 
+// Setup scripts run in Git Bash on Windows, which MinGit lacks; tests that run one skip there (OS-2985).
+const itBash = it.skipIf(!(await hasScriptShell()));
 const TEST_ROOT = mkdtempSync(join(tmpdir(), "convoy-thread-tests-"));
 mkdirSync(join(TEST_ROOT, "repo"));
 mkdirSync(join(TEST_ROOT, "repo-a"));
@@ -124,6 +128,9 @@ function createDeferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
+// Every run spawns Git, about 300 ms each on Windows, so waits get more than vi.waitFor's 1 s. Real-git fixtures resolve their root, as Git does.
+const waitFor = <T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }) => vi.waitFor(callback, { timeout: 20_000, ...options });
+
 describe("message-handler", () => {
   let mockRunner: CliRuntimeRunner;
   let mockClient: ConvoyClient;
@@ -134,7 +141,7 @@ describe("message-handler", () => {
 
   function setQueryResponses(params: {
     pendingRuns?: UnprocessedUserMessage[][];
-    continuationIds?: Array<string | null | { continuationId: string; forkTurnId?: string }>;
+    continuationIds?: Array<string | ThreadResumeHandle>;
   }): void {
     const sequence: Array<{ kind: "pending" | "continuation"; value: unknown }> = [];
     const pendingRuns = [...(params.pendingRuns ?? [])];
@@ -243,14 +250,15 @@ describe("message-handler", () => {
   afterEach(async () => {
     await Promise.all(
       attachmentCacheDirs.map(async (dir) => {
-        await rm(dir, { recursive: true, force: true });
+        // A stopped setup's run ends before Windows' ~2 s tree kill does (OS-2985), so its folder may still be held.
+        await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
       })
     );
     attachmentCacheDirs.length = 0;
   });
 
   it.each(["before-run", "during-launch", "after-output", "silent-runtime-error"])("handles worktree deletion %s without replaying executed work", async (when) => {
-    const parentPath = mkdtempSync(join(tmpdir(), "convoy-recovery-"));
+    const parentPath = realpathSync.native(mkdtempSync(join(tmpdir(), "convoy-recovery-")));
     attachmentCacheDirs.push(parentPath);
     await runGit(parentPath, ["init", "-b", "main"]);
     await runGit(parentPath, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
@@ -284,7 +292,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncWorktrees });
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(mockQuery.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace"))
         .toHaveLength(when === "during-launch" ? 1 : 0);
       // The run's end rescans the parent, so a worktree removed in a shell leaves the profile.
@@ -313,7 +321,7 @@ describe("message-handler", () => {
   });
 
   it("reports a moved worktree as moved, with its new path and branch (OS-2609)", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "convoy-moved-workspace-"));
+    const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "convoy-moved-workspace-")));
     attachmentCacheDirs.push(parent);
     await runGit(parent, ["init", "-b", "main"]);
     await runGit(parent, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
@@ -336,7 +344,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(mockRunner.execute).toHaveBeenCalledWith(moved, expect.any(String), expect.anything());
       const notice = mockMutation.mock.calls
         .filter(([fn]) => getFunctionName(fn) === "cli/messages:appendRunContent")
@@ -350,7 +358,7 @@ describe("message-handler", () => {
   });
 
   it("shows an agent's worktree move once, on the run that starts there (OS-2622)", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "convoy-agent-move-"));
+    const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "convoy-agent-move-")));
     attachmentCacheDirs.push(parent);
     await runGit(parent, ["init", "-b", "main"]);
     await runGit(parent, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
@@ -370,7 +378,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(mockRunner.execute).toHaveBeenCalledWith(checkout, expect.any(String), expect.objectContaining({
         workspaceNotice: expect.stringContaining(`previously ran in ${parent}`),
       }));
@@ -390,7 +398,7 @@ describe("message-handler", () => {
   });
 
   it.each(["created", "pending"] as const)("uses the canonical run-start workspace over a %s snapshot without a separate query", async (status) => {
-    const parent = mkdtempSync(join(tmpdir(), "convoy-dispatch-workspace-"));
+    const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "convoy-dispatch-workspace-")));
     attachmentCacheDirs.push(parent);
     await runGit(parent, ["init", "-b", "main"]);
     await runGit(parent, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
@@ -415,7 +423,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(mockRunner.execute).toHaveBeenCalledWith(checkout, expect.any(String), expect.anything());
       expect(mockQuery.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace"))
         .toHaveLength(0);
@@ -435,7 +443,7 @@ describe("message-handler", () => {
     setQueryResponses({ pendingRuns: [[history, followUp], []], continuationIds: ["session-prev"] });
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat({ cliType }));
-    await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
     const prompt = vi.mocked(mockRunner.execute).mock.calls[0]?.[1];
     expect(prompt).toContain("Interrupted conversation history");
     expect(prompt).toContain("Use only one pill");
@@ -459,7 +467,7 @@ describe("message-handler", () => {
     setQueryResponses({ pendingRuns: [[history, followUp], []], continuationIds: ["existing-session"] });
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { attachmentCacheDir: cacheDir });
     handler.enqueueChat(makePendingChat({ cliType }));
-    await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
     const call = vi.mocked(mockRunner.execute).mock.calls[0];
     expect(call[1]).toContain("Use only one pill");
     expect(call[1]).toContain("Interrupted conversation history");
@@ -480,12 +488,14 @@ describe("message-handler", () => {
       runtimeCommand: true, content: [{ type: "text", data: "/old-command", timestamp: 1000 }] });
     const command = makeUserMessage({ runtimeCommand: true, content: [{ type: "text", data: "/compact", timestamp: 2000 }] });
     const next = makeUserMessage({ content: [{ type: "text", data: "Continue the conversation", timestamp: 3000 }] });
-    setQueryResponses({ pendingRuns: [[history, command, next], [history, next], []], continuationIds: ["previous", "after-command"] });
+    const previous = cliType === "claude-code" ? { continuationId: "stopped", claudeResumeFallbacks: ["previous"] } : "previous";
+    setQueryResponses({ pendingRuns: [[history, command, next], [history, next], []], continuationIds: [previous, "after-command"] });
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat({ cliType }));
-    await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
     const calls = vi.mocked(mockRunner.execute).mock.calls;
     expect(calls[0][1]).toBe("/compact");
+    expect(calls[0][2].claudeResumeFallbacks).toEqual(cliType === "claude-code" ? ["previous"] : undefined);
     expect(calls[1][1]).toContain("Interrupted conversation history");
     expect(calls[1][1]).toContain("/old-command");
     expect(calls[1][2].runtimeCommand).toBeUndefined();
@@ -496,7 +506,7 @@ describe("message-handler", () => {
   });
 
   it("refreshes the workspace once after creating a pending worktree", async () => {
-    const root = mkdtempSync(join(tmpdir(), "convoy-create-workspace-"));
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "convoy-create-workspace-")));
     attachmentCacheDirs.push(root);
     const parent = join(root, "repo");
     mkdirSync(parent);
@@ -522,7 +532,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(mockRunner.execute).toHaveBeenCalledWith(join(root, "repo-worktrees", "feat-test"), expect.any(String), expect.anything());
       expect(mockQuery.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace"))
         .toHaveLength(1);
@@ -610,7 +620,7 @@ describe("message-handler", () => {
     const BRANCH = "feat/setup";
 
     async function pendingWorktreeChat(worktreeSetup: unknown, messages: UnprocessedUserMessage[] = [makeUserMessage()]) {
-      const root = mkdtempSync(join(tmpdir(), "convoy-worktree-setup-"));
+      const root = realpathSync.native(mkdtempSync(join(tmpdir(), "convoy-worktree-setup-")));
       attachmentCacheDirs.push(root);
       const parent = join(root, "repo");
       mkdirSync(parent);
@@ -643,7 +653,7 @@ describe("message-handler", () => {
       currentHandler = handler;
       handler.enqueueChat(chat);
       try {
-        await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 10_000 });
+        await waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 10_000 });
       } finally {
         await handler.shutdown();
       }
@@ -685,12 +695,14 @@ describe("message-handler", () => {
       expect(mockRunner.execute).not.toHaveBeenCalled();
     });
 
-    it("runs the approved script in the new worktree with the three env vars, then the agent", async () => {
-      const repo = await pendingWorktreeChat(approved('echo "parent=$CONVOY_PARENT_PATH wt=$CONVOY_WORKTREE_PATH branch=$CONVOY_BRANCH cwd=$PWD"; touch .mcp.json'));
+    itBash("runs the approved script in the new worktree with the three env vars, then the agent", async () => {
+      // Git Bash's `pwd -W` prints C:/a/b; its $PWD would be /tmp/… for the temp folder.
+      const repo = await pendingWorktreeChat(approved('echo "parent=$CONVOY_PARENT_PATH wt=$CONVOY_WORKTREE_PATH branch=$CONVOY_BRANCH cwd=$(pwd -W 2>/dev/null || pwd)"; touch .mcp.json'));
       const result = await repo.run();
       expect(result.failure).toBeUndefined();
-      const parentRoot = (await runGit(repo.parent, ["rev-parse", "--show-toplevel"])).stdout.trim();
-      expect(result.output).toContain(`parent=${parentRoot} wt=${repo.worktreePath} branch=${BRANCH} cwd=${repo.worktreePath}`);
+      // Both paths native, as the CLI's other paths are (OS-2985).
+      const cwd = process.platform === "win32" ? repo.worktreePath.replaceAll("\\", "/") : repo.worktreePath;
+      expect(result.output).toContain(`parent=${repo.parent} wt=${repo.worktreePath} branch=${BRANCH} cwd=${cwd}`);
       const notice = result.chunks.find((chunk) => chunk.type === "convoy_notice" && JSON.parse(chunk.data).code === "worktree-setup");
       expect(JSON.parse(notice!.data).message).toBe("Running worktree setup for `packtrain/convoy`…");
       expect(existsSync(join(repo.worktreePath, ".mcp.json"))).toBe(true);
@@ -700,7 +712,7 @@ describe("message-handler", () => {
       expect(mockRunner.execute).toHaveBeenCalledWith(repo.worktreePath, expect.any(String), expect.anything());
     });
 
-    it("leaves the worktree pending when the script fails, keeping its output", async () => {
+    itBash("leaves the worktree pending when the script fails, keeping its output", async () => {
       const repo = await pendingWorktreeChat(approved("echo installing; exit 7"));
       const result = await repo.run();
       expect(result.failure).toBe("Worktree setup for packtrain/convoy exited with code 7. Retry runs it again in the same worktree.");
@@ -712,7 +724,7 @@ describe("message-handler", () => {
       expect(readFileSync(join(gitDir, "convoy-worktree-setup"), "utf8")).toBe("pending\n");
     });
 
-    it("runs again on retry after a failure, and never once the marker is written", async () => {
+    itBash("runs again on retry after a failure, and never once the marker is written", async () => {
       const repo = await pendingWorktreeChat(approved('echo run >> "$CONVOY_PARENT_PATH/../runs.txt"; test -f "$CONVOY_PARENT_PATH/../ok"'));
       expect((await repo.run()).failure).toContain("exited with code 1");
       writeFileSync(join(repo.root, "ok"), "");
@@ -753,34 +765,54 @@ describe("message-handler", () => {
       expect(mockRunner.execute).toHaveBeenCalledWith(external, expect.any(String), expect.anything());
     });
 
-    function onSetupOutput(react: () => void) {
+    function onSetupOutput(react: () => void, text = "") {
       return () => {
         const inner = mockMutation.getMockImplementation()!;
         mockMutation.mockImplementation(async (fn, args) => {
-          if (getFunctionName(fn) === "cli/messages:appendRunContent" && args.chunks.some((chunk: ContentChunk) => chunk.type === "convoy_script_output")) react();
+          if (getFunctionName(fn) === "cli/messages:appendRunContent" && args.chunks.some((chunk: ContentChunk) => chunk.type === "convoy_script_output" && chunk.data.includes(text))) react();
           return Reflect.apply(inner, undefined, [fn, args]);
         });
       };
     }
 
-    it("reports a CLI shutdown during setup as a shutdown, not a script failure", async () => {
-      const repo = await pendingWorktreeChat(approved("echo started; sleep 5"));
-      const result = await repo.run(onSetupOutput(() => void currentHandler?.shutdown()));
+    itBash("starts no setup script when shutdown lands while the worktree is announced (OS-2985)", async () => {
+      const repo = await pendingWorktreeChat(approved('touch "$CONVOY_PARENT_PATH/../ran"'));
+      const result = await repo.run(() => {
+        const inner = mockMutation.getMockImplementation()!;
+        mockMutation.mockImplementation(async (fn, args) => {
+          if (getFunctionName(fn) === "cli/messages:appendRunContent" && args.chunks.some((chunk: ContentChunk) => chunk.data.includes("worktree-create"))) void currentHandler?.shutdown();
+          return Reflect.apply(inner, undefined, [fn, args]);
+        });
+      });
       expect(result.failure).toBe("CLI stopped during response generation");
+      expect(existsSync(join(repo.root, "ran"))).toBe(false);
     });
 
-    it("kills the script once its output can no longer reach the thread", async () => {
-      const repo = await pendingWorktreeChat(approved('echo a; sleep 0.3; echo b; sleep 3; touch "$CONVOY_PARENT_PATH/../ran"'));
+    // Shutdown also waits for the script's kill: a foreground CLI exits right after, and Windows' MSYS sweep comes last (OS-2985).
+    itBash("reports a CLI shutdown during setup as a shutdown, not a script failure, once the script is gone", async () => {
+      const pid = process.platform === "win32" ? "$(cat /proc/$!/winpid)" : "$!";
+      const repo = await pendingWorktreeChat(approved(`sleep 30 & echo "pid=${pid}"; wait`));
+      const result = await repo.run(onSetupOutput(() => void currentHandler?.shutdown(), "pid="));
+      expect(result.failure).toBe("CLI stopped during response generation");
+      const child = Number(/pid=(\d+)/.exec(result.output)?.[1]);
+      expect(child).toBeGreaterThan(0);
+      expect(isRunning(child)).toBe(false);
+    });
+
+    itBash("kills the script once its output can no longer reach the thread", async () => {
+      // One line, then quiet: the rejection itself must stop the script, not a later chunk (OS-2985).
+      const repo = await pendingWorktreeChat(approved('echo first-line; sleep 10; touch "$CONVOY_PARENT_PATH/../ran"'));
       const startedAt = Date.now();
       const result = await repo.run(onSetupOutput(() => {
         throw new ConvexError("Message not claimed by this session");
-      }));
-      expect(Date.now() - startedAt).toBeLessThan(3_000);
+      }, "first-line"));
+      // Well before the 10 s sleep; the run waits for the kill, about 2 s on Windows.
+      expect(Date.now() - startedAt).toBeLessThan(8_000);
       expect(existsSync(join(repo.root, "ran"))).toBe(false);
       expect(result.calls.some((call) => call.name === "cli/worktrees:resolveCreated")).toBe(false);
     });
 
-    it("sets up a Workflow Lane's worktree before its first Bash step", async () => {
+    itBash("sets up a Workflow Lane's worktree before its first Bash step", async () => {
       const step = makeUserMessage({ scriptRequest: { script: "cat setup-done", timeoutMs: 10_000 } });
       const repo = await pendingWorktreeChat(approved("echo from-setup > setup-done"), [step]);
       const result = await repo.run();
@@ -789,6 +821,25 @@ describe("message-handler", () => {
       const complete = result.calls.find((call) => call.name === "cli/messages:complete");
       expect(complete?.args.scriptResult).toMatchObject({ exitCode: 0 });
     });
+  });
+
+  // Shutdown aborts only the runners registered so far; a Bash step whose runner comes after must not start (OS-2985).
+  it("starts no Bash step when shutdown lands while the pending messages load", async () => {
+    const script = makeUserMessage({ scriptRequest: { script: "touch ran", timeoutMs: 60_000 } });
+    setQueryResponses({ pendingRuns: [[script], []], continuationIds: [null] });
+    const query = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (fn, args) => {
+      const result = await Reflect.apply(query, undefined, [fn, args]);
+      // Runs after `handler` below is assigned: the query comes once the chat is enqueued.
+      if (getFunctionName(fn) === "cli/messages:listUnprocessedUserMessages") void handler.shutdown();
+      return result;
+    });
+    const scriptRunner: CliRuntimeRunner = { execute: vi.fn(), abort: vi.fn(), shutdown: vi.fn().mockResolvedValue(undefined) };
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { createScriptRunner: () => scriptRunner });
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+    await handler.shutdown();
+    expect(scriptRunner.execute).not.toHaveBeenCalled();
   });
 
   it("defers recovery context for commands, delivers it once, and acknowledges completion", async () => {
@@ -800,7 +851,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       const runs = vi.mocked(mockRunner.execute).mock.calls;
       expect(runs).toHaveLength(3);
       expect(runs[0][2].workspaceNotice).toBeUndefined();
@@ -823,7 +874,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       const runs = vi.mocked(mockRunner.execute).mock.calls;
       expect(runs).toHaveLength(2);
       expect(runs[0][1]).toBe("/compact");
@@ -843,7 +894,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos, syncWorktrees });
     handler.enqueueChat(makePendingChat());
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       const runs = vi.mocked(mockRunner.execute).mock.calls;
       expect(runs[0][1]).toBe("/compact");
       expect(runs[1][1]).toContain("This folder contains git repositories: old-app, packages/api.");
@@ -862,7 +913,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos });
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       const [run] = vi.mocked(mockRunner.execute).mock.calls;
       expect(run[1]).toContain(`You are working in repo, inside the project folder ${TEST_ROOT}, which contains git repositories: old-app, repo. You can read and edit all of them.`);
       expect(run[2].additionalDirectories).toEqual([TEST_ROOT]);
@@ -890,7 +941,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos });
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       // A deleted repo is synced away before the run starts, so the server can move the thread.
       expect(order.slice(0, 2)).toEqual(["sync-published", "start"]);
       expect(mockRunner.execute).toHaveBeenCalledWith(TEST_ROOT, expect.any(String), expect.anything());
@@ -919,7 +970,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(mockRunner.execute).not.toHaveBeenCalled();
       const failure = mockMutation.mock.calls.find(([, args]) => "errorMessage" in args);
       expect(failure?.[1].errorMessage).toContain(`Working directory no longer exists: ${chat.workingDirectory}`);
@@ -962,7 +1013,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockMutation).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
@@ -971,7 +1022,7 @@ describe("message-handler", () => {
       );
     });
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockMutation).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
@@ -1041,7 +1092,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.any(String),
@@ -1060,7 +1111,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockMutation).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
@@ -1078,7 +1129,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockMutation).toHaveBeenCalledTimes(1);
     });
 
@@ -1113,7 +1164,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledTimes(2);
     });
 
@@ -1162,7 +1213,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledTimes(2);
     });
 
@@ -1206,7 +1257,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockMutation).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
@@ -1243,7 +1294,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockMutation).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
@@ -1291,7 +1342,7 @@ describe("message-handler", () => {
 
     const fails = () => mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:fail");
     try {
-      await vi.waitFor(() => expect(fails()).toHaveLength(attempts));
+      await waitFor(() => expect(fails()).toHaveLength(attempts));
       // A diagnostics rejection keeps the failure for a server that knows it.
       if (diagnostics) expect(fails()[1][1]).toMatchObject({ failure, diagnostics: undefined });
       expect(fails().at(-1)![1]).toMatchObject({ errorMessage: "limit", failure: undefined, diagnostics: undefined });
@@ -1341,7 +1392,7 @@ describe("message-handler", () => {
     handler.enqueueChat(makePendingChat({ workingDirectory: folder }));
     const reports = (name: string) => mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === `cli/threads/runControl:${name}`).map(([, args]) => args);
     try {
-      await vi.waitFor(() => expect(reports("reportPullRequest")).toHaveLength(1));
+      await waitFor(() => expect(reports("reportPullRequest")).toHaveLength(1));
       // At run start and after the run.
       expect(reports("reportExecutionBranch")).toEqual([
         expect.objectContaining({ repos, path: folder }),
@@ -1377,7 +1428,7 @@ describe("message-handler", () => {
     handler.enqueueChat(makePendingChat());
 
     const completions = () => mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:complete");
-    await vi.waitFor(() => expect(completions()).toHaveLength(2));
+    await waitFor(() => expect(completions()).toHaveLength(2));
     expect(completions()[1][1].diffSummary).toBeUndefined();
     expect(mockMutation.mock.calls.some(([fn]) => getFunctionName(fn) === "cli/messages:fail")).toBe(false);
   });
@@ -1396,7 +1447,7 @@ describe("message-handler", () => {
     handler.enqueueChat(makePendingChat({ cliType: "codex" }));
 
     const completeCall = () => mockMutation.mock.calls.find(([fn]) => getFunctionName(fn) === "cli/messages:complete");
-    await vi.waitFor(() => expect(completeCall()).toBeDefined());
+    await waitFor(() => expect(completeCall()).toBeDefined());
     expect(completeCall()![1].cliContext).toMatchObject({ continuationId: "t-fork", turnId: "turn-1" });
     expect(mockRunner.execute).toHaveBeenCalledWith(
       expect.any(String),
@@ -1420,7 +1471,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { createScriptRunner: () => scriptRunner });
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockMutation).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ messageId: "msg_assistant_1", scriptResult: { exitCode: 0, timedOut: false, outputTail: "ok\n" } })
@@ -1455,7 +1506,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { createScriptRunner });
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const released = mockMutation.mock.calls.some(
         ([fn]) => getFunctionName(fn) === getFunctionName(api.cli.threads.runControl.releaseClaim)
       );
@@ -1476,9 +1527,9 @@ describe("message-handler", () => {
       setQueryResponses({ pendingRuns: [[makeUserMessage()], []] });
       const handler = createMessageHandler((type) => createRunnerForCliType(type, {}), mockClient, sessionId);
       expect(() => handler.enqueueChat(makePendingChat())).not.toThrow();
-      await vi.waitFor(() => expect(mockMutation).toHaveBeenCalledWith(api.cli.messages.fail,
+      await waitFor(() => expect(mockMutation).toHaveBeenCalledWith(api.cli.messages.fail,
         expect.objectContaining({ errorMessage: expect.stringContaining("is not available in this project") })));
-      await vi.waitFor(() => expect(mockMutation).toHaveBeenCalledWith(api.cli.threads.runControl.releaseClaim, expect.anything()));
+      await waitFor(() => expect(mockMutation).toHaveBeenCalledWith(api.cli.threads.runControl.releaseClaim, expect.anything()));
     } finally { vi.unstubAllEnvs(); }
   });
 
@@ -1491,7 +1542,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => null, mockClient, sessionId);
     handler.enqueueChat(makePendingChat({ cliType: "codex" }));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining('Unsupported cliType "codex" in this CLI build.')
       );
@@ -1529,7 +1580,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const heartbeatCalls = mockMutation.mock.calls.filter(
         ([, args]) =>
           args && "leaseMs" in args && "threadId" in args && "sessionId" in args
@@ -1557,7 +1608,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.any(String),
@@ -1585,7 +1636,7 @@ describe("message-handler", () => {
       })
     );
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.any(String),
@@ -1607,7 +1658,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.any(String),
@@ -1653,7 +1704,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.any(String),
@@ -1694,7 +1745,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.stringContaining("task(convoy): OS-123"),
@@ -1716,7 +1767,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.stringContaining("pr(github): contoso/convoy-sandbox#1 https://github.com/contoso/convoy-sandbox/pull/1"),
@@ -1754,7 +1805,7 @@ describe("message-handler", () => {
     });
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.stringContaining("notes.txt"),
@@ -1808,7 +1859,7 @@ describe("message-handler", () => {
     });
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledWith(
         join(TEST_ROOT, "repo"),
         expect.stringContaining("notes.txt"),
@@ -1866,7 +1917,7 @@ describe("message-handler", () => {
     });
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledTimes(2);
     });
 
@@ -1958,7 +2009,7 @@ describe("message-handler", () => {
     });
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockRunner.execute).toHaveBeenCalledTimes(1);
     });
 
@@ -2007,7 +2058,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockMutation).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
@@ -2128,7 +2179,7 @@ describe("message-handler", () => {
     handler.enqueueChat(chatB);
     handler.enqueueChat(chatC);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(startedWorkingDirs).toEqual(
         expect.arrayContaining([chatA.workingDirectory, chatB.workingDirectory])
       );
@@ -2137,14 +2188,14 @@ describe("message-handler", () => {
     expect(maxActiveRuns).toBeLessThanOrEqual(2);
 
     gates.get(chatA.workingDirectory)?.resolve();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(startedWorkingDirs).toContain(chatC.workingDirectory);
     });
 
     gates.get(chatB.workingDirectory)?.resolve();
     gates.get(chatC.workingDirectory)?.resolve();
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(handler.isProcessing()).toBe(false);
     });
     expect(maxActiveRuns).toBe(2);
@@ -2223,19 +2274,19 @@ describe("message-handler", () => {
     handler.enqueueChat(chatA);
     handler.enqueueChat(chatB);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(startedWorkingDirs).toContain(chatA.workingDirectory);
     });
     expect(startedWorkingDirs).not.toContain(chatB.workingDirectory);
     expect(maxActiveRuns).toBe(1);
 
     gates.get(chatA.workingDirectory)?.resolve();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(startedWorkingDirs).toContain(chatB.workingDirectory);
     });
     gates.get(chatB.workingDirectory)?.resolve();
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(handler.isProcessing()).toBe(false);
     });
     expect(maxActiveRuns).toBe(1);
@@ -2289,13 +2340,13 @@ describe("message-handler", () => {
     handler.enqueueChat(chat);
     handler.enqueueChat(chat);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(executeMock).toHaveBeenCalledTimes(1);
     });
 
     gate.resolve();
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(handler.isProcessing()).toBe(false);
     });
 
@@ -2351,7 +2402,7 @@ describe("message-handler", () => {
     );
 
     handler.enqueueChat(chat);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(executeMock).toHaveBeenCalledTimes(1);
     });
 
@@ -2362,7 +2413,7 @@ describe("message-handler", () => {
 
     gate.resolve();
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(handler.isProcessing()).toBe(false);
     });
 
@@ -2422,7 +2473,7 @@ describe("message-handler", () => {
     );
 
     handler.syncPendingChats([chat]);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(executeMock).toHaveBeenCalledTimes(1);
     });
 
@@ -2432,7 +2483,7 @@ describe("message-handler", () => {
     handler.syncPendingChats([]);
 
     gate.resolve();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(handler.isProcessing()).toBe(false);
     });
 
@@ -2441,6 +2492,22 @@ describe("message-handler", () => {
     expect(callsTo(api.cli.messages.complete)).toHaveLength(1);
     expect(callsTo(api.cli.messages.fail)).toHaveLength(0);
     expect(callsTo(api.cli.threads.runControl.claimThread)).toHaveLength(1);
+  });
+
+  // A runner's shutdown can still be removing a run's key files; foreground connect exits after this (CR3 #6).
+  it("shutdown waits for a finished worker's runner shutdown", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const gate = createDeferred();
+    mockRunner.shutdown = vi.fn(() => gate.promise);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => expect(mockRunner.shutdown).toHaveBeenCalled());
+    let stopped = false;
+    const shutdown = handler.shutdown().then(() => { stopped = true; });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stopped).toBe(false);
+    gate.resolve();
+    await shutdown;
   });
 
   it("aborts active runners and prevents queued chats from starting during shutdown", async () => {
@@ -2522,14 +2589,14 @@ describe("message-handler", () => {
     handler.enqueueChat(chatA);
     handler.enqueueChat(chatB);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(startedWorkingDirs).toContain(chatA.workingDirectory);
     });
     expect(startedWorkingDirs).not.toContain(chatB.workingDirectory);
 
     const shutdownPromise = handler.shutdown();
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(createdRunners[0]?.abort).toHaveBeenCalledTimes(1);
     });
     await shutdownPromise;
@@ -2554,7 +2621,7 @@ describe("message-handler", () => {
 
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(makePendingChat());
-    await vi.waitFor(() => expect(mockRunner.execute).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockRunner.execute).toHaveBeenCalledTimes(1));
     await handler.shutdown();
 
     const calledNames = mockMutation.mock.calls.map(([fn]) => getFunctionName(fn));
@@ -2603,18 +2670,18 @@ describe("message-handler", () => {
       // Read through a getter: a direct read narrows to `never` (assigned only
       // inside the closure), as the steering suite does.
       const getClaimOnUpdate = () => claimOnUpdate;
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(getClaimOnUpdate()).not.toBeNull();
       });
 
       getClaimOnUpdate()?.(false);
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(abort).toHaveBeenCalled();
       });
 
       gate.resolve();
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(handler.isProcessing()).toBe(false);
       });
       expect(unsubscribeClaim).toHaveBeenCalled();
@@ -2676,7 +2743,7 @@ describe("message-handler", () => {
       const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
       handler.enqueueChat(makePendingChat());
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(handler.isProcessing()).toBe(false);
       });
 
@@ -2695,7 +2762,7 @@ describe("message-handler", () => {
       const { handler, runner, steerMock, gate, unsubscribeMock, getSteerOnUpdate } = setupSteerableRun();
       handler.enqueueChat(makePendingChat());
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(getSteerOnUpdate()).not.toBeNull();
       });
       expect(runner.execute).toHaveBeenCalledWith(
@@ -2713,7 +2780,7 @@ describe("message-handler", () => {
 
       getSteerOnUpdate()?.([steerMessage]);
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(steerMock).toHaveBeenCalledWith(
           expect.objectContaining({
             prompt: expect.stringContaining("change of plans"),
@@ -2723,7 +2790,7 @@ describe("message-handler", () => {
         );
       });
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(mockMutation).toHaveBeenCalledWith(
           expect.anything(),
           expect.objectContaining({
@@ -2735,13 +2802,13 @@ describe("message-handler", () => {
 
       // A re-fired subscription update with the same message is a no-op.
       getSteerOnUpdate()?.([steerMessage]);
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(handler.isProcessing()).toBe(true);
       });
       expect(steerMock).toHaveBeenCalledTimes(1);
 
       gate.resolve();
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(handler.isProcessing()).toBe(false);
       });
       expect(unsubscribeMock).toHaveBeenCalled();
@@ -2750,7 +2817,7 @@ describe("message-handler", () => {
     it("passes the steered message's mode to the runner", async () => {
       const { handler, steerMock, gate, getSteerOnUpdate } = setupSteerableRun();
       handler.enqueueChat(makePendingChat());
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(getSteerOnUpdate()).not.toBeNull();
       });
 
@@ -2762,11 +2829,11 @@ describe("message-handler", () => {
         }) as SteerRequestedUserMessage,
       ]);
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(steerMock).toHaveBeenCalledWith(expect.anything(), "agent");
       });
       gate.resolve();
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(handler.isProcessing()).toBe(false);
       });
     });
@@ -2777,7 +2844,7 @@ describe("message-handler", () => {
       vi.stubGlobal("fetch", vi.fn(async () => new Response("steered-image", { status: 200 })));
       const { handler, steerMock, gate, getSteerOnUpdate } = setupSteerableRun({ attachmentCacheDir: cacheDir });
       handler.enqueueChat(makePendingChat());
-      await vi.waitFor(() => expect(getSteerOnUpdate()).not.toBeNull());
+      await waitFor(() => expect(getSteerOnUpdate()).not.toBeNull());
       const message = makeUserMessage({
         _id: "msg_steer_image" as UnprocessedUserMessage["_id"],
         content: [{ type: "text", data: "inspect #steered.png", timestamp: 3000 }],
@@ -2785,21 +2852,21 @@ describe("message-handler", () => {
         attachments: [{ storageId: `steer-image-${Date.now()}`, fileName: "steered.png", fileSize: 13, contentType: "image/png", uploadedAt: 3000, url: "https://example.test/steered.png" }],
       }) as SteerRequestedUserMessage;
       getSteerOnUpdate()?.([message]);
-      await vi.waitFor(() => expect(steerMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(steerMock).toHaveBeenCalledTimes(1));
       const execution = steerMock.mock.calls[0][0];
       const blocks = execution.bootstrapInput[0].message.content as Array<{ type: string; text?: string; source?: { data: string } }>;
       const index = blocks.findIndex(block => block.type === "image");
       expect(blocks[index - 1].text).toBe('attachment: "steered.png" (image/png)');
       expect(blocks[index].source?.data).toBe(Buffer.from("steered-image").toString("base64"));
       gate.resolve();
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
     });
 
     it("leaves messages queued when the runner declines the steer", async () => {
       const { handler, steerMock, gate, getSteerOnUpdate } = setupSteerableRun({ steerReturns: false });
       handler.enqueueChat(makePendingChat());
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(getSteerOnUpdate()).not.toBeNull();
       });
 
@@ -2810,7 +2877,7 @@ describe("message-handler", () => {
 
       getSteerOnUpdate()?.([steerMessage]);
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(steerMock).toHaveBeenCalledTimes(1);
       });
 
@@ -2821,12 +2888,12 @@ describe("message-handler", () => {
 
       // The declined message stays unhandled, so a later update retries it.
       getSteerOnUpdate()?.([steerMessage]);
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(steerMock).toHaveBeenCalledTimes(2);
       });
 
       gate.resolve();
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(handler.isProcessing()).toBe(false);
       });
     });
@@ -2859,7 +2926,7 @@ describe("message-handler", () => {
       const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
       handler.enqueueChat(makePendingChat());
       await vi.advanceTimersByTimeAsync(31_000);
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
 
       const calls = (reference: unknown) => mockMutation.mock.calls.filter(([fn]) => isSameFunction(fn, reference));
       expect(calls(api.cli.messages.fail)).toHaveLength(0);
@@ -2939,16 +3006,16 @@ describe("message-handler", () => {
 
       await vi.advanceTimersByTimeAsync(3_500);
 
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(mockRunner.abort).toHaveBeenCalled();
       });
 
-      await vi.waitFor(() => expect(mockRunner.shutdown).toHaveBeenCalled());
+      await waitFor(() => expect(mockRunner.shutdown).toHaveBeenCalled());
       const acknowledgments = () => mockMutation.mock.calls.filter(([fn]) =>
         isSameFunction(fn, api.cli.threads.runControl.acknowledgeStop));
       expect(acknowledgments()).toHaveLength(0);
       finishShutdown();
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(acknowledgments()).toHaveLength(shutdownFails ? 0 : 1);
       // Stop sweeps the thread's escaped processes before it acknowledges (OS-2678).
       expect(killThreadProcesses).toHaveBeenCalledWith(["chat_test123"]);
@@ -3020,7 +3087,7 @@ describe("message-handler", () => {
         },
       });
       handler.enqueueChat(makePendingChat());
-      return vi.waitFor(() => {
+      return waitFor(() => {
         expect(handler.isProcessing()).toBe(false);
       });
     }
@@ -3054,11 +3121,11 @@ describe("message-handler", () => {
       });
       handler.enqueueChat(makePendingChat());
       try {
-        await vi.waitFor(() => expect(bridgeRequested).toBe(true));
+        await waitFor(() => expect(bridgeRequested).toBe(true));
         expect(interactionCancelCalls()).toHaveLength(0);
       } finally { created.resolve(); }
-      await vi.waitFor(() => expect(interactionCancelCalls()).toHaveLength(1));
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+      await waitFor(() => expect(interactionCancelCalls()).toHaveLength(1));
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
     });
 
     it("keeps the server row pending when the runner abandons the run", async () => {
@@ -3070,7 +3137,7 @@ describe("message-handler", () => {
 
     it("still cancels the server row when the provider withdraws the request", async () => {
       await runWithBridgeCancel({ abandoned: false, reason: "provider withdrew request" });
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(interactionCancelCalls()).toHaveLength(1);
       });
       expect(interactionCancelCalls()[0]?.[1]).toMatchObject({

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { setStoredDevSetting } from "@/lib/dev-mode/storage";
 import { GeneralSection } from "./general-section";
 
 const updateProjectMock = vi.fn();
@@ -86,6 +87,24 @@ describe("GeneralSection default view", () => {
       defaultBoardGroupBy: "priority",
       defaultBoardRowGroupBy: "assignee",
     }));
+  });
+
+  test("automation stubs show only with the Extra project settings dev setting", () => {
+    render(<GeneralSection project={project} />);
+    expect(screen.queryByText("Auto-close stale tasks")).toBeNull();
+    cleanup();
+
+    setStoredDevSetting("extraProjectSettings", true);
+    try {
+      render(<GeneralSection project={project} />);
+      expect(field("Auto-archive closed tasks after").dataset.value).toBe("6months");
+      // Stubs keep local state only: changing one leaves Save disabled.
+      fireEvent.click(screen.getByRole("switch", { name: "Auto-close stale tasks" }));
+      expect(screen.queryByLabelText("Close stale tasks after")).toBeNull();
+      expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    } finally {
+      setStoredDevSetting("extraProjectSettings", false);
+    }
   });
 
   test("renders no page heading of its own, since the page shell owns it", () => {

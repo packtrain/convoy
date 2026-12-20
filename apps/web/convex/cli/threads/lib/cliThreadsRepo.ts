@@ -5,6 +5,7 @@ import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { AgentThreadWorkSource } from "../../../lib/contracts/agentThreadWork";
 import type { AttachedIssue, AttachedPullRequest } from "../../../lib/contracts/github";
+import type { AutomationRounds } from "../../../lib/contracts/automations";
 import type { CodexUsageCursor } from "../../../lib/contracts/costUsage";
 import {
   toThreadStreamMetadata,
@@ -55,6 +56,15 @@ type Ctx = QueryCtx | MutationCtx;
 /** A single thread by id, or null when it no longer exists. */
 export async function getThreadById(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliThreads"> | null> {
   return ctx.db.get("cliThreads", threadId);
+}
+
+/** The project's newest live threads whose checkout ran on `branch`, newest first: a pull request's candidates (docs/specs/automations.md#the-round-limit). */
+export async function listNewestThreadsOnBranch(ctx: Ctx, projectId: Id<"projects">, branch: string, limit: number): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_project_executionBranch_deleted", (q) => q.eq("projectId", projectId).eq("git.executionBranch", branch).eq("isDeleted", false))
+    .order("desc")
+    .take(limit);
 }
 
 type ThreadAccessRow = WithoutSystemFields<Doc<"cliThreadAccess">>;
@@ -707,6 +717,13 @@ export type ThreadInsert = {
   pullRequestChecks?: { headSha: string };
   /** A Guide run's head revision at launch (OS-2412). Set only here at creation. */
   pullRequestGuide?: { headSha: string };
+  /** The Automation that started it, and its Background thread toggle (docs/specs/automations.md#the-thread). */
+  automationId?: Id<"automations">;
+  /** The Automations behind it (docs/specs/automations.md#the-round-limit). Set only here at creation. */
+  automationRounds?: AutomationRounds;
+  /** The Recurrence that started it; with `background`, a Recurring task background thread. */
+  recurrenceId?: Id<"taskRecurrences">;
+  background?: true;
   /** How the task association was initiated — recorded on the thread's `agentThreadWork` row, not on the thread. */
   agentWorkSource?: AgentThreadWorkSource;
   /**
@@ -782,7 +799,10 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     pullRequestChecks: thread.pullRequestChecks,
     pullRequestGuide: thread.pullRequestGuide,
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
-    isBackground: thread.pullRequestGuide || thread.pullRequestChecks ? true : undefined,
+    isBackground: thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
+    automationId: thread.automationId,
+    automationRounds: thread.automationRounds,
+    recurrenceId: thread.recurrenceId,
     projectAgentId: thread.projectAgentId,
     agentPromptSnapshot: thread.agentPromptSnapshot,
     ...(thread.worktree || thread.executionBranch ? {
@@ -850,8 +870,8 @@ function containerChildFields(container: Doc<"cliThreads">, children: Doc<"cliTh
 }
 
 /**
- * Insert a group container, snapshotting identity — and any pin or share — from
- * its first child (OS-1474, OS-1579). Both follow the list row, and neither
+ * Insert a group container, snapshotting identity — and any pin, share or
+ * background placement — from its first child (OS-1474, OS-1579, OS-3060). Both follow the list row, and neither
  * index is parent-aware, so the caller clears them on the source after
  * reparenting; the share must move for the owner's link to survive group creation.
  * Containers have no lifecycle of their own: status is terminal from birth.
@@ -868,6 +888,10 @@ export async function insertGroupContainer(ctx: MutationCtx, source: Doc<"cliThr
     isPinned: source.isPinned,
     pinnedAt: source.pinnedAt,
     sharedAt: source.sharedAt,
+    // The group replaces the source's list row, so it keeps its Background threads place and badge.
+    isBackground: source.isBackground,
+    automationId: source.automationId,
+    recurrenceId: source.recurrenceId,
     kind: "group",
     status: "completed",
     processingState: "idle",

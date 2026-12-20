@@ -28,6 +28,7 @@ import {
 import { FormFieldExt } from "@/components/custom/form-field-ext";
 import { ColorPicker } from "@/components/custom/color-picker";
 import { SettingsActions } from "@/components/custom/settings-layout";
+import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
 import {
   BOARD_GROUP_BY_OPTIONS,
   resolveDefaultView,
@@ -72,6 +73,16 @@ function toDefaultViewFields(project: Doc<"projects"> | null | undefined) {
 const groupByLabel = (value: ListGroupBy) =>
   BOARD_GROUP_BY_OPTIONS.find((option) => option.value === value)?.label;
 
+const DURATION_OPTIONS = [
+  { value: "1month", label: "1 month" },
+  { value: "3months", label: "3 months" },
+  { value: "6months", label: "6 months" },
+  { value: "1year", label: "1 year" },
+];
+
+const durationLabel = (value: string) =>
+  DURATION_OPTIONS.find((option) => option.value === value)?.label;
+
 // ============================================================================
 // Props
 // ============================================================================
@@ -89,6 +100,7 @@ interface GeneralSectionProps {
 
 export function GeneralSection({ project, onSaved, onAliasChanged, canEdit = true }: GeneralSectionProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const showAutomationStubs = useDevSetting("extraProjectSettings");
   const updateProject = useMutation(api.projects.core.update);
   const updateAlias = useMutation(api.projects.core.updateAlias);
 
@@ -381,6 +393,8 @@ export function GeneralSection({ project, onSaved, onAliasChanged, canEdit = tru
                 )}
               />
             </div>
+
+            {showAutomationStubs && <AutomationStubRows disabled={isSubmitting || !canEdit} />}
           </div>
 
           <Separator />
@@ -440,5 +454,78 @@ export function GeneralSection({ project, onSaved, onAliasChanged, canEdit = tru
         </form>
       </Form>
     </div>
+  );
+}
+
+// Placeholders behind the Extra project settings dev setting: local state, never saved.
+function AutomationStubRows({ disabled }: { disabled: boolean }) {
+  const [closeStale, setCloseStale] = useState(true);
+  const [staleAfter, setStaleAfter] = useState("6months");
+  const [staleStatus, setStaleStatus] = useState("canceled");
+  const [archiveAfter, setArchiveAfter] = useState("6months");
+
+  return (
+    <>
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <Label>Auto-close stale tasks</Label>
+          <p className="text-sm text-muted-foreground">
+            Close tasks that have not been updated for the set time.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {closeStale && (
+            <>
+              <Select value={staleAfter} onValueChange={setStaleAfter} disabled={disabled}>
+                <SelectTrigger aria-label="Close stale tasks after" variant="badge">
+                  <SelectValue>{`After ${durationLabel(staleAfter)}`}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {DURATION_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={staleStatus} onValueChange={setStaleStatus} disabled={disabled}>
+                <SelectTrigger aria-label="Stale tasks status" variant="badge">
+                  <SelectValue>{staleStatus === "done" ? "Set to Done" : "Set to Canceled"}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="canceled">Canceled</SelectItem>
+                  <SelectItem value="done">Done</SelectItem>
+                </SelectContent>
+              </Select>
+            </>
+          )}
+          <Switch
+            aria-label="Auto-close stale tasks"
+            checked={closeStale}
+            onCheckedChange={setCloseStale}
+            disabled={disabled}
+            className="cursor-pointer"
+          />
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <Label>Auto-archive closed tasks after</Label>
+          <p className="text-sm text-muted-foreground">
+            Archive Done and Canceled tasks once the set time has passed.
+          </p>
+        </div>
+        <Select value={archiveAfter} onValueChange={setArchiveAfter} disabled={disabled}>
+          <SelectTrigger aria-label="Auto-archive closed tasks after" variant="badge">
+            <SelectValue>{archiveAfter === "never" ? "Never" : durationLabel(archiveAfter)}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {DURATION_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+            ))}
+            <SelectItem value="never">Never</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    </>
   );
 }

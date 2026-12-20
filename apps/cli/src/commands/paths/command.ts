@@ -7,6 +7,7 @@ import {
   removePathFromProfile,
 } from "../../lib/config/index.js";
 import { addGlobalOptions } from "../../cli.js";
+import { canonicalPath } from "../../lib/paths.js";
 
 function runListPaths(cmd: Command): void {
   const cwd = process.cwd();
@@ -59,7 +60,7 @@ const addCommand = addGlobalOptions(
       return;
     }
 
-    const resolvedPath = path.resolve(targetPath ?? cwd);
+    const resolvedPath = canonicalPath(path.resolve(targetPath ?? cwd));
 
     try {
       addPathToProfile(resolution.key, resolvedPath);

@@ -22,7 +22,7 @@ export async function detectCodex(options?: CliRuntimeDetectOptions): Promise<Av
     const executable = await resolveCodexExecutablePath();
     const { stdout } = await execFileAsync(
       executable.command,
-      ["--version"],
+      [...executable.args, "--version"],
       { timeout: 10_000 }
     );
     // `codex --version` prints e.g. "codex-cli 0.142.3".

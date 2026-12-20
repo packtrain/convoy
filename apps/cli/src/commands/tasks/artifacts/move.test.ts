@@ -41,6 +41,9 @@ describe("tasks artifacts move command", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     mutation.mockResolvedValueOnce(null);
+    // One Commander instance serves every case, so target options must not leak between them.
+    moveTaskArtifactCommand.setOptionValue("toTask", undefined);
+    moveTaskArtifactCommand.setOptionValue("toProject", undefined);
 
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
@@ -96,5 +99,32 @@ describe("tasks artifacts move command", () => {
       taskId: "task_12",
     });
     Reflect.deleteProperty(moveTaskArtifactCommand, "optsWithGlobals");
+  });
+
+  // docs/specs/project-artifacts.md#cli. The cases above pass --to-task, which this one must not.
+  it("with --to-project moves it to the project, and needs exactly one target", async () => {
+    const run = (options: { toTask?: string; toProject?: boolean; json?: boolean }) => {
+      moveTaskArtifactCommand.setOptionValue("json", options.json ?? true);
+      moveTaskArtifactCommand.setOptionValue("toTask", options.toTask);
+      moveTaskArtifactCommand.setOptionValue("toProject", options.toProject);
+      return Reflect.get(moveTaskArtifactCommand, "_actionHandler").call(moveTaskArtifactCommand, ["artifact_1"]);
+    };
+
+    await expect(run({})).rejects.toThrow("Pass --to-task <ref> or --to-project");
+    await expect(run({ toTask: "task_2", toProject: true })).rejects.toThrow("Pass --to-task <ref> or --to-project");
+    expect(mutation).not.toHaveBeenCalled();
+
+    await run({ toProject: true });
+    expect(query).not.toHaveBeenCalled();
+    expect(mutation).toHaveBeenCalledWith(api.artifacts.artifacts.moveTaskArtifact, { artifactId: "artifact_1", taskId: null });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"taskId": null'));
+
+    // A project artifact stays as it is, private included, so the text claims no visibility.
+    vi.mocked(console.log).mockClear();
+    mutation.mockResolvedValueOnce(null);
+    await run({ toProject: true, json: false });
+    const printed = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(printed).toContain("Location: project");
+    expect(printed).not.toContain("Team");
   });
 });

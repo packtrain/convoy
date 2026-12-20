@@ -17,6 +17,11 @@ Terms to add to `CONTEXT.md`:
   can be viewed and restored.
 - **Artifact pin**: a team-wide shortcut to an artifact in the project's
   sidebar.
+- **Artifact preview**: an artifact's plain-text card summary (see `preview`
+  below).
+
+OS-2860 added Project artifact, Private artifact, and Artifact preview,
+OS-2863 Artifact pin, and OS-2864 Artifact version.
 
 ## Data model
 
@@ -71,24 +76,42 @@ Fields that change from `taskArtifacts`:
     one.
   - **No UI for editing it.** An HTML upload from the UI has no preview, and
     its card shows only the name and time.
+  - **Derivation:** the first 4,000 characters go through the editor's
+    Markdown parser, and the preview is the text the editor shows, one line per
+    block (a table row is one line). A leading H1 is dropped (cards show the
+    name already), as are images and blank lines. Code keeps its text and
+    spacing, entities decode, and raw HTML stays text as in the editor. The
+    result is cut at 500 characters. A writer's preview is trimmed and cut at
+    500.
+  - `migrations:backfillArtifactPreviews` derives it for Markdown saved before
+    previews existed.
 - **Owner** is `createdBy`. An agent's artifact belongs to the person whose CLI
   profile or API key ran the agent, the same as agent attribution
   ([agent-attribution.md](agent-attribution.md)). Ownership does not transfer
   in v1.
 
-Indexes. Each list index exists once per sort key `S`: `updatedAt`,
-`createdAt`, `name`.
+- `nameSortKey?: string`: the lowercased name, written on create and rename,
+  so the Name sort ignores case. Every project artifact has it; task artifacts
+  created before OS-2860 don't, and no list sorts them by name.
 
-- `[projectId, visibility, S]`: the team list. "Shared with you" filters it to
+Indexes. Each list index exists once per sort key `S`: `updatedAt`,
+`createdAt`, `nameSortKey`.
+
+- `[projectId, visibility, S]`: the team list. "Team, by others" filters it to
   other owners.
-- `[projectId, createdBy, visibility, S]`: Private and Shared by you.
+- `[projectId, createdBy, visibility, S]`: Private and "Team, by you".
 - "Owned by anyone" (team plus your private) and "Owned by you" (your team plus
   your private) merge two ranges with `mergedStream`, then paginate.
-- `[projectId, taskId, fileName]`: fileName uniqueness. `by_task_and_fileName`
-  with `taskId` absent would span every project; it stays until `projectId` is
-  required.
+- `[projectId, taskId, fileName]`: fileName uniqueness, within a task or
+  among the project's own artifacts. `projectId` is already required, so it
+  replaced `by_task_and_fileName`.
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
-  `createdBy`: name search, one team search plus one private search.
+  `createdBy`, `contentType`: name search, one search per range above. A
+  search is a single page: each range's best 100 matches by relevance, your
+  private matches first, then the team's. "Team, by others" drops your own
+  rows from its 100. The sort is ignored while it runs.
+  The server keeps the query's first 16 runs of letters and digits, the terms
+  Convex reads and its limit. A query of only punctuation lists everything.
 - a task's artifacts: unchanged, `by_task_and_updatedAt`.
 
 The Type filter is a stream filter, not an index field.
@@ -100,37 +123,109 @@ reads whole documents, so content on the artifact row made every list read
 pull every body. Only get, download, the editor and its snapshot write touch
 this table.
 
-### Pins (fields on `artifacts`)
+### `artifactPins` (new)
 
-`pinnedAt?: number` and `pinnedBy?: Id<"users">`, indexed
-`[projectId, pinnedAt]` for the sidebar, the same shape as
-`taskLists.by_project_and_isPinned_and_rank`. Pins are team-wide in v1.
-Per-user pins would add an `artifactPins` table later.
+`{ projectId, artifactId, name, contentType, pinnedAt, pinnedBy }`, indexed
+`[projectId, pinnedAt]` for the sidebar and by artifact. Pins are team-wide in
+v1; per-user pins would add a `userId`.
 
-### `artifactVersions` (new)
+- **Why a table, not fields on `artifacts`.** The sidebar subscribes to every
+  readable project's pin range. With pin fields on the artifact, that range
+  would cover whole artifact rows, so each content save of a pinned artifact
+  (about every 3 s while someone types) would rerun the sidebar for every
+  online member who can read the project. A pin row changes only on pin,
+  unpin, and rename, so typing reruns nothing.
+- `name` and `contentType` are copied so the sidebar reads no artifact. A
+  rename updates the copy; `contentType` never changes.
+- Only project Team artifacts have a pin row. Team → Private, a move into a
+  task, and a delete remove it, so the sidebar never reads a task or filters
+  out a private row. A pin isn't an edit: the artifact isn't written.
+- `listPinnedArtifactsForOrganization` feeds the sidebar in one subscription
+  per org, like `listPinnedForOrganization`: the org's unarchived projects,
+  the caller's memberships, then one pin range per project the caller can
+  read (`TASK_VIEW`), at most 20 rows each, with an entry for every such
+  project even when it has no pins. The Artifacts page reads it once (not
+  per card) and the artifact header reads it too: same args, so Convex
+  shares the subscription. Summaries carry no pin fields.
+- An archived project leaves the sidebar, so it has no entry, and its
+  artifacts show no pin controls: a pin there would show nowhere. Its pins
+  stay stored and return when it's unarchived.
 
-`{ artifactId, name, content, createdBy, attribution?, reason, createdAt }`,
-where `reason` is `"edit" | "agent" | "restore" | "move"`. Indexed by artifact
-and `createdAt`.
+### `artifactVersions` and `artifactVersionContents` (new)
+
+`artifactVersions` is `{ artifactId, name, createdBy, attribution?, reason,
+createdAt }`, where `reason` is `"edit" | "agent" | "restore"`, indexed
+`[artifactId, createdAt]`. The body sits apart in `artifactVersionContents`,
+`{ versionId, content }` indexed by version, for the reason `artifactContents`
+does: the version rail lists hundreds of rows, and Convex reads whole
+documents.
+
+- **The newest version is the current content** and has no body row. Reading
+  it reads the artifact (its live doc, when there is one).
+- **A later version closes it:** the write that opens the next version first
+  stores the content it replaces as the newest one's body, and its name then.
+  So typing inside a session writes nothing to these tables; only the first
+  save of a new session, an agent write, or a restore does.
+- **Typing no save covered.** The read copy is the newest version's content as
+  of the last save. When an agent write or a restore finds the live doc past it
+  (typing whose snapshot never came), and the newest version isn't a person's
+  session still inside its 10 minutes, it closes the newest with the read copy and records the typing as
+  an `edit` version of its own, credited to the writer's member. The live doc
+  spells Markdown its own way (`* a` reads back as `- a`), so the two count as
+  different only when the read copy, run through the editor's codec, still
+  differs; otherwise the newest closes with the read copy as stored. Snapshots
+  and `open`'s catch-up use the same comparison, so typing and undoing it
+  records nothing. A write
+  that changes nothing leaves the read copy alone, so pending typing still
+  reaches it with its own save. An artifact from before versions gets its read
+  copy as the first version, and pending typing a version after it. `open`
+  catching up a missed snapshot records it as that member's save. Either way
+  an agent's version keeps exactly what the agent wrote. The typists' own
+  names would need the sync component's client IDs.
+- **Deleting** an artifact removes the row at once; its versions and bodies go
+  in scheduled batches of 8, so a long history never exceeds one transaction's
+  reads (a task's permanent delete included).
+- `name` is the artifact's name while that version was current. A rename
+  alone writes no version.
+- A move writes none either: it changes neither name nor content.
 
 ### `artifactComments` (changed)
 
 `taskId` was only a permission anchor. It is replaced by `projectId`, plus the
 artifact's visibility check. Comment rows keep everything else.
 
+- OS-2860 widens both: `projectId` is optional until
+  `migrations:backfillArtifactCommentProjects` has run on every install, and
+  `taskId` is optional (absent on project artifacts' comments). New comments
+  store `projectId`, and `taskId` when the artifact has a task.
+- Every comment check loads the comment's artifact and runs the artifact's
+  check, so a project artifact's comments need no task and no stored anchor.
+- Dropping the comment `taskId` comes later, behind an upgrade stop. Its
+  readers come with later slices: comment notifications
+  ([OS-2866](#notifications)) find a project's comments by `projectId`.
+
 ## Permissions
 
 - **Team artifacts** use the existing project permissions: `TASK_VIEW` to read
-  and comment, `TASK_UPDATE` to create, edit, move, and delete. There are
-  no new permission keys.
+  and resolve comments, `COMMENT_CREATE` to post and reply (viewers can't, as
+  in [artifact comments](artifact-comments.md)), `TASK_UPDATE` to create, edit,
+  move, and delete. There are no new permission keys.
 - **A private artifact** is visible only to its owner, who must also hold
   `TASK_VIEW`. Project and org admins cannot read it. Agents acting as the
   owner have the owner's access. Every other caller gets "not found", never
   "forbidden", so its existence doesn't leak.
 - Only the owner changes visibility.
-- **Pins** are team-wide. Anyone who can see a Team artifact can pin or
-  unpin it. Private artifacts can't be pinned, and Team → Private clears the
-  pin.
+- **Known hint:** file names are unique among all of a project's own
+  artifacts, private ones included. A member who creates "Plan" while someone
+  has a private "Plan" gets `plan-2.md`, which tells them some artifact of that
+  name exists, not whose or what it holds. v1 accepts this; scoping private
+  file names to their owner is a follow-up.
+- **Pins** are team-wide. Members who can edit a Team artifact
+  (`TASK_UPDATE`) pin and unpin it; viewers see pins but get no pin controls,
+  as in [read-only viewer UX](read-only-viewer-ux.md). Pinning a List needs
+  `LIST_PIN` instead: a List pin rearranges task navigation, an artifact pin
+  is a shortcut to a document members already edit. Private artifacts and
+  task artifacts can't be pinned, and Team → Private clears the pin.
 
 ## Visibility
 
@@ -140,9 +235,17 @@ artifact's visibility check. Comment rows keep everything else.
   - moving a task artifact to the project keeps it Team;
   - moving a private artifact into a task makes it Team, and the Move option in
     the dialog says so.
+- A switch isn't an edit: it changes who sees the artifact, not what it says,
+  so `updatedAt` and `updatedBy` stay and the card keeps its place under "Last
+  updated". Sending the current visibility changes nothing.
+- A switch from the header confirms with a toast that says who sees it now:
+  "Now Team: …", "Now Private: …", or "Now Private and unpinned: …" for a
+  pinned one.
 - **Team → Private** keeps comments. Other members lose access, and their
-  comments stay stored.
-- **Private → Team** makes the artifact and its comments visible to members.
+  comments stay stored. It clears the pin ([Pins](#pins)).
+- **Private → Team** makes the artifact, its comments, and its whole version
+  history visible to members, drafts from before the switch included. Moving a
+  private artifact into a task does the same.
 - **Other members' private artifacts never appear** in lists, search, the
   sidebar, `@` mentions, MCP, or the CLI.
 
@@ -159,35 +262,128 @@ Rules:
 - The existing task-to-task move ([task-artifacts.md](task-artifacts.md#moving-artifacts-between-tasks))
   is unchanged.
 - Activity log: `artifact_removed` / `artifact_added` on the task, as today.
+- The move is a no-op when the artifact is already there: on that task, or a
+  project artifact sent to the project, which keeps its visibility.
+- The file name is reallocated against the target's names: the task's, or the
+  project's own. A move to the project writes `nameSortKey`, which task
+  artifacts from before OS-2860 lack.
+- A move counts as an edit: `updatedAt` and `updatedBy` are stamped, so the
+  artifact rises in "Last updated" (unlike a visibility switch).
+- The dialog's confirm sends the task it was dragged from
+  (`expectedTaskId`, null for the project). If the artifact moved since, the
+  server rejects the move and asks for a new drag.
+- `artifactCount` drops on the task it leaves and rises on the task it joins.
+- A move into a task clears the pin: only project artifacts are pinned. The
+  confirm dialog says a pinned one leaves the sidebar; dragged from its
+  sidebar pin, it says so without the "if".
+- A drop target accepts only the other direction: the Artifacts page and the
+  sidebar item take a task artifact, a task's Resources a project artifact.
+  Task rows in a table keep taking task artifacts only, with no dialog
+  (task-to-task).
+- The dialog names the artifact and the task it leaves or joins. Moving a
+  private artifact into a task says it becomes Team.
+- The thread composer takes task and project artifacts of its own project
+  ([Threads](#threads)).
+- OS-2862 shipped moving, the CLI `move --to-project`, and MCP `taskId: null`.
+- **Known gap:** the Artifacts page never shows a task's Resources. Dragging a
+  project artifact into a task, or a task artifact onto the page, takes a
+  second window or tab; in one window the sidebar's Artifacts item is the only
+  target. Members can drag a pinned sidebar row ([Pins](#pins)) onto a task's
+  Resources, an in-window source; the wider UX is OS-3059.
 
 ## Lifecycle
 
+- Projects are only soft-deleted today, which hides their artifacts with them;
+  a permanent project delete has to cascade them when it arrives.
 - Permanently deleting a task deletes the artifacts it owns.
-- Deleting an artifact deletes its content, versions, and comments.
+- Deleting an artifact deletes its content, versions (and their bodies), and comments.
 - The archived-task read-only rule applies only to task artifacts.
 - Deleting a project deletes all of its artifacts.
 
 ## Versions
 
-- A save writes a version when the last version is older than 10 minutes or
-  had another author. Debounced autosaves inside one editing session collapse
-  into one version.
-- Every agent write (rewrite or replace edit) first saves the current content
-  as a version, then writes, even inside the 10-minute window.
+- A person's save opens a new version when the newest version started 10 or
+  more minutes ago, had another author, or isn't an `edit` (an agent write or
+  a restore). Otherwise it joins the newest: debounced autosaves inside one
+  editing session collapse into one version, timed from its start.
+- Every agent write (`create`, `update` with content, or `replace`) opens a new
+  version, even inside the window. Opening it first stores the content it
+  replaces, so what the agent overwrote stays restorable. With a live doc that
+  is the doc's Markdown, including typing no snapshot has covered. An agent
+  write is one that carries an API key or a thread context. (`source: "agent"`
+  looks at the API key only.) An artifact saved before versions existed has
+  only its `updatedAttribution` to go by, so its first version guesses.
+- A write that changes no content records no version, an agent's or a restore
+  included: there is nothing new to restore.
 - **Restore** writes the chosen version's content as the new current content
-  and records a `restore` version. History is never rewritten.
+  and records a `restore` version. History is never rewritten. It goes
+  through the live doc's edit path, so open editors take it as steps and their
+  next snapshot can't undo it. It needs edit access and a live task (an
+  archived task's artifacts are read-only). The `data:` image rule applies as
+  on any write. Restoring the newest version, or an older one holding the
+  current content, changes nothing: no version, no editor stamp, no activity,
+  and the app says "Content already matches; nothing changed". A version whose
+  body is missing reads as not found and doesn't restore, rather than
+  restoring empty content. Versions keep no preview, so restoring an HTML
+  version leaves the card's preview as the last writer set it.
+- An artifact saved before versions existed has none. Its next content write
+  first records its content, empty or not, as a version by its last writer, at
+  its `updatedAt`. Until then the rail says there is no history yet.
+- The newest version's name is the artifact's current name in every read: a
+  rename alone writes no version.
 - The version rail lists author (agent avatar for agent writes), time, and
-  reason. Selecting a version shows it read-only, with **Restore this version**
-  and **Back to current**.
+  reason, newest first, a page at a time; the newest carries a **Current**
+  badge. Its rows are the thread list's compact rows: a 16px avatar, author
+  and reason on one line, and the time. Beside a viewed version, the rail's
+  header takes the banner's background, so the two read as one strip. Selecting another version shows it read-only, with **Restore this
+  version** (people who can edit) and **Back to current**. It shares the
+  comments rail's slot: opening one closes the other, and a highlight or the
+  Comment action closes history and goes back to current. Comments never show
+  beside an old version. While history holds the slot, the comments rail stays
+  mounted but hidden, so a draft keeps its text. Closing the rail keeps a
+  viewed version; where the rail floats (compact and narrow panels), picking a
+  version closes it so it doesn't cover the version. A viewed version's banner
+  is one line at a fixed height, and a floating rail starts below it, so it
+  never covers Back to current or Restore. The rail stays mounted while you
+  step through versions, so keyboard focus stays on the row. Escape goes back
+  to current, ahead of closing the panel or the mobile drawer; focus on the
+  banner moves to the rail's rows, or to the header's `...` menu, which
+  opens the rail, when the rail is closed. Picking a version from a floating rail closes it and moves focus to
+  the banner's Back to current. The banner leads with the version's time and
+  author; on phones its buttons read "Back" and "Restore". While a version
+  is viewed, Download, print, and the source and width toggles are off: they
+  would act on the hidden current doc. HTML artifacts have history too.
+- An agent write without a thread context (an API key alone) records no
+  attribution; its row still shows an agent avatar.
+- A viewed version's content is read once, not subscribed: a closed version
+  never changes.
+- **Known limit:** two people typing at once alternate as authors, so each
+  snapshot from the other one opens a new version. Grouping co-editors into
+  one version would need the version to list several authors.
 - v1 keeps every version. Trimming is a follow-up if storage grows.
 
 ## Pins
 
 - Pinned artifacts render under the project in the left sidebar, below the
-  fixed **Artifacts** item, in pin order. Unpin from the sidebar row or the
-  artifact.
-- At most 20 pins per project.
+  fixed **Artifacts** item, oldest pin first. Unpin from the sidebar row (on
+  hover) or the artifact. The collapsed sidebar's project menu lists them too.
+- A pinned row is current on its artifact's page, and the Artifacts item
+  isn't then.
+- Members pin and unpin from a card's or row's pin button and `...` menu, the
+  artifact header's pin button, and the sidebar row. Pinning a pinned
+  artifact, or unpinning one that isn't, changes nothing.
+- A pin or unpin confirms with a toast that names the scope ("for everyone in
+  the project"). A private artifact's header shows the pin disabled
+  (`aria-disabled`, still focusable), with "Only Team artifacts can be pinned".
+  Card and row pin buttons read "Pin <name> to sidebar" / "Unpin <name> from
+  sidebar", as the sidebar row does; the header's, beside the name, reads
+  "Pin to sidebar".
+- Pinned rows sit one step in from the Artifacts item, as its children.
+- Hover-only controls (the card pin, `...`, the sidebar Unpin) hide only where
+  the input can hover; on touch they stay in view.
+- At most 20 pins per project; the 21st fails with a message to unpin one.
 - Everyone in the project sees the same pins.
+- CLI: `convoy artifacts pin|unpin <id>`. No MCP tool ([MCP](#mcp)).
 
 ## Artifacts page
 
@@ -195,55 +391,142 @@ Route: `/o/<org>/<alias>/artifacts`, built with `appRoute` (hard rule 17). The
 sidebar's **Artifacts** sub-item sits under Threads.
 
 - **Pagination:** the grid and the list load pages as you scroll
-  (`usePaginatedQuery`). Sort, owner, type and search run on the server.
+  (`convex-helpers/react`'s `usePaginatedQuery`, which pins each loaded page's
+  end, so a rerun can't skip or repeat rows across pages; stream pages don't
+  record their end the way native ones do). A filtered page reread up to its
+  pinned end that runs out of read budget splits, and both halves together
+  still reach that end. Sort, owner, type and search run on the server. A
+  type filter reads at most 500 rows a page, so a page can come back empty
+  with more to read: the page keeps loading and says "No artifacts match"
+  only once the list ends.
 - **Toolbar** sits under the page header, aligned with the grid, and uses the
   app's standard controls:
-  - search on name, on the left;
-  - grid/list toggle, first in the right-hand group: the same ghost icon pair
-    as the project header's List/Board switch, remembered in browser-local
-    preferences;
-  - **Type** dropdown (outline, `settings` size): All types, Markdown, HTML;
-  - **owner** dropdown, same style: Owned by anyone, Owned by you, Shared with
-    you, Shared by you, Private;
-  - **sort** dropdown, same style: Last updated, Date created, Name;
+  - search on name, on the left, then the menu and New document on one
+    row; short of room, search narrows;
+  - **Filter and sort** menu: an outline `settings`-size icon button
+    (`ListFilter`) with a dot while Type or owner is filtered. Each row
+    carries an icon. Its sections:
+    - **Layout**: Grid, List, remembered in browser-local preferences;
+    - **Type**: All types, Markdown, HTML;
+    - **Owner**: Owned by anyone, Owned by you, Team, by others, Team, by
+      you, Private. v1 shares with the whole team only, so the labels don't
+      say "shared";
+    - **Sort by**: Last updated, Date created, Name. While a search runs, the
+      section reads "Search results sort by relevance" instead.
+
+    A pick keeps the menu open, so several can change in one go. On mobile
+    the menu opens as a bottom sheet (`SheetMenu`), which also stays open.
   - **New document** (Team) as an outline button group whose chevron offers
     Private document and Upload .md or .html.
 - **Grid cards** (~11rem wide, 11rem tall) show:
-  - type icon, plus a lock if private;
+  - type icon and the Resources pill's `md`/`html` badge, plus a lock if
+    private;
   - name, up to two lines;
   - "Updated …";
-  - the `preview`, fading out.
+  - the `preview` in muted text, fading out over its last lines.
 
-  Pin and `...` appear on hover.
-- **List rows** show icon, name, lock, pin, and the relative time.
-- **The `...` menu:** Send to thread, Pin/Unpin, Copy ID,
-  Delete….
-- **Opening an artifact** uses the existing full-page route. Its "Back to task"
-  button reads "Back to artifacts" for project artifacts.
-- **The header** shows the Private/Team menu (owner only), pin,
-  version history, comments, Download, and Send to thread.
+  Pin and `...` appear on hover; a pinned artifact keeps its pin in view.
+- **List rows** show icon, name, type badge, and lock, and end in the
+  relative time. On hover, keyboard focus within the row, or an open menu, the
+  time gives way to the row's `...`; the pin sits just before it, as on cards
+  (in view when pinned, on hover otherwise). Touch screens show `...` in the
+  time's place.
+- **Empty states:** a project with no artifacts offers "Write the first
+  document" (members); a filter or search with no match offers "Clear
+  filters", which resets search, Type, and owner, keeps the sort, and moves
+  focus to the search box.
+- **The `...` menu:** Pin/Unpin, Copy link, Copy ID,
+  Delete…. Delete is for members. It asks first, since there is no undo, and
+  says the artifact's version history and comments go with it.
+- **Opening an artifact** uses the existing full-page route. A project
+  artifact has no "Back to task" button: the name is followed by an
+  "Artifacts" breadcrumb, where a task artifact shows its task ref, and that is
+  the way back (hidden on phones, where the name needs the room). A Markdown
+  project artifact also shows its name as a large title above the document,
+  below the toolbar: a plain text field (placeholder "Untitled", no
+  formatting) bound to the header's name, so typing in either updates both
+  and saves once. Enter moves to the document. A new, empty Untitled document
+  opens with focus in that title. An artifact that isn't found, or isn't yours to see,
+  shows "Artifact not found" with a "Back to artifacts" link.
+- **Upload** names the artifact after the file, cut to the 120-character name
+  limit without splitting an emoji.
+- A card's accessible name is its name, type, and "private" if it is.
+- **Images** pasted into any artifact upload against its project
+  (`projects/files` takes `projectId` or `taskId`), so project artifacts take
+  images too.
+- **HTML artifacts** open on the full page read-only, as on a task: they are
+  renamed there, their content changes through the CLI or MCP, and they take
+  no comments ([task artifacts](task-artifacts.md)).
+- OS-2860 shipped search, the layout toggle, Type, Sort, New document, and
+  Upload; OS-2861 the owner filter, Private document, the lock, and the
+  header's Private/Team menu. Viewers see no create actions. OS-2863 added
+  pins and the `...` menu with Pin/Unpin and Copy ID. Delete… followed the
+  epic's first PR.
+- **The header** shows the Private/Team menu (owner only) as the first
+  control of its right-hand group, then pin, comments, and the `...` menu
+  ([task artifacts](task-artifacts.md#task-sidebar-behavior)). Members
+  get Delete… at the bottom of that menu; everyone gets Copy link.
+  Deleting from the full page goes to the Artifacts page before the delete
+  is sent, so the page never shows "Artifact not found".
 
 ## Threads
 
-- **`@` in the thread composer** offers artifacts alongside files, in this order:
-  1. artifacts the attached task owns;
-  2. pinned artifacts;
-  3. project artifacts.
+A message references artifacts by ID (`cliMessages.artifacts`, OS-3036): the
+runtime prompt gets one `artifact(convoy): <id> <name>` line per artifact,
+never its content, and the agent reads it with `convoy artifacts get <id>`.
+Storage, the prompt line, pills, and the drop are in
+[task artifacts](task-artifacts.md#task-sidebar-behavior).
 
-  Private artifacts appear only when the sender owns them and the thread runs
-  on the sender's CLI profile, since the agent must be able to read them.
-- **A mention** is stored as `cliMessages.artifactIds`. Like attached task refs
-  ([cli-thread-task-attachments.md](cli-thread-task-attachments.md#cli-prompt-injection)),
-  the runtime prompt gets each artifact's name and ID, never its content. The
-  agent reads it with `convoy artifacts get <id>`.
-- **Send to thread** (artifact menu and header) offers:
-  - recent threads that mention the artifact;
-  - New thread, seeded with the mention;
-  - Search threads….
+- **`@` in the thread composer** lists an Artifacts section after
+  Attachments and before Files and Models (OS-2865), in this order:
+  1. artifacts of the task attached to the draft, else of the thread's task
+     (`associatedTaskId`), so a reply finds them without re-attaching it;
+  2. the project's pinned artifacts;
+  3. the other project artifacts: the most recently updated with no query,
+     the server's name search with one.
 
-  It reuses the comments handoff's thread picker
-  ([artifact-comments.md](artifact-comments.md#send-open-comments-to-a-thread)),
-  minus the task-threads section when there's no task.
+  A row shows only if its name contains every word of the query. That holds
+  for project rows too: the last search's page stays up until the next one
+  arrives, and its rows must not answer the new query. The arrow keys pick a
+  row, not a position: when rows arrive late or a search reorders them, the
+  row you moved to stays highlighted for that query and Enter still picks it.
+  Until you move, the first row is highlighted. The section shows at most 8 rows. Picking one removes the `@query` text and attaches the
+  artifact as a pill, the same as dropping a task or project artifact on the
+  composer: a repeat does nothing, an eleventh shows the 10-artifact toast,
+  and an older CLI gets the existing warning. A row already attached says
+  "Attached" with a check instead of its source hint, and sorts to the end
+  of the section before the 8-row cap, so the highlight starts on a row
+  Enter can attach and attached rows never crowd one out.
+
+  Like Files, the section holds its place while its lists load: with no rows
+  yet it shows "Searching artifacts…", then "No artifacts found", and it keeps
+  the menu open with the agent offline. Enter and Tab wait instead of sending
+  the raw `@query` or committing a lower row while the open menu has nothing
+  to pick, or while a section above the highlighted row (Artifacts or Files)
+  has no rows yet and is still searching. A row the user moved to with the
+  arrow keys still wins while it shows, Shift+Enter (Enter on touch) still
+  adds a line, and Escape closes the menu so Enter sends. A query with
+  nothing to search (`@./`) shows no section, even when an artifact's name
+  contains it. The section is absent wherever
+  the composer takes no artifact drops (edit-resend, disabled attach
+  controls).
+- **Private artifacts** appear only to their owner: the queries hide other
+  members' private artifacts, and `requireMessageArtifacts` rejects them on
+  send. Shared threads are read-only
+  ([cli-thread-sharing.md](cli-thread-sharing.md)), so the sender is always the
+  thread owner and the agent can read what they attach.
+- **Reads:** the three queries subscribe only while an `@` query is open. The
+  pinned list is the sidebar's own subscription, so it costs nothing extra.
+  The project search waits 200 ms after the last keystroke. It is skipped
+  when task and pinned matches already fill the 8 rows, since a search reads
+  up to 100 matches per visibility, and for a query with no letter or digit
+  (`@./`), which has nothing to search.
+- Picking from `@` has no CLI command: an agent names an artifact by its ID
+  in the message text.
+- Dropped from this slice: Send to thread from the artifact menu, and sending
+  a project artifact's open comments to a thread. The artifact sidebar with
+  its own thread composer and past threads is
+  [OS-3074](/o/opensana/OS?task=OS-3074).
 
 ## Agent defaults
 
@@ -252,6 +535,16 @@ When `create` gets no explicit target:
 1. If the thread has an attached task, the artifact goes on that task.
 2. Otherwise it becomes a **Private** project artifact owned by the agent's
    user.
+
+The server decides from the signed thread context the agent's `convoy` command
+or MCP call carries ([agent-attribution.md](agent-attribution.md)): the
+thread's `associatedTaskId`, if that task is live, else the thread's project.
+The default needs that context, so it needs `THREAD_CONTEXT_SECRET` on the
+backend (self-hosted `start.sh` sets one). Without a thread context, as for a
+person at a terminal or an MCP client outside Convoy, `create` needs a task or
+a project; the CLI says so before calling the server. A visibility with neither
+also needs one; the CLI and MCP treat `--private`/`--team` and `visibility` as
+naming the configured project.
 
 Tool descriptions tell the agent to pass the task when the user mentions one,
 and to pass `project` to create a project artifact in a thread that has a task.
@@ -266,29 +559,56 @@ alias for existing scripts.
 - `create [--task <ref> | --project] [--private|--team] --name … (--content … | --content-file …) [--content-type markdown|html] [--preview …]`
 - `update <id> [--name …] [--content … | --content-file …] [--preview …] [--private|--team]`
 - `--preview` is rejected for Markdown artifacts, whose preview is derived.
+- On `create`, `--project` takes an optional value (`--project [id]`), so a
+  bare `--project` parses before the next option. Every other command still
+  needs the value. A bare `--project` keeps a project named earlier, before
+  the subcommand or on it (`--project OTHER … --project`). An empty value
+  (`--project ""`, `--project=`) fails instead of meaning the configured
+  project. With a task (`<taskId>` or
+  `--task`), `--project` only scopes the ref as before. Without one, it names
+  the project the artifact goes to: the configured project when bare.
+- `create` with neither a task nor `--project` follows the
+  [agent defaults](#agent-defaults). `--private` or `--team` without a task
+  means `--project`; on a task, `--private` fails.
+- `list` without a task reads every page of the "Owned by anyone" list.
+  `--private` lists only your private artifacts and `--team` only the team's;
+  neither combines with a task.
+- Text output marks a private artifact with `private` in `list`, and `get`,
+  `create` and `update` print where it lives: its task, or a Team or Private
+  project artifact.
+- `upload-image` still takes a task: project files belong to the project, so
+  any task of it works for a project artifact's images.
 - `replace <id> …` (unchanged rules)
 - `move <id> (--to-task <ref> | --to-project)`
 - `pin <id>`, `unpin <id>`
-- `versions <id>`, `restore <id> --version <versionId>`
+- `versions <id>`, `restore <id> --version <versionId>` (OS-2864). `get
+  --version` prints that version's name and content.
 - `delete <id>`
 
 ## MCP
 
-Extend the existing tools instead of adding a parallel set. Each tool costs
-agent context, and agents already know these names.
+Task and project artifacts share one set of tools. Each is listed under its
+new name and, for existing configs, its old `*_task_artifact*` name
+([mcp-server.md](mcp-server.md#artifact-tool-names)).
 
-- `create_task_artifact`:
+- `create_artifact`:
   - `taskId` becomes optional;
   - adds `project: boolean`, `visibility`, and `preview` (non-Markdown only);
   - follows the agent defaults above.
-- `list_task_artifacts`: without `taskId` it lists the project artifacts the
+- `list_artifacts`: without `taskId` it lists the project artifacts the
   caller can see.
-- `get_task_artifact` adds `versionId`.
-- `update_task_artifact` adds `visibility` and `preview`.
-- `list_task_artifacts` returns `preview` in each summary, so agents can scan
-  artifacts without fetching content.
-- `move_task_artifact`: `taskId: null` moves to the project.
-- New tool: `list_task_artifact_versions { artifactId }`.
+- `get_artifact` adds `versionId`.
+- `update_artifact` adds `visibility` and `preview`.
+- `list_artifacts` returns `preview` in each summary that has one, so
+  agents can scan artifacts without fetching content.
+- `move_artifact`: `taskId: null` moves to the project.
+- OS-2860 shipped `create_artifact`'s `project` and `preview`, `preview` on
+  `update_artifact`, and the project list, which returns its first 100
+  artifacts. OS-2861 added `visibility` to both, which on create implies
+  `project`, and the agent default when neither `taskId` nor `project` is
+  passed.
+- New tool: `list_artifact_versions { artifactId }`, the first 100
+  versions without content (OS-2864, with `versionId` on `get_artifact`).
 - **No MCP tools for pins or restore.** Pinning arranges the sidebar for
   people, and restore is a human decision after reading history. Both stay
   CLI and UI only (hard rule 19 reason).
@@ -298,15 +618,19 @@ agent context, and agents already know these names.
 Comments on project artifacts notify the artifact owner and everyone who
 commented in that comment thread, minus the actor. The type is new,
 `artifact.commented`, using the same preferences, coalescing, and snapshot
-rules as task events ([notifications.md](notifications.md#task-events)). A
-recipient who has lost access sees a "No access" row.
+rules as task events ([notifications.md](notifications.md#artifact-comments)).
+A comment on a private artifact notifies nobody: only its owner comments
+there. A recipient who has lost project access sees a "No access" row. The row opens the artifact on the comment.
+
+No CLI command: notifications are read in the app, and `convoy` comment
+commands already emit the event through the same mutations.
 
 ## Out of scope (v1)
 
 - Public links, and sharing with a chosen set of users (v2).
 - Artifact links: a task listing a project artifact without owning it. An
   optional follow-up; it adds a join table and link chips.
-- Per-user pins (a later `artifactPins` table).
+- Per-user pins (a `userId` on `artifactPins`).
 - Search over artifact content, and artifacts in the command palette (OS-2858).
 - Live co-editing; descriptions come first in OS-2849.
 - Folders or nesting.

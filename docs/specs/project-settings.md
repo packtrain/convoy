@@ -45,12 +45,12 @@ dashboard inside the settings shell (it is no longer a link out to a separate
 page). A "Danger zone" section is listed last. The legacy
 `/o/{organizationSlug}/{projectAlias}/usage` route redirects to
 `.../settings/usage` for bookmark compatibility. Dev-mode-gated sections
-(Templates, Recurring Tasks, Automations, Integrations, Import & Export)
+(Templates, Recurring Tasks, Import & Export)
 are hidden unless the `extraProjectSettings` dev setting is enabled, and
 render as disabled nav entries under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items).
 
 A section with nothing to list (Agents, Prompts, Skills, Workflows, Labels,
-Usage) renders the shared empty state
+Automations, Usage) renders the shared empty state
 (`docs/guidelines/frontend-development.md#empty-states`) centered in the space
 below the page header, with the create action inside it.
 
@@ -70,6 +70,12 @@ General settings also include the project `Default view` (List or Board),
 are the project-wide fallback only: individual Lists can override them from
 the List create/edit dialog, and a List override wins. See
 [task-kanban-status-columns.md](task-kanban-status-columns.md) → Default View.
+
+With the `extraProjectSettings` dev setting on, General also shows two
+placeholder automation rows under the task list toggles: `Auto-close stale
+tasks` (a switch, plus stale-after and target-status badges while it is on) and
+`Auto-archive closed tasks after`. They hold local state only. Save ignores
+them, and nothing runs. The Automations section keeps its own copies.
 
 The General page has one Save row at the bottom. It saves the changed form
 fields and a changed project key together, and stays disabled until something

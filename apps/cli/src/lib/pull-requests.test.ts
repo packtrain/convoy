@@ -1,8 +1,12 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { runGit } from "./git/exec.js";
+import { fakeCommandPath } from "../__tests__/test-helpers.js";
+const fixture = vi.hoisted(() => ({ bin: undefined as string | undefined }));
+// A lookup still running after the deadline must never reach the host's gh, even after teardown.
+vi.mock("node:child_process", async original => (await import("../__tests__/test-helpers.js")).pinCommands(await original(), ["gh"], () => fixture.bin));
 import {
   detectPullRequestProvider,
   lookupRepoPullRequests,
@@ -190,13 +194,15 @@ describe("lookupRepoPullRequests (real git, OS-2523)", () => {
 });
 
 describe("lookupRepoPullRequests deadline (review #5)", () => {
-  test("leaves out the repos a hanging forge CLI didn't answer for by the deadline", async () => {
+  test.skipIf(process.platform === "win32")("leaves out the repos a hanging forge CLI didn't answer for by the deadline", async () => {
     const root = await mkdtemp(join(tmpdir(), "convoy-repo-prs-slow-"));
     const bin = join(root, "bin");
     await mkdir(bin);
-    await writeFile(join(bin, "gh"), "#!/bin/sh\nsleep 5\n");
+    // It records its PID so the test can stop it: the lookup gives up on it but never kills it.
+    await writeFile(join(bin, "gh"), `#!/bin/sh\necho $$ >> "${root}/gh.pids"\nexec sleep 5\n`);
     await chmod(join(bin, "gh"), 0o755);
-    vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+    vi.stubEnv("PATH", fakeCommandPath(bin, ["gh"]));
+    fixture.bin = bin;
     try {
       const repo = join(root, "new-app");
       await mkdir(repo);
@@ -207,6 +213,9 @@ describe("lookupRepoPullRequests deadline (review #5)", () => {
       expect(await lookupRepoPullRequests(root, [repo], { deadlineMs: 300 })).toEqual([]);
       expect(Date.now() - started).toBeLessThan(2_000);
     } finally {
+      fixture.bin = undefined;
+      const pids = await readFile(join(root, "gh.pids"), "utf8").catch(() => "");
+      for (const pid of pids.split("\n").filter(Boolean)) { try { process.kill(Number(pid)); } catch { /* already exited */ } }
       vi.unstubAllEnvs();
       await rm(root, { recursive: true, force: true });
     }

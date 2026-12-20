@@ -143,6 +143,11 @@ export const moveToListResultValidator = v.object({
   list: mcpTaskListSummaryValidator,
 });
 
+export const moveToPositionResultValidator = v.object({
+  taskIds: v.array(v.id("tasks")),
+  parentId: v.union(v.id("tasks"), v.null()),
+});
+
 export const paginatedTaskResultValidator = v.object({
   page: v.array(taskReturnValidator),
   isDone: v.boolean(),

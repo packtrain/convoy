@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAppUser } from "@/lib/auth/hooks";
 import { formatAbsoluteTime, formatRelativeTime } from "@/lib/format-relative-time";
 import { Check, MoreHorizontal, Pencil, RotateCcw, Trash2 } from "lucide-react";
@@ -44,6 +44,10 @@ interface ThreadCallbacks {
 interface ArtifactCommentThreadProps extends ThreadCallbacks {
   thread: Thread;
   isActive: boolean;
+  /** Changes on every request to bring this card into view. */
+  scrollRequest?: number;
+  /** The request also moves keyboard focus to the card. */
+  focusOnScroll?: boolean;
   onActivate: () => void;
   /** Hides every mutation control (reply, resolve, edit, delete) — e.g. archived tasks. */
   readOnly?: boolean;
@@ -200,6 +204,8 @@ function CommentBody({
 export function ArtifactCommentThread({
   thread,
   isActive,
+  scrollRequest,
+  focusOnScroll = false,
   onActivate,
   readOnly = false,
   onReply,
@@ -211,14 +217,27 @@ export function ArtifactCommentThread({
   const { user } = useAppUser();
   const isResolved = root.status === "resolved";
   const [isReplying, setIsReplying] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  // Each new request brings the card into view: a highlight click or a notification's link. A remount (the composer
+  // moving cards) has seen its request already.
+  const seenRequestRef = useRef(scrollRequest);
+  useEffect(() => {
+    if (scrollRequest === undefined || scrollRequest === seenRequestRef.current) return;
+    seenRequestRef.current = scrollRequest;
+    if (focusOnScroll) ref.current?.focus({ preventScroll: true });
+    ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [scrollRequest, focusOnScroll]);
 
   return (
     <div
+      ref={ref}
       data-comment-id={root._id}
+      tabIndex={-1}
       onClick={onActivate}
       className={cn(
-        "group/thread cursor-pointer px-3 py-3 transition-colors",
-        isActive ? "bg-accent/40" : "hover:bg-accent/20",
+        "group/thread cursor-pointer px-3 py-3 outline-none transition-colors",
+        // The bar keeps the active thread findable where the tint is faint, as in dark mode.
+        isActive ? "bg-accent/40 shadow-[inset_2px_0_0_var(--color-primary)]" : "hover:bg-accent/20",
         // Resolved threads recede but stay readable; hover or focus brings them back fully.
         isResolved && "opacity-60 transition-opacity hover:opacity-100 focus-within:opacity-100"
       )}

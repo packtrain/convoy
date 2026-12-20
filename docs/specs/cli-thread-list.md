@@ -179,10 +179,16 @@ tab, the Checks card), so in the thread list they are noise. They are
   last activity, and an index range over an enum would order by purpose first.
 - Each background row shows an icon-only badge naming its purpose, **Guide run**
   (book) or **Checks run** (checklist), in the same slot as the Shared badge.
-  `toThreadItem` derives the item's `background` (`"guide"` / `"checks"`) rather
-  than storing it: `pullRequestChecks` is never cleared, so a background thread
-  without it is a Guide run, including an old one whose `pullRequestGuide` a
-  Retry cleared. A third kind of background thread would store its purpose.
+  `toThreadItem` derives the item's `background` rather than storing it, and
+  checks in this order: `automationId` gives **Automation**, `recurrenceId`
+  gives **Recurring task** (OS-3060), `pullRequestChecks` gives **Checks run**,
+  and anything else is a **Guide run**. Guide is the fallback because a Retry
+  clears `pullRequestGuide`, while the other markers are never cleared.
+- When a background thread becomes the first member of a group (an agent
+  starts a sibling with `sourceThreadId`), the new container copies
+  `isBackground`, `automationId` and `recurrenceId` from it. The container
+  takes the thread's list row, so the group stays in Background threads with
+  the same badge. The member keeps its own markers.
 - The flat-list index family carries `isBackground` after `parentThreadId`, so
   `paginateProjectThreads` reads the normal list with `eq("isBackground",
   undefined)` and the view with `eq("isBackground", true)` on the same indexes.
@@ -193,6 +199,10 @@ tab, the Checks card), so in the thread list they are noise. They are
   above (desktop only, header with X, Escape, flat list, Load more, live), backed
   by `listByProject` with `background: true` and ordered by last activity.
   Empty reads **No background threads**.
+- `?sidebar=background` (or `shared`) on the threads page opens that view on
+  load, so other pages can link to it (`appRoute.projectThreadsView`). The
+  page then drops the parameter, so closing the view or reloading leaves the
+  normal list.
 - Background threads still appear everywhere else: Watch Tower and the desktop
   attention feed, the pull request page's thread list, a task's threads, the
   Pinned section if the user pins one, the Shared view if they share one, and by
@@ -244,6 +254,10 @@ freshness** below for the rule that guarantees it.
 - Right-clicking an actionable thread row opens the same action set as the
   row's `...` menu in both compact and full layouts.
 - Thread rows rendered without actions do not mount a right-click action menu.
+- While a row's right-click menu is open, the row keeps its hover background
+  (a darker tint on the active row). A long-press on a touch screen opens the
+  menu without ever hovering, so the menu's own open state drives the
+  highlight; otherwise nothing shows which row the menu acts on.
 - The dropdown and context menu share one canonical action implementation so
   availability, labels, disabled states, and callbacks stay synchronized.
 - The items sit in four separator-delimited groups, top to bottom:

@@ -704,6 +704,20 @@ export function WorkspaceSelectors({
                 <ModelSelectorDropdownName>Work locally</ModelSelectorDropdownName>
                 <RowEnd checked={environment === "local"}>{currentBranch && <RefBadge>{currentBranch}</RefBadge>}</RowEnd>
               </ModelSelectorDropdownItem>}
+              <ModelSelectorDropdownItem
+                value="new worktree"
+                onSelect={() => {
+                  // Bare selection = new worktree from the repo's default
+                  // branch (OS-1094); the branch selector refines the base.
+                  chooseBranch({ type: "branch", baseRef: undefined, startFromOrigin: loadStartFromOrigin(), branch: undefined });
+                  setEnvOpen(false);
+                }}
+                data-checked={environment === "new-worktree" ? true : undefined}
+              >
+                <Plus className="size-3.5 shrink-0 opacity-70" />
+                <ModelSelectorDropdownName>New worktree</ModelSelectorDropdownName>
+                <RowEnd checked={environment === "new-worktree"} />
+              </ModelSelectorDropdownItem>
               {worktrees.map((worktree) => (
                 <ModelSelectorDropdownItem
                   key={worktree.id}
@@ -725,20 +739,6 @@ export function WorkspaceSelectors({
                   </RowEnd>
                 </ModelSelectorDropdownItem>
               ))}
-              <ModelSelectorDropdownItem
-                value="new worktree"
-                onSelect={() => {
-                  // Bare selection = new worktree from the repo's default
-                  // branch (OS-1094); the branch selector refines the base.
-                  chooseBranch({ type: "branch", baseRef: undefined, startFromOrigin: loadStartFromOrigin(), branch: undefined });
-                  setEnvOpen(false);
-                }}
-                data-checked={environment === "new-worktree" ? true : undefined}
-              >
-                <Plus className="size-3.5 shrink-0 opacity-70" />
-                <ModelSelectorDropdownName>New worktree</ModelSelectorDropdownName>
-                <RowEnd checked={environment === "new-worktree"} />
-              </ModelSelectorDropdownItem>
             </ModelSelectorDropdownGroup>
             {showUnfinishedItems && (
               <>

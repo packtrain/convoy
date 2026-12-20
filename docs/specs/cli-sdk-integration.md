@@ -307,12 +307,10 @@ is not required before release. Existing bounded scans remain unchanged.
   - `cliContext.continuationId`
 - `cliMessages.complete` and `cliMessages.fail` must preserve an already stored
   `cliContext.continuationId` when called without `cliContext`.
-- Before each Thread run, CLI resolves the latest continuation from the newest
-  assistant message, including failed or streaming assistant turns, via:
-  - `cliMessages.getLatestContinuationForThread`
-- No fallback to chunk storage or older assistant rows is required. If the
-  newest assistant message has no persisted continuation id, the thread is not
-  resumable.
+- Before each thread run, the CLI calls `cliMessages.getResumeHandleForThread`.
+  See [message context](cli-message-context.md#claude-resume-after-stop-os-3084)
+  for the fallback order when Stop interrupts a Claude fork before it writes
+  a transcript. Resolve the session before submitting the prompt or command once.
 - Claude follow-up runs use the Agent SDK `resume: <continuationId>` +
   `forkSession: true` options (equivalent to `--resume … --fork-session`).
 - If a Claude run reports completed status but no `session_id`/`sessionId` is observed in output, run completion must fail.
@@ -374,7 +372,8 @@ and Chrome that way).
   Linux reads `/proc/*/environ`. macOS runs `ps -xww` and `ps -xEww`
   (`-x` includes processes without a terminal, as every `setsid` daemon is) and
   matches only what `-E` appends after the command, so a tag in argv never
-  counts. Windows has no sweep. For Claude and Codex the sweep runs before
+  counts. Windows has no sweep; its Stop kills the run's process tree with a
+  helper instead ([cli-windows.md](cli-windows.md#stop)). For Claude and Codex the sweep runs before
   `acknowledgeStop`, so it can never reach the next run's processes.
 - A stopping worker runs the same sweep once for every thread it ran.
 - A run that ends normally is never swept: agents start dev servers on purpose.

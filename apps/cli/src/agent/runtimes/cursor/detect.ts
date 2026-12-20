@@ -20,7 +20,7 @@ export function parseCursorVersion(stdout: string): string {
 
 async function cursorVersion(): Promise<string> {
   const executable = await resolveCursorExecutablePath();
-  const { stdout } = await execFileAsync(executable.command, ["--version"], {
+  const { stdout } = await execFileAsync(executable.command, [...executable.args, "--version"], {
     timeout: 10_000,
   });
   return parseCursorVersion(String(stdout ?? ""));
@@ -61,7 +61,7 @@ export function supportedCursorFlags(): Promise<{ trust: boolean; approveMcps: b
   flagProbe ??= (async () => {
     try {
       const executable = await resolveCursorExecutablePath();
-      const probe = execFileAsync(executable.command, ["--help"], { timeout: 10_000 });
+      const probe = execFileAsync(executable.command, [...executable.args, "--help"], { timeout: 10_000 });
       probe.child.stdin?.end();
       const { stdout } = await probe;
       const help = String(stdout ?? "");

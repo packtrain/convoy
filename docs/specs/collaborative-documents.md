@@ -62,11 +62,11 @@ of the table into "Document not found". A handler provides:
 | Handler | Tasks (`convex/tasks/sync.ts`) | Artifacts (`convex/artifacts/artifactSync.ts`) |
 |---|---|---|
 | `normalizeId` | `normalizeTaskId` | `normalizeArtifactId` |
-| `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project | `TASK_VIEW` / `TASK_UPDATE` on the owning task's project; `checkWrite` also rejects HTML artifacts and archived tasks |
+| `checkRead` / `checkWrite` | `TASK_VIEW` / `TASK_UPDATE` on the task's project | `TASK_VIEW` / `TASK_UPDATE` on the artifact's project; `checkWrite` also rejects HTML artifacts and a task artifact on an archived task |
 | `codec` | `TASK_DESCRIPTION_SCHEMA_EXTENSIONS` and its Markdown form | `ARTIFACT_SCHEMA_EXTENSIONS` (the description list for now) and its Markdown form |
 | `initialContent` | `tasks.description`, parsed; legacy plain text becomes a paragraph | the `artifactContents` row, parsed |
 | `checkContent` (optional) | none | refuses a step or snapshot holding a `data:` image ([Task artifacts → Images](task-artifacts.md#images)) |
-| `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` | writes `content` as Markdown, `updatedAt` and `updatedBy`, logs `artifact_updated`; a catch-up writes `content` only |
+| `onSnapshot` | writes `tasks.description` and its search text, logs `description_edited` | writes `content` as Markdown, the derived `preview`, `updatedAt` and `updatedBy`, logs `artifact_updated` on a task artifact; a catch-up writes `content` and `preview` only |
 
 The client APIs are `api.tasks.sync.*` and `api.artifacts.artifactSync.*`.
 
@@ -190,13 +190,13 @@ edit then fails with `OptimisticConcurrencyControlFailure` (OS-2938).
 - The mutation can't catch that error: Convex raises it at commit. The callers
   retry instead. `retryOnWriteConflict` runs the write again after 250, 500,
   1000 and 2000 ms, so a pause in typing lets it through.
-- Each retry reads the doc fresh. A replace (`replace_in_task_artifact`,
+- Each retry reads the doc fresh. A replace (`replace_in_artifact`,
   `replace_in_task_description`) matches against the newest text, so typing
   anywhere outside the replaced range is kept. A whole write (`update_task`
-  description, `update_task_artifact` content) sends the same content again and
+  description, `update_artifact` content) sends the same content again and
   keeps only typing in blocks it changes, as any whole write does (see
   [Known limits](#known-limits)).
-- The MCP tools `update_task_artifact`, `replace_in_task_artifact`,
+- The MCP tools `update_artifact`, `replace_in_artifact`,
   `update_task` and `replace_in_task_description` use the copy in
   `convex/lib/collaboration/sync.ts`. The CLI commands `tasks artifacts update`,
   `tasks artifacts replace`, `tasks update` and `tasks replace-description` use
@@ -222,6 +222,12 @@ Each open doc shows the other people in it as avatars at the toolbar's end,
 and a named caret where each of them last typed (OS-2944). You don't see
 yourself, so the facepile is empty when you are alone. Viewers count:
 `CollaborativeDoc` joins on every task view, editable or not.
+
+Opening a document, sending a heartbeat or disconnecting does not trigger
+the browser's unsaved changes warning. Convex's default warning treats
+every pending request as an edit, so the web client guards all other
+mutations and actions until they settle. Tiptap also guards local steps
+that have not synced yet.
 
 ### Avatars
 

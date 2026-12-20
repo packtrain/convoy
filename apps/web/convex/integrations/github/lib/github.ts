@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { errors } from "../errors";
-import { GITHUB_API_URL, GITHUB_WEB_URL, githubCallbackUrl, readGithubAppConfig, type GithubAppConfig } from "./constants";
+import { BACK_LINK_LABEL_NAME, GITHUB_API_URL, GITHUB_WEB_URL, MAX_SYNC_ATTEMPTS, githubCallbackUrl, readGithubAppConfig, syncRetryDelayMs, type GithubAppConfig } from "./constants";
 import { list, normalizeRequiredChecks, record, str } from "./parsers";
 import type { SyncContext } from "./validators";
 
@@ -32,6 +32,12 @@ export function toUserError(error: unknown, notFound?: string): unknown {
 /** GitHub says the installation lost the repository. Throttling and outages never count. */
 export function isAccessLoss(error: unknown): boolean {
   return error instanceof GithubError && !error.rateLimited && (error.status === 403 || error.status === 404 || error.status === 422);
+}
+
+/** The wait after failed read `attempt` (1-based): the sync backoff, or longer when a rate limit asks. Null once MAX_SYNC_ATTEMPTS have failed. */
+export function syncRetryWaitMs(attempt: number, error: unknown): number | null {
+  if (attempt >= MAX_SYNC_ATTEMPTS) return null;
+  return Math.max(syncRetryDelayMs(attempt), error instanceof GithubError ? (error.retryAfterMs ?? 0) : 0);
 }
 
 /** Primary and secondary limits (docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). */
@@ -309,7 +315,7 @@ export async function fetchRequiredChecks(token: string, context: SyncContext, b
 }
 
 /** The shared label every back-link adds (docs/specs/github-issues.md#back-link-on-github). */
-const BACK_LINK_LABEL = { name: "convoy", color: "6e56cf", description: "Tracked in Convoy" };
+const BACK_LINK_LABEL = { name: BACK_LINK_LABEL_NAME, color: "6e56cf", description: "Tracked in Convoy" };
 
 /** Creates the `convoy` label unless the repository has it. */
 export async function ensureBackLinkLabel(token: string, context: SyncContext): Promise<void> {

@@ -38,6 +38,7 @@ export const executionIdentityValidator = v.object({ kind: v.literal("member"), 
 
 export const cliResumeHandleValidator = v.object({
   continuationId: v.string(),
+  claudeResumeFallbacks: v.optional(v.array(v.union(v.string(), v.null()))),
   forkTurnId: v.optional(v.string()),
 });
 export type CliResumeHandle = Infer<typeof cliResumeHandleValidator>;

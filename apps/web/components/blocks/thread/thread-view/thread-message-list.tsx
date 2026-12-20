@@ -1,5 +1,6 @@
 "use client";
 
+import type { SteeredUserMessage } from "@/components/blocks/thread/message-parts/steered-message-part";
 import {
   Fragment,
   memo,
@@ -34,7 +35,7 @@ import { UserAskUserQuestionResponse } from "@/components/blocks/thread/message-
 import { UserMessageFooter } from "@/components/blocks/thread/message-parts/components/user-message-footer";
 import {
   AutomatedSenderBadge,
-  automatedSenderKind,
+  automatedSender as toAutomatedSender,
   MessageScheduledBySelfBadge,
   MessageSentByBadge,
   StoppedByThreadLink,
@@ -42,8 +43,10 @@ import {
 import { UserMessageText } from "@/components/blocks/thread/message-parts/components/user-message-text";
 import { QuoteSelectionButton } from "@/components/blocks/thread/thread-quotes";
 import { ResponseAttachments } from "@/components/blocks/thread/response-attachments";
+import { AnnotationNotes } from "@/components/blocks/thread/image-annotations";
 import { ThreadTaskPillLink } from "@/components/blocks/thread/thread-task-link";
 import { AttachedIssuePill, AttachedPullRequestPill } from "@/components/blocks/integrations";
+import { ThreadArtifactPill } from "@/components/blocks/thread/thread-artifact-pill";
 import { WorktreeSetupBlockedCallout } from "@/components/blocks/worktree-setups";
 import { BASH_ICON_CLASS, BASH_TITLE_CLASS } from "@/components/blocks/workflows/workflow-wait-card";
 import {
@@ -130,6 +133,7 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
       const clone = document.createElement("div");
       clone.dataset.printClone = "";
       clone.append(source.cloneNode(true));
+      clone.querySelector("[data-question-host]")?.remove();
       document.body.append(clone);
       cloneRef.current = clone;
       document.documentElement.dataset.printing = "thread";
@@ -320,10 +324,8 @@ interface ThreadMessageListProps {
   checkoutLabel?: string;
   /** Asks to revert one file to its pre-run state (OS-1156). */
   onRevertFile?: (file: CliRunDiffFile, diffSummary: CliRunDiffSummaryPreview) => void;
-  /** Resolves a user message's attachments (steered-message inline bubbles). */
-  getUserMessageAttachments?: (
-    messageId: string
-  ) => ThreadDetailMessage["attachments"] | undefined;
+  /** Resolves a steered user message's attachments and artifacts (inline bubbles). */
+  getSteeredUserMessage?: (messageId: string) => SteeredUserMessage | undefined;
   /** Pagination, not a write — required even for a read-only viewer. */
   onShowOlderMessages: () => void;
   /**
@@ -362,6 +364,7 @@ interface ThreadMessageListProps {
   onHandoffToNewTab?: (messageId: Id<"cliMessages">) => void;
   /** Rendered above the transcript; the fork history (OS-1397). */
   transcriptHeader?: ReactNode;
+  questionHost?: Ref<HTMLDivElement>;
   /** A line after one row (fork divider); nothing when its row is gone. */
   transcriptDivider?: { afterMessageId: Id<"cliMessages"> | null; node: ReactNode };
   taskLinkHref: (task: ThreadDetailTaskLink) => string;
@@ -414,7 +417,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onQuoteSelection,
   checkoutLabel,
   onRevertFile,
-  getUserMessageAttachments,
+  getSteeredUserMessage,
   onShowOlderMessages,
   onSubmitAskUserQuestion,
   onPlanDecision,
@@ -431,6 +434,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onHandoffToNewThread,
   onHandoffToNewTab,
   transcriptHeader,
+  questionHost,
   transcriptDivider,
   taskLinkHref,
   embedded = false,
@@ -528,7 +532,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           message.role === "user" && message.sentBy?.kind === "thread"
             ? message.sentBy.threadId
             : undefined;
-        const automatedSender = message.role === "user" ? automatedSenderKind(message.sentBy) : undefined;
+        const automatedSender = message.role === "user" ? toAutomatedSender(message.sentBy) : undefined;
         const isStreaming = message.status === "streaming";
         const isFailed = message.status === "failed";
         const isPending = message.status === "pending";
@@ -643,7 +647,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           orphanedParkedQuestion &&
                           message._id === latestAssistantMessageId
                         }
-                        getUserMessageAttachments={getUserMessageAttachments}
+                        getSteeredUserMessage={getSteeredUserMessage}
                         projectId={projectId}
                         onOpenArtifact={onOpenArtifact}
                         onOpenTaskRef={onOpenTaskRef}
@@ -767,7 +771,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         </MessageContent>
                       ) : (
                         <>
-                          {(linkedTask || message.pullRequest || message.issue) && !isEditingThis ? (
+                          {(linkedTask || message.pullRequest || message.issue || message.artifacts?.length) && !isEditingThis ? (
                             <div className="flex flex-wrap justify-end gap-2">
                               {linkedTask ? (
                                 <ThreadTaskPillLink
@@ -784,14 +788,18 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                                 <AttachedPullRequestPill pullRequest={message.pullRequest} projectId={projectId} />
                               ) : null}
                               {message.issue ? <AttachedIssuePill issue={message.issue} projectId={projectId} /> : null}
+                              {message.artifacts?.map((artifact) => <ThreadArtifactPill key={artifact.artifactId} artifact={artifact} />)}
                             </div>
                           ) : null}
                           {!isEditingThis && message.attachments.length > 0 && (
-                            <ResponseAttachments
-                              messageId={message._id}
-                              attachments={message.attachments}
-                              className="items-end"
-                            />
+                            <>
+                              <ResponseAttachments
+                                messageId={message._id}
+                                attachments={message.attachments}
+                                className="items-end"
+                              />
+                              <AnnotationNotes attachments={message.attachments} className="max-w-sm self-end" />
+                            </>
                           )}
                           {isEditingThis && editComposerProps ? (
                             <EditLastMessage
@@ -862,7 +870,9 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           />
                           {/* Rightmost: the arrow points back down-left into its
                               own bubble, so it reads as a terminal accent. */}
-                          {automatedSender && <AutomatedSenderBadge kind={automatedSender} />}
+                          {automatedSender && (
+                            <AutomatedSenderBadge sentBy={automatedSender} />
+                          )}
                           {sentByThreadId === message.threadId && <MessageScheduledBySelfBadge />}
                           {sentByThreadId && sentByThreadId !== message.threadId && organizationSlug && projectAlias && (
                             <MessageSentByBadge
@@ -918,6 +928,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           className="mx-auto max-w-3xl px-4 py-6"
         >
           {body}
+          {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
         </ConversationContent>
         <ConversationScrollButton />
         <KeepViewOnShowMore />

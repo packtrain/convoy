@@ -90,6 +90,35 @@ describe("parseConvoyTaskWriterToolPart", () => {
     expect(moved?.action).toBe("Moved");
     expect(moved?.detail).toBe("to top level");
 
+    const placed = (input: Record<string, unknown>) =>
+      parseConvoyTaskWriterToolPart({
+        type: "dynamic-tool",
+        toolName: "mcp__convoy__move_task",
+        toolCallId: "call_3b",
+        state: "output-available",
+        input,
+        output: textBlocks(null),
+      } as const);
+    expect(placed({ taskId: "OS-1250", parentId: "OS-12" })?.detail).toBe("under OS-12");
+    expect(placed({ taskId: "OS-1250", afterTaskId: "OS-12" })?.detail).toBe("after OS-12");
+    expect(placed({ taskId: "OS-1250", beforeTaskId: "OS-12" })?.detail).toBe("before OS-12");
+    expect(placed({ taskId: "OS-1250", afterTaskId: null })?.detail).toBe("to the top");
+    expect(placed({ taskId: "OS-1250", afterTaskId: null })?.refId).toBe("OS-1250");
+    expect(placed({ taskId: "OS-1250", section: "Launch" })?.detail).toBe("to section Launch");
+    expect(placed({ taskId: "OS-1250", section: "Launch", afterTaskId: null })?.detail).toBe("to the top of Launch");
+    expect(placed({ taskId: "OS-1250", section: null })?.detail).toBe("to No section");
+    expect(placed({ taskId: "OS-1250", section: null, afterTaskId: null })?.detail).toBe("to the top of No section");
+
+    const multi = placed({ taskIds: ["OS-1", "OS-2", "OS-3"], afterTaskId: "OS-12" });
+    expect(multi?.refId).toBeUndefined();
+    expect(multi?.detail).toBe("3 tasks after OS-12");
+    expect(multi?.taskRefs).toEqual(["OS-1", "OS-2", "OS-3"]);
+
+    const repeated = placed({ taskIds: ["OS-1", "OS-2", "OS-1"], afterTaskId: "OS-12" });
+    expect(repeated?.detail).toBe("2 tasks after OS-12");
+    expect(repeated?.taskRefs).toEqual(["OS-1", "OS-2"]);
+    expect(placed({ taskIds: ["OS-1", "OS-1"], afterTaskId: "OS-12" })?.refId).toBe("OS-1");
+
     const deleted = parseConvoyTaskWriterToolPart({
       type: "dynamic-tool",
       toolName: "mcp__convoy__delete_task",

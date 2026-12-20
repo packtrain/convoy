@@ -14,6 +14,7 @@ import {
   cloneElement,
   isValidElement,
   type ComponentProps,
+  type HTMLAttributes,
   type ReactNode,
 } from "react";
 import { getFunctionName } from "convex/server";
@@ -21,7 +22,9 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NavProjects } from "./nav-projects";
 import { withProjectRole } from "@/test-utils/project-role";
+import { RESOURCE_DRAG_MIME, setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { projectListCollapseStorageKey } from "./project-list-collapse-storage";
+import { toast } from "@/lib/toast";
 
 const pushMock = vi.fn();
 const usePathnameMock = vi.fn();
@@ -65,6 +68,7 @@ vi.mock("next/link", () => ({
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   useMutation: (...args: unknown[]) => useMutationMock(...args),
+  useConvex: () => ({ query: async () => [] }),
 }));
 
 vi.mock("@/components/ui/sidebar", () => ({
@@ -115,13 +119,15 @@ vi.mock("@/components/ui/sidebar", () => ({
           className: [children.props.className, className].filter(Boolean).join(" "),
         })
       : <div className={className}>{children}</div>,
+  // Forwards the rest, so drop handlers on a sub-item reach the DOM like the real one.
   SidebarMenuSubItem: ({
     children,
     className,
+    ...rest
   }: {
     children: ReactNode;
     className?: string;
-  }) => <div className={className}>{children}</div>,
+  } & HTMLAttributes<HTMLDivElement>) => <div className={className} {...rest}>{children}</div>,
   useSidebar: () => ({ isMobile: false, state: sidebarState }),
 }));
 
@@ -752,6 +758,100 @@ describe("NavProjects", () => {
     expect(screen.getByRole("link", { name: "Sprint 1" }).className).not.toContain("pr-6");
     expect(screen.queryByLabelText("Actions for Sprint 1")).toBeNull();
     expect(screen.queryByRole("button", { name: "Unpin Sprint 1 from sidebar" })).toBeNull();
+  });
+
+  // docs/specs/project-artifacts.md#moving. The viewer test above renders no drop targets, so this one can't extend it.
+  test("a task artifact dropped on Artifacts asks to move it for a member, and a viewer's item takes none", () => {
+    const projectId = "project_abc" as Id<"projects">;
+    usePathnameMock.mockReturnValue("/o/org/ABC");
+    useMutationMock.mockReturnValue(createMutationMock());
+    for (const role of ["member", "viewer"] as const) {
+      useQueryMock.mockImplementation(withProjectRole(role, (fn) => {
+        switch (getFunctionName(fn as Parameters<typeof getFunctionName>[0])) {
+          case getFunctionName(api.projects.core.listByOrganization):
+            return [{ _id: projectId, name: "Alpha", alias: "ABC", myRole: role }];
+          case getFunctionName(api.tasks.lists.listPinnedForOrganization):
+            return [{ projectId, lists: [] }];
+          default: return undefined;
+        }
+      }));
+      render(<NavProjects organizationId={"org_1" as Id<"organizations">} organizationSlug="org" />);
+      const store = new Map<string, string>();
+      const dataTransfer = {
+        setData: (type: string, value: string) => store.set(type, value),
+        getData: (type: string) => store.get(type) ?? "",
+        get types() {
+          return [...store.keys()];
+        },
+      } as unknown as DataTransfer;
+      setResourceDragPayload(dataTransfer, { kind: "artifact", projectId, resourceId: "artifact_1", taskId: "task_1", taskRef: "ABC-1", name: "Plan" });
+      const item = screen.getByRole("link", { name: "Artifacts" }).parentElement as HTMLElement;
+      fireEvent.dragOver(item, { dataTransfer });
+      fireEvent.drop(item, { dataTransfer });
+
+      // This file's ConfirmDialog mock renders an alertdialog named by its title.
+      if (role === "member") expect(screen.getByRole("alertdialog", { name: 'Move "Plan" to the project?' })).toBeTruthy();
+      else expect(screen.queryByRole("alertdialog")).toBeNull();
+      cleanup();
+    }
+  });
+
+  // docs/specs/project-artifacts.md#pins. The drop test above renders no pinned rows, so this one can't extend it.
+  test("pinned artifacts sit under Artifacts, unpin and drag for members only, and are current on their page", async () => {
+    const projectId = "project_abc" as Id<"projects">;
+    const unpin = createMutationMock();
+    useMutationMock.mockImplementation((fn: Parameters<typeof getFunctionName>[0]) =>
+      getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.unpinArtifact) ? unpin : createMutationMock()
+    );
+    unpin.mockResolvedValue(null);
+    let pins: unknown = undefined;
+    const renderAs = (role: "member" | "viewer") => {
+      cleanup();
+      useQueryMock.mockImplementation(withProjectRole(role, (fn) => {
+        switch (getFunctionName(fn as Parameters<typeof getFunctionName>[0])) {
+          case getFunctionName(api.projects.core.listByOrganization):
+            return [{ _id: projectId, name: "Alpha", alias: "ABC", myRole: role }];
+          case getFunctionName(api.tasks.lists.listPinnedForOrganization):
+            return [];
+          case getFunctionName(api.artifacts.artifacts.listPinnedArtifactsForOrganization):
+            return pins;
+          default: return undefined;
+        }
+      }));
+      render(<NavProjects organizationId={"org_1" as Id<"organizations">} organizationSlug="org" />);
+    };
+    usePathnameMock.mockReturnValue("/o/org/ABC/artifacts/artifact_1");
+    window.history.replaceState(null, "", "/o/org/ABC/artifacts/artifact_1");
+
+    // While pins load, Artifacts isn't highlighted first only to hand it to the pinned row.
+    renderAs("member");
+    expect(screen.getByRole("link", { name: "Artifacts" }).getAttribute("aria-current")).toBeNull();
+
+    pins = [{ projectId, artifacts: [{ _id: "artifact_1", name: "Runbook", contentType: "markdown" }] }];
+    renderAs("viewer");
+    expect(screen.getByRole("link", { name: "Runbook" }).getAttribute("draggable")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unpin Runbook from sidebar" })).toBeNull();
+
+    renderAs("member");
+
+    const artifacts = screen.getByRole("link", { name: "Artifacts" });
+    const runbook = screen.getByRole("link", { name: "Runbook" });
+    expect(runbook.getAttribute("href")).toBe("/o/org/ABC/artifacts/artifact_1");
+    expect(artifacts.compareDocumentPosition(runbook) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The pinned row, not Artifacts, is current on its page.
+    expect(runbook.getAttribute("aria-current")).toBe("page");
+    expect(artifacts.getAttribute("aria-current")).toBeNull();
+    expect(runbook.getAttribute("draggable")).toBe("true");
+    // The drag says it's pinned, so the move dialog can say it leaves the sidebar.
+    const written = new Map<string, string>();
+    fireEvent.dragStart(runbook, { dataTransfer: { setData: (type: string, value: string) => written.set(type, value), effectAllowed: "" } });
+    expect(JSON.parse(written.get(RESOURCE_DRAG_MIME) ?? "{}").isPinned).toBe(true);
+
+    const success = vi.spyOn(toast, "success");
+    fireEvent.click(screen.getByRole("button", { name: "Unpin Runbook from sidebar" }));
+    expect(unpin).toHaveBeenCalledWith({ artifactId: "artifact_1" });
+    // The pin is team-wide, so a one-click unpin says so.
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Unpinned from the sidebar for everyone in the project"));
   });
 
   test("an open delete confirmation closes when the org delete permission goes away", () => {

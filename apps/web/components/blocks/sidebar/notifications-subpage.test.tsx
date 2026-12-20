@@ -83,6 +83,55 @@ describe("NotificationsSubpage", () => {
     expect(container.querySelector(".bg-destructive\\/5")).toBeNull();
   });
 
+  // docs/specs/notifications.md#automation-paused. Extends the agent-write test: another subject kind's icon and link.
+  test("an Automation the run limit paused shows the Automations icon and links to its page", () => {
+    resultsMock.current = [{
+      _id: "notification_1",
+      _creationTime: Date.now(),
+      userId: "user_1",
+      type: "automation.paused",
+      projectId: "proj_1",
+      subject: { kind: "automation", id: "auto_1" },
+      read: false,
+      snapshot: { actorName: "Review PRs", automationRuns: 100 },
+      orgSlug: "acme",
+      projectAlias: "OS",
+    }];
+    const { container } = renderSubpage();
+
+    expect(container.textContent).toContain("Review PRs");
+    expect(container.textContent).toContain("was paused after 100 runs in an hour");
+    expect(container.querySelector("[data-slot='avatar-fallback'] svg")).not.toBeNull();
+    expect(container.querySelector("a[href='/o/acme/OS/settings/automations/auto_1']")).not.toBeNull();
+
+    // docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted: the same row, another reason.
+    resultsMock.current = [{ ...(resultsMock.current[0] as object), type: "automation.list_unavailable", snapshot: { actorName: "Import bugs" } }];
+    const { container: listRow } = renderSubpage();
+    expect(listRow.textContent).toContain("can't create its task: its List is archived or deleted");
+  });
+
+  // docs/specs/notifications.md#artifact-comments. Closest is the Automation row above: another subject kind's line and link.
+  test("an artifact comment row names the artifact and opens it on the comment", () => {
+    resultsMock.current = [{
+      _id: "notification_1",
+      _creationTime: Date.now(),
+      userId: "user_1",
+      type: "artifact.commented",
+      projectId: "proj_1",
+      subject: { kind: "artifact", id: "artifact_1" },
+      read: false,
+      snapshot: { actorName: "Anna", artifactName: "Runbook", artifactCommentId: "comment_1" },
+      orgSlug: "acme",
+      projectAlias: "OS",
+    }];
+    const { container } = renderSubpage();
+
+    expect(container.textContent).toContain("Anna");
+    expect(container.textContent).toContain("commented on");
+    expect(container.textContent).toContain("Runbook");
+    expect(container.querySelector("a[href='/o/acme/OS/artifacts/artifact_1?comment=comment_1']")).not.toBeNull();
+  });
+
   test("an empty unread inbox is the shared empty state, centered in the panel", () => {
     const { container } = renderSubpage();
 

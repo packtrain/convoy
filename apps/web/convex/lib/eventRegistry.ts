@@ -2,15 +2,14 @@ import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import type { AppEventOf, AppEventType } from "./contracts/appEvents";
 import { notificationsFanout } from "../notifications/fanout";
+import { automationsHandler } from "../automations/fanout";
 
 /**
  * An ingested event as seen by handlers: the emitted event plus its row id.
- * Mapped over T so the result is a plain union (not a union-in-intersection),
+ * Distributed over T so the result is a plain union (not a union-in-intersection),
  * which lets handlers narrow on nested discriminants like `subject.kind`.
  */
-export type DispatchedEvent<T extends AppEventType = AppEventType> = {
-  [K in T]: AppEventOf<K> & { eventId: Id<"events"> };
-}[T];
+export type DispatchedEvent<T extends AppEventType = AppEventType> = T extends AppEventType ? AppEventOf<T> & { eventId: Id<"events"> } : never;
 
 export type EventHandler<T extends AppEventType = AppEventType> = {
   /** Stable name used in failure logs. */
@@ -27,11 +26,11 @@ export type EventHandler<T extends AppEventType = AppEventType> = {
  * behavior (e.g. user-defined automation rules) belongs inside a handler,
  * not in this map.
  */
-// Values are typed as broad `EventHandler` (bivariant `handle` accepts both
-// union-typed and per-type handlers); `handlersFor` narrows per key.
-const registry: { readonly [T in AppEventType]?: readonly EventHandler[] } = {
-  "task.created": [notificationsFanout],
-  "task.status_changed": [notificationsFanout],
+// Arrow syntax checks each slot strictly: a handler fits a key only if it takes that key's event.
+type HandlerSlot<T extends AppEventType> = { name: string; handle: (ctx: MutationCtx, event: DispatchedEvent<T>) => Promise<void> };
+const registry: { readonly [T in AppEventType]?: readonly HandlerSlot<T>[] } = {
+  "task.created": [notificationsFanout, automationsHandler],
+  "task.status_changed": [notificationsFanout, automationsHandler],
   "task.assignee_changed": [notificationsFanout],
   "task.deleted": [notificationsFanout],
   "task.archived": [notificationsFanout],
@@ -39,6 +38,16 @@ const registry: { readonly [T in AppEventType]?: readonly EventHandler[] } = {
   "thread.completed": [notificationsFanout],
   "thread.failed": [notificationsFanout],
   "thread.waiting_input": [notificationsFanout],
+  "pull_request.opened": [automationsHandler],
+  "pull_request.merged": [automationsHandler],
+  "pull_request.closed": [automationsHandler],
+  "issue.opened": [automationsHandler],
+  "issue.closed": [automationsHandler],
+  "issue.labeled": [automationsHandler],
+  "commit.checks_failed": [automationsHandler],
+  "automation.paused": [notificationsFanout],
+  "automation.list_unavailable": [notificationsFanout],
+  "artifact.commented": [notificationsFanout],
 };
 
 export function handlersFor<T extends AppEventType>(type: T): readonly EventHandler<T>[] {

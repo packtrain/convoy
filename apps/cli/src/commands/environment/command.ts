@@ -1,4 +1,5 @@
 import { getCliVersion } from "../../lib/version.js";
+import { enableConnectEvents } from "../../lib/connect-events.js";
 import { spawn } from "node:child_process";
 import { Command, Option } from "commander";
 import { attachCommand } from "../service/attach.js";
@@ -6,7 +7,7 @@ import { configureServiceTransport, ServiceClient } from "../service/client.js";
 import { bridge } from "./docker.js";
 import { environmentDirectory, readEnvironment, saveEnvironment, withEnvironmentLock } from "./paths.js";
 import { EnvironmentController, loadEnvironment, runEnvironment } from "./workflow.js";
-import { setTargetEnvironment } from "./resolution.js";
+import { setTargetEnvironment, windowsRefusal } from "./resolution.js";
 import { containerName, type Environment } from "./validators.js";
 import type { LoginRuntime } from "../project/validators.js";
 import { requireToken, enrollLocal, enrollManaged, enrollmentHint, enrollmentSummaries, receiveEnrollment, unenrollLocal, unenrollManaged } from "./enroll.js";
@@ -48,6 +49,14 @@ export async function targetShell(environment: Environment, profile: string, com
 const collect = (value: string, previous: string[] = []) => [...previous, value];
 
 export function registerEnvironmentCommands(program: Command) {
+  // After the remote hook, so a Linux remote still forwards; before Docker or any write.
+  program.hook("preAction", (_root, action) => {
+    const refusal = windowsRefusal(action);
+    if (!refusal) return;
+    // `connect --json` promises its supervisor a failed event; the CLI's error handler emits it.
+    if (action.name() === "connect" && action.opts().json) enableConnectEvents();
+    throw new Error(refusal);
+  });
   program.addCommand(new Command("run").description("Provision a local environment, start its service and attach")
     .option("--env, --environment <name>", "Managed environment name", "default")
     .option("--deployment <name>", "Convex deployment to allow through the firewall")

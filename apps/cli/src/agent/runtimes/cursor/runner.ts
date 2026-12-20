@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
+import { signalProcessTree } from "../../sdk/runtime/process-group.js";
+import type { ResolvedExecutable } from "../../sdk/types.js";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import {
   RunnerExecutionError,
@@ -88,10 +90,7 @@ export function extractCursorSessionId(value: unknown): string | null {
     : null;
 }
 
-export async function resolveCursorExecutablePath(): Promise<{
-  command: string;
-  source: string;
-}> {
+export async function resolveCursorExecutablePath(): Promise<ResolvedExecutable> {
   const configured = process.env[CURSOR_EXECUTABLE_ENV]?.trim();
   return resolveExecutable("cursor", {
     ...(configured ? { executablePath: configured } : {}),
@@ -117,25 +116,7 @@ export function buildCursorSubprocessEnv(threadId: string, auth?: CursorAuth, th
 
 const isWindows = process.platform === "win32";
 
-/**
- * The cursor-agent install wraps a native binary in a launcher; killing only
- * the wrapper (especially with SIGKILL, which it cannot forward) orphans the
- * native process. Signal the whole process group instead.
- */
-export function killCursorProcess(
-  child: ChildProcess,
-  signal: NodeJS.Signals,
-): void {
-  if (!isWindows && typeof child.pid === "number") {
-    try {
-      process.kill(-child.pid, signal);
-      return;
-    } catch {
-      // Group may already be gone; fall through to a direct kill.
-    }
-  }
-  child.kill(signal);
-}
+
 
 function debugLog(kind: string, payload: string): void {
   if (getDebugLevel() < 1) {
@@ -174,9 +155,9 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
     if (!child || child.exitCode !== null || child.signalCode !== null) {
       return;
     }
-    killCursorProcess(child, "SIGTERM");
+    void signalProcessTree(child, "SIGTERM");
     forceKillTimer = setTimeout(() => {
-      killCursorProcess(child, "SIGKILL");
+      void signalProcessTree(child, "SIGKILL");
     }, ABORT_FORCE_KILL_MS);
     forceKillTimer.unref?.();
   };
@@ -215,12 +196,12 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
       const commands = await discoverCursorCommands(workingDirectory);
 
 
-      const child = spawn(executable.command, args, {
+      const child = spawn(executable.command, [...executable.args, ...args], {
         cwd: workingDirectory,
         env: buildCursorSubprocessEnv(options.threadId, cursorAuth, options.threadContext),
         stdio: ["pipe", "pipe", "pipe"],
         // Own process group so aborts can kill the wrapper and the native
-        // binary together (see killCursorProcess).
+        // binary together (see signalProcessTree).
         detached: !isWindows,
       });
       activeChild = child;
@@ -274,7 +255,7 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
       const idleWatchdog = setInterval(() => {
         if (Date.now() - lastOutputAt > IDLE_TIMEOUT_MS) {
           idleTimedOut = true;
-          killCursorProcess(child, "SIGKILL");
+          void signalProcessTree(child, "SIGKILL");
         }
       }, IDLE_CHECK_INTERVAL_MS);
       idleWatchdog.unref?.();
@@ -404,7 +385,7 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
           forceKillTimer = null;
         }
         if (child.exitCode === null && child.signalCode === null) {
-          killCursorProcess(child, "SIGKILL");
+          void signalProcessTree(child, "SIGKILL");
         }
         if (activeChild === child) {
           activeChild = null;

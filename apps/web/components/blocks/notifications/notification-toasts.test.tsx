@@ -142,6 +142,50 @@ function deliver(row: Record<string, unknown>) {
   rerender(<NotificationToasts />);
 }
 
+// Closest: the sound tests deliver a thread row; an automation row has its own text, link, and no sound.
+describe("NotificationToasts automation rows", () => {
+  test("an Automation the run limit paused toasts its name and count, opens its page, and plays no sound", () => {
+    deliver(
+      feedRow({ type: "automation.paused", subject: { kind: "automation", id: "auto_1" }, snapshot: { actorName: "Review PRs", automationRuns: 2 } })
+    );
+    const [title, options] = toastMock.mock.calls[0] as [ReactNode, { description: ReactNode; action: { onClick: () => void } }];
+    expect(render(<>{title}</>).container.textContent).toBe("Review PRs was paused after 2 runs in an hour");
+    expect(render(<>{options.description}</>).container.textContent).toContain("Open it to resume.");
+    options.action.onClick();
+    expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/web/settings/automations/auto_1" }));
+    expect(playSoundMock).not.toHaveBeenCalled();
+  });
+
+  test("an Automation whose List is gone toasts that it can't create its task and opens its page", () => {
+    deliver(feedRow({ type: "automation.list_unavailable", subject: { kind: "automation", id: "auto_1" }, snapshot: { actorName: "Import bugs" } }));
+    const [title, options] = toastMock.mock.calls[0] as [ReactNode, { description: ReactNode; action: { onClick: () => void } }];
+    expect(render(<>{title}</>).container.textContent).toBe("Import bugs can't create its task: its List is archived or deleted");
+    expect(render(<>{options.description}</>).container.textContent).toContain("Pick another List, or unarchive it.");
+    options.action.onClick();
+    expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/web/settings/automations/auto_1" }));
+  });
+});
+
+// Closest: the automation row above; an artifact row names the artifact and opens it on the comment.
+describe("NotificationToasts artifact rows", () => {
+  test("an artifact comment toasts the commenter and the artifact's name, opens it on the comment, and plays no sound", () => {
+    deliver(
+      feedRow({
+        type: "artifact.commented",
+        subject: { kind: "artifact", id: "artifact_1" },
+        snapshot: { actorName: "Anna", artifactName: "Runbook", artifactCommentId: "comment_1" },
+      })
+    );
+    const [title, options] = toastMock.mock.calls[0] as [ReactNode, { description: ReactNode; action: { onClick: () => void } }];
+    expect(render(<>{title}</>).container.textContent).toBe("Anna commented on an artifact");
+    expect(render(<>{options.description}</>).container.textContent).toContain("Runbook");
+    options.action.onClick();
+    expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/web/artifacts/artifact_1" }));
+    expect((pushMock.mock.calls[0][0] as { query: URLSearchParams }).query.get("comment")).toBe("comment_1");
+    expect(playSoundMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("NotificationToasts sound (OS-1754)", () => {
   test("plays once for an agent-run row it toasts, passing the type and row id", () => {
     deliver(feedRow({}));

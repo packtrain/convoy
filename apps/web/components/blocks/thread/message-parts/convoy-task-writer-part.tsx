@@ -110,7 +110,7 @@ function renderCompletedBody(
   payload: ConvoyTaskWriterPayload,
   onOpenTask?: (refId: string) => void
 ): ReactNode {
-  if (payload.kind === "move_tasks_to_list" && payload.taskRefs?.length) {
+  if (payload.taskRefs?.length) {
     return (
       <div className="flex flex-col gap-1.5">
         {payload.taskRefs.map((refId) => (

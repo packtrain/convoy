@@ -1,10 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runGit } from "./exec.js";
-import { discoverRepositories, folderRepoPaths, getCurrentBranch, listBranchRefs, listRepositoryPaths, readRepoBranches } from "./repo.js";
+import { discoverRepositories, folderRepoPaths, getCurrentBranch, listBranchRefs, listRepositoryPaths, nativeGitPath, readRepoBranches } from "./repo.js";
+
+// A new helper: no existing test reads Git's printed paths directly.
+describe("nativeGitPath", () => {
+  it("returns Git's absolute output with native separators and refuses a relative one", () => {
+    const printed = process.platform === "win32" ? "C:/dev/demo repo/.git" : "/dev/demo repo/.git";
+    expect(nativeGitPath(`${printed}\n`)).toBe(normalize(printed));
+    expect(() => nativeGitPath(".git\n")).toThrow("Git printed a relative path: .git");
+  });
+});
 
 describe("getCurrentBranch (real git)", () => {
   let repo: string;
@@ -121,6 +130,7 @@ describe("discoverRepositories", () => {
 
   it("a missing or unreadable folder throws instead of reporting no repos", async () => {
     await expect(discoverRepositories(join(root, "missing"))).rejects.toThrow(/ENOENT/);
+    if (process.platform === "win32") return; // Windows ignores mode bits; unreadable needs a deny rule.
     await repoAt("packages/api");
     await chmod(join(root, "packages"), 0o000);
     try {

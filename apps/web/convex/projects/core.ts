@@ -1,4 +1,5 @@
 import { mutation, query } from "../_generated/server";
+import { listAutomationsByProject, patchAutomation } from "../automations/lib/automationsRepo";
 import { internal } from "../_generated/api";
 import { v } from "convex/values";
 import type { Id, Doc } from "../_generated/dataModel";
@@ -425,6 +426,10 @@ export const setArchived = mutation({
         await patchRecurrence(ctx, row._id, { paused: true, nextFireAt: undefined });
         await patchTask(ctx, row.taskId, { recurrence: toTaskRecurrenceSummary({ ...row, paused: true, createsInList: row.targetListKey !== undefined }) }, { bumpUpdatedAt: false });
       }
+      // And every Automation: an archived project is hidden, not frozen, so they pause as Recurring tasks do (docs/specs/automations.md#stopping).
+      for (const row of await listAutomationsByProject(ctx, args.id)) {
+        if (!row.paused) await patchAutomation(ctx, row._id, { paused: true });
+      }
     }
     return null;
   },
@@ -478,6 +483,7 @@ export const remove = mutation({
     });
     await softDeleteProject(ctx, args.id, user._id);
     await ctx.scheduler.runAfter(0, internal.integrations.github.core.disconnectProject, { projectId: args.id });
+    await ctx.scheduler.runAfter(0, internal.automations.core.removeProject, { projectId: args.id });
 
     return null;
   },

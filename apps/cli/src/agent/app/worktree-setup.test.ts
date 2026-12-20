@@ -7,6 +7,7 @@ import { runGit } from "../../lib/git/exec.js";
 import { createWorktree } from "../../lib/git/worktrees.js";
 import { createScriptRunner } from "./script-runner.js";
 import { prepareWorktree, withBranchQueue } from "./worktree-setup.js";
+import { hasScriptShell } from "../../__tests__/test-helpers.js";
 
 const roots: string[] = [];
 afterAll(() => Promise.all(roots.map((root) => rm(root, { recursive: true, force: true }))));
@@ -35,7 +36,8 @@ function setUp(r: Awaited<ReturnType<typeof repo>>, script: string, signal = new
   });
 }
 
-describe("worktree setup queue", () => {
+// Each test runs a real setup script, which needs Git Bash on Windows (OS-2985).
+describe.skipIf(!(await hasScriptShell()))("worktree setup queue", () => {
   it("a Lane aborted while queued behind a failing setup never runs the script", async () => {
     const r = await repo();
     const first = setUp(r, "sleep 0.3; exit 1");

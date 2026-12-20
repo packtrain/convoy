@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown, GitBranch } from "lucide-react";
+import { Check, ChevronDown, Laptop, Plus, type LucideIcon } from "lucide-react";
 
 import { FormFieldHelp } from "@/components/custom/form-field-ext";
 import { ThreadComposer } from "@/components/blocks/thread/thread-composer";
@@ -21,6 +21,7 @@ import {
   createEmptyThreadComposerDocument,
   type ThreadComposerDocument,
 } from "@/lib/slash-commands/composer";
+import { cn } from "@/lib/utils";
 import { useComposerRuntimeOverrides } from "@/lib/threads/hooks/use-composer-runtime-overrides";
 
 export type AgentAutomationWorkspace = "local" | "worktree";
@@ -96,6 +97,9 @@ const WORKSPACE_LABELS: Record<AgentAutomationWorkspace, string> = {
   worktree: "New worktree",
 };
 
+// The live new-thread picker's icons (base-ref-selector.tsx).
+const WORKSPACE_ICONS: Record<AgentAutomationWorkspace, LucideIcon> = { local: Laptop, worktree: Plus };
+
 const NOOP_SUBMIT = () => {};
 
 /**
@@ -168,7 +172,7 @@ export function AgentAutomationFields({
           disabled: composerDisabled,
           ...runtimeSelectors,
         }}
-        extraSelectorTools={
+        workspaceSelector={
           <WorkspacePreferenceSelector
             value={value.workspace ?? "local"}
             disabled={composerDisabled}
@@ -180,7 +184,7 @@ export function AgentAutomationFields({
   );
 }
 
-/** "Work locally" or "New worktree": where a stored composer's threads run (also the Repeat popup's composer). */
+/** "Work locally" or "New worktree": where a stored composer's threads run, in the composer's context bar (ThreadComposer `workspaceSelector`). */
 export function WorkspacePreferenceSelector({
   value,
   disabled,
@@ -190,6 +194,7 @@ export function WorkspacePreferenceSelector({
   disabled: boolean;
   onChange: (value: AgentAutomationWorkspace) => void;
 }) {
+  const Icon = WORKSPACE_ICONS[value];
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -198,22 +203,28 @@ export function WorkspacePreferenceSelector({
           variant="ghost"
           size="sm"
           disabled={disabled}
-          className="min-w-0 max-w-40 cursor-pointer gap-1.5 px-2"
+          // A new worktree must be noticed, as in the live picker.
+          className={cn("min-w-0 max-w-40 cursor-pointer gap-1.5 px-2", value === "worktree" && "text-info hover:text-info")}
           aria-label={`Workspace: ${WORKSPACE_LABELS[value]}`}
           title={`Workspace: ${WORKSPACE_LABELS[value]}`}
         >
-          <GitBranch className={value === "worktree" ? "size-3.5 shrink-0 text-info" : "size-3.5 shrink-0 opacity-70"} />
+          <Icon className={cn("size-3.5 shrink-0", value === "local" && "opacity-70")} />
           <span className="min-w-0 truncate">{WORKSPACE_LABELS[value]}</span>
           <ChevronDown className="size-3 opacity-50" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        {(Object.keys(WORKSPACE_LABELS) as AgentAutomationWorkspace[]).map((workspace) => (
-          <DropdownMenuItem key={workspace} className="cursor-pointer gap-2" onSelect={() => onChange(workspace)}>
-            <span className="min-w-0 flex-1 truncate">{WORKSPACE_LABELS[workspace]}</span>
-            {workspace === value ? <Check className="size-3.5 shrink-0" /> : null}
-          </DropdownMenuItem>
-        ))}
+      {/* Fit the labels, not the trigger: the menu defaults to the trigger's width. */}
+      <DropdownMenuContent align="start" className="w-auto min-w-44">
+        {(Object.keys(WORKSPACE_LABELS) as AgentAutomationWorkspace[]).map((workspace) => {
+          const ItemIcon = WORKSPACE_ICONS[workspace];
+          return (
+            <DropdownMenuItem key={workspace} className="cursor-pointer gap-2" onSelect={() => onChange(workspace)}>
+              <ItemIcon className="size-3.5 shrink-0 opacity-70" />
+              <span className="min-w-0 flex-1 truncate">{WORKSPACE_LABELS[workspace]}</span>
+              {workspace === value ? <Check className="size-3.5 shrink-0" /> : null}
+            </DropdownMenuItem>
+          );
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   );

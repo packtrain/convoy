@@ -52,8 +52,35 @@ export const normalizedPullRequestValidator = v.object({
   archived: v.optional(v.literal(true)),
   /** Only a single-PR read reports mergeability; undefined there means GitHub is still computing it. */
   conflicts: v.optional(v.boolean()),
+  /** GitHub's `author_association` at the last read, for the Automations author rule; older rows lack it. */
+  authorAssociation: v.optional(v.string()),
+  /** GitHub's `user.type` is `Bot`: an installed App opened it. */
+  authorIsBot: v.optional(v.literal(true)),
+  /** The head branch lives in another repository, so the remote has no copy of it. */
+  fromFork: v.optional(v.literal(true)),
 });
 export type NormalizedPullRequest = Infer<typeof normalizedPullRequestValidator>;
+
+/** A resolved or outdated review thread, which the Guide prompt lists so a Guide doesn't raise it again. */
+export const settledReviewThreadValidator = v.object({
+  path: v.string(),
+  line: v.union(v.number(), v.null()),
+  resolved: v.boolean(),
+  outdated: v.boolean(),
+  author: v.string(),
+  body: v.string(),
+});
+export type SettledReviewThread = Infer<typeof settledReviewThreadValidator>;
+
+/** The label a back-link adds to a Tracked issue; adding it sets off no "Label added to an issue" (docs/specs/automations.md#github-transitions). */
+export const BACK_LINK_LABEL_NAME = "convoy";
+
+const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+/** The repository's people and its installed Apps: who may set off an agent (docs/specs/automations.md#rules-every-event-passes). */
+export function isTrustedAuthor(author: { association: string | undefined; isBot: boolean }): boolean {
+  return TRUSTED_ASSOCIATIONS.has(author.association ?? "") || author.isBot;
+}
 
 /** A GitHub person who is, or can be, assigned to a PR or issue. */
 export const assigneeValidator = v.object({ login: v.string(), avatarUrl: v.union(v.string(), v.null()) });
@@ -87,6 +114,10 @@ export const normalizedIssueValidator = v.object({
   commentCount: v.number(),
   providerCreatedAt: v.number(),
   providerUpdatedAt: v.number(),
+  /** GitHub's `author_association` at the last read, for the Automations author rule; older rows lack it. */
+  authorAssociation: v.optional(v.string()),
+  /** GitHub's `user.type` is `Bot`: an installed App opened it. */
+  authorIsBot: v.optional(v.literal(true)),
 });
 export type NormalizedIssue = Infer<typeof normalizedIssueValidator>;
 

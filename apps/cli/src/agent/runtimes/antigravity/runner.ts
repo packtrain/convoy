@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
+import { signalProcessTree } from "../../sdk/runtime/process-group.js";
 import {
   RunnerExecutionError,
   type CliRuntimeRunner,
@@ -23,7 +24,7 @@ import { JsonRpcError } from "../json-rpc.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
 import type { ConvoyMcpServer } from "../../../lib/constants.js";
 import {
-  GEMINI_API_KEY_METHOD, buildAntigravitySubprocessEnv, createRunGeminiDir, killProcessGroup, resolveAntigravityExecutablePath,
+  GEMINI_API_KEY_METHOD, buildAntigravitySubprocessEnv, createRunGeminiDir, resolveAntigravityExecutablePath,
 } from "./detect.js";
 import { createAntigravityInteractions } from "./interactions.js";
 import { compactToolUpdate } from "./streaming.js";
@@ -154,7 +155,7 @@ export function createAntigravityRunner(factoryOptions: {
     cancelActive?.();
     const child = activeChild;
     if (!child || child.exitCode !== null || child.signalCode !== null || forceKillTimer) return;
-    forceKillTimer = setTimeout(() => killProcessGroup(child, "SIGKILL"), ABORT_FORCE_KILL_MS);
+    forceKillTimer = setTimeout(() => void signalProcessTree(child, "SIGKILL"), ABORT_FORCE_KILL_MS);
     forceKillTimer.unref();
   };
 
@@ -177,7 +178,7 @@ export function createAntigravityRunner(factoryOptions: {
           })
         : undefined;
       if (geminiDir) args.push("--gemini-dir", geminiDir);
-      const child = spawn(executable.command, args, {
+      const child = spawn(executable.command, [...executable.args, ...args], {
         cwd: workingDirectory,
         env: buildAntigravitySubprocessEnv(options.threadId, auth, options.threadContext),
         stdio: ["pipe", "pipe", "pipe"],
@@ -426,8 +427,8 @@ export function createAntigravityRunner(factoryOptions: {
         acp.close("run finished");
         if (child.exitCode === null && child.signalCode === null) {
           // agy reports a stopped command failed before it reaps it, and the group kill can't reach it.
-          if (aborted) setTimeout(() => killProcessGroup(child, "SIGKILL"), ABORT_FORCE_KILL_MS).unref();
-          else killProcessGroup(child, "SIGKILL");
+          if (aborted) setTimeout(() => void signalProcessTree(child, "SIGKILL"), ABORT_FORCE_KILL_MS).unref();
+          else void signalProcessTree(child, "SIGKILL");
         }
         if (activeChild === child) activeChild = null;
       }

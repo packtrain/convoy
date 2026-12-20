@@ -82,3 +82,50 @@ export async function fetchRichTask(
     ...resources,
   };
 }
+
+type ListSection = FunctionReturnType<typeof api.tasks.sections.list>[number];
+export type TaskSectionRef = { id: ListSection["_id"]; name: string };
+type SectionableTask = Pick<TaskCore, "projectId" | "parentId" | "sectionId" | "list">;
+
+/** A List's sections in rank order; null on a backend before CLI 0.254.0, whose sections query takes no apiKey. */
+export async function fetchListSections(
+  client: ConvoyClient,
+  projectId: Id<"projects">,
+  listRef?: string
+): Promise<ListSection[] | null> {
+  return client.query(api.tasks.sections.list, { projectId, ...(listRef && { listRef }) }).catch((error: unknown) => {
+    const message = String(error instanceof Error ? error.message : error);
+    if (message.includes("ArgumentValidationError") && message.includes("extra field `apiKey`")) return null;
+    throw error;
+  });
+}
+
+/** A sectioned root task's List, as `tasks.sections.list` takes it; null for every other task. */
+function sectionedRootListRef(task: SectionableTask): string | null {
+  if (task.parentId || !task.sectionId || !task.list) return null;
+  return task.list.type === "list" ? task.list.id : task.list.ref;
+}
+
+/**
+ * Adds `section: { id, name } | null` to each task, with one sections read per List that holds a sectioned root task.
+ * Where the backend can't name sections, `section` is left out rather than claiming No section.
+ */
+export async function withSections<T extends SectionableTask>(
+  client: ConvoyClient,
+  tasks: T[]
+): Promise<Array<T & { section?: TaskSectionRef | null }>> {
+  const lists = new Map<string, Id<"projects">>();
+  for (const task of tasks) {
+    const listRef = sectionedRootListRef(task);
+    if (listRef) lists.set(listRef, task.projectId);
+  }
+  const results = await Promise.all([...lists].map(([listRef, projectId]) => fetchListSections(client, projectId, listRef)));
+  if (results.includes(null)) return tasks;
+  // Per List: a stale ID from another List must not resolve.
+  const byList = new Map([...lists.keys()].map((listRef, index) => [listRef, new Map((results[index] ?? []).map((s) => [s._id, s]))]));
+  return tasks.map((task) => {
+    const listRef = sectionedRootListRef(task);
+    const section = listRef && task.sectionId ? byList.get(listRef)?.get(task.sectionId) : undefined;
+    return { ...task, section: section ? { id: section._id, name: section.name } : null };
+  });
+}

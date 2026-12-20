@@ -302,11 +302,15 @@ export function PullRequestReader({
               repositoryId={repositoryId}
               commenting={commenting}
               // GitHub rewrites the head; until Refresh, the held Overview stops claiming it is behind or mergeable.
-              onResolveLocally={
+              fix={
                 attached
-                  ? () => {
-                      setSeed(resolveConflictsPrompt(pr, layers));
-                      showTab("overview");
+                  ? {
+                      pullRequest: attached,
+                      conflictsPrompt: resolveConflictsPrompt(pr, layers),
+                      onDraft: (prompt) => {
+                        setSeed(prompt);
+                        showTab("overview");
+                      },
                     }
                   : undefined
               }

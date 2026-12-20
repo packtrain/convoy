@@ -50,7 +50,9 @@ Prompt steps use the composer and can include
 [saved prompts](/docs/using/prompts). A **Wait for human** step needs an earlier
 executable step in its lane; it cannot be the lane's first step.
 
-For a Bash step, enter the script, timeout in minutes, and result handling:
+For a Bash step, enter the script, timeout in minutes, and result handling.
+On Windows the script runs in Git Bash, so the machine needs
+[Git for Windows](/docs/cli#windows), not just MinGit.
 
 - **Report on failures** sends a failed script's result to the lane's agent,
   which responds before the workflow continues. A passing script advances

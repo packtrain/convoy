@@ -24,6 +24,7 @@ export {
   ORGANIZATION_SETTINGS_SECTIONS,
   isNewThreadComposerTarget,
   parseWorktreeChangesTarget,
+  parseThreadSidebarView,
   PROJECT_SETTINGS_SECTIONS,
   PULL_REQUEST_TABS,
 } from "./routes";

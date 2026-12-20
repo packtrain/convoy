@@ -3,12 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { buildProviderKeyEnv } from "../../../lib/config/provider-keys.js";
+import { writeNodeCommand } from "../../../__tests__/test-helpers.js";
+import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
 import { detectClaudeCode, detectProvider } from "./detect.js";
 
-vi.mock("child_process", () => ({
-  execFile: (_cmd: string, _args: string[], callback: (error: null, result: { stdout: string }) => void) =>
-    callback(null, { stdout: "2.1.0 (Claude Code)" }),
+const { execFileMock } = vi.hoisted(() => ({
+  execFileMock: vi.fn((_cmd: string, _args: string[], _options: unknown, callback: (error: null, result: { stdout: string }) => void) =>
+    callback(null, { stdout: "2.1.0 (Claude Code)" })),
 }));
+vi.mock("child_process", () => ({ execFile: execFileMock }));
 
 const MANTLE = "CLAUDE_CODE_USE_MANTLE";
 const BEDROCK = "CLAUDE_CODE_USE_BEDROCK";
@@ -126,11 +129,23 @@ describe("detectClaudeCode", () => {
     mkdirSync(join(home, ".claude"));
     writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ env: { [BEDROCK]: "1", [BEDROCK_TOKEN]: "machine" } }));
     vi.stubEnv("HOME", home);
+    // A fixture, never the host's claude: the version probe runs what the resolver finds.
+    vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", writeNodeCommand(home, "claude", "console.log('2.1.0 (Claude Code)')"));
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
+  });
+
+  // The version probe found `claude` on PATH while launch honored the override and the npm shim's prefix.
+  test("probes the version of the executable a run launches: the override, with its npm shim prefix (OS-2984)", async () => {
+    const override = writeNodeCommand(home, "my-claude", "console.log('2.1.0 (Claude Code)')");
+    vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", override);
+    vi.stubEnv("PATH", "");
+    const launched = await resolveExecutable("claude", { executablePath: override });
+    await expect(detectClaudeCode()).resolves.toMatchObject({ version: "2.1.0" });
+    expect(execFileMock).toHaveBeenLastCalledWith(launched.command, [...launched.args, "--version"], expect.objectContaining({ timeout: 10_000 }), expect.any(Function));
   });
 
   test("reports the profile key's provider over a Bedrock machine (OS-2705)", async () => {

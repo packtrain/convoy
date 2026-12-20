@@ -37,12 +37,14 @@ export type CliThreadWorkflow = Infer<typeof cliThreadWorkflowValidator>;
 
 /** Return validator for a single chat item, shared by `core.get` and the list queries. */
 /** Why a background thread exists (OS-2513), for its row badge. */
-export const cliThreadBackgroundValidator = v.union(v.literal("guide"), v.literal("checks"));
+export const cliThreadBackgroundValidator = v.union(v.literal("guide"), v.literal("checks"), v.literal("automation"), v.literal("recurrence"));
 export type CliThreadBackground = Infer<typeof cliThreadBackgroundValidator>;
 
-/** Derived, not stored: `pullRequestChecks` is never cleared, and every other background thread is a Guide run. */
+/** Derived, not stored. Guide is the fallback because a Retry clears `pullRequestGuide` (OS-2513). */
 function toThreadBackground(chat: Doc<"cliThreads">): CliThreadBackground | undefined {
   if (!chat.isBackground) return undefined;
+  if (chat.automationId) return "automation";
+  if (chat.recurrenceId) return "recurrence";
   return chat.pullRequestChecks ? "checks" : "guide";
 }
 
@@ -303,6 +305,8 @@ export const createThreadArgs = {
   // delivered raw instead of as prose. Spec: `docs/specs/cli-runtime-commands.md`.
   runtimeCommand: v.optional(v.boolean()),
   attachments: v.optional(v.array(cliMessageAttachmentInputValidator)),
+  /** The first message's artifacts, by ID (docs/specs/task-artifacts.md, OS-3036). */
+  artifactIds: v.optional(v.array(v.id("artifacts"))),
   /** Write a Guide of the attached PR at this head, which must still be its stored one (OS-2412). `retryGuideId` rewrites a failed one (OS-2413). */
   // `guidePrompt`: the project's Guide prompt the composer was seeded with; unset is the built-in default.
   // `baseGuideId`: Update guide's base, a ready Guide of the PR (OS-2417).

@@ -1,4 +1,4 @@
-import { Check, CircleCheck, CircleDashed, CircleX, X } from "lucide-react";
+import { ArrowUpRight, Check, CircleCheck, CircleDashed, CircleX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { GithubCheck } from "./types";
@@ -13,6 +13,17 @@ const TITLES: Record<CheckState, string> = {
 const COUNTS: Record<CheckState, string> = { failure: "failing", pending: "pending", success: "successful" };
 
 /** GitHub's rollup: any failure wins, then anything still running. "1 failing and 3 successful checks". */
+/** A Fix draft: the heading, then one bullet per row with its note. */
+export function bulletList(heading: string, rows: [string, string | undefined][]) {
+  return [heading, ...rows.map(([name, note]) => (note ? `- ${name}: ${note}` : `- ${name}`))].join("\n");
+}
+
+/** The GitHub checks Fix draft; null while none of GitHub's own checks fail. */
+export function failingChecksPrompt(checks: GithubCheck[]) {
+  const failed = checks.filter((check) => !check.fromConvoy && check.state === "failure");
+  return failed.length ? bulletList("Fix the failing GitHub checks:", failed.map((check) => [check.name, check.summary])) : null;
+}
+
 export function checksRollup(checks: GithubCheck[]) {
   const count = (state: CheckState) => checks.filter((check) => check.state === state).length;
   const state: CheckState = count("failure") ? "failure" : count("pending") ? "pending" : "success";
@@ -37,7 +48,7 @@ const ROW_ICONS: Record<CheckState, { icon: typeof X; className: string; label: 
   pending: { icon: CircleDashed, className: "text-muted-foreground", label: "pending" },
 };
 
-/** GitHub's checks list; Details opens the check's own page. */
+/** GitHub's checks list; the arrow opens the check's own page. */
 export function GithubCheckList({ checks, className }: { checks: GithubCheck[]; className?: string }) {
   return (
     <ul aria-label="Checks" className={cn("divide-y rounded-md border text-xs", className)}>
@@ -51,9 +62,9 @@ export function GithubCheckList({ checks, className }: { checks: GithubCheck[]; 
               {check.summary ? <span className="text-muted-foreground"> – {check.summary}</span> : null}
             </span>
             {check.url ? (
-              <Button variant="link" size="xs" className="shrink-0" asChild>
-                <a href={check.url} target="_blank" rel="noreferrer">
-                  Details
+              <Button variant="ghost" size="icon-xs" className="shrink-0" asChild>
+                <a href={check.url} target="_blank" rel="noreferrer" aria-label={`Open ${check.name} on GitHub`} title="Open on GitHub">
+                  <ArrowUpRight />
                 </a>
               </Button>
             ) : null}

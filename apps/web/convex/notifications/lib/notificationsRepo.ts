@@ -28,7 +28,7 @@ export async function listUnreadByUserTypeAndSubject(
   ctx: Ctx,
   userId: Id<"users">,
   type: NotificationType,
-  subjectId: Id<"tasks"> | Id<"cliThreads">
+  subjectId: Doc<"notifications">["subject"]["id"]
 ): Promise<Doc<"notifications">[]> {
   return await ctx.db
     .query("notifications")

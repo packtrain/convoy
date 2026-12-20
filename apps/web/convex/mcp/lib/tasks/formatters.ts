@@ -31,6 +31,7 @@ export const MCP_LIST_TASK_FIELDS = [
   "delegatedToAgent",
   "tags",
   "labelId",
+  "section",
   "closedAt",
 ] as const;
 
@@ -56,6 +57,8 @@ export const MCP_DETAIL_TASK_STRIPPED_FIELDS = new Set([
   "archivedBy",
   // Replaced by the readable `checklist` and `checks` resources.
   "checklistId",
+  // Replaced by `section: { id, name }`.
+  "sectionId",
 ]);
 
 function projectTaskAssignee(value: unknown): unknown {
@@ -135,6 +138,7 @@ export function projectRecurrenceDetail(recurrence: RecurrenceReturn): Record<st
     actingUser: recurrence.actingUser,
     list: recurrence.targetList,
     datePrefix: recurrence.datePrefix,
+    backgroundThread: recurrence.backgroundThread,
     startThread: recurrence.startThread,
     thread: thread && {
       prompt: thread.prompt.displayContent,

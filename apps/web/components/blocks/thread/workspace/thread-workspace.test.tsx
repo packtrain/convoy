@@ -862,6 +862,8 @@ describe("ThreadWorkspace", () => {
       syncFileParts: syncFilePartsMock,
       prepareAttachmentsForSubmit: prepareAttachmentsForSubmitMock,
       clearAfterSubmit: clearAfterSubmitMock,
+      imageAnnotations: { pills: [], rendering: null, sendBlock: () => null },
+      restoreAnnotatedAttachments: (attachments: unknown[]) => attachments,
     });
     useThreadReadStateMock.mockReturnValue(undefined);
     useThreadWorkspaceTaskSidebarMock.mockReturnValue(
@@ -2295,7 +2297,18 @@ describe("ThreadWorkspace", () => {
     expect(assistantCliMessageRenderMock).toHaveBeenCalledTimes(2);
   });
 
-  test("thread message rows opt into layout containment", () => {
+  test("keeps contained message rows in the conversation before the pending question", () => {
+    const priorQueryImpl = useQueryMock.getMockImplementation()!;
+    useQueryMock.mockImplementation((query: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args !== "skip" && getFunctionName(query) === "cli/interactionRequests:listPendingByThread") {
+        return [{
+          requestId: "question-1",
+          kind: "question",
+          payloadJson: JSON.stringify({ questions: [{ question: "How should we proceed?" }] }),
+        }];
+      }
+      return priorQueryImpl(query, args);
+    });
     useCliMessagesMock.mockReturnValue(buildCliMessagesResult({
       messages: [
         {
@@ -2325,6 +2338,9 @@ describe("ThreadWorkspace", () => {
     expect(messageRow).not.toBeNull();
     expect(messageRow?.getAttribute("style")).toContain("content-visibility: auto");
     expect(messageRow?.getAttribute("style")).toContain("contain-intrinsic-size: 240px");
+    const question = screen.getByRole("region", { name: "Pending requests" });
+    expect(messageRow?.parentElement?.lastElementChild?.contains(question)).toBe(true);
+    expect(messageRow?.contains(question)).toBe(false);
   });
 
   test("restores the remembered thread detail sidebar width from local storage", () => {

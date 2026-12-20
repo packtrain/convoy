@@ -1,7 +1,8 @@
 import type { ActionCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
-import { readGithubAppConfig } from "./lib/constants";
+import { TRIGGER_EVENT_FRESH_MS, readGithubAppConfig } from "./lib/constants";
 import type { VerifiedEvent } from "./lib/validators";
+import { checkRunState, statusState } from "./lib/parsers";
 
 // POST /api/integrations/github/webhook (docs/specs/github-integration.md).
 // The scheduled fan-out job is the durable receipt: GitHub gets 202 only
@@ -74,7 +75,42 @@ function parseChecksEvent(eventName: string, payload: unknown, installationId: n
     .filter((pull) => field(field(field(pull, "base"), "repo"), "id") === repositoryId)
     .map((pull) => field(pull, "number"))
     .filter((number): number is number => typeof number === "number");
-  return { provider: "github", github: { kind: "checks", installationId, repositoryId, headSha, numbers } };
+  const failedBranches = failedBranchHints(eventName, payload, headSha);
+  return { provider: "github", github: { kind: "checks", installationId, repositoryId, headSha, numbers, ...(failedBranches.length ? { failedBranches } : {}) } };
+}
+
+/** GitHub lists at most this many branches on a status. */
+const STATUS_BRANCHES_MAX = 10;
+
+/** A failure GitHub reports more than an hour late is no news (docs/specs/automations.md#rules-every-event-passes). */
+function isStale(at: unknown): boolean {
+  return typeof at === "string" && Date.now() - Date.parse(at) > TRIGGER_EVENT_FRESH_MS;
+}
+
+/**
+ * The branches a fresh failed check run or status names with `headSha` as their head; a check suite repeats its runs
+ * (docs/specs/automations.md#checks-failed-on-a-branch). Convoy's own runs never reach the agent, so they name none.
+ */
+function failedBranchHints(eventName: string, payload: unknown, headSha: string): string[] {
+  if (eventName === "check_run") {
+    const run = field(payload, "check_run");
+    const branch = field(field(run, "check_suite"), "head_branch");
+    const ours = String(field(field(run, "app"), "id")) === readGithubAppConfig()?.appId;
+    const failed = checkRunState({ status: field(run, "status"), conclusion: field(run, "conclusion") }) === "failure";
+    return failed && !ours && !isStale(field(run, "completed_at")) && typeof branch === "string" ? [branch] : [];
+  }
+  const state = field(payload, "state");
+  if (eventName !== "status" || typeof state !== "string" || statusState(state) !== "failure" || isStale(field(payload, "updated_at"))) return [];
+  const listed = field(payload, "branches");
+  const branches = Array.isArray(listed) ? listed : [];
+  const heads = branches
+    .filter((branch) => field(field(branch, "commit"), "sha") === headSha)
+    .map((branch) => field(branch, "name"))
+    .filter((name): name is string => typeof name === "string");
+  // A full list may leave the head out; the default branch is the one a deployment status is most often for.
+  // ponytail: a full list misses any other branch's head; ask GitHub's branches-where-head when that shows up.
+  const fallback = field(field(payload, "repository"), "default_branch");
+  return branches.length >= STATUS_BRANCHES_MAX && typeof fallback === "string" ? [...new Set([...heads, fallback])] : heads;
 }
 
 /** A new review, review comment, or comment on a PR, for Pull request watches; edits and deletes are no news. */

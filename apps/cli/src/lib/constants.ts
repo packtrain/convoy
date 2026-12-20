@@ -28,6 +28,9 @@ export const ENV_API_KEY = "CONVOY_API_KEY";
 /** Env var for profile name */
 export const ENV_PROFILE = "CONVOY_PROFILE";
 
+/** Set by a Windows bridge: the quoted command line its agents' `convoy.cmd` runs (OS-2780). */
+export const ENV_SELF_COMMAND = "CONVOY_SELF_COMMAND";
+
 /**
  * Env var set ON the spawned coding runtime (not read by the CLI): the
  * Convoy thread ID the run belongs to (OS-1223).

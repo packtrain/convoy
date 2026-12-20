@@ -1,8 +1,9 @@
 import { mkdtemp, rm, writeFile, readFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runGit } from "./exec.js";
+import { POSIX_FAKES } from "../../__tests__/test-helpers.js";
 import {
   capturePreRunCheckpoint,
   captureRunBaseline,
@@ -167,6 +168,23 @@ describe("checkpoint capture (real git)", () => {
     );
   });
 
+  it("keeps CRLF files exact through a checkpoint, its diff and a revert with core.autocrlf=true", async () => {
+    // Closest: "reverts the working tree to the pre-run checkpoint", which runs with autocrlf off and LF files.
+    // Git for Windows' default; the test setup turns it off (GIT_CONFIG_KEY_0).
+    vi.stubEnv("GIT_CONFIG_VALUE_0", "true");
+    await writeFile(join(repo, "a.txt"), "one\r\ntwo\r\n");
+    await runGit(repo, ["add", "a.txt"]);
+    await runGit(repo, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "crlf"]);
+    expect(await capturePreRunCheckpoint(repo, "thread1", "crlf")).toBe(true);
+    await writeFile(join(repo, "a.txt"), "one\r\nthree\r\n");
+
+    const summary = await captureRunDiffSummary(repo, "thread1", "crlf");
+    expect(summary?.files).toEqual([{ path: "a.txt", kind: "modified", additions: 1, deletions: 1 }]);
+    await revertToCheckpoint(repo, summary!.preRef);
+    expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("one\r\ntwo\r\n");
+    expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("");
+  });
+
   it("reverts a single file, leaving sibling changes intact (OS-1156)", async () => {
     const { readFile } = await import("node:fs/promises");
     await writeFile(join(repo, "a.txt"), "original\n");
@@ -284,7 +302,8 @@ describe("multi-repo checkpoints (real git)", () => {
     expect(summary?.truncated).toBe(true);
   });
 
-  it("stops taking a repo's baseline after two timeouts", async () => {
+  it("stops taking a repo's baseline after two timeouts", async (context) => {
+    context.skip(process.platform === "win32", POSIX_FAKES);
     await writeFile(join(folder, "old-app", "dirty.txt"), "dirty\n");
     // A slow fsmonitor hook makes `git add` outlast the budget.
     const hook = join(folder, "slow-fsmonitor.sh");
@@ -350,7 +369,8 @@ describe("multi-repo checkpoints (real git)", () => {
     expect(summary?.repos).toEqual([{ path: "new-app" }, { path: "old-app" }]);
   });
 
-  it("counts a slow status in a clean repo against the budget, and only consecutive timeouts", async () => {
+  it("counts a slow status in a clean repo against the budget, and only consecutive timeouts", async (context) => {
+    context.skip(process.platform === "win32", POSIX_FAKES);
     const hook = join(folder, "slow-fsmonitor.sh");
     await writeFile(hook, "#!/bin/sh\nsleep 0.5\n", { mode: 0o755 });
     await git("new-app", ["config", "core.fsmonitor", hook]);
@@ -363,7 +383,8 @@ describe("multi-repo checkpoints (real git)", () => {
     expect(names(await captureRunBaseline(folder, "thread1", "run4"))).toContain("new-app");
   });
 
-  it("counts every command of a dirty repo's snapshot against the budget, update-ref included", async () => {
+  it("counts every command of a dirty repo's snapshot against the budget, update-ref included", async (context) => {
+    context.skip(process.platform === "win32", POSIX_FAKES);
     await writeFile(join(folder, "old-app", "dirty.txt"), "dirty\n");
     await writeFile(join(folder, "old-app", ".git", "hooks", "reference-transaction"), "#!/bin/sh\nsleep 0.5\n", { mode: 0o755 });
     const baseline = await captureRunBaseline(folder, "thread1", "run1", { baselineTimeoutMs: 300 });
@@ -379,7 +400,8 @@ describe("multi-repo checkpoints (real git)", () => {
     expect(summary?.files.map((file) => [file.repo, file.path])).toEqual([["new-app", "readme.md"], ["old-app", "readme.md"]]);
   });
 
-  it("never drops a repo thread's own checkout for the folder's short baseline budget", async () => {
+  it("never drops a repo thread's own checkout for the folder's short baseline budget", async (context) => {
+    context.skip(process.platform === "win32", POSIX_FAKES);
     await writeFile(join(folder, "new-app", "dirty.txt"), "dirty\n");
     await writeFile(join(folder, "new-app", ".git", "hooks", "reference-transaction"), "#!/bin/sh\nsleep 0.5\n", { mode: 0o755 });
     for (const runId of ["run1", "run2", "run3"]) {

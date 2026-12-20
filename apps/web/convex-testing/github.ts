@@ -23,6 +23,8 @@ export type FakePullRequest = {
   labels: string[];
   headRef: string;
   headSha: string;
+  /** The target branch; main by default. */
+  baseRef?: string;
   baseSha: string;
   createdAt: number;
   updatedAt: number;
@@ -62,9 +64,16 @@ export type FakePullRequest = {
     pull_request_review_id?: number;
   }[];
   /** GraphQL review threads; each thread's first comment is enough for the Overview. */
-  reviewThreads?: { isResolved: boolean; isOutdated: boolean; path: string; line: number | null; originalLine: number; comments: { nodes: { author: { login: string }; body: string }[] } }[];
+  reviewThreads?: {
+    isResolved: boolean;
+    isOutdated: boolean;
+    path: string;
+    line: number | null;
+    originalLine: number;
+    comments: { nodes: { author: { login: string; __typename?: "User" | "Bot" } | null; authorAssociation?: string; body: string }[] };
+  }[];
   checkRuns?: { id: number; name: string; status: string; conclusion: string | null; title?: string; app?: { id: number } }[];
-  statuses?: { id: number; context: string; state: string; description: string }[];
+  statuses?: { id: number; context: string; state: string; description: string; target_url?: string }[];
   /** GitHub Actions workflow runs on the head; a re-run of failed jobs queues the run again. */
   workflowRuns?: { id: number; name: string; status: string; conclusion: string | null; run_attempt?: number; event?: string; head_branch?: string }[];
   behindBy?: number;
@@ -72,13 +81,15 @@ export type FakePullRequest = {
   mergeableState?: string;
   /** A fork's repository id; the head lives in the base repository by default. */
   headRepositoryId?: number;
+  /** GitHub's `author_association` on the PR; MEMBER by default. */
+  authorAssociation?: string;
   /** Who merged or closed it: `merged_by` on the PR, `closed_by` on its issue. */
   mergedBy?: FakeGithubUser;
   closedBy?: FakeGithubUser;
   mergeCommitSha?: string;
 };
 
-export type FakeGithubUser = { id: number; login: string };
+export type FakeGithubUser = { id: number; login: string; type?: "User" | "Bot" };
 
 /** An issue that is not a PR; the issues list serves PRs beside it, as GitHub does. */
 export type FakeIssue = {
@@ -99,6 +110,10 @@ export type FakeIssue = {
   conversation?: NonNullable<FakePullRequest["comments"]>;
   /** Raw timeline items, served as GitHub's issue timeline. */
   timeline?: Record<string, unknown>[];
+  /** GitHub's `author_association`; COLLABORATOR when unset. */
+  association?: string;
+  /** Moved to another repository: GitHub answers for it with the new number. */
+  answersAs?: number;
 };
 
 export type FakeRepository = { id: number; owner: string; name: string; private: boolean; admin: boolean; installationId: number };
@@ -159,7 +174,7 @@ export function fakeIssue(number: number, overrides: Partial<FakeIssue> = {}): F
 export function issueJson(issue: FakeIssue) {
   return {
     id: issue.id,
-    number: issue.number,
+    number: issue.answersAs ?? issue.number,
     title: issue.title,
     state: issue.state,
     state_reason: issue.stateReason ?? null,
@@ -170,6 +185,7 @@ export function issueJson(issue: FakeIssue) {
     milestone: issue.milestone ?? null,
     html_url: `https://github.com/acme/issues/${issue.number}`,
     user: { ...githubUser(issue.author), id: fakeUserId(issue.author) },
+    ...association(issue),
     created_at: new Date(issue.createdAt).toISOString(),
     updated_at: new Date(issue.updatedAt).toISOString(),
   };
@@ -209,7 +225,7 @@ export function createFakeGithub() {
     /** Single-commit reads by `<repositoryId>:<sha>`. */
     commits: new Map<string, { message: string; files: FakePullRequest["files"] }>(),
     /** Status codes to answer instead, consumed per matching request. */
-    failures: [] as { match: RegExp; status: number; headers?: Record<string, string>; message?: string }[],
+    failures: [] as { match: RegExp; status: number; headers?: Record<string, string>; message?: string; body?: unknown }[],
     /** The GitHub person each OAuth code authorizes, for Connect GitHub; GOOD_CODE stays the setup admin. */
     oauthCodes: new Map<string, FakeGithubUser>(),
     /** When set, codes return 8-hour tokens with a refresh token, as with the App's token expiration on. */
@@ -242,6 +258,12 @@ export function createFakeGithub() {
     reviewRequests: [] as { number: number; commit_id: string; event: string; body: string; comments: { path: string; line: number; side: string; body: string }[] }[],
     /** Workflow runs whose failed jobs GitHub re-ran, by run ID. */
     reruns: [] as number[],
+    /** Branch heads, as `<repositoryId>:<branch>` to the head's SHA; the branch read returns it as `commit.sha`. */
+    branchHeads: new Map<string, string>(),
+    /** Renamed branches, old name to new: a branch read follows the rename, as GitHub's redirect does. */
+    branchRenames: new Map<string, string>(),
+    /** Checks on a commit no PR has as its head, by SHA. */
+    commitChecks: new Map<string, Pick<FakePullRequest, "checkRuns" | "statuses">>(),
     /** Branches deleted through the Git refs API, as `<repositoryId>:<ref>`. */
     deletedBranches: [] as string[],
     /** Called after each issues list page is served, to simulate a change between pages. */
@@ -318,9 +340,10 @@ export function createFakeGithub() {
       draft: pr.draft,
       labels: pr.labels.map((name) => ({ name })),
       assignees: (pr.assignees ?? []).map((login) => ({ ...githubUser(login), id: fakeUserId(login) })),
-      user: pr.author ?? { id: fakeUserId("octocat"), login: "octocat" },
+      user: pr.author ? { ...githubUser(pr.author.login), ...pr.author } : { id: fakeUserId("octocat"), login: "octocat" },
+      author_association: pr.authorAssociation ?? "MEMBER",
       head: { ref: pr.headRef, sha: pr.headSha },
-      base: { ref: "main", sha: pr.baseSha },
+      base: { ref: pr.baseRef ?? "main", sha: pr.baseSha },
       created_at: new Date(pr.createdAt).toISOString(),
       updated_at: new Date(pr.updatedAt).toISOString(),
       changed_files: pr.files.length,
@@ -352,6 +375,7 @@ export function createFakeGithub() {
     return {
       ...json,
       head: { ...json.head, repo: { id: pr.headRepositoryId ?? repositoryId } },
+      base: { ...json.base, repo: { id: repositoryId } },
       merged_by: pr.mergedBy ?? null,
       merge_commit_sha: pr.mergeCommitSha ?? null,
       mergeable: pr.mergeable === undefined ? true : pr.mergeable,
@@ -417,8 +441,8 @@ export function createFakeGithub() {
     state.requests.push(`${method} ${path}`);
     const failure = state.failures.findIndex((entry) => entry.match.test(`${method} ${path}`));
     if (failure !== -1) {
-      const [{ status, headers, message }] = state.failures.splice(failure, 1);
-      return new Response(JSON.stringify({ message: message ?? "fake failure" }), {
+      const [{ status, headers, message, body }] = state.failures.splice(failure, 1);
+      return new Response(JSON.stringify(body ?? { message: message ?? "fake failure" }), {
         status,
         headers: { "Content-Type": "application/json", ...headers },
       });
@@ -511,6 +535,11 @@ export function createFakeGithub() {
     };
     if (path === "/graphql" && method === "POST") {
       const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { id: string; owner: string; name: string; query: string | null } };
+      // An Automation's Guide read: the head GitHub has and the review threads.
+      if (query.includes("headRefOid")) {
+        const pr = [...state.pulls.values()].flat().find((candidate) => `PR_${candidate.id}` === variables.id);
+        return json(200, { data: { node: pr ? { headRefOid: pr.headSha, reviewThreads: { nodes: pr.reviewThreads ?? [] } } : null } });
+      }
       if (query.includes("mergeCommitAllowed")) {
         const pr = [...state.pulls.values()].flat().find((candidate) => `PR_${candidate.id}` === variables.id);
         return pr
@@ -808,7 +837,7 @@ export function createFakeGithub() {
     }
     match = /^\/repositories\/(\d+)\/commits\/([^/]+)\/(check-runs|status)$/.exec(path);
     if (match) {
-      const pr = pullForSha(Number(match[1]), match[2]);
+      const pr = pullForSha(Number(match[1]), match[2]) ?? state.commitChecks.get(match[2]);
       // Paged like GitHub: at most `per_page` (100) a page, with the total.
       const perPage = Math.min(Number(url.searchParams.get("per_page") ?? 30), 100);
       const page = Number(url.searchParams.get("page") ?? 1);
@@ -886,7 +915,10 @@ export function createFakeGithub() {
     match = /^\/repositories\/(\d+)\/branches\/(.+)$/.exec(path);
     if (match) {
       const contexts = state.requiredChecks.protection;
-      return json(200, { name: decodeURIComponent(match[2]), protected: contexts.length > 0, protection: { required_status_checks: { contexts, checks: contexts.map((context) => ({ context, app_id: null })) } } });
+      const requested = decodeURIComponent(match[2]);
+      const name = state.branchRenames.get(requested) ?? requested;
+      const head = state.branchHeads.get(`${match[1]}:${requested}`);
+      return json(200, { name, ...(head ? { commit: { sha: head } } : {}), protected: contexts.length > 0, protection: { required_status_checks: { contexts, checks: contexts.map((context) => ({ context, app_id: null })) } } });
     }
     match = /^\/repositories\/(\d+)\/rules\/branches\/(.+)$/.exec(path);
     if (match) {

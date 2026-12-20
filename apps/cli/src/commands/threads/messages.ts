@@ -39,6 +39,7 @@ const SENDER_LABELS: Record<string, string | undefined> = {
   pullRequestWatch: "from GitHub",
   usageLimit: "usage-limit continuation",
   apiError: "API-error continuation",
+  automation: "from an automation",
 } satisfies Record<NonNullable<MessageSummary["sentBy"]>["kind"], string>;
 
 function formatMessage(message: MessageSummary): string {

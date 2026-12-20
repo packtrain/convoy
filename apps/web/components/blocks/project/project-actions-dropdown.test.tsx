@@ -64,6 +64,7 @@ describe("ProjectActionsDropdown", () => {
   const project = {
     organizationSlug: "acme",
     projectAlias: "convoy",
+    projectName: "Convoy",
     myRole: "project-admin",
     orgRole: "admin",
   } as const;
@@ -72,6 +73,8 @@ describe("ProjectActionsDropdown", () => {
     render(<ProjectActionsDropdown {...project} onDelete={vi.fn()} onArchive={vi.fn()} />);
 
     expect(screen.queryByText("Share")).toBeNull();
+    // Each project's button names its project, so a screen reader tells them apart (UXR OS-2801 #28).
+    expect(screen.getByText("More for Convoy")).toBeTruthy();
     const hrefFor = (name: string) =>
       screen.getByRole("link", { name }).getAttribute("href");
     expect(hrefFor("Settings")).toBe("/o/acme/convoy/settings/general");
@@ -79,18 +82,24 @@ describe("ProjectActionsDropdown", () => {
     expect(hrefFor("Agents")).toBe("/o/acme/convoy/settings/agents");
     expect(hrefFor("Prompts")).toBe("/o/acme/convoy/settings/prompts");
     expect(hrefFor("Skills")).toBe("/o/acme/convoy/settings/skills");
-    expect(hrefFor("Workflows")).toBe("/o/acme/convoy/settings/workflows");
+    expect(hrefFor("Automations")).toBe("/o/acme/convoy/settings/automations");
     expect(hrefFor("Lists")).toBe("/o/acme/convoy/settings/lists");
     expect(hrefFor("Integrations")).toBe("/o/acme/convoy/settings/integrations");
+    expect(hrefFor("Labels")).toBe("/o/acme/convoy/settings/labels");
+    expect(hrefFor("Checks")).toBe("/o/acme/convoy/settings/checks");
+    expect(hrefFor("Usage")).toBe("/o/acme/convoy/settings/usage");
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Settings",
       "Add members",
       "Agents",
       "Prompts",
       "Skills",
-      "Workflows",
+      "Automations",
       "Integrations",
       "Lists",
+      "Labels",
+      "Checks",
+      "Usage",
     ]);
   });
 
@@ -132,7 +141,7 @@ describe("ProjectActionsDropdown", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 
-  test("a member manages everything but members, integrations, and delete", () => {
+  test("a member manages everything but members, integrations, labels, checks, and delete", () => {
     render(
       <ProjectActionsDropdown {...project} myRole="member" orgRole="member" onDelete={vi.fn()} onArchive={vi.fn()} />
     );
@@ -140,6 +149,10 @@ describe("ProjectActionsDropdown", () => {
     expect(screen.queryByRole("link", { name: "Add members" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Integrations" })).toBeNull();
     expect(screen.getByRole("link", { name: "Lists" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Automations" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Usage" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Labels" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Checks" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 

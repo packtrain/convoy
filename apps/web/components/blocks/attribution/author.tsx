@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useRef, useState, type PointerEvent } from "react";
-import { ArrowUpRight, Plug } from "lucide-react";
+import { useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { ArrowUpRight, Plug, Zap } from "lucide-react";
 import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -27,6 +27,16 @@ export interface AuthorProjectRoute {
 }
 
 
+/** The icon for who wrote it besides the member. */
+function writerIcon(attribution: Attribution) {
+  const icons: { [K in Attribution["kind"]]: (value: Extract<Attribution, { kind: K }>) => ReactNode } = {
+    thread: (value) => renderCliIcon(value.cliType, "size-4"),
+    mcpClient: () => <Plug className="size-4" />,
+    automation: () => <Zap className="size-4" />,
+  };
+  return (icons[attribution.kind] as (value: Attribution) => ReactNode)(attribution);
+}
+
 /** 32px, or 24px when `compact`. Decorative: every use sits beside the author's name. */
 export function AuthorAvatar(props: { author: Author; compact?: boolean; className?: string }) {
   return <span aria-hidden className="contents"><AuthorAvatarImage {...props} /></span>;
@@ -43,9 +53,7 @@ function AuthorAvatarImage({ author, compact = false, className }: { author: Aut
   if (attribution) {
     return (
       <Avatar className={cn("shrink-0", size, className)}>
-        <AvatarFallback className="bg-muted text-muted-foreground">
-          {attribution.kind === "thread" ? renderCliIcon(attribution.cliType, "size-4") : <Plug className="size-4" />}
-        </AvatarFallback>
+        <AvatarFallback className="bg-muted text-muted-foreground">{writerIcon(attribution)}</AvatarFallback>
       </Avatar>
     );
   }

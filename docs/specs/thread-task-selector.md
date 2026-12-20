@@ -66,6 +66,9 @@ This document defines the thread composer task-selector dialog introduced for ta
   receives them (it would otherwise insert the drag's plain-text id). A
   multi-task drag attaches only the first root task, and a drop replaces the
   current attached task.
+  The same drop zone also accepts artifact pills and attaches them by
+  reference; see [task artifacts](task-artifacts.md) (OS-3036). `taskDropDisabled` turns
+  off only task drops.
 - **Every composer that can attach a task accepts the drag** (OS-1685). The
   drop zone is live wherever the attach affordance is — it is gated on the same
   condition as the "Attach task" menu action (`isAttachedTaskRemovable`), not on

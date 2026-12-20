@@ -5,7 +5,7 @@ import { Spinner } from "@/components/custom/spinner";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import type { SetupTarget } from "@/lib/onboarding/targets";
 import { PROFILE_KEY_PATTERN } from "@/convex/cli/lib/constants";
-import { InfoPopover } from "./info-popover";
+import { InfoPopover } from "@/components/custom/info-popover";
 
 type Props = {
   profiles: FunctionReturnType<typeof api.cli.profiles.listByProject> | undefined;

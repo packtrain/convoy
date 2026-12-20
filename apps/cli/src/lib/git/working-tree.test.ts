@@ -226,7 +226,9 @@ describe("readWorkingFileBytes (real fs)", () => {
     await expect(readWorkingFileBytes(repo, "huge.bin")).rejects.toThrow("too large to download");
   });
 
-  it("refuses symlinks that resolve outside the checkout, in both readers", async () => {
+  it("refuses symlinks that resolve outside the checkout, in both readers", async (context) => {
+    // A standard Windows user can't create symlinks, and Git for Windows checks them out as text files.
+    context.skip(process.platform === "win32", "symlinks need Developer Mode on Windows");
     const outside = join(repo, "..", `convoy-outside-${Date.now()}.txt`);
     await writeFile(outside, "secret\n");
     try {

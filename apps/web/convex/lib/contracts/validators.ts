@@ -509,6 +509,28 @@ export type ImageDimensions = Infer<typeof imageDimensionsValidator>;
 export const attachmentDisplayValidator = v.literal("inline");
 export type AttachmentDisplay = Infer<typeof attachmentDisplayValidator>;
 
+const annotationPointValidator = v.object({ x: v.number(), y: v.number() });
+/** A drawn mark, in original-image pixels (docs/specs/cli-thread-image-annotations.md#stored-data). */
+export const imageAnnotationMarkValidator = v.union(
+  v.object({ kind: v.literal("note"), n: v.number(), x: v.number(), y: v.number(), comment: v.string() }),
+  v.object({ kind: v.literal("arrow"), from: annotationPointValidator, to: annotationPointValidator }),
+  v.object({ kind: v.literal("rect"), from: annotationPointValidator, to: annotationPointValidator, filled: v.boolean() }),
+  v.object({ kind: v.literal("pen"), points: v.array(annotationPointValidator) })
+);
+export type ImageAnnotationMark = Infer<typeof imageAnnotationMarkValidator>;
+export const imageAnnotationBandValidator = v.object({ y0: v.number(), y1: v.number() });
+export type ImageAnnotationBand = Infer<typeof imageAnnotationBandValidator>;
+/** One crop of an annotated image; every crop of a `group` carries the group's full marks (OS-2773). */
+export const imageAnnotationValidator = v.object({
+  group: v.string(),
+  original: v.object({ storageId: v.id("_storage"), fileName: v.string(), width: v.number(), height: v.number() }),
+  crop: imageAnnotationBandValidator,
+  marks: v.array(imageAnnotationMarkValidator),
+  frames: v.optional(v.array(imageAnnotationBandValidator)),
+  whole: v.optional(v.boolean()),
+});
+export type ImageAnnotation = Infer<typeof imageAnnotationValidator>;
+
 /** `caption` (OS-2587): the agent's note on what to look at, shown under the file in the lightbox. */
 export const cliMessageAttachmentInputValidator = v.object({
   storageId: v.id("_storage"),
@@ -518,6 +540,7 @@ export const cliMessageAttachmentInputValidator = v.object({
   dimensions: v.optional(imageDimensionsValidator),
   display: v.optional(attachmentDisplayValidator),
   caption: v.optional(v.string()),
+  annotation: v.optional(imageAnnotationValidator),
 });
 export type CliMessageAttachmentInput = Infer<typeof cliMessageAttachmentInputValidator>;
 
@@ -530,8 +553,14 @@ export const cliMessageAttachmentValidator = v.object({
   dimensions: v.optional(imageDimensionsValidator),
   display: v.optional(attachmentDisplayValidator),
   caption: v.optional(v.string()),
+  annotation: v.optional(imageAnnotationValidator),
 });
 export type CliMessageAttachment = Infer<typeof cliMessageAttachmentValidator>;
+
+/** An artifact a message references, named as it was at send time (docs/specs/task-artifacts.md, OS-3036). */
+export const cliMessageArtifactValidator = v.object({ artifactId: v.id("artifacts"), name: v.string() });
+export type CliMessageArtifact = Infer<typeof cliMessageArtifactValidator>;
+export const MAX_MESSAGE_ARTIFACTS = 10;
 
 /** A Check result's status (docs/specs/task-checks.md → Statuses). */
 export const CHECK_RESULT_STATUSES = ["passed", "warning", "failed", "not_performed"] as const;
@@ -559,7 +588,10 @@ export const cliMessageAttachmentSummaryValidator = v.object({
   dimensions: v.optional(imageDimensionsValidator),
   display: v.optional(attachmentDisplayValidator),
   caption: v.optional(v.string()),
+  annotation: v.optional(imageAnnotationValidator),
   url: v.union(v.string(), v.null()),
+  /** The annotated image's original, so the viewer can reopen its marks. */
+  originalUrl: v.optional(v.union(v.string(), v.null())),
 });
 export type CliMessageAttachmentSummary = Infer<typeof cliMessageAttachmentSummaryValidator>;
 
@@ -578,6 +610,7 @@ export const cliMessageAttachmentMetadataValidator = v.object({
   dimensions: v.optional(imageDimensionsValidator),
   display: v.optional(attachmentDisplayValidator),
   caption: v.optional(v.string()),
+  annotation: v.optional(imageAnnotationValidator),
 });
 export type CliMessageAttachmentMetadata = Infer<typeof cliMessageAttachmentMetadataValidator>;
 
@@ -602,7 +635,9 @@ export const cliMessageSentByValidator = v.union(
   cliMessageThreadSenderValidator,
   v.object({ kind: v.literal("pullRequestWatch") }),
   cliMessageUsageLimitSenderValidator,
-  cliMessageApiErrorSenderValidator
+  cliMessageApiErrorSenderValidator,
+  // The first message of a thread an Automation started (docs/specs/automations.md#the-first-message).
+  v.object({ kind: v.literal("automation"), automationId: v.id("automations") })
 );
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
 /** Who scheduled a `cliScheduledMessages` row; absent means a person. */

@@ -303,6 +303,9 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
   `Set as default view for "{List}" only` (needs `list:manage`) and
   `Reset "{List}" to project default` (only when an override exists). Both are
   hidden for Backlog and Archived.
+- The archive and delete dialogs name the Automations that use the List and
+  warn that they'll skip their runs. See
+  [Automations](automations.md#a-list-an-automation-uses-is-archived-or-deleted).
 - Lists can be pinned to the project sidebar by admins; archiving or deleting a
   List removes its pin. The Backlog system List is also pinnable (pin state
   lives on the project document since it has no List row). See
@@ -315,6 +318,44 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
 - Moved root tasks land at the top of the target container.
 - Bulk moves preserve the selected roots' relative order from the source view.
 - Descendants keep their relative child order when their subtree moves.
+
+### Placing tasks (OS-3050)
+
+The CLI (`convoy tasks move`) and MCP (`move_task`) can place 1-25 tasks at a
+chosen position in their List. Placement does not change the List; moving
+tasks to another List stays with `move-to-list`.
+
+- After task X or before task X: the moved tasks become siblings of X, next to
+  it, in the order the caller passed them. They take X's parent, and when X is
+  a root task they take its section. When X is a subtask, the move reparents
+  the tasks and logs `parentChanged`.
+- First: the moved tasks go to the top of a sibling group. The caller names the
+  group (a parent task, or top-level). Without one, the tasks' current group is
+  used, and the move is rejected when they come from different groups.
+- Only a group, no position: the tasks go to the end of that group, as a
+  single-task parent move always has.
+- A section: the tasks go top-level to the end of that section, or its top
+  with first ([task-sections.md](task-sections.md#assigning-a-section)).
+- A placement relative to X can't also name a parent; X already decides it.
+- The moved tasks must share one List, and the group is that List's: roots of
+  other Lists are neither read nor rewritten.
+- The server rejects the move when the moved tasks are in different Lists, X
+  or the named parent is in another List, X is one of the moved tasks or under
+  one of them, or the moved tasks overlap (one is under another).
+- Archived tasks can't be placed, as moved tasks, as X, or as the parent. The
+  Archived view orders roots by archive time and unarchiving assigns new ranks,
+  so an archived rank would never show. Unarchive first.
+- Callers never pass a rank. The server reads the tasks next to the insert
+  point through the rank index and computes the ranks. When those neighbors
+  share a rank, it reranks the whole duplicate run plus the moved tasks in the
+  same mutation, as the web reorder does
+  ([Rank Collision Recovery](task-table-drag-and-drop.md#rank-collision-recovery)).
+- One pure function, `planRankInsert` in `apps/web/lib/tasks/rank.ts`, plans
+  every insert: web drag-and-drop and the server mutation
+  `tasks.core.move.toPosition` both call it. Given the ordered siblings
+  (moved tasks excluded), an insert index and the moved IDs, it returns the
+  rank updates, healed duplicates included. `convex/tasks/lib/ranking.ts`
+  loads the siblings for the server.
 
 ## Hierarchy Rules
 

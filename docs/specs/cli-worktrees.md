@@ -96,11 +96,22 @@ and retry re-attempts creation.
   (`baseRef` ignored).
 - Otherwise a new branch is created from `baseRef` → repo default branch
   (`origin/HEAD`) → `HEAD`. With `startFromOrigin`, the CLI fetches and bases
-  on `origin/<baseRef>`; fetch failure fails creation (retryable). The fetch
-  never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
+  on `origin/<baseRef>`; fetch failure fails creation (retryable). A `baseRef`
+  of `origin/<branch>` is read as `<branch>`, since agents often send it that way.
+  The fetch never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
 - Location (v1, not configurable): sibling folder
   `<repoDirname>/<repoName>-worktrees/<branch-with-slashes-as-dashes>`.
+- The path it returns is the folder's realpath, the spelling `git worktree
+  list` prints (OS-2781). Git resolves symlinks and, on Windows, case, and
+  the server keys path entries by the exact string, so a parent configured
+  through a symlink or typed in another case must not save a path the next
+  scan doesn't report. The `<repo>-worktrees` folder itself is still named
+  from the configured spelling, which registration resolves the same way
+  ([cli-windows.md](cli-windows.md#worktrees)).
 - A target directory that exists as a worktree of another branch is an error.
+  The check compares Git's listing with the target's realpath. Where the two
+  disagree (a `subst` drive, say) the check misses and Git refuses the
+  existing folder with its own message.
   Known v1 limitation: the slash→dash mapping means `feat/x` and `feat-x`
   collide on the same directory — guarded (creation errors, no data loss) but
   the two branches can't both have default-located worktrees. Revisit with a
@@ -113,6 +124,9 @@ and retry re-attempts creation.
   `git worktree list --porcelain` (location-independent — reads
   `.git/worktrees/` metadata) and calls `cli/worktrees.sync`.
 - Scans exclude the main checkout and detached-HEAD worktrees.
+- Paths are native: Git for Windows prints `C:/a/b`, and the CLI reports
+  `C:\a\b`, like the configured paths it sends. Paths Git prints must be
+  absolute (`nativeGitPath` in `lib/git/repo.ts`).
 - Each scanned worktree carries its HEAD commit (`readHeadCommit`, one
   `git log -1` per worktree, CLI 0.217.0+). A failed read sends none. The
   profile is written only when an entry changed, so an unchanged HEAD costs
@@ -195,7 +209,12 @@ up.
 ### Remove
 
 The CLI refuses to remove a dirty worktree (surfaced as op failure; no force
-in v1). On success it runs `git worktree remove` with a 10-minute timeout
+in v1). When `git worktree remove` fails but Git no longer has the
+worktree registered and its folder is empty or gone (a link there is
+neither), the removal counts as done: Windows leaves a folder that another
+process has open after Git deleted its files and unregistered it
+([cli-windows.md](cli-windows.md#worktrees)). A registered worktree whose
+folder is gone (a locked one, say) keeps Git's error. On success it runs `git worktree remove` with a 10-minute timeout
 instead of the 30-second git default: git deletes ignored files such as an
 installed `node_modules` before it unregisters the worktree, and a kill
 partway through leaves a registered worktree with most tracked files deleted.
@@ -723,10 +742,11 @@ context bar **above** the input, right after the working-directory selector.
     hides the environment label, and two branch icons side by side read as
     one control.
     Dropdown (no search input): "Work locally" (badge shows the current
-    branch when known), the parent's worktrees (folder-git icon, each with the inline
-    two-step-confirm remove action), "New worktree" (selecting it commits a
+    branch when known), "New worktree" (selecting it commits a
     bare `{ type: "branch" }` selection — new worktree from the repo's
-    default branch with an auto-derived name), then below a separator a
+    default branch with an auto-derived name), the parent's worktrees
+    (folder-git icon, each with the inline two-step-confirm remove action),
+    then below a separator a
     **disabled "Cloud" row with a "Soon" badge** — a preview of the cloud
     execution environment, not selectable until that runtime exists. The
     row and its separator only render under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items).
@@ -1352,18 +1372,24 @@ The pending-worktree block of the thread processor:
   `<repoKey>`…"), runs the script through `createScriptRunner`, and streams
   its output as `convoy_script_output` chunks, then the runner's `script-exit`
   notice.
-- The script runs as `bash -c` with the new worktree's root as cwd and the
+- The script runs as `bash -c` (Git Bash on Windows, never WSL's `bash`:
+  [cli-windows.md](cli-windows.md#scripts)) with the new worktree's root as cwd and the
   CLI's own environment plus `CONVOY_PARENT_PATH` (root of the checkout the
   worktree came from, `git rev-parse --show-toplevel` there, since a
   registered path may be a subdirectory), `CONVOY_WORKTREE_PATH` (root of the
   new worktree) and `CONVOY_BRANCH`.
 - The timeout is a fixed 30 minutes. Stop, a lost claim, and a dead output
-  stream (an append the server rejects) abort one latched signal per run. The
-  CLI checks it before creating the worktree, while waiting behind another
-  Lane, and right before spawning the script, and a running script's process
-  group is killed, as for a Workflow Bash step. A CLI shutdown during setup
-  fails the run with "CLI stopped during response generation", like an agent
-  run.
+  stream (an append the server rejects) abort one latched signal per run. A
+  rejected append aborts it as soon as the send fails for good (the flush
+  buffer's `onFailure`), so a script that printed one line and went quiet
+  stops too. The CLI checks it before creating the worktree, while waiting
+  behind another Lane, and right before spawning the script, and a running
+  script's process group is killed, as for a Workflow Bash step. A CLI
+  shutdown during setup fails the run with "CLI stopped during response
+  generation", like an agent run. A shutdown whose abort loop ran before
+  the setup runner was registered aborts it on registration, and the
+  thread processor waits for the setup script's kill before going on
+  (OS-2985).
 - A non-zero exit or a timeout fails the run ("Worktree setup for
   `<repoKey>` exited with code N. Retry runs it again in the same
   worktree."). `resolveCreated` runs only after the script succeeds, so the

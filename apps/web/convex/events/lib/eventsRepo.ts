@@ -2,10 +2,12 @@ import type { MutationCtx } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import type { AppEvent } from "../../lib/contracts/appEvents";
 
-export async function insertEvents(ctx: MutationCtx, events: AppEvent[]): Promise<Id<"events">[]> {
-  const eventIds: Id<"events">[] = [];
+/** Inserts each event, skipping one whose key a stored event (this batch's included) already holds. Null marks a skipped one. */
+export async function insertEvents(ctx: MutationCtx, events: AppEvent[]): Promise<(Id<"events"> | null)[]> {
+  const eventIds: (Id<"events"> | null)[] = [];
   for (const event of events) {
-    eventIds.push(await ctx.db.insert("events", event));
+    const held = event.key !== undefined && (await ctx.db.query("events").withIndex("by_key", (q) => q.eq("key", event.key)).first()) !== null;
+    eventIds.push(held ? null : await ctx.db.insert("events", event));
   }
   return eventIds;
 }

@@ -84,6 +84,22 @@ describe("parseGithubEvent", () => {
       provider: "github",
       github: { kind: "checks", installationId: 77, repositoryId: 1, headSha: "abc", numbers: [] },
     });
+    // Checks failed on a branch (docs/specs/automations.md#checks-failed-on-a-branch): the branches a failure is the head of.
+    const failedRun = { head_sha: "abc", status: "completed", conclusion: "timed_out", pull_requests: [], check_suite: { head_branch: "main" } };
+    expect(parseGithubEvent("check_run", { ...base, action: "completed", check_run: failedRun })).toMatchObject({ github: { failedBranches: ["main"] } });
+    expect(parseGithubEvent("check_run", { ...base, action: "completed", check_run: { ...failedRun, conclusion: "skipped" } })?.github).not.toHaveProperty("failedBranches");
+    const branches = [{ name: "main", commit: { sha: "abc" } }, { name: "release", commit: { sha: "newer" } }];
+    expect(parseGithubEvent("status", { ...base, sha: "abc", state: "error", branches })).toMatchObject({ github: { failedBranches: ["main"] } });
+    expect(parseGithubEvent("status", { ...base, sha: "abc", state: "pending", branches })?.github).not.toHaveProperty("failedBranches");
+    // A status lists at most 10 branches that contain the commit; a full list may leave out the head, so the default branch is read too.
+    const ten = Array.from({ length: 10 }, (_, index) => ({ name: `topic-${index}`, commit: { sha: "newer" } }));
+    const withDefault = { ...base, repository: { id: 1, default_branch: "main" } };
+    expect(parseGithubEvent("status", { ...withDefault, sha: "abc", state: "failure", branches: ten })).toMatchObject({ github: { failedBranches: ["main"] } });
+    // An old failure is no news (rule 2), and Convoy's own check runs never reach the agent.
+    const old = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+    expect(parseGithubEvent("check_run", { ...base, action: "completed", check_run: { ...failedRun, completed_at: old } })?.github).not.toHaveProperty("failedBranches");
+    expect(parseGithubEvent("status", { ...base, sha: "abc", state: "error", updated_at: old, branches })?.github).not.toHaveProperty("failedBranches");
+    expect(parseGithubEvent("check_run", { ...base, action: "completed", check_run: { ...failedRun, app: { id: 123 } } })?.github).not.toHaveProperty("failedBranches");
   });
 });
 

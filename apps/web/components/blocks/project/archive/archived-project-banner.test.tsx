@@ -86,6 +86,6 @@ describe("ArchivedProjectBanner", () => {
 
   test("the Archive confirmation says Recurring tasks are paused", () => {
     render(<ProjectArchiveDialog project={{ ...PROJECT, isArchived: false } as never} onClose={() => {}} />);
-    expect(screen.getByRole("dialog").textContent).toContain("Any Recurring tasks in it are paused");
+    expect(screen.getByRole("dialog").textContent).toContain("Any Recurring tasks and Automations in it are paused");
   });
 });

@@ -1,19 +1,14 @@
 import { v } from "convex/values";
-import { mutation, query } from "../_generated/server";
-import { AGENT,
-  getAuthenticatedAccess,
-  getAuthenticatedUser,
-  getOptionalAuthenticatedAccess,
-} from "../lib/access/auth";
-import {
-  authorizeProjectAccess,
-  hasAuthorizedProjectPermission,
-  requireAuthorizedProject,
-} from "../lib/access/permissions";
+import { mutation, query, type MutationCtx } from "../_generated/server";
+import { AGENT, getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { hasAuthorizedProjectPermission } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { join } from "../lib/shared/join";
 import { getUsersByIds } from "../users/lib/usersRepo";
+import { emitEvent } from "../lib/events";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { Attribution } from "../lib/contracts/attribution";
 import { errors } from "./errors";
 import { errors as taskErrors } from "../tasks/errors";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
@@ -24,7 +19,7 @@ import {
   artifactCommentStatusValidator,
 } from "./lib/artifactComments/validators";
 import { getArtifactById, readArtifactMarkdown } from "./lib/artifactsRepo";
-import { getTaskById } from "../tasks/lib/tasksRepo";
+import { getReadableArtifact, requireArtifactAccess, requireArtifactAccessAs } from "./lib/permissions";
 import {
   deleteArtifactComment,
   getArtifactCommentById,
@@ -39,6 +34,28 @@ import {
 // once and artifacts hold dozens of comments, not thousands. Paginate if a
 // real artifact ever approaches this.
 const MAX_COMMENTS_PER_ARTIFACT = 1000;
+
+/**
+ * Team project artifacts only: a task artifact's comments notify nobody yet, and a private one's only its owner writes
+ * (docs/specs/notifications.md#artifact-comments).
+ */
+async function emitArtifactCommented(
+  ctx: MutationCtx,
+  artifact: Doc<"artifacts">,
+  commentId: Id<"artifactComments">,
+  actorUserId: Id<"users">,
+  attribution: Attribution | undefined
+) {
+  if (artifact.taskId || artifact.visibility === "private") return;
+  await emitEvent(ctx, {
+    type: "artifact.commented",
+    actorUserId,
+    attribution,
+    projectId: artifact.projectId,
+    subject: { kind: "artifact", id: artifact._id },
+    payload: { commentId },
+  });
+}
 
 /**
  * All comments for an artifact (roots and replies, oldest first), enriched
@@ -61,20 +78,11 @@ export const listByArtifact = query({
     }
     const { user, principal } = auth;
 
-    const artifact = await getArtifactById(ctx, args.artifactId);
-    if (!artifact) {
+    const readable = await getReadableArtifact(ctx, principal, await getArtifactById(ctx, args.artifactId));
+    if (!readable) {
       return [];
     }
-
-    const task = await getTaskById(ctx, artifact.taskId);
-    if (!task || task.isDeleted) {
-      return [];
-    }
-
-    const access = await authorizeProjectAccess(ctx, principal, task.projectId, ProjectPermission.TASK_VIEW);
-    if (!access) {
-      return [];
-    }
+    const { access } = readable;
 
     const canDeleteAny = hasAuthorizedProjectPermission(access, ProjectPermission.COMMENT_DELETE_ANY);
 
@@ -126,13 +134,8 @@ export const create = mutation({
   },
   returns: v.id("artifactComments"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
-
-    const artifact = await ensure(getArtifactById(ctx, args.artifactId)).notNull(errors.ARTIFACT_NOT_FOUND);
+    const { user, principal, artifact } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.COMMENT_CREATE, args.apiKey);
     ensure(artifact.contentType).eq("markdown", errors.ARTIFACT_COMMENT_MARKDOWN_ONLY);
-    const task = await ensure(getTaskById(ctx, artifact.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
-
-    await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.COMMENT_CREATE);
 
     const content = args.content.trim();
     ensure(content.length).gte(1, errors.ARTIFACT_COMMENT_CONTENT_REQUIRED);
@@ -153,17 +156,14 @@ export const create = mutation({
       ensure(anchor.text.trim().length).gte(1, errors.ARTIFACT_COMMENT_ANCHOR_REQUIRED);
     }
 
-    return insertArtifactComment(
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
+    const commentId = await insertArtifactComment(
       ctx,
-      {
-        artifactId: args.artifactId,
-        taskId: artifact.taskId,
-        content,
-        anchor,
-        attribution: await verifyThreadContext(args.attributionToken, principal),
-      },
+      { artifactId: args.artifactId, projectId: artifact.projectId, taskId: artifact.taskId, content, anchor, attribution },
       user._id
     );
+    await emitArtifactCommented(ctx, artifact, commentId, user._id, attribution);
+    return commentId;
   },
 });
 
@@ -180,29 +180,22 @@ export const reply = mutation({
   },
   returns: v.id("artifactComments"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
-
     const parent = await ensure(getArtifactCommentById(ctx, args.parentId)).notNull(taskErrors.COMMENT_NOT_FOUND);
     ensure(parent.parentId).isNull(errors.ARTIFACT_COMMENT_REPLY_TO_REPLY);
 
-    const task = await ensure(getTaskById(ctx, parent.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
-
-    await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.COMMENT_CREATE);
+    const { user, principal, artifact } = await requireArtifactAccess(ctx, parent.artifactId, ProjectPermission.COMMENT_CREATE, args.apiKey);
 
     const content = args.content.trim();
     ensure(content.length).gte(1, errors.ARTIFACT_COMMENT_CONTENT_REQUIRED);
 
-    return insertArtifactComment(
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
+    const commentId = await insertArtifactComment(
       ctx,
-      {
-        artifactId: parent.artifactId,
-        taskId: parent.taskId,
-        content,
-        parentId: args.parentId,
-        attribution: await verifyThreadContext(args.attributionToken, principal),
-      },
+      { artifactId: parent.artifactId, projectId: artifact.projectId, taskId: artifact.taskId, content, parentId: args.parentId, attribution },
       user._id
     );
+    await emitArtifactCommented(ctx, artifact, commentId, user._id, attribution);
+    return commentId;
   },
 });
 
@@ -216,14 +209,10 @@ export const update = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const user = await getAuthenticatedUser(ctx);
-
     const comment = await ensure(getArtifactCommentById(ctx, args.commentId)).notNull(taskErrors.COMMENT_NOT_FOUND);
-    const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
-
+    // Access first, so a non-member learns nothing about the comment.
+    const { user } = await requireArtifactAccess(ctx, comment.artifactId, ProjectPermission.COMMENT_UPDATE_OWN);
     ensure(comment.authorId).eq(user._id, taskErrors.COMMENT_EDIT_AUTHOR_ONLY);
-
-    await requireAuthorizedProject(ctx, user._id, task.projectId, ProjectPermission.COMMENT_UPDATE_OWN);
 
     const content = args.content.trim();
     ensure(content.length).gte(1, errors.ARTIFACT_COMMENT_CONTENT_REQUIRED);
@@ -251,14 +240,11 @@ export const remove = mutation({
       return null; // Idempotent
     }
 
-    const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
-
     const isAuthor = comment.authorId === user._id;
 
-    await requireAuthorizedProject(
+    await requireArtifactAccess(
       ctx,
-      user._id,
-      task.projectId,
+      comment.artifactId,
       isAuthor ? ProjectPermission.COMMENT_DELETE_OWN : ProjectPermission.COMMENT_DELETE_ANY
     );
 
@@ -290,20 +276,18 @@ export const setStatus = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
-
     ensure(args.commentIds.length).between(1, MAX_STATUS_BATCH, errors.ARTIFACT_COMMENT_STATUS_BATCH_SIZE);
 
-    const authorizedProjects = new Set<string>();
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
+    const authorizedArtifacts = new Set<string>();
     for (const commentId of args.commentIds) {
       const comment = await ensure(getArtifactCommentById(ctx, commentId)).notNull(taskErrors.COMMENT_NOT_FOUND);
       ensure(comment.parentId).isNull(errors.ARTIFACT_COMMENT_RESOLVE_ROOT_ONLY);
 
-      const task = await ensure(getTaskById(ctx, comment.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND);
-
-      if (!authorizedProjects.has(task.projectId)) {
-        await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_VIEW);
-        authorizedProjects.add(task.projectId);
+      // A batch is usually one artifact's comments, so one check covers it.
+      if (!authorizedArtifacts.has(comment.artifactId)) {
+        await requireArtifactAccessAs(ctx, principal, comment.artifactId, ProjectPermission.TASK_VIEW);
+        authorizedArtifacts.add(comment.artifactId);
       }
 
       await setArtifactCommentStatus(ctx, commentId, args.status);

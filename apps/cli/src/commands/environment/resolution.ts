@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { Command } from "commander";
+import { commandPath } from "../../lib/argv.js";
 import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
 import { packageVersion } from "./validators.js";
 import type { Environment, EnvironmentMode, RuntimeState } from "./validators.js";
@@ -6,7 +8,8 @@ import { homedir } from "node:os";
 import { select } from "@inquirer/prompts";
 import { claimLocalEnvironment, readImageRecord, readLocalEnvironment, saveLocalEnvironment } from "./paths.js";
 import { installLauncher, isProjectEnvironment, launcherFacts } from "../project/launcher.js";
-import { readConfig } from "../../lib/config/toml.js";
+import { readConfig, requireHonoredOnWindows, windowsUnsupported } from "../../lib/config/toml.js";
+import type { Profile } from "../../lib/config/types.js";
 import { MODE_COPY, launcherPrerequisites, prerequisiteFailure, prerequisiteLines } from "./formatters.js";
 import type { Prerequisite } from "./validators.js";
 import { RUNTIME_PACKAGES, TESTED_BUILDS } from "../project/formatters.js";
@@ -14,6 +17,24 @@ import { loginRuntimeSchema, type LoginRuntime } from "../project/validators.js"
 let target: Environment | undefined;
 export function setTargetEnvironment(environment?: Environment) { target = environment; }
 export function targetEnvironment() { return target; }
+
+
+/** Windows refuses local isolation and managed Docker before any side effect, aliases included; Linux remotes stay allowed. Spec: docs/specs/cli-windows.md#refused-before-side-effects */
+export function windowsRefusal(action: Command, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform !== "win32") return;
+  const path = commandPath(action);
+  const options = action.optsWithGlobals();
+  if (path[0] === "run") return windowsUnsupported("Managed Docker (convoy run)");
+  if (options.environment !== undefined || (path[0] === "environment" && !["enroll", "unenroll"].includes(path[1]))) return windowsUnsupported("A managed Docker environment");
+  if (options.isolated) return windowsUnsupported("The --isolated sandbox");
+  if (options.mode === "isolated" && path[0] !== "remote") return windowsUnsupported("Isolated mode");
+}
+
+/** Before a profile is used or rewritten. Windows rejects any machine record as unsafe, so only the profile counts (OS-2982). */
+export function refuseSavedOnWindows(profile?: Pick<Profile, "isolated" | "project_isolation">, isolated?: boolean, platform: NodeJS.Platform = process.platform) {
+  requireHonoredOnWindows(profile, isolated, platform);
+  if (platform === "win32" && profile?.project_isolation) throw new Error(windowsUnsupported("An isolated project registration"));
+}
 
 /** The record's mode; without one, isolated when the launcher registry exists, else shared. */
 export function environmentMode(home = homedir(), launcher = isProjectEnvironment): EnvironmentMode {

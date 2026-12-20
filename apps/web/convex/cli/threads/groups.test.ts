@@ -6,6 +6,12 @@ import { markThreadPending, markThreadStreamEnded, setThreadPullRequestChecksRun
 
 setupFakeTimers();
 
+/** A paused Automation row, for rounds that name one. */
+function automationRow(projectId: Id<"projects">, userId: Id<"users">, profileId: Id<"cliProfiles">) {
+  const composer = { prompt: { displayContent: "Go." }, profileId, pathId: "path-1" };
+  return { projectId, name: "Develop", paused: true, actingUserId: userId, runAs: "member" as const, trigger: { kind: "task.created" as const, conditions: [] }, actions: [{ kind: "start_thread" as const, composer, background: true }] };
+}
+
 describe("container denorms (OS-1473)", () => {
   test("child write recomputes aggregateStatus, childCount, and container lastActivityAt", async () => {
     const ctx = createTestContext();
@@ -678,8 +684,11 @@ describe("group lifecycle (OS-1474)", () => {
     // The spawner is a third thread: an agent may name a container, which the
     // caller resolves to one of its children before calling addThreadToGroup, so
     // the two ids diverge and neither is derivable from the other.
+    // An Automation's thread: its agent's spawn carries on its rounds (docs/specs/automations.md#the-round-limit).
+    const automationRounds = [{ automationId: await t.run((runCtx) => runCtx.db.insert("automations", automationRow(project._id, user._id, profile._id))), count: 2 }];
     const spawner = await ctx.cliThread(user._id, project._id, profile._id, {
       status: "completed",
+      automationRounds,
     });
 
     const { containerId, threadId } = await asUser.mutation(api.cli.threads.groups.addThreadToGroup, {
@@ -687,10 +696,36 @@ describe("group lifecycle (OS-1474)", () => {
       spawnedByThreadId: spawner._id,
       ...addToGroupArgs(profile._id),
     });
+    // A person's new tab in the group starts the count again.
+    const { threadId: manual } = await asUser.mutation(api.cli.threads.groups.addThreadToGroup, { sourceThreadId: source._id, ...addToGroupArgs(profile._id) });
+    // An agent that names its group, or no source at all, is known by its signed thread context.
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    const { token: attributionToken } = await ctx.threadContext(user._id, project._id, spawner._id);
+    const viaGroup = await asUser.mutation(api.cli.threads.groups.addThreadToGroup, {
+      sourceThreadId: source._id,
+      spawnedByThreadId: containerId,
+      attributionToken,
+      ...addToGroupArgs(profile._id),
+    });
+    const alone = await asUser.mutation(api.cli.threads.core.create, { ...addToGroupArgs(profile._id), attributionToken });
+    vi.unstubAllEnvs();
+    // Without a thread context, a spawn that names the group takes the rounds of the member it resolved to.
+    const grouped = await asUser.mutation(api.cli.threads.groups.addThreadToGroup, { sourceThreadId: spawner._id, spawnedByThreadId: spawner._id, ...addToGroupArgs(profile._id) });
+    const viaGroupNoContext = await asUser.mutation(api.cli.threads.groups.addThreadToGroup, {
+      sourceThreadId: spawner._id,
+      spawnedByThreadId: grouped.containerId,
+      expectedContainerId: grouped.containerId,
+      ...addToGroupArgs(profile._id),
+    });
 
     await t.run(async (runCtx) => {
       const groupChild = await runCtx.db.get("cliThreads", threadId);
       expect(groupChild?.spawnedByThreadId).toBe(spawner._id);
+      expect(groupChild?.automationRounds).toEqual(automationRounds);
+      expect((await runCtx.db.get("cliThreads", manual))?.automationRounds).toBeUndefined();
+      expect((await runCtx.db.get("cliThreads", viaGroup.threadId))?.automationRounds).toEqual(automationRounds);
+      expect((await runCtx.db.get("cliThreads", alone))?.automationRounds).toEqual(automationRounds);
+      expect((await runCtx.db.get("cliThreads", viaGroupNoContext.threadId))?.automationRounds).toEqual(automationRounds);
       expect(groupChild?.parentThreadId).toBe(containerId);
       // The source is reparented but was not spawned by anyone.
       const reparented = await runCtx.db.get("cliThreads", source._id);

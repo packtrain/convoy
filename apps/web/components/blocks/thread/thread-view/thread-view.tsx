@@ -15,7 +15,7 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { CliMessageAttachmentSummary } from "@/convex/lib/contracts/validators";
+import { MAX_MESSAGE_ARTIFACTS, type CliMessageAttachmentSummary } from "@/convex/lib/contracts/validators";
 import type {
   CliRunDiffFile,
   CliRunDiffSummaryPreview,
@@ -36,13 +36,14 @@ import type { useCliThread } from "@/lib/threads/hooks/use-cli-thread";
 import type { ThreadWorkspaceTaskTarget } from "@/lib/threads/hooks/use-open-thread-workspace-task";
 import { threadChangesRepos } from "@/lib/threads/run-diff-repos";
 import { useThreadMessageAttachmentUpload } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
+import { ImageAnnotationsProvider } from "@/components/blocks/thread/image-annotations";
 import { buildHandleThreadComposerAttachmentsChange } from "@/lib/threads/message-attachments";
 import { deriveUserMessageResponseMap, findLatestRowMessage, findLatestRowUserMessage, forkDividerAnchor } from "@/lib/threads/message-rows";
 import { hasParkedExitPlanMode } from "@/lib/threads/plan-decision";
 import { isParkedAskUserQuestion } from "@/lib/ai-tools/ask-user-question";
 import { CLI_TYPE_MAP } from "@/lib/threads/types";
 import { InteractionRequestCards } from "@/components/blocks/thread/interaction-request-cards";
-import { automatedSenderKind } from "@/components/blocks/thread/message-sent-by-badge";
+import { automatedSender } from "@/components/blocks/thread/message-sent-by-badge";
 import { WorkflowWaitCard } from "@/components/blocks/workflows/workflow-wait-card";
 import type { ConversationHandle } from "@/components/ai-elements/conversation";
 import { toPlanProgress } from "@/lib/threads/plan-progress";
@@ -186,6 +187,7 @@ export function ThreadView({
     latestUsageLimits,
   } = cliMessages;
   const conversationRef = useRef<ConversationHandle | null>(null);
+  const questionHost = useRef<HTMLDivElement>(null);
 
   const threadKey = buildThreadDraftKey(String(threadId));
   const { draft, setDraft } = useThreadDraft(threadKey);
@@ -196,6 +198,8 @@ export function ThreadView({
     prepareAttachmentsForSubmit,
     clearAfterSubmit,
     draftFileParts,
+    imageAnnotations,
+    restoreAnnotatedAttachments,
   } = useThreadMessageAttachmentUpload(chat.projectId, {
     attachments: draft?.attachments,
     save: (attachments) => setDraft({ attachments }),
@@ -529,8 +533,10 @@ export function ThreadView({
         existing.trim().length > 0 ? `${existing.trimEnd()}\n\n${text}` : text;
       controller?.setInput(merged);
 
-      if (restored.length > 0) {
-        const seeds = restored.map((attachment) => ({
+      // Crops of one annotated image come back as one pill holding the original and its marks.
+      const plain = restoreAnnotatedAttachments(restored);
+      if (plain.length > 0) {
+        const seeds = plain.map((attachment) => ({
           filePartId: crypto.randomUUID(),
           storageId: attachment.storageId,
           fileName: attachment.fileName,
@@ -555,12 +561,20 @@ export function ThreadView({
 
       setDraft({ text: merged, composerContent: undefined });
     },
-    [composerControllerRef, draft?.text, seedUploadedAttachments, setDraft]
+    [composerControllerRef, draft?.text, restoreAnnotatedAttachments, seedUploadedAttachments, setDraft]
   );
 
   // Remove a queued message and restore it into the composer.
   const handleEditQueued = useCallback(
     async (messageId: Id<"cliMessages">) => {
+      // Checked before the delete: a queued message's artifacts that don't fit would be lost (OS-3036).
+      const controller = (composerControllerRef ?? localControllerRef).current;
+      const queuedArtifacts = envelopesById.get(messageId)?.artifacts ?? [];
+      const artifactIds = new Set([...(controller?.getArtifacts() ?? []), ...queuedArtifacts].map((artifact) => artifact.artifactId));
+      if (artifactIds.size > MAX_MESSAGE_ARTIFACTS) {
+        toast.error(`A message can reference up to ${MAX_MESSAGE_ARTIFACTS} artifacts. Remove some from the composer first.`);
+        return;
+      }
       let restored;
       try {
         restored = await removeQueuedMessage(messageId, { preserveAttachments: true });
@@ -572,8 +586,9 @@ export function ThreadView({
       }
 
       restoreMessageToComposer(restored.text, restored.attachments);
+      controller?.addArtifacts(restored.artifacts);
     },
-    [removeQueuedMessage, restoreMessageToComposer]
+    [composerControllerRef, envelopesById, removeQueuedMessage, restoreMessageToComposer]
   );
 
   // Fork from here (OS-1397): fork at the reply's run, then open the fork.
@@ -637,11 +652,10 @@ export function ThreadView({
     [envelopes]
   );
 
-  // Steered-message inline bubbles resolve attachments from the hidden user
-  // message envelope so signed URLs stay fresh.
-  const getUserMessageAttachments = useCallback(
-    (messageId: string) =>
-      envelopesById.get(messageId as Id<"cliMessages">)?.attachments,
+  // Steered-message inline bubbles resolve attachments and artifacts from the
+  // hidden user message envelope so signed URLs stay fresh.
+  const getSteeredUserMessage = useCallback(
+    (messageId: string) => envelopesById.get(messageId as Id<"cliMessages">),
     [envelopesById]
   );
 
@@ -693,7 +707,8 @@ export function ThreadView({
         runtimeCommand: message.runtimeCommand,
         queueFirst: message.queueFirst,
         attachments: message.attachments,
-        automatedSender: automatedSenderKind(message.sentBy),
+        artifacts: message.artifacts,
+        automatedSender: automatedSender(message.sentBy),
       }));
   }, [envelopes, isQueueHeld, isThreadStreaming, userTextById]);
 
@@ -809,6 +824,7 @@ export function ThreadView({
         showContextWindowMeter: true,
         costThreadId: chat._id,
         costTaskId: chat.associatedTask?._id ?? null,
+        threadTaskId: chat.associatedTask?._id ?? null,
         usageLimits,
         goal: chat.metadata?.goal,
         onClearGoal: () => void handleClearGoal(),
@@ -978,7 +994,7 @@ export function ThreadView({
   const pendingAssistantLabel = CLI_TYPE_MAP[chat.cliType] ?? "CLI";
 
   return (
-    <>
+    <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
       <ThreadMessageList
         threadId={chat._id}
         availableClis={activeProfileClis}
@@ -1016,12 +1032,13 @@ export function ThreadView({
         onOpenDiffFile={onOpenDiffFile}
         onRevertRun={onRevertRun}
         onRevertFile={onRevertFile}
-        getUserMessageAttachments={getUserMessageAttachments}
+        getSteeredUserMessage={getSteeredUserMessage}
         onShowOlderMessages={handleShowOlderMessages}
         showPlanDecisions={showPlanDecisions}
         orphanedParkedQuestion={orphanedParkedQuestion}
         pendingProposedPlan={pendingProposedPlan}
         transcriptHeader={forkHistory}
+        questionHost={readOnly ? undefined : questionHost}
         transcriptDivider={forkDivider}
         {...transcriptWriteHandlers}
         taskLinkHref={resolvedTaskLinkHref}
@@ -1053,6 +1070,7 @@ export function ThreadView({
               without it their min-content width clips the trailing edge inside
               a fixed-width mini-preview host (OS-1602). */}
           <InteractionRequestCards
+            questionHost={questionHost}
             threadId={threadId}
             runtimeLabel={CLI_TYPE_MAP[chat.cliType]}
             className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2"
@@ -1085,6 +1103,6 @@ export function ThreadView({
         onOpenChange={handleRetryDialogOpenChange}
         onConfirm={() => void handleRetryConfirm()}
       />
-    </>
+    </ImageAnnotationsProvider>
   );
 }

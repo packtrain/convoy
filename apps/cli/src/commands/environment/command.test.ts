@@ -1,11 +1,61 @@
 import { Command } from "commander";
-import { expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ open: vi.fn(), load: vi.fn(), run: vi.fn(), operation: vi.fn(), save: vi.fn() }));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
+const mocks = vi.hoisted(() => ({ open: vi.fn(), load: vi.fn(), run: vi.fn(), operation: vi.fn(), save: vi.fn(), forward: vi.fn() }));
+vi.mock("../remote/ssh.js", () => ({ sshForward: mocks.forward, sshBridge: vi.fn(), remoteVersion: vi.fn() }));
+// Saved remotes on a Windows host are slice 12 (OS-2987); here only the hook order matters.
+vi.mock("../remote/paths.js", () => ({ readRemote: (name: string) => ({ name, host: "dev@vm" }), readRemotes: () => [{ name: "vm", host: "dev@vm" }] }));
 vi.mock("../service/client.js", () => ({ configureServiceTransport: vi.fn(), ServiceClient: { open: mocks.open } }));
 vi.mock("./docker.js", () => ({ bridge: vi.fn() }));
 vi.mock("./workflow.js", () => ({ loadEnvironment: mocks.load, runEnvironment: mocks.run, EnvironmentController: class { operation = mocks.operation; } }));
-vi.mock("./paths.js", () => ({ environmentDirectory: () => "/state", readEnvironment: () => ({ name: "demo" }), saveEnvironment: mocks.save, withEnvironmentLock: (_: string, action: () => Promise<unknown>) => action() }));
+vi.mock("./paths.js", () => ({ environmentDirectory: () => "/state", readEnvironment: () => ({ name: "demo" }), saveEnvironment: mocks.save, withEnvironmentLock: (_: string, action: () => Promise<unknown>) => action(), environmentExists: (name: string) => name === "demo" }));
 import { registerEnvironmentCommands } from "./command.js";
+import { registerRemoteCommands } from "../remote/command.js";
+import { disableConnectEvents, emitConnectEvent } from "../../lib/connect-events.js";
+
+// Docker environments run on Linux and macOS hosts; the Windows refusals have their own block.
+beforeEach(() => stubPlatform("linux"));
+
+describe("on Windows (OS-2982)", () => {
+  const reached = vi.fn();
+  beforeEach(() => { reached.mockClear(); stubPlatform("win32"); });
+  afterEach(() => vi.restoreAllMocks());
+  // The real hooks in the real order: remote first, then the Windows gate, then Docker.
+  const program = () => {
+    const root = new Command().exitOverride().configureOutput({ writeErr: () => {} }).option("--isolated");
+    root.command("connect").option("--isolated").option("--json").action(reached);
+    root.command("project").command("add [folder]").option("--mode <mode>").action(reached);
+    root.command("attach").action(reached);
+    root.command("tui").option("--env, --environment <name>").action(reached);
+    registerRemoteCommands(root); registerEnvironmentCommands(root);
+    return root;
+  };
+
+  it.each([["run"], ["run", "--env", "demo", "--no-attach"], ["env", "status", "--env", "demo"], ["environment", "rebuild", "--environment", "demo"],
+    ["environment", "enroll", "--env", "demo"], ["attach", "--env", "demo"], ["attach", "--target", "demo"], ["tui", "--env", "demo"],
+    ["--isolated", "connect"], ["connect", "--isolated"], ["project", "add", "--mode", "isolated"]])("refuses %j before any side effect", async (...args) => {
+    await expect(program().parseAsync(args, { from: "user" })).rejects.toThrow("unsupported on Windows");
+    for (const mock of [reached, mocks.run, mocks.load, mocks.operation, mocks.open]) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("turns on connect's JSON events first, so a supervisor still gets the failure", async () => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      await expect(program().parseAsync(["connect", "--isolated", "--json"], { from: "user" })).rejects.toThrow("unsupported on Windows");
+      emitConnectEvent({ event: "status", status: "failed", message: "refused" }); // what bin/convoy.ts does with the error
+      expect(write).toHaveBeenCalledWith(expect.stringContaining('"status":"failed"'));
+    } finally { disableConnectEvents(); }
+  });
+
+  it("keeps foreground commands and Linux remotes, isolated mode included", async () => {
+    for (const args of [["connect"], ["project", "add", "--mode", "shared"], ["attach"]]) await program().parseAsync(args, { from: "user" });
+    expect(reached).toHaveBeenCalledTimes(3);
+    mocks.forward.mockResolvedValue(0);
+    vi.spyOn(process, "exit").mockImplementation(code => { throw new Error(`exit ${code}`); });
+    await expect(program().parseAsync(["project", "add", "/srv/app", "--remote", "vm", "--mode", "isolated"], { from: "user" })).rejects.toThrow("exit 0");
+    expect(mocks.forward).toHaveBeenCalledOnce();
+  });
+});
 it("does not require a live service handshake to inspect retained operational logs", async () => {
   mocks.load.mockResolvedValue({ name: "demo" }); mocks.open.mockRejectedValue(new Error("Service unavailable"));
   const command = new Command(); const logs = vi.fn();

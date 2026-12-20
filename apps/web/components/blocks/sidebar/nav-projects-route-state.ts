@@ -13,6 +13,8 @@ export type ProjectRouteSection =
 export interface ProjectRouteState {
   activeProjectAlias: string | null;
   activeSection: ProjectRouteSection;
+  /** The artifact open on its full page, so a pinned sidebar row can show as current. */
+  activeArtifactId?: string;
 }
 
 function normalizePathname(pathname: string): string {
@@ -67,6 +69,7 @@ export function deriveProjectRouteState(
     return {
       activeProjectAlias,
       activeSection: section,
+      ...(section === "artifacts" && segments[4] && { activeArtifactId: segments[4] }),
     };
   }
 

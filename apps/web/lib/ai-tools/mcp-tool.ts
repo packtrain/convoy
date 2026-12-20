@@ -2,6 +2,7 @@ import type { DynamicToolUIPart, UIMessage } from "ai";
 import type { ToolName as ConvoyToolName } from "@/convex/mcp/tools";
 import { isDynamicToolUIPart } from "@/lib/ai-tools/ai-parts";
 import { isRecord } from "@/lib/type-guards";
+import { ARTIFACT_TOOL_NAME_BY_LEGACY } from "@/convex/mcp/lib/artifacts/constants";
 
 export type McpToolName = {
   server: string;
@@ -38,6 +39,10 @@ const CONVOY_TOOL_NAMES = {
   create_task_label: true,
   update_task_label: true,
   delete_task_label: true,
+  list_task_sections: true,
+  create_task_section: true,
+  update_task_section: true,
+  delete_task_section: true,
   list_checks: true,
   get_checks: true,
   create_check: true,
@@ -78,8 +83,17 @@ const CONVOY_TOOL_NAMES = {
   move_tasks_to_list: true,
   delete_task: true,
   run_recurring_task: true,
+  list_artifacts: true,
+  get_artifact: true,
+  list_artifact_versions: true,
+  create_artifact: true,
+  update_artifact: true,
+  replace_in_artifact: true,
+  move_artifact: true,
+  delete_artifact: true,
   list_task_artifacts: true,
   get_task_artifact: true,
+  list_task_artifact_versions: true,
   create_task_artifact: true,
   update_task_artifact: true,
   replace_in_task_artifact: true,
@@ -150,8 +164,9 @@ export function isConvoyMcpTool(name: McpToolName): boolean {
   );
 }
 
-/** `get_task` → `Get task` */
-export function formatMcpToolTitle(tool: string): string {
+/** `get_task` → `Get task`; an old Convoy artifact tool name gets its new name's title. */
+export function formatMcpToolTitle(name: McpToolName): string {
+  const tool = (isConvoyMcpTool(name) && ARTIFACT_TOOL_NAME_BY_LEGACY[name.tool]) || name.tool;
   const words = tool.replace(/[_-]+/g, " ").trim();
   if (!words) return tool;
   return words.charAt(0).toUpperCase() + words.slice(1);

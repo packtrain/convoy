@@ -15,6 +15,7 @@ import type { Status as TaskStatus } from "../../lib/tasks/status";
 import { ALL_TASK_STATUSES, CLOSED_TASK_STATUSES } from "../../lib/tasks/status-policy";
 import { DEFAULT_CLOSED_TASKS_LIMIT, MAX_CLOSED_TASKS_LIMIT } from "../lib/constants";
 import { getBuiltInTaskTypeKeys } from "../../lib/tasks/task-types";
+import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "./lib/artifacts/constants";
 
 export type ToolName =
   | "list_projects"
@@ -26,6 +27,10 @@ export type ToolName =
   | "create_task_label"
   | "update_task_label"
   | "delete_task_label"
+  | "list_task_sections"
+  | "create_task_section"
+  | "update_task_section"
+  | "delete_task_section"
   | "list_checks"
   | "get_checks"
   | "create_check"
@@ -66,13 +71,14 @@ export type ToolName =
   | "move_tasks_to_list"
   | "delete_task"
   | "run_recurring_task"
-  | "list_task_artifacts"
-  | "get_task_artifact"
-  | "create_task_artifact"
-  | "update_task_artifact"
-  | "replace_in_task_artifact"
-  | "move_task_artifact"
-  | "delete_task_artifact"
+  | "list_artifacts"
+  | "get_artifact"
+  | "list_artifact_versions"
+  | "create_artifact"
+  | "update_artifact"
+  | "replace_in_artifact"
+  | "move_artifact"
+  | "delete_artifact"
   | "list_artifact_comments"
   | "create_artifact_comment"
   | "reply_to_artifact_comment"
@@ -92,7 +98,20 @@ export type ToolName =
   | "read_pull_request_guide"
   | "rerun_failed_checks"
   | "watch_pull_request"
-  | "unwatch_pull_request";
+  | "unwatch_pull_request"
+  | LegacyArtifactToolName;
+
+/** Lists each artifact tool's old name right after it (docs/specs/mcp-server.md#artifact-tool-names). */
+function withLegacyArtifactTools(tools: ToolDefinition[]): ToolDefinition[] {
+  return tools.flatMap((tool) => {
+    const legacy = (LEGACY_ARTIFACT_TOOL_NAMES as Partial<Record<ToolName, LegacyArtifactToolName>>)[tool.name];
+    if (!legacy) return [tool];
+    return [
+      tool,
+      { ...tool, name: legacy, description: `Old name of ${tool.name}: same input and result. Call ${tool.name} instead.` },
+    ];
+  });
+}
 
 interface ToolDefinition {
   name: ToolName;
@@ -132,6 +151,10 @@ export function getToolDefinitions(
     description:
       "Project label identifier: raw label ID or exact label name (case-insensitive). " +
       "Use list_task_labels for discovery.",
+  };
+  const sectionIdentifierSchema = {
+    type: "string",
+    description: "Section ID or exact name (case-insensitive) in the List. Use list_task_sections for discovery.",
   };
   const checkIdSchema = {
     type: "string",
@@ -363,6 +386,7 @@ export function getToolDefinitions(
     list: { type: ["string", "null"], description: "Create Occurrences at the top of this List (ID, ref, or BACKLOG); null creates them as subtasks of the task, the default." },
     datePrefix: { type: "boolean", description: "Start each Occurrence's name with its slot time, e.g. \"[2026-12-31 23:59] Weekly review\" (default true)." },
     startThread: { type: "boolean", description: "Start a thread on every Occurrence. Needs a stored or given profileId and pathId." },
+    backgroundThread: { type: "boolean", description: "Keep each Occurrence's thread out of the thread list, in Background threads (default false). A Workflow run ignores it." },
     prompt: { type: "string", description: "The thread's first message; may be empty." },
     profileId: { type: "string", description: "One of your own CLI profiles in this project, from list_cli_profiles. Makes you the Acting user." },
     pathId: { type: "string", description: "Working path on that profile." },
@@ -382,7 +406,7 @@ export function getToolDefinitions(
     "A Recurring task is a schedule: at every slot it creates an Occurrence, a new task, as a subtask or in its Create in List. " +
     "Do the work on the Occurrences, not on the Recurring task.";
 
-  return [
+  return withLegacyArtifactTools([
     {
       name: "list_projects",
       description: "List the active (not archived) projects you have access to",
@@ -599,6 +623,70 @@ export function getToolDefinitions(
           },
         },
         required: ["labelId"],
+      },
+    },
+    {
+      name: "list_task_sections",
+      description:
+        "List a List's sections (id, name, color) in board order, empty ones included. A root task's `section` in list_tasks and get_task names one of these.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
+        },
+      },
+    },
+    {
+      name: "create_task_section",
+      description: "Create a section at the end of a List. Requires List manage permission. Max 100 sections per project.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
+          name: { type: "string", description: "Section name (max 100 chars)" },
+          color: { type: "string", enum: [...EXTENDED_COLOR_PALETTE], description: "Section color from the supported palette (default: none)" },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      name: "update_task_section",
+      description:
+        "Rename, recolor or move a section within its List. Tasks keep the section. Requires List manage permission.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default List.` },
+          section: sectionIdentifierSchema,
+          name: { type: "string", description: "New section name" },
+          color: {
+            type: ["string", "null"],
+            enum: [...EXTENDED_COLOR_PALETTE, null],
+            description: "New section color from the supported palette, or null to clear it",
+          },
+          afterSection: {
+            type: ["string", "null"],
+            description: "Move after this section (ID or exact name in the same List); null moves it first. Not with beforeSection.",
+          },
+          beforeSection: { type: "string", description: "Move before this section (ID or exact name in the same List)" },
+        },
+        required: ["section"],
+      },
+    },
+    {
+      name: "delete_task_section",
+      description: "Delete a section. Its tasks move to No section. Requires List manage permission.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default List.` },
+          section: sectionIdentifierSchema,
+        },
+        required: ["section"],
       },
     },
     {
@@ -1315,6 +1403,10 @@ export function getToolDefinitions(
             ...labelIdSchema,
             description: `${labelIdSchema.description} Optional.`,
           },
+          section: {
+            type: "string",
+            description: "Section ID or exact name (case-insensitive) in the task's List; the task goes to its end. Not with parentId.",
+          },
           ...(repeats && {
             recurrence: {
               type: "object",
@@ -1536,19 +1628,37 @@ export function getToolDefinitions(
     {
       name: "move_task",
       description:
-        "Move a task to a new parent or to top-level. Accepts task IDs or refs (e.g. 'ABC-5').",
+        "Move tasks to a new parent or to top-level, or place them after or before a task, first in their group, or into a section. Accepts task IDs or refs (e.g. 'ABC-5'). Stays in the tasks' List; use move_tasks_to_list to change List.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
-            description:
-              "Task ID or ref (e.g. 'ABC-5').",
+            description: "Task ID or ref (e.g. 'ABC-5'). Pass this or taskIds.",
+          },
+          taskIds: {
+            type: "array",
+            items: { type: "string" },
+            description: "Task IDs or refs, placed in this order. Maximum 25. Pass this or taskId.",
           },
           parentId: {
             type: ["string", "null"],
             description:
-              "Target parent task ID/ref, or null to move the task to top-level.",
+              "Target parent task ID/ref, or null for top-level. Alone, appends to the end of that group. Not allowed with a task in afterTaskId or beforeTaskId.",
+          },
+          afterTaskId: {
+            type: ["string", "null"],
+            description:
+              "Place right after this task, as its siblings. null places first in the group (parentId, or the tasks' current group).",
+          },
+          beforeTaskId: {
+            type: "string",
+            description: "Place right before this task, as its siblings.",
+          },
+          section: {
+            type: ["string", "null"],
+            description:
+              "Section ID or exact name (case-insensitive) in the tasks' List, or null for No section. Makes the tasks top-level at the section's end; with afterTaskId null, at its top. Not with parentId or a task in afterTaskId or beforeTaskId.",
           },
           projectId: {
             type: "string",
@@ -1556,7 +1666,7 @@ export function getToolDefinitions(
               "Project ID. Optional if configured via ?project= URL parameter.",
           },
         },
-        required: ["taskId", "parentId"],
+        required: [],
       },
     },
     {
@@ -1628,15 +1738,17 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "list_task_artifacts",
-      description: "List document artifacts (markdown or html) associated with a task",
+      name: "list_artifacts",
+      description:
+        "List document artifacts (markdown or html) of a task, or without taskId the project's own artifacts you can see: the team's and your private ones (most recently updated first, at most 100). " +
+        "Most summaries have a plain-text preview, so you can scan artifacts without fetching their content; html uploaded in the app has none.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
             description:
-              "Task ID or ref (e.g. 'ABC-5').",
+              "Task ID or ref (e.g. 'ABC-5'). Omit to list project artifacts.",
           },
           projectId: {
             type: "string",
@@ -1644,19 +1756,22 @@ export function getToolDefinitions(
               "Project ID. Optional if configured via ?project= URL parameter.",
           },
         },
-        required: ["taskId"],
       },
     },
     {
-      name: "get_task_artifact",
+      name: "get_artifact",
       description:
-        "Get a specific task artifact by ID, optionally with its comment threads",
+        "Get a specific artifact by ID, optionally with its comment threads, or one of its earlier versions",
       inputSchema: {
         type: "object",
         properties: {
           artifactId: {
             type: "string",
             description: "The artifact ID to retrieve",
+          },
+          versionId: {
+            type: "string",
+            description: "A version from list_artifact_versions: returns that version's name and content instead of the current ones.",
           },
           includeComments: {
             type: "boolean",
@@ -1674,20 +1789,50 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "create_task_artifact",
-      description: "Create a document artifact (markdown or html) for a task",
+      name: "list_artifact_versions",
+      description:
+        "List an artifact's versions, newest first (at most 100): who wrote each, when, and why (edit, agent, restore). The first is the current content. " +
+        "Read one with get_artifact and versionId. Restoring is for people, in the app or the CLI.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          artifactId: { type: "string", description: "The artifact ID" },
+        },
+        required: ["artifactId"],
+      },
+    },
+    {
+      name: "create_artifact",
+      description:
+        "Create a document artifact (markdown or html) on a task, or with project: true an artifact owned by the project. " +
+        "Pass the task when the user mentions one; pass project: true for a document that belongs to the whole project, even in a thread that has a task. " +
+        "With neither, in a Convoy thread it goes on the thread's attached task, or, when the thread has none, becomes a private project artifact only you see.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: {
             type: "string",
             description:
-              "Task ID or ref (e.g. 'ABC-5').",
+              "Task ID or ref (e.g. 'ABC-5'). Don't pass project with it.",
+          },
+          project: {
+            type: "boolean",
+            description: "Create an artifact owned by the project instead of a task (Team unless visibility says private). Don't pass taskId with it.",
+          },
+          visibility: {
+            type: "string",
+            enum: ["private", "team"],
+            description: "Project artifacts only, and implies project: private (only you and your agents) or team (every project member).",
+          },
+          preview: {
+            type: "string",
+            description:
+              "Plain-text summary shown on the artifact's card (at most 500 characters). Always pass it for html; Markdown derives its own and rejects it.",
           },
           projectId: {
             type: "string",
             description:
-              "Project ID. Optional if configured via ?project= URL parameter.",
+              "Project ID. Optional if configured via ?project= URL parameter. Without taskId, pass it only with project or visibility.",
           },
           name: {
             type: "string",
@@ -1709,11 +1854,11 @@ export function getToolDefinitions(
             description: "Optional run identifier for provenance",
           },
         },
-        required: ["taskId", "name"],
+        required: ["name"],
       },
     },
     {
-      name: "update_task_artifact",
+      name: "update_artifact",
       description:
         "Update an artifact's name/content metadata. Only provided fields are changed.",
       inputSchema: {
@@ -1732,7 +1877,17 @@ export function getToolDefinitions(
             description:
               "New artifact content (the artifact's content type cannot be changed). " +
               "This replaces the whole content: a block someone edited since you read it goes back to your copy. " +
-              "To change part of it, use replace_in_task_artifact.",
+              "To change part of it, use replace_in_artifact.",
+          },
+          preview: {
+            type: "string",
+            description:
+              "New plain-text card summary (at most 500 characters), html only. Pass it with new html content; without one the old preview stays.",
+          },
+          visibility: {
+            type: "string",
+            enum: ["private", "team"],
+            description: "Project artifacts you own only: private (only you and your agents) or team (every project member). Comments stay either way.",
           },
           runId: {
             type: ["string", "null"],
@@ -1744,9 +1899,9 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "replace_in_task_artifact",
+      name: "replace_in_artifact",
       description:
-        "Replace an exact string in a task artifact's content.",
+        "Replace an exact string in an artifact's content.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1773,9 +1928,9 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "move_task_artifact",
+      name: "move_artifact",
       description:
-        "Move a task artifact to another task in the same project (the artifact leaves the source task, with its comments)",
+        "Move an artifact to another task in the same project, or to the project with taskId null. It keeps its ID and comments. A task artifact moved to the project is Team, and one moved into a task becomes Team too. A project artifact sent to the project stays as it is, private included.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1784,8 +1939,8 @@ export function getToolDefinitions(
             description: "The artifact ID to move",
           },
           taskId: {
-            type: "string",
-            description: 'Target task ID or ref (e.g. "ABC-5"); must be in the same project',
+            type: ["string", "null"],
+            description: 'Target task ID or ref (e.g. "ABC-5") in the same project, or null to move it to the project',
           },
           projectId: projectIdProperty,
         },
@@ -1793,8 +1948,8 @@ export function getToolDefinitions(
       },
     },
     {
-      name: "delete_task_artifact",
-      description: "Delete a task artifact",
+      name: "delete_artifact",
+      description: "Delete an artifact",
       inputSchema: {
         type: "object",
         properties: {
@@ -2126,7 +2281,7 @@ export function getToolDefinitions(
               },
               baseRef: {
                 type: "string",
-                description: "Branch or ref to start from. Defaults to the repo's current HEAD.",
+                description: "Branch or ref to start from, e.g. main (not origin/main; use startFromOrigin). Defaults to the repo's current HEAD.",
               },
               startFromOrigin: {
                 type: "boolean",
@@ -2399,5 +2554,5 @@ export function getToolDefinitions(
         required: ["threadId"],
       },
     },
-  ];
+  ]);
 }

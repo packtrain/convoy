@@ -34,6 +34,16 @@ pnpm install
 cp apps/web/.env.example apps/web/.env.local
 ```
 
+On Windows, the default install can fail with `UNKNOWN: unknown error, open
+'…\node_modules\…'` or "the path cannot be traversed because it contains an
+untrusted mount point". That means Windows refused the folder junctions pnpm
+creates. The hoisted layout avoids them and uses the same lockfile. It is
+verified for building and testing the CLI only:
+
+```bash
+pnpm install --frozen-lockfile --config.node-linker=hoisted
+```
+
 Fill `apps/web/.env.local` with your Convex values. At minimum, the web app
 needs `NEXT_PUBLIC_CONVEX_URL`. That runs Convex Auth, which also needs [a few
 variables](/docs/reference/environment-variables#local-development) on your dev deployment. Clerk mode needs `NEXT_PUBLIC_AUTH_MODE=clerk`,

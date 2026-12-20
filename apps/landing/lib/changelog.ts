@@ -9,12 +9,86 @@ export type ChangelogEntry = {
   title: string;
   summary: string;
   sections: ChangelogSection[];
-  /** Screenshot of the headline change, at public/images/changelog/<date>-<slug>.png. */
+  /** Screenshot of the headline change, at public/images/changelog/<date>-<slug>.png, or a .gif recording. */
   image?: { src: string; alt: string };
 };
 
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
+  {
+    date: "2026-12-17",
+    title: "Artifacts for the whole project",
+    summary:
+      "Plans, runbooks and PRDs no longer need a task. Each project has an Artifacts page, with pins, private drafts and version history.",
+    image: {
+      src: "/images/changelog/2026-12-17-project-artifacts.png",
+      alt: "The Lumen Web Artifacts page as a grid of document cards, with two pinned documents listed under Artifacts in the sidebar and a lock on a private one",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Open Artifacts under a project's Threads to search and filter its documents as cards or a list.",
+          "Pick Private document from the New document menu to keep a draft to yourself. The Team/Private menu in its header switches it later.",
+          "Pin an artifact to list it in the sidebar. Drag a task's artifact onto Artifacts to move it to the project.",
+          "Version history in the artifact header shows earlier versions, and you can restore any of them.",
+          "Agents get the same with `convoy artifacts` and the MCP artifact tools.",
+          "Automations can start a thread when a pull request merges or closes. Conditions narrow it by branch, labels, author or title.",
+          "An Automation's page lists its recent runs. Runs per hour pauses one that fires too often.",
+          "A recurring task can run each occurrence in a background thread. Turn on Run in a background thread under Start a thread.",
+          "`convoy tasks move` takes `--after`, `--before` or `--first` to place tasks in their list. The MCP `move_task` tool can too.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Clicking a thread image opens the annotator. Arrows and the left and right keys move between the message's images.",
+          "When Send is blocked, a warning icon in the composer says why, such as a Convoy CLI that needs updating.",
+          "Automation and recurring task composers have the Work locally / New worktree picker, and show model and mode names.",
+          "On mobile, Automation pickers open as bottom drawers.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-16",
+    title: "Mark up images for the agent",
+    summary:
+      "Draw on any image in a thread and send it back. The agent gets the marked-up picture and each note as text.",
+    image: {
+      src: "/images/changelog/2026-12-16-image-annotations.gif",
+      alt: "Recording: notes added to two crops of a tall settings page screenshot, sent with Add to message, and the agent's reply fixing both rows",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Open a thread image and click the pencil to add numbered notes, arrows and freehand marks. Save adds it to your message.",
+          "On a tall screenshot, the agent gets crops around your marks instead of the whole page.",
+          "Project settings have an Automations section. The first one starts a background thread when a pull request opens, and `convoy automations` manages them.",
+          "Live task descriptions and Markdown artifacts show who else has them open, with avatars in the toolbar and a named caret at each person's last edit.",
+          "Drag a table column's border to resize it. The selected cell gets Row options and Column options buttons.",
+          "Hover an agent's question card and click Copy to get its questions and options as Markdown.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "New worktree now sits right after Work locally in the Start in menu.",
+          "The pull request list sidebar uses compact rows by default.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed the browser warning about unsaved changes when you reloaded a page with a task description or artifact open.",
+          "Fixed Enter after a group's last task opening an empty draft instead of the group's Add task row.",
+          "Fixed a long-press on a thread row on mobile not showing which thread the menu was for.",
+          "Fixed oversized headings in the slash-command preview card.",
+        ],
+      },
+    ],
+  },
   {
     date: "2026-12-15",
     title: "Usage limit warnings on keys",
@@ -38,6 +112,7 @@ export const changelog: ChangelogEntry[] = [
         items: [
           "A failed Claude Code run says what went wrong in plain words. The raw detail sits under Diagnostics on the card.",
           "`convoy threads list` and the MCP `list_threads` tool leave out context window usage. Pass `--include-context` or `includeContext` to get it.",
+          "A self-hosted app whose backend is behind its upgrade stops shows a screen with the fix, such as running `./start.sh`, instead of loading.",
         ],
       },
       {

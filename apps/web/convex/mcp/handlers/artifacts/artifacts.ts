@@ -5,13 +5,25 @@ import { resolveTaskIdOrRef } from "../../lib/tasks/resolution";
 import type { ToolHandler, ToolResult } from "../context";
 import { fetchArtifactCommentThreads } from "./artifactComments";
 
+const MAX_LISTED_PROJECT_ARTIFACTS = 100;
+const VISIBILITIES = ["private", "team"] as const;
+
 export const handleListTaskArtifacts: ToolHandler = async ({
   ctx,
   apiKey,
   args,
   getProjectId,
 }) => {
-  const taskIdentifier = should.beString(args, "taskId");
+  const taskIdentifier = should.beOptionalString(args, "taskId");
+  if (taskIdentifier === undefined) {
+    const { page } = await ctx.runQuery(api.artifacts.artifacts.listProjectArtifacts, {
+      projectId: await getProjectId(),
+      // ponytail: first page only; add a cursor arg when projects outgrow it.
+      paginationOpts: { numItems: MAX_LISTED_PROJECT_ARTIFACTS, cursor: null },
+      apiKey,
+    });
+    return page;
+  }
   const taskId = await resolveTaskIdOrRef(
     ctx,
     apiKey,
@@ -25,6 +37,7 @@ export const handleListTaskArtifacts: ToolHandler = async ({
   });
 };
 
+
 export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) => {
   const artifactId = should.beId<"artifacts">(args, "artifactId");
   const includeComments = should.beOptionalBoolean(args, "includeComments");
@@ -33,8 +46,11 @@ export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) 
     "resolved",
   ] as const);
 
+  const versionId = should.beOptionalId<"artifactVersions">(args, "versionId");
+
   const artifact = await ctx.runQuery(api.artifacts.artifacts.getTaskArtifact, {
     artifactId,
+    ...(versionId !== undefined && { versionId }),
     apiKey,
   });
   if (!includeComments || artifact === null) {
@@ -47,6 +63,19 @@ export const handleGetTaskArtifact: ToolHandler = async ({ ctx, apiKey, args }) 
   };
 };
 
+const MAX_LISTED_VERSIONS = 100;
+
+export const handleListTaskArtifactVersions: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const artifactId = should.beId<"artifacts">(args, "artifactId");
+  const { page } = await ctx.runQuery(api.artifacts.artifacts.listArtifactVersions, {
+    artifactId,
+    // ponytail: first page only, like the project list; add a cursor arg when histories outgrow it.
+    paginationOpts: { numItems: MAX_LISTED_VERSIONS, cursor: null },
+    apiKey,
+  });
+  return page;
+};
+
 export const handleCreateTaskArtifact: ToolHandler = async ({
   ctx,
   apiKey,
@@ -54,22 +83,32 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
   args,
   getProjectId,
 }) => {
-  const taskIdentifier = should.beString(args, "taskId");
-  const taskId = await resolveTaskIdOrRef(
-    ctx,
-    apiKey,
-    taskIdentifier,
-    "taskId",
-    getProjectId
-  );
+  const taskIdentifier = should.beOptionalString(args, "taskId");
+  const visibility = should.beOptionalEnum(args, "visibility", VISIBILITIES);
+  const explicitProject = should.beOptionalBoolean(args, "project") === true;
+  if (explicitProject && taskIdentifier !== undefined) throwInvalidParams("Pass taskId, or project: true, but not both");
+  if (taskIdentifier === undefined && !explicitProject && visibility === undefined && should.beOptionalString(args, "projectId") !== undefined) {
+    throwInvalidParams("projectId alone picks no target: pass project: true or visibility for a project artifact, or leave projectId out for the default");
+  }
+  // Without a task a visibility means the project; neither leaves the agent default to the backend
+  // (docs/specs/project-artifacts.md#agent-defaults). With one, the backend rejects `private`.
+  const target =
+    taskIdentifier !== undefined
+      ? { taskId: await resolveTaskIdOrRef(ctx, apiKey, taskIdentifier, "taskId", getProjectId) }
+      : explicitProject || visibility !== undefined
+        ? { projectId: await getProjectId() }
+        : {};
   const name = should.beTrimmedString(args, "name");
   const content = should.beOptionalString(args, "content");
   const contentType = should.beOptionalEnum(args, "contentType", ["markdown", "html"] as const);
+  const preview = should.beOptionalString(args, "preview");
   const runId = should.beOptionalString(args, "runId");
 
   return ctx.runMutation(api.artifacts.artifacts.createTaskArtifact, {
-    taskId,
+    ...target,
+    ...(visibility !== undefined && { visibility }),
     name,
+    ...(preview !== undefined && { preview }),
     ...(content !== undefined && { content }),
     ...(contentType !== undefined && { contentType }),
     ...(runId !== undefined && { runId }),
@@ -82,6 +121,8 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
   const artifactId = should.beId<"artifacts">(args, "artifactId");
   const name = should.beOptionalString(args, "name");
   const content = should.beOptionalString(args, "content");
+  const preview = should.beOptionalString(args, "preview");
+  const visibility = should.beOptionalEnum(args, "visibility", VISIBILITIES);
   const runId = should.beNullableString(args, "runId");
 
   return retryOnWriteConflict(() =>
@@ -89,6 +130,8 @@ export const handleUpdateTaskArtifact: ToolHandler = async ({ ctx, apiKey, attri
       artifactId,
       ...(name !== undefined && { name }),
       ...(content !== undefined && { content }),
+      ...(preview !== undefined && { preview }),
+      ...(visibility !== undefined && { visibility }),
       ...(runId !== undefined && { runId }),
       apiKey,
       attributionToken,
@@ -135,14 +178,11 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
   getProjectId,
 }) => {
   const artifactId = should.beId<"artifacts">(args, "artifactId");
-  const taskIdentifier = should.beString(args, "taskId");
-  const taskId = await resolveTaskIdOrRef(
-    ctx,
-    apiKey,
-    taskIdentifier,
-    "taskId",
-    getProjectId
-  );
+  // Null moves it to the project (docs/specs/project-artifacts.md#mcp).
+  const taskId =
+    args.taskId === null
+      ? null
+      : await resolveTaskIdOrRef(ctx, apiKey, should.beString(args, "taskId"), "taskId", getProjectId);
 
   return ctx.runMutation(api.artifacts.artifacts.moveTaskArtifact, {
     artifactId,

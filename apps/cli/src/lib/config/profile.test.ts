@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveConfigFromProfile, resolveProfile } from "./profile.js";
+import { Command } from "commander";
+import { resolveConfigFromProfile, resolveConfigFromProfileCommand, resolveProfile } from "./profile.js";
 import { convoyMcpHeaders } from "../constants.js";
 import { requireCredentials } from "./validate.js";
-const profiles = vi.hoisted(() => new Map<string, { url: string; api_key: string; paths: string[] }>());
+const profiles = vi.hoisted(() => new Map<string, { url: string; api_key: string; paths: string[]; project_id?: string }>());
 vi.mock("./toml.js", () => ({
   getProfileByKey: (key: string) => profiles.get(key),
   listAllProfiles: () => [...profiles].map(([key, profile]) => ({ key, profile })),
@@ -58,5 +59,27 @@ describe("a team Space's agent credential (OS-2686)", () => {
     // The supplied MCP server sends the same credential, so the worker key never reaches a run's config.
     expect(convoyMcpHeaders({ url: "https://x/api/mcp", apiKey: "sk_agent_" }, "body.sig")).toEqual({ Authorization: "Bearer sk_agent_body.sig", "X-Convoy-Thread-Context": "body.sig" });
     expect(convoyMcpHeaders({ url: "https://x/api/mcp", apiKey: "sk_user_mine" }, "body.sig").Authorization).toBe("Bearer sk_user_mine");
+  });
+});
+
+// `artifacts create --project` (docs/specs/project-artifacts.md#cli): a bare flag parses as true and names no project.
+describe("resolveConfigFromProfileCommand", () => {
+  it("keeps the nearest named project for a bare --project, and takes a named one", async () => {
+    profiles.set("work", { url: "https://example.convex.cloud", api_key: "test", paths: [], project_id: "proj_profile" });
+    const resolve = async (argv: string[]) => {
+      let config: ReturnType<typeof resolveConfigFromProfileCommand> | undefined;
+      const create = new Command("create").action((_options, cmd: Command) => {
+        config = resolveConfigFromProfileCommand(cmd, "/tmp");
+      });
+      create.option("--project [id]");
+      // As bin/convoy.ts: root options parse only before the subcommand.
+      const root = new Command().enablePositionalOptions().option("--profile <name>").option("--project <id>");
+      await root.addCommand(create).parseAsync(argv, { from: "user" });
+      return config?.projectId;
+    };
+    expect(await resolve(["--profile", "work", "create", "--project"])).toBe("proj_profile");
+    expect(await resolve(["--profile", "work", "create", "--project", "proj_named"])).toBe("proj_named");
+    // A bare target never erases a project named earlier.
+    expect(await resolve(["--profile", "work", "--project", "proj_root", "create", "--project"])).toBe("proj_root");
   });
 });

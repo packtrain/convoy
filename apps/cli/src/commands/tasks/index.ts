@@ -11,7 +11,7 @@ import { updateTaskCommand } from "./update.js";
 import { replaceDescriptionCommand } from "./replace-description.js";
 import { moveTaskCommand } from "./move.js";
 import { deleteTaskCommand } from "./delete.js";
-import { taskArtifactsCommand } from "./artifacts/index.js";
+import { taskArtifactsAliasCommand } from "./artifacts/index.js";
 import { taskLinksCommand } from "./links.js";
 import { taskAttachmentsCommand } from "./attachments/index.js";
 import { attachTaskCommand } from "./attach.js";
@@ -29,7 +29,7 @@ export const tasksCommand = new Command("tasks")
   .addCommand(getTaskCommand)
   .addCommand(refsTasksCommand)
   .addCommand(attachTaskCommand)
-  .addCommand(taskArtifactsCommand)
+  .addCommand(taskArtifactsAliasCommand)
   .addCommand(taskCommentsCommand)
   .addCommand(taskAttachmentsCommand)
   .addCommand(taskLinksCommand)

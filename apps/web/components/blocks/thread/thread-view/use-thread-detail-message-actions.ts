@@ -124,7 +124,7 @@ export function useThreadDetailMessageActions({
       try {
         const text = message.text.trim();
         const uploadedAttachments = await prepareAttachmentsForSubmit();
-        if (!text && uploadedAttachments.length === 0 && !message.taskId && !message.pullRequestUrl && !message.issueUrl) {
+        if (!text && uploadedAttachments.length === 0 && !message.taskId && !message.pullRequestUrl && !message.issueUrl && !message.artifactIds?.length) {
           return;
         }
 
@@ -147,6 +147,7 @@ export function useThreadDetailMessageActions({
           taskId: message.taskId,
           pullRequestUrl: message.pullRequestUrl,
           issueUrl: message.issueUrl,
+          artifactIds: message.artifactIds,
           runtimeCommand:
             message.runtimeCommand && uploadedAttachments.length === 0
               ? true

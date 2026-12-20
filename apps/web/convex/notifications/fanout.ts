@@ -5,6 +5,9 @@ import type { NotificationSnapshot, NotificationType } from "../lib/contracts/no
 import { getTaskById } from "../tasks/lib/tasksRepo";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { getUserById } from "../users/lib/usersRepo";
+import { getAutomationById } from "../automations/lib/automationsRepo";
+import { getArtifactById, isArtifactVisibleTo } from "../artifacts/lib/artifactsRepo";
+import { getArtifactCommentById, listArtifactCommentRepliesByParent } from "../artifacts/lib/artifactComments/artifactCommentsRepo";
 import { getAuthorLabel, getThreadActorLabel, getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { expandCliNormalizedEvent } from "../cli/lib/chunks/normalizedEvents";
 import { isForeignNarrativeSource } from "../lib/contracts/validators";
@@ -22,14 +25,26 @@ import {
 
 type TaskEvent = Extract<DispatchedEvent, { subject: { kind: "task" } }>;
 type ThreadEvent = Extract<DispatchedEvent, { subject: { kind: "thread" } }>;
+type AutomationEvent = Extract<DispatchedEvent, { subject: { kind: "automation" } }>;
+type ArtifactEvent = Extract<DispatchedEvent, { subject: { kind: "artifact" } }>;
+/** The events notifications handle: GitHub events go to Automations only. */
+type NotifiedEvent = TaskEvent | ThreadEvent | AutomationEvent | ArtifactEvent;
 
 // TS narrows unions only on top-level discriminants, not `subject.kind`.
-function isTaskEvent(event: DispatchedEvent): event is TaskEvent {
+function isTaskEvent(event: NotifiedEvent): event is TaskEvent {
   return event.subject.kind === "task";
 }
 
+function isAutomationEvent(event: NotifiedEvent): event is AutomationEvent {
+  return event.subject.kind === "automation";
+}
+
+function isArtifactEvent(event: NotifiedEvent): event is ArtifactEvent {
+  return event.subject.kind === "artifact";
+}
+
 /** Status changes to Done/Canceled surface as their own "completed" type. */
-function toNotificationType(event: DispatchedEvent): NotificationType {
+function toNotificationType(event: NotifiedEvent): NotificationType {
   if (event.type === "task.status_changed") {
     const status = event.payload.newStatus;
     if (status === "Done" || status === "Canceled") {
@@ -42,19 +57,22 @@ function toNotificationType(event: DispatchedEvent): NotificationType {
 /**
  * Insert per-recipient rows for one event: preference check, then coalescing
  * (rapid same-type events on one subject collapse into a single unread row
- * with the freshest snapshot; read rows are never touched).
+ * from the newest source write; read rows are never touched).
  */
 async function insertForRecipients(
   ctx: MutationCtx,
-  event: DispatchedEvent,
+  event: NotifiedEvent,
   args: {
     recipients: Set<Id<"users">>;
     organizationId: Id<"organizations">;
     projectId: Id<"projects">;
     type: NotificationType;
     snapshot: NotificationSnapshot;
+    /** When the source write happened; defaults to the emit time. */
+    sourceCreatedAt?: number;
   }
 ): Promise<void> {
+  const sourceCreatedAt = args.sourceCreatedAt ?? event.emittedAt;
   for (const userId of args.recipients) {
     const preferences = await listPreferencesByUser(ctx, userId);
     const inApp = isChannelEnabled(preferences, args.type, "inApp");
@@ -62,6 +80,10 @@ async function insertForRecipients(
       continue;
     }
     const unread = await listUnreadByUserTypeAndSubject(ctx, userId, args.type, event.subject.id);
+    // Ingests can land out of order (OS-3089): an older write never replaces a newer row. Ties keep dispatch order.
+    const newer = (row: (typeof unread)[number]) =>
+      sourceCreatedAt !== undefined && row.sourceCreatedAt !== undefined && row.sourceCreatedAt > sourceCreatedAt;
+    if (unread.some(newer)) continue;
     for (const stale of unread) {
       await deleteNotification(ctx, stale._id);
     }
@@ -78,6 +100,7 @@ async function insertForRecipients(
       subject: event.subject,
       read: !inApp,
       snapshot: args.snapshot,
+      ...(sourceCreatedAt !== undefined ? { sourceCreatedAt } : {}),
     });
   }
 }
@@ -221,14 +244,75 @@ async function fanOutThreadEvent(ctx: MutationCtx, event: ThreadEvent): Promise<
 }
 
 /**
+ * The run limit paused an Automation, or its first run skipped for a gone List: its Acting user is told
+ * (docs/specs/automations.md#the-run-limit, #a-list-an-automation-uses-is-archived-or-deleted).
+ */
+async function fanOutAutomationEvent(ctx: MutationCtx, event: AutomationEvent): Promise<void> {
+  const automation = await getAutomationById(ctx, event.subject.id);
+  const project = automation && (await getProjectById(ctx, automation.projectId));
+  if (!automation || !project) return;
+  await insertForRecipients(ctx, event, {
+    recipients: new Set([event.payload.actingUserId]),
+    organizationId: project.organizationId,
+    projectId: project._id,
+    type: event.type,
+    snapshot: { actorName: automation.name, ...(event.type === "automation.paused" ? { automationRuns: event.payload.runs } : {}) },
+  });
+}
+
+/**
+ * A comment on a Team project artifact: its owner plus everyone who commented in that comment thread, minus the actor.
+ * Made private before dispatch, it reaches only those who can still see it (docs/specs/notifications.md#artifact-comments).
+ */
+async function fanOutArtifactEvent(ctx: MutationCtx, event: ArtifactEvent): Promise<void> {
+  const [artifact, comment] = await Promise.all([
+    getArtifactById(ctx, event.subject.id),
+    getArtifactCommentById(ctx, event.payload.commentId),
+  ]);
+  if (!artifact || !comment) return;
+  // Participants are who commented before this one: a root has none, and a later reply joins with its own comment.
+  // ponytail: reads the whole thread per reply, so a thread costs O(n²) reads overall; store participants if threads grow long.
+  const [root, replies] = comment.parentId
+    ? await Promise.all([getArtifactCommentById(ctx, comment.parentId), listArtifactCommentRepliesByParent(ctx, comment.parentId)])
+    : [null, []];
+  const earlier = [root, ...replies.filter((reply) => reply._creationTime < comment._creationTime)];
+  const recipients = new Set([artifact.createdBy, ...earlier.flatMap((row) => (row ? [row.authorId] : []))]);
+  for (const userId of recipients) {
+    if (userId === event.actorUserId || !isArtifactVisibleTo(artifact, userId)) recipients.delete(userId);
+  }
+  if (recipients.size === 0) return;
+  const project = await getProjectById(ctx, artifact.projectId);
+  if (!project) return;
+  const actor = event.actorUserId ? await getUserById(ctx, event.actorUserId) : null;
+  await insertForRecipients(ctx, event, {
+    recipients,
+    organizationId: project.organizationId,
+    projectId: project._id,
+    type: event.type,
+    snapshot: {
+      artifactName: artifact.name,
+      artifactCommentId: comment._id,
+      ...(actor ? { actorName: getAuthorLabel(actor.name, event.attribution) } : {}),
+    },
+    sourceCreatedAt: comment._creationTime,
+  });
+}
+
+/**
  * Bus fan-out handler (docs/specs/notifications.md): event → per-recipient
  * notification rows with a frozen render snapshot.
  */
-export const notificationsFanout: EventHandler = {
+export const notificationsFanout: EventHandler<NotifiedEvent["type"]> = {
   name: "notifications",
   handle: async (ctx, event) => {
     if (isTaskEvent(event)) {
       return fanOutTaskEvent(ctx, event);
+    }
+    if (isAutomationEvent(event)) {
+      return fanOutAutomationEvent(ctx, event);
+    }
+    if (isArtifactEvent(event)) {
+      return fanOutArtifactEvent(ctx, event);
     }
     return fanOutThreadEvent(ctx, event);
   },

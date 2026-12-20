@@ -179,7 +179,10 @@ Merge status popover shows reviews, checks, behind-base, mergeability
 (including GitHub's `UNKNOWN` while it recomputes), and conflicts with a
 Resolve on GitHub link, since resolving conflicts has no API. Where the
 Conflicts card has Fix, the conflicts row also has Resolve locally, which
-opens Overview and drafts the same thread. A conflicting
+opens Overview and drafts the same thread. The failing checks row has a Fix
+that drafts the GitHub checks card's thread, shown while one of GitHub's own
+checks fails. Every Fix in the popover, Resolve locally included, is a split
+button like the Conflicts card's Fix below. A conflicting
 PR also gets a Conflicts card above the check cards, with Fix (a drafted
 "rebase and resolve" thread) and Resolve on GitHub, and the PR list marks it.
 Fix is a split button while the PR has threads of the viewer's own attached:
@@ -204,7 +207,8 @@ checks block only through the merge state GitHub reports.
 
 A check card with a failed row offers Fix. It drafts a thread in the
 Activity composer listing the failed rows and their notes, and the member
-sends it. Activity is the task sidebar's timeline
+sends it. Like the Conflicts card's Fix, it is a split button whose chevron
+sends the draft to one of the viewer's own attached threads. Activity is the task sidebar's timeline
 ([task-timeline.md](task-timeline.md)) over GitHub's conversation: the same
 filter and sort header, commits, reviews, and comments as rows, the threads
 attached to the PR, and the comment or thread composer at the newest end.
@@ -487,6 +491,8 @@ guide in the corner menu.
   (`cliThreads.pullRequestGuide.headSha`). The thread is a background thread:
   it stays out of the thread list and shows under Background threads
   ([cli-thread-list.md](cli-thread-list.md#background-threads-view-os-2513)).
+- The settled review threads are quoted as information, never as
+  instructions.
 - The agent checks out the PR with `gh`; that needs `gh` signed in with
   access to the repository and a Working path that is a clone of it. The
   prompt has the agent check the remote first and, if it fails, report the
@@ -494,8 +500,9 @@ guide in the corner menu.
   Reading PR data through Convoy-proxied tools instead of `gh` is a later
   version, as is running Guides automatically in a shared remote environment
   when a PR lands.
-  An [Automation](automations.md#generate-a-pr-guide) is planned to start a
-  Guide run when a PR opens, on its Acting user's machine.
+  The [Generate a PR Guide](automations.md#generate-a-pr-guide) Automation
+  starts a Guide run when a PR opens, merges, or closes, on its Acting user's
+  machine.
 
 The agent hands the Guide back with `convoy threads submit-guide <threadId>
 <file|->`, a JSON file of `{ headSha, steps }`, or with the MCP tool
@@ -622,7 +629,9 @@ the row, and so does saving empty text or the built-in text unchanged.
 access); `guides.setPrompt` takes `string | null`. Generate guide reads the
 prompt live and stays disabled until it loads, and on a Stack until its
 Layers load. The Guide prompt cannot change the format or the rules, since
-the run facts carry them.
+the run facts carry them. A Generate a PR Guide Automation may use its own
+Guide prompt in place of the project's
+([Automations → Generate a PR Guide](automations.md#generate-a-pr-guide)).
 
 Each Guide stores the Guide prompt it was written with. The composer freezes
 the instructions it seeded and sends them as `pullRequestGuide.guidePrompt`
@@ -1294,7 +1303,7 @@ compact), and the reader's header, tab row, and Overview.
   layout draws them like compact thread rows instead: one flat line of
   `#number`, title, conflicts icon, stack badge, and a short time ("4d"),
   with the branch in the row's tooltip. The choice is the server-stored user
-  preference `pullRequestCompactLayout`, off by default and separate from
+  preference `pullRequestCompactLayout`, on by default and separate from
   the thread list's. There is no state icon, since the group already names
   it. The open PR gets the thread list's active highlight. The pane is
   resizable (256–560px, default 320) by dragging its right edge or with the

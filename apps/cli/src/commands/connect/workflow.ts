@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { canonicalPath } from "../../lib/paths.js";
 import { Command } from "commander";
 import chalk from "chalk";
 import ora from "ora";
@@ -28,7 +29,7 @@ import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { authDescriptor, connectAuth, launchAuth, assertCredentialNames } from "../../lib/config/credentials/resolution.js";
 import type { ClaudeAuth, CodexAuth, CursorAuth, AntigravityAuth, OpencodeAuth } from "../../lib/config/credentials/validators.js";
 import { claudeSubscriptionSignedIn, launchProject, sharedRuntimeStates, watchSharedLogins } from "../project/launcher.js";
-import { environmentMode } from "../environment/resolution.js";
+import { environmentMode, refuseSavedOnWindows } from "../environment/resolution.js";
 import { acquireLock, leasePath, LockHeldError } from "../service/paths.js";
 import { guidance } from "../project/formatters.js";
 import { executionIdentityOf, isUnsourcedTeamRegistration, loginRuntimeSchema, projectIdentity, type LoginRuntime } from "../project/validators.js";
@@ -43,7 +44,7 @@ import {
 import { runSetup } from "../setup/workflow.js";
 import { maybeLogMissingProjectSkillHint } from "../../lib/skill-install-guidance.js";
 import { checkForNewerVersion, getCliVersion } from "../../lib/version.js";
-import { ENV_PROFILE } from "../../lib/constants.js";
+import { ENV_PROFILE, ENV_SELF_COMMAND } from "../../lib/constants.js";
 import { shellQuote } from "../../lib/pagination.js";
 import { canPromptForUpdate, offerUpdate } from "../update/prompts.js";
 import {
@@ -351,6 +352,7 @@ async function logUpdateNotice(newerVersion: Promise<string | null>): Promise<vo
 export async function runConnect(config: RunConnectConfig): Promise<void> {
   if (config.shutdownSignal?.aborted) return;
   const profile = config.profileKey ? getProfileByKey(config.profileKey) : undefined;
+  refuseSavedOnWindows(profile, config.isolated);
   const mode = environmentMode();
   if (mode === "isolated" && !profile?.project_isolation) {
     throw new Error("Use convoy project add to register this project before connecting in this environment.");
@@ -420,22 +422,36 @@ export async function runConnect(config: RunConnectConfig): Promise<void> {
 let selfBinDir: string | undefined;
 /** Agent-run `convoy` re-runs this bridge's own entry, even from source or npx. Spec: docs/specs/cli-thread-agents.md#reply-attachment-delivery-os-2091 */
 function exportSelfOnPath(entry = process.argv[1]): void {
-  // ponytail: POSIX sh shim only; Windows agents still need `convoy` installed.
-  if (process.platform === "win32" || !entry) return;
+  if (!entry) return;
   if (!selfBinDir) {
     const dir = selfBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-bin-"));
     process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
   }
   // tsx keeps `--tsconfig` relative to the bridge's folder; agents run `convoy` from their own.
   if (process.env.TSX_TSCONFIG_PATH) process.env.TSX_TSCONFIG_PATH = path.resolve(process.env.TSX_TSCONFIG_PATH);
-  const command = [process.execPath, ...process.execArgv, entry].map(shellQuote).join(" ");
-  fs.writeFileSync(path.join(selfBinDir, "convoy"), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o755 });
+  const argv = [process.execPath, ...process.execArgv, entry];
+  if (process.platform === "win32") {
+    // Every part is quoted for cmd; a `"` inside one would end the quoting early.
+    if (argv.some((arg) => arg.includes('"'))) {
+      console.warn("Agents run the installed convoy: a Node flag of this bridge holds a double quote, which convoy.cmd can't pass safely.");
+      return;
+    }
+    // cmd reads a .cmd in the console code page, so the paths travel in the environment. Spec: docs/specs/cli-windows.md#agent-convoy
+    process.env[ENV_SELF_COMMAND] = argv.map((arg) => `"${arg.replace(/(\\+)$/, "$1$1")}"`).join(" ");
+    fs.writeFileSync(path.join(selfBinDir, "convoy.cmd"), [
+      "@echo off",
+      `if not defined ${ENV_SELF_COMMAND} (echo convoy: ${ENV_SELF_COMMAND} is not set in this shell. 1>&2 & exit /b 1)`,
+      `%${ENV_SELF_COMMAND}% %*`, "",
+    ].join("\r\n"));
+  } else {
+    fs.writeFileSync(path.join(selfBinDir, "convoy"), `#!/bin/sh\nexec ${argv.map(shellQuote).join(" ")} "$@"\n`, { mode: 0o755 });
+  }
   if (!(process.env.PATH ?? "").split(path.delimiter).includes(selfBinDir)) process.env.PATH = `${selfBinDir}${path.delimiter}${process.env.PATH ?? ""}`;
 }
 
 async function connectAgents(config: RunConnectConfig, shared?: { runtimes: string[]; loggedOut: LoginRuntime[]; logins: Record<string, "signed-in" | "signed-out" | "unknown"> },
   claudeSubscription?: boolean): Promise<void> {
-  const paths = config.paths ?? [process.cwd()];
+  const paths = config.paths ?? [canonicalPath(process.cwd())];
   const concurrency = config.concurrency ?? DEFAULT_CONNECT_CONCURRENCY;
   // Defaults land here so every caller (connect, the bare `convoy` entry,
   // setup's auto-connect) gets them without repeating the fallback.
@@ -760,11 +776,12 @@ export async function runConnectCommandAction(
       process.exit(1);
     }
 
+    refuseSavedOnWindows(selectedProfile.profile);
     let paths = selectedProfile.profile.paths;
     if (choice.action === "add-folder") {
-      addPathToProfile(choice.key, cwd);
-      const resolved = path.resolve(cwd);
-      if (!paths.some((profilePath) => path.resolve(profilePath) === resolved)) {
+      const resolved = canonicalPath(path.resolve(cwd));
+      addPathToProfile(choice.key, resolved);
+      if (!paths.some((profilePath) => canonicalPath(path.resolve(profilePath)) === resolved)) {
         paths = [...paths, resolved];
       }
       console.log(chalk.green("✓") + ` Added folder to profile "${choice.key}"`);

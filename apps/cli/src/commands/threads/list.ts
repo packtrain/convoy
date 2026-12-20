@@ -54,7 +54,7 @@ export const listThreadsCommand = addGlobalOptions(
         .argument("[containerId]", "Thread group container ID: list that group's members")
         .option("--org <org>", "Organization ID or slug (used with --project alias)")
         .option("--include-done", "Include threads marked done")
-        .option("--background", "List background threads (Guide and checks runs) instead")
+        .option("--background", "List background threads instead (Guide, checks, Automation and Recurring task runs)")
         .option("--include-context", "Include each thread's context window usage")
     )
   )

@@ -19,6 +19,7 @@ import { ProjectTaskListDropdown } from "./project-task-list-dropdown";
 const usePaginatedQueryMock = vi.fn();
 const useQueryMock = vi.fn();
 const useMutationMock = vi.fn();
+const convexQueryMock = vi.fn();
 const toastSuccessMock = vi.fn();
 const toastErrorMock = vi.fn();
 
@@ -26,6 +27,7 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (...args: unknown[]) => usePaginatedQueryMock(...args),
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   useMutation: (...args: unknown[]) => useMutationMock(...args),
+  useConvex: () => ({ query: convexQueryMock }),
 }));
 
 vi.mock("next/link", () => ({
@@ -45,6 +47,7 @@ vi.mock("next/link", () => ({
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/o/acme/OS",
+  useParams: () => ({ organizationSlug: "acme" }),
   useRouter: () => ({
     push: vi.fn(),
     replace: vi.fn(),
@@ -57,6 +60,10 @@ vi.mock("sonner", () => ({
     error: (...args: unknown[]) => toastErrorMock(...args),
   },
 }));
+
+/** A warning line read whole, since its names are links. */
+const sentence = (text: string | RegExp) => (_: string, element: Element | null) =>
+  element?.tagName === "P" && (typeof text === "string" ? element.textContent === text : text.test(element.textContent ?? ""));
 
 type TaskListItem =
   FunctionReturnType<typeof api.tasks.lists.list>["page"][number];
@@ -157,6 +164,8 @@ beforeEach(() => {
   unpinMock.mockReset();
   reorderMock.mockReset();
   loadMoreMock.mockReset();
+  convexQueryMock.mockReset();
+  convexQueryMock.mockResolvedValue({ createTask: [], condition: [] });
 
   createMock.mockResolvedValue("list_new");
   updateMock.mockResolvedValue(null);
@@ -306,13 +315,32 @@ describe("task List management", () => {
       expect(setDefaultMock).toHaveBeenCalledWith({ id: activeList._id });
     });
 
+    // docs/specs/automations.md#create-a-task: the dialog reads who uses the List once, and archiving stays allowed.
+    convexQueryMock.mockResolvedValue({
+      projectAlias: "OS",
+      createTask: [{ id: "a_issues", name: "Import issues" }, { id: "a_bugs", name: "Import bugs" }],
+      condition: [{ id: "a_triage", name: "Triage bugs" }],
+    });
     openActions("Actions for Sprint 1");
     fireEvent.click(await screen.findByText("Archive"));
+    expect(await screen.findByText(sentence("Import issues and Import bugs create their tasks in this List. They'll skip their runs until you pick another List."))).toBeDefined();
+    expect(screen.getByText(sentence("Triage bugs matches tasks in this List. No new task will land in it."))).toBeDefined();
+    // Each name opens its Automation (OS-3108).
+    expect(screen.getByRole("link", { name: "Import bugs" }).getAttribute("href")).toBe("/o/acme/OS/settings/automations/a_bugs");
+    expect(screen.getByRole("link", { name: "Triage bugs" }).getAttribute("href")).toBe("/o/acme/OS/settings/automations/a_triage");
+    expect(convexQueryMock).toHaveBeenCalledTimes(1);
+    expect(convexQueryMock).toHaveBeenCalledWith(api.automations.core.listUsingList, { projectId, listKey: `list:${activeList._id}` });
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
     await waitFor(() => {
       expect(archiveMock).toHaveBeenCalledWith({ id: activeList._id });
     });
+
+    // Following a link closes the dialog, which would stay open over the next page in the sidebar.
+    openActions("Actions for Sprint 1");
+    fireEvent.click(await screen.findByText("Archive"));
+    fireEvent.click(await screen.findByRole("link", { name: "Triage bugs" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Triage bugs" })).toBeNull());
   });
 
   test("a viewer browses header Lists with no create row and no row actions", () => {
@@ -1222,15 +1250,52 @@ describe("task List management", () => {
   });
 
   test("confirms hard delete", async () => {
+    convexQueryMock.mockResolvedValue({ projectAlias: "OS", createTask: [{ id: "a_import_bugs", name: "Import bugs" }], condition: [{ id: "a_a", name: "A" }, { id: "a_b", name: "B" }, { id: "a_c", name: "C" }, { id: "a_d", name: "D" }] });
     render(<TaskListSettingsManagement projectId={projectId} />);
 
     openActions("Actions for Sprint 1");
     fireEvent.click(await screen.findByText("Delete"));
+    expect(await screen.findByText(sentence("Import bugs creates its tasks in this List. It'll skip its runs until you pick another List."))).toBeDefined();
+    // A deleted List's key never matches again, which the archive copy does not say (UXR OS-2801 #17).
+    expect(screen.getByText(sentence("A, B, C, and 1 more match tasks in this List. They'll no longer match tasks from it once it's deleted."))).toBeDefined();
+    expect(screen.getByRole("link", { name: "C" }).getAttribute("href")).toBe("/o/acme/OS/settings/automations/a_c");
+    expect(screen.queryByRole("link", { name: "1 more" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => {
       expect(removeMock).toHaveBeenCalledWith({ id: activeList._id });
     });
+  });
+
+  // Closest: "confirms hard delete"; these pin the read's timing, which that test settles before it clicks (round 5 #2, #3).
+  test("delete waits for the Automations read, says when it failed, and a late read never replaces a newer one", async () => {
+    const reads: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void }> = [];
+    convexQueryMock.mockImplementation(() => new Promise((resolve, reject) => reads.push({ resolve, reject })));
+    render(<TaskListSettingsManagement projectId={projectId} />);
+    const confirm = () => screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement;
+
+    openActions("Actions for Sprint 1");
+    fireEvent.click(await screen.findByText("Delete"));
+    expect(screen.getByText("Checking which automations use this List…")).toBeDefined();
+    expect(confirm().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    openActions("Actions for Sprint 1");
+    fireEvent.click(await screen.findByText("Delete"));
+    reads[1].resolve({ projectAlias: "OS", createTask: [{ id: "a_import_bugs", name: "Import bugs" }], condition: [] });
+    expect(await screen.findByText(sentence(/^Import bugs creates its tasks/))).toBeDefined();
+    reads[0].resolve({ projectAlias: "OS", createTask: [], condition: [] });
+    await Promise.resolve();
+    expect(screen.getByText(sentence(/^Import bugs creates its tasks/))).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    openActions("Actions for Sprint 1");
+    fireEvent.click(await screen.findByText("Delete"));
+    reads[2].reject(new Error("offline"));
+    expect(await screen.findByText("Couldn't check which automations use this List.")).toBeDefined();
+    expect(confirm().disabled).toBe(false);
+    fireEvent.click(confirm());
+    await waitFor(() => expect(removeMock).toHaveBeenCalledWith({ id: activeList._id }));
   });
 
   test("disables archive and delete actions for the default List", async () => {

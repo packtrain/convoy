@@ -78,8 +78,10 @@ cannot create or drag; pagination must remain available when groups collapse.
 Sections are specified in [task-sections.md](task-sections.md). Horizontal
 board rows are specified in [task-board-rows.md](task-board-rows.md).
 
-Enter-created drafts remain beside their anchor inside the same group, including
-after its last task. Committing uses that group's creation defaults and explicit
+Enter-created drafts remain beside their anchor inside the same group. Enter at
+the end of a group's last task opens no draft: it focuses the group's "Add
+task..." row, as Enter after the last root task does without grouping
+(OS-3037). Committing uses that group's creation defaults and explicit
 assignment options. Outdenting a draft to root preserves its anchor's group.
 
 Plain Up/Down navigation crosses group boundaries. Up expands the preceding

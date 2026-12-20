@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { useMutation } from "convex/react";
+import { useRef, useState, type ReactNode } from "react";
+import { useConvex, useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { createPersistedTaskListKey } from "@/convex/lib/contracts/taskListKeys";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
+import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import {
   SYSTEM_TASK_LISTS,
@@ -43,6 +46,53 @@ function systemListName(key: SystemTaskListKey): string {
   return SYSTEM_TASK_LISTS.find((list) => list.key === key)?.name ?? "List";
 }
 
+const NAMED_AUTOMATIONS = 3;
+
+type ListUse = NonNullable<FunctionReturnType<typeof api.automations.core.listUsingList>>;
+type UsedAutomation = ListUse["createTask"][number];
+/** The Automations read for the open dialog; `opening` tells a late read from an earlier opening apart. */
+type UsedBy = { opening: number; listId: Id<"taskLists"> } & ({ state: "loading" | "failed" } | { state: "done"; use: ListUse | null });
+
+/** What archiving or deleting the List does to the Automations that use it, each name linked (docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted). */
+function AutomationsWarnings({ use, deleting, onFollow }: { use: ListUse; deleting: boolean; onFollow: () => void }) {
+  const { organizationSlug } = useRouteParams<{ organizationSlug: string }>();
+  /** "A, B, C, and 2 more", with each shown name a link. */
+  const names = (used: readonly UsedAutomation[]) => {
+    const shown = used.slice(0, NAMED_AUTOMATIONS);
+    const more = used.length - shown.length;
+    let index = 0;
+    return new Intl.ListFormat("en").formatToParts([...shown.map((automation) => automation.name), ...(more > 0 ? [`${more} more`] : [])]).map((part, key) => {
+      const automation = part.type === "element" ? shown[index++] : undefined;
+      return automation ? (
+        <AppLink key={key} href={appRoute.projectAutomationDetail(organizationSlug, use.projectAlias, automation.id)} onClick={onFollow} className="underline underline-offset-2 hover:text-foreground">
+          {automation.name}
+        </AppLink>
+      ) : (
+        part.value
+      );
+    });
+  };
+  const { createTask, condition } = use;
+  const one = (used: readonly UsedAutomation[]) => used.length === 1;
+  return (
+    <>
+      {createTask.length ? (
+        <p className="pt-2 text-sm text-warning">
+          {names(createTask)}
+          {one(createTask) ? " creates its tasks in this List. It'll skip its runs until you pick another List." : " create their tasks in this List. They'll skip their runs until you pick another List."}
+        </p>
+      ) : null}
+      {condition.length ? (
+        <p className="pt-2 text-sm text-warning">
+          {names(condition)}
+          {` ${one(condition) ? "matches" : "match"} tasks in this List. `}
+          {deleting ? `${one(condition) ? "It'll" : "They'll"} no longer match tasks from it once it's deleted.` : "No new task will land in it."}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 // Canonical handlers and dialogs behind the task List `...` actions menu.
 // Reused by List management surfaces and sidebar pinned List items.
 export function useTaskListActions({
@@ -64,6 +114,43 @@ export function useTaskListActions({
   const [isSettingDefault, setIsSettingDefault] = useState(false);
   const [deleteList, setDeleteList] = useState<TaskListItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const convex = useConvex();
+  const [usedBy, setUsedBy] = useState<UsedBy | null>(null);
+  const openings = useRef(0);
+
+  // One read as the archive or delete dialog opens, not a subscription. Only the newest opening's read lands.
+  const readUsedBy = async (list: TaskListItem) => {
+    const opening = ++openings.current;
+    setUsedBy({ opening, listId: list._id, state: "loading" });
+    let next: UsedBy;
+    try {
+      const use = await convex.query(api.automations.core.listUsingList, { projectId: list.projectId, listKey: createPersistedTaskListKey(list._id) });
+      next = { opening, listId: list._id, state: "done", use };
+    } catch {
+      next = { opening, listId: list._id, state: "failed" };
+    }
+    if (opening === openings.current) setUsedBy(next);
+  };
+  const usedByFor = (list: TaskListItem | null) => (list && usedBy?.opening === openings.current && usedBy.listId === list._id ? usedBy : null);
+  const usedByWarning = (list: TaskListItem | null, deleting: boolean) => {
+    const current = usedByFor(list);
+    if (!current) return null;
+    if (current.state === "done") {
+      return current.use ? <AutomationsWarnings use={current.use} deleting={deleting} onFollow={closeUsedByDialogs} /> : null;
+    }
+    return current.state === "loading" ? (
+      <p className="pt-2 text-sm text-muted-foreground">Checking which automations use this List…</p>
+    ) : (
+      <p className="pt-2 text-sm text-warning">{"Couldn't check which automations use this List."}</p>
+    );
+  };
+  // A link leaves the page, but the sidebar's dialog would stay open over the next one.
+  const closeUsedByDialogs = () => {
+    setArchiveConfirmList(null);
+    setDeleteList(null);
+  };
+  // Confirming waits for the read, so nobody deletes a List before seeing who uses it.
+  const checkingUsedBy = (list: TaskListItem | null) => usedByFor(list)?.state === "loading";
 
   const handleArchive = async () => {
     if (!archiveConfirmList) {
@@ -182,9 +269,15 @@ export function useTaskListActions({
         onEdit: setEditList,
         onSetDefault: setDefaultConfirmList,
         ...(canPinLists ? { onPin: handlePin, onUnpin: handleUnpin } : {}),
-        onArchive: setArchiveConfirmList,
+        onArchive: (list) => {
+          setArchiveConfirmList(list);
+          void readUsedBy(list);
+        },
         onUnarchive: handleUnarchive,
-        onDelete: setDeleteList,
+        onDelete: (list) => {
+          setDeleteList(list);
+          void readUsedBy(list);
+        },
       }
     : undefined;
 
@@ -221,9 +314,12 @@ export function useTaskListActions({
         confirm={{
           label: "Archive",
           autoCloseOnClick: false,
+          disabled: checkingUsedBy(archiveConfirmList),
           onClick: handleArchive,
         }}
-      />
+      >
+        {usedByWarning(archiveConfirmList, false)}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={Boolean(defaultConfirmList)}
@@ -254,9 +350,12 @@ export function useTaskListActions({
           label: "Delete",
           variant: "destructive",
           autoCloseOnClick: false,
+          disabled: checkingUsedBy(deleteList),
           onClick: handleDelete,
         }}
-      />
+      >
+        {usedByWarning(deleteList, true)}
+      </ConfirmDialog>
     </>
   );
 

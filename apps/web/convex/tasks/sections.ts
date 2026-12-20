@@ -19,6 +19,7 @@ import {
   type SectionUpdatePatch,
 } from "./lib/taskSectionsRepo";
 import { appendRank, validateRank } from "./lib/ranking";
+import { planRankInsert } from "@/lib/tasks/rank";
 import { removeSection } from "./lib/lifecycle";
 import { taskSectionValidator, toTaskSection } from "./lib/validators";
 
@@ -46,10 +47,10 @@ async function requireSection(ctx: QueryCtx, sectionId: Id<"taskSections">) {
 
 /** Sections of one List in rank order. */
 export const list = query({
-  args: { projectId: v.id("projects"), listRef: v.optional(v.string()) },
+  args: { projectId: v.id("projects"), listRef: v.optional(v.string()), apiKey: v.optional(v.string()) },
   returns: v.array(taskSectionValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
     if (!auth) return [];
     const access = await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW);
     if (!access) return [];
@@ -67,10 +68,11 @@ export const create = mutation({
     listRef: v.optional(v.string()),
     name: v.string(),
     color: v.optional(v.string()),
+    apiKey: v.optional(v.string()),
   },
   returns: v.id("taskSections"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.LIST_MANAGE);
     const listKey = await ensure(resolveListKey(ctx, project, args.listRef, true)).notNull(errors.LIST_NOT_FOUND);
     const name = validateSectionName(args.name);
@@ -88,10 +90,11 @@ export const update = mutation({
     sectionId: v.id("taskSections"),
     name: v.optional(v.string()),
     color: v.optional(v.union(v.string(), v.null())),
+    apiKey: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const section = await requireSection(ctx, args.sectionId);
     await requireAuthorizedProject(ctx, principal, section.projectId, ProjectPermission.LIST_MANAGE);
     const patch = buildPatch<SectionUpdatePatch>({
@@ -103,25 +106,48 @@ export const update = mutation({
   },
 });
 
-/** Client computes the LexoRank between neighbors, same contract as label reorder. */
+/** Moves a section to `rank` (web, client-computed) or next to a neighbor (CLI/MCP); `afterSectionId: null` means first. */
 export const reorder = mutation({
-  args: { sectionId: v.id("taskSections"), rank: v.string() },
+  args: {
+    sectionId: v.id("taskSections"),
+    rank: v.optional(v.string()),
+    afterSectionId: v.optional(v.union(v.id("taskSections"), v.null())),
+    beforeSectionId: v.optional(v.id("taskSections")),
+    apiKey: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const section = await requireSection(ctx, args.sectionId);
     await requireAuthorizedProject(ctx, principal, section.projectId, ProjectPermission.LIST_MANAGE);
-    await updateSection(ctx, section._id, { rank: validateRank(args.rank, errors.SECTION_RANK_INVALID) }, user._id);
+    const given = [args.rank, args.afterSectionId, args.beforeSectionId].filter((value) => value !== undefined);
+    ensure(given.length).eq(1, errors.SECTION_POSITION_REQUIRED);
+    if (args.rank !== undefined) {
+      await updateSection(ctx, section._id, { rank: validateRank(args.rank, errors.SECTION_RANK_INVALID) }, user._id);
+      return null;
+    }
+    const anchorId = args.afterSectionId ?? args.beforeSectionId;
+    ensure(anchorId).notEq(section._id, errors.SECTION_ANCHOR_SELF);
+    const siblings = (await listSectionsByList(ctx, section.projectId, section.listKey)).filter((s) => s._id !== section._id);
+    let insertIndex = 0;
+    if (anchorId) {
+      const anchorIndex = siblings.findIndex((s) => s._id === anchorId);
+      ensure(anchorIndex).gte(0, errors.SECTION_DIFFERENT_LIST);
+      insertIndex = args.afterSectionId ? anchorIndex + 1 : anchorIndex;
+    }
+    for (const { id, rank } of planRankInsert(siblings, insertIndex, [section._id])) {
+      await updateSection(ctx, id, { rank }, user._id);
+    }
     return null;
   },
 });
 
 /** Hard-deletes a section; its tasks move to No section in the same mutation. */
 export const remove = mutation({
-  args: { sectionId: v.id("taskSections") },
+  args: { sectionId: v.id("taskSections"), apiKey: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { principal } = await getAuthenticatedAccess(ctx);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const section = await requireSection(ctx, args.sectionId);
     await requireAuthorizedProject(ctx, principal, section.projectId, ProjectPermission.LIST_MANAGE);
     await removeSection(ctx, section._id);

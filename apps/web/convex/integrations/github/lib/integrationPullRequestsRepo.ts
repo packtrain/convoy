@@ -9,6 +9,10 @@ import type { ListOrder, ListSort } from "./validators";
 
 type Ctx = QueryCtx | MutationCtx;
 
+export async function getPullRequestById(ctx: Ctx, id: Id<"integrationPullRequests">): Promise<Doc<"integrationPullRequests"> | null> {
+  return ctx.db.get("integrationPullRequests", id);
+}
+
 export async function getPullRequestByNumber(
   ctx: Ctx,
   repositoryId: Id<"integrationRepositories">,
@@ -18,6 +22,15 @@ export async function getPullRequestByNumber(
     .query("integrationPullRequests")
     .withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId).eq("number", number))
     .unique();
+}
+
+/** The repository's newest pull requests by number, any state. */
+export async function listNewestPullRequests(ctx: Ctx, repositoryId: Id<"integrationRepositories">, limit: number): Promise<Doc<"integrationPullRequests">[]> {
+  return ctx.db
+    .query("integrationPullRequests")
+    .withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId))
+    .order("desc")
+    .take(limit);
 }
 
 /** A PR named `owner/name#number`, stored in one of `links`' repositories; null outside them. */
@@ -171,14 +184,14 @@ export async function upsertPullRequest(
   incoming: NormalizedPullRequest,
   /** Closed history is imported only on request, so sweeps update closed rows but never add them. */
   options: { insertClosed: boolean } = { insertClosed: true }
-): Promise<{ written: false } | { written: true; previous: LinkedPullRequest | null }> {
+): Promise<{ written: false } | { written: true; id: Id<"integrationPullRequests">; previous: LinkedPullRequest | null }> {
   const existing = await getPullRequestByNumber(ctx, repositoryId, incoming.number);
   if (!existing) {
     if (!options.insertClosed && incoming.state !== "open") {
       return { written: false };
     }
-    await ctx.db.insert("integrationPullRequests", { repositoryId, ...incoming, syncedAt: Date.now() });
-    return { written: true, previous: null };
+    const id = await ctx.db.insert("integrationPullRequests", { repositoryId, ...incoming, syncedAt: Date.now() });
+    return { written: true, id, previous: null };
   }
   if (incoming.providerUpdatedAt < existing.providerUpdatedAt || isUnchanged(existing, incoming)) {
     return { written: false };
@@ -193,7 +206,7 @@ export async function upsertPullRequest(
     ...(conflicts === undefined ? {} : { conflicts }),
     syncedAt: Date.now(),
   });
-  return { written: true, previous: toLinkedPullRequest(existing) };
+  return { written: true, id: existing._id, previous: toLinkedPullRequest(existing) };
 }
 
 /** Deletes up to `limit` of the repository's PRs; returns how many were deleted. */

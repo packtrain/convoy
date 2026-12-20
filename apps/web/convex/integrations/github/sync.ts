@@ -6,7 +6,7 @@ import { internal } from "../../_generated/api";
 import { getProjectById } from "../../lib/accessRepo";
 import { normalizedIssueValidator, normalizedPullRequestValidator, type IssueState, type PullRequestState } from "../../lib/contracts/github";
 import { GITHUB_HOST, MAX_SYNC_ATTEMPTS, PAGE_SIZE, readGithubAppConfig, syncRetryDelayMs } from "./lib/constants";
-import { GithubError, githubFetch, isAccessLoss, mintRepositoryToken, repoPath, requireConfig } from "./lib/github";
+import { GithubError, githubFetch, isAccessLoss, mintRepositoryToken, repoPath, requireConfig, syncRetryWaitMs } from "./lib/github";
 import { list, normalizeIssue, normalizePullRequest, record, str } from "./lib/parsers";
 import {
   getActiveRepositoryLinkForRepository,
@@ -20,7 +20,9 @@ import {
   paginateRepositoriesByProviderIdentity,
   updateRepositorySync,
 } from "./lib/integrationRepositoriesRepo";
-import { markWatchesPushed, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
+import { markWatchesPushed, pullRequestEvent, issueEvents, refreshLinkedIssues, scheduleWatchEvaluations, startReconcile } from "./lib/lifecycle";
+import { emitEvents } from "../../lib/events";
+import type { AppEvent } from "../../lib/contracts/appEvents";
 import { listWatchesForHead, listWatchesForPullRequest } from "./lib/integrationPullRequestWatchesRepo";
 import { listPullRequestsAfterNumber, upsertPullRequest } from "./lib/integrationPullRequestsRepo";
 import { deleteIssue, listIssuesAfterNumber, upsertIssue } from "./lib/integrationIssuesRepo";
@@ -215,11 +217,14 @@ export const commitSync = internalMutation({
     // Closed history is imported only on request, so reconciliation adds closed PRs only once history
     // started; then it keeps every closed PR updated since the covered time stored.
     const insertClosed = target.kind !== "reconcile" || repository.history !== undefined;
+    const events: AppEvent[] = [];
     for (const pullRequest of pullRequests) {
       const result = await upsertPullRequest(ctx, job.repositoryId, pullRequest, { insertClosed });
       if (!result.written) continue;
       if (pullRequest.number <= countedThrough) pullRequestCounts.move(result.previous?.state ?? null, pullRequest.state);
       await refreshLinkedIssues(ctx, job.repositoryId, result.previous, pullRequest);
+      const event = pullRequestEvent(result, pullRequest, live.link.projectId, Date.now());
+      if (event) events.push(event);
     }
     // Issues count the same way, and add closed rows only once their history started.
     const issueBackfillStarts = repository.issueOpenCount === undefined || repository.issueClosedCount === undefined;
@@ -228,8 +233,11 @@ export const commitSync = internalMutation({
     const insertClosedIssues = target.kind === "issueHistory" || repository.issueHistory !== undefined;
     for (const issue of issues ?? []) {
       const result = await upsertIssue(ctx, job.repositoryId, issue, { insertClosed: insertClosedIssues });
-      if (result.written && issue.number <= issuesCountedThrough) issueCounts.move(result.previousState, issue.state);
+      if (!result.written) continue;
+      if (issue.number <= issuesCountedThrough) issueCounts.move(result.previousState, issue.state);
+      events.push(...issueEvents(result, issue, live.link.projectId, Date.now()));
     }
+    await emitEvents(ctx, events);
     for (const number of removedIssues ?? []) {
       const previous = await deleteIssue(ctx, job.repositoryId, number);
       if (number <= issuesCountedThrough) issueCounts.move(previous, null);
@@ -517,13 +525,10 @@ export const confirmRepositoryAccess = internalAction({
           repositoryLinkId: args.repositoryLinkId,
           expectedGeneration: args.expectedGeneration,
         });
-      } else if ((args.attempt ?? 1) < MAX_SYNC_ATTEMPTS) {
-        const attempt = (args.attempt ?? 1) + 1;
-        const waitMs = Math.max(syncRetryDelayMs(attempt - 1), error instanceof GithubError ? (error.retryAfterMs ?? 0) : 0);
-        await ctx.scheduler.runAfter(waitMs, internal.integrations.github.sync.confirmRepositoryAccess, {
-          ...args,
-          attempt,
-        });
+      } else {
+        const attempt = args.attempt ?? 1;
+        const waitMs = syncRetryWaitMs(attempt, error);
+        if (waitMs !== null) await ctx.scheduler.runAfter(waitMs, internal.integrations.github.sync.confirmRepositoryAccess, { ...args, attempt: attempt + 1 });
       }
     }
     return null;
@@ -562,6 +567,10 @@ export const fanOutWebhook = internalMutation({
           // A fork's PR is found by its head alone; GitHub lists no PRs for it.
           const byNumber = await Promise.all(event.numbers.map((number) => listWatchesForPullRequest(ctx, repository._id, number)));
           await scheduleWatchEvaluations(ctx, [...byNumber.flat(), ...(await listWatchesForHead(ctx, repository._id, event.headSha))]);
+          // Its own job, so its reads cannot hold back the watches' (docs/specs/automations.md#checks-failed-on-a-branch).
+          if (event.failedBranches) {
+            await ctx.scheduler.runAfter(0, internal.integrations.github.branchChecks.scheduleEvaluations, { repositoryId: repository._id, branches: event.failedBranches, headSha: event.headSha });
+          }
           continue;
         }
         if (event.kind === "pullRequest") {

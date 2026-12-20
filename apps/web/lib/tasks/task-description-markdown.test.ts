@@ -19,6 +19,15 @@ const cell = (type: "tableCell" | "tableHeader", value: string): JSONContent => 
   type,
   content: [paragraph(text(value))],
 });
+const sized = (node: JSONContent, width: number | null): JSONContent => ({ ...node, attrs: { colwidth: width ? [width] : null } });
+/** A table whose columns have these widths, `null` for one nobody resized. */
+const sizedTable = (widths: (number | null)[], ...rows: string[][]): JSONContent => ({
+  type: "table",
+  content: rows.map((row, index) => ({
+    type: "tableRow",
+    content: row.map((value, column) => sized(cell(index ? "tableCell" : "tableHeader", value), widths[column])),
+  })),
+});
 const hardBreak: JSONContent = { type: "hardBreak" };
 const listItem = (...content: JSONContent[]): JSONContent => ({ type: "listItem", content });
 const taskItem = (checked: boolean, ...content: JSONContent[]): JSONContent => ({ type: "taskItem", attrs: { checked }, content });
@@ -126,13 +135,18 @@ const NODE_CASES: Record<string, JSONContent> = {
     // A project file link, as artifact images store it (docs/specs/project-files.md).
     { type: "image", attrs: { src: "/files/k17abc123", alt: "screenshot.png" } }
   ),
-  table: doc({
-    type: "table",
-    content: [
-      { type: "tableRow", content: [cell("tableHeader", "Name"), cell("tableHeader", "Value")] },
-      { type: "tableRow", content: [cell("tableCell", "a | b"), cell("tableCell", "2")] },
-    ],
-  }),
+  table: doc(
+    {
+      type: "table",
+      content: [
+        { type: "tableRow", content: [cell("tableHeader", "Name"), cell("tableHeader", "Value")] },
+        { type: "tableRow", content: [cell("tableCell", "a | b"), cell("tableCell", "2")] },
+      ],
+    },
+    paragraph(text("Resized:")),
+    sizedTable([240, null, 96], ["Community", "Topic", "Status"], ["r/selfhosted", "x", "y"]),
+    { type: "bulletList", content: [listItem(paragraph(text("nested")), sizedTable([120], ["H"], ["c"]))] }
+  ),
   tableRow: doc({
     type: "table",
     content: [{ type: "tableRow", content: [cell("tableHeader", "H")] }, { type: "tableRow", content: [cell("tableCell", "C")] }],
@@ -212,11 +226,13 @@ describe("task description Markdown round trip", () => {
           ],
         },
         { type: "codeBlock", attrs: { language: "sh" }, content: [text("pnpm test")] },
+        sizedTable([240, null], ["A", "B"], ["a", "b"]),
         paragraph(text("Rename snake_case_name, 3.14"))
       )
     );
     expect(markdown).toBe(
-      "## Plan\n\n- [x] Ship\n\n\n| Step  | Owner |\n| ----- | ----- |\n| Build | Ana   |\n\n\n```sh\npnpm test\n```\n\nRename snake_case_name, 3.14"
+      "## Plan\n\n- [x] Ship\n\n\n| Step  | Owner |\n| ----- | ----- |\n| Build | Ana   |\n\n\n```sh\npnpm test\n```\n\n\n" +
+        "<!-- table-widths: 240 auto -->\n| A   | B   |\n| --- | --- |\n| a   | b   |\n\n\nRename snake_case_name, 3.14"
     );
   });
 });
@@ -321,6 +337,22 @@ describe("parseTaskDescriptionMarkdown", () => {
     expect(parseTaskDescriptionMarkdown(markdown)).toEqual(
       TASK_DESCRIPTION_SCHEMA.nodeFromJSON(table(paragraph(text("one"), hardBreak, text("two")))).toJSON()
     );
+  });
+
+  // Not the round-trip cases: these feed Markdown the serializer never writes.
+  test("reads a widths comment: missing widths are auto, extra ones dropped, and only a whole comment line right above a table counts", () => {
+    const table = "| A | B |\n| - | - |\n| a | b |";
+    const expected = (widths: (number | null)[]) => TASK_DESCRIPTION_SCHEMA.nodeFromJSON(doc(sizedTable(widths, ["A", "B"], ["a", "b"]))).toJSON();
+    expect(parseTaskDescriptionMarkdown(`<!-- table-widths: 150 -->\n${table}`)).toEqual(expected([150, null]));
+    expect(parseTaskDescriptionMarkdown(`<!--table-widths: 1 2 3-->\n${table}`)).toEqual(expected([1, 2]));
+    expect(parseTaskDescriptionMarkdown(`<!-- table-widths: auto x 80 -->\n${table}`)).toEqual(expected([null, null]));
+    expect(parseTaskDescriptionMarkdown("<!-- table-widths: 150 -->\n\ntext")).toEqual(doc(paragraph(text("<!-- table-widths: 150 -->")), paragraph(text("text"))));
+    expect(parseTaskDescriptionMarkdown("text\n\n<!-- table-widths: 150 -->")).toEqual(doc(paragraph(text("text")), paragraph(text("<!-- table-widths: 150 -->"))));
+    // Only the comment right above the table is its widths.
+    const [first, second] = parseTaskDescriptionMarkdown(`<!-- table-widths: 120 -->\n<!-- table-widths: 230 -->\n${table}`).content!;
+    expect([first, second]).toEqual([paragraph(text("<!-- table-widths: 120 -->")), expected([230, null]).content![0]]);
+    const note = "<!-- table-widths: 120 --> text <!-- note -->";
+    expect(parseTaskDescriptionMarkdown(`${note}\n${table}`).content).toEqual([paragraph(text(note)), expected([null, null]).content![0]]);
   });
 
   test("keeps other raw HTML as literal text, with no DOM", () => {

@@ -39,6 +39,7 @@ const taskChecksMock = vi.hoisted(() => ({ current: undefined as unknown }));
 vi.mock("convex/react", () => ({
   useQuery: (_query: unknown, args: unknown) => (args === "skip" ? undefined : taskChecksMock.current),
   useMutation: () => vi.fn(),
+  useConvex: () => ({}),
 }));
 
 vi.mock("../thread-composer", () => ({
@@ -645,6 +646,16 @@ describe("ThreadMessageList response attachments (OS-2091)", () => {
     expect(host.classList.contains("items-end")).toBe(true);
   });
 
+  // OS-3036: not the files test above, since artifacts render as reference pills, not files.
+  test("a user message shows a pill per referenced artifact", () => {
+    renderList({
+      visibleMessages: [createUserMessage({ artifacts: [{ artifactId: "artifact_1" as Id<"artifacts">, name: "Launch plan" }, { artifactId: "artifact_2" as Id<"artifacts">, name: "Notes" }] })],
+    });
+
+    expect(screen.getByText("Launch plan")).toBeTruthy();
+    expect(screen.getByText("Notes")).toBeTruthy();
+  });
+
   test("a check-only reply, with no chunks or files, still mounts the reply that hosts its checks card (OS-2291)", () => {
     taskChecksMock.current = {
       checklists: [],
@@ -858,13 +869,18 @@ describe("ThreadMessageList printing (OS-1748)", () => {
     document.body.querySelector("[data-print-clone]");
 
   test("copies the transcript to body on beforeprint", () => {
-    renderList();
+    const questionHost = { current: null as HTMLDivElement | null };
+    const { container } = renderList({ questionHost });
+    const transcript = container.querySelector("[data-thread-print-root]")!;
+    expect(transcript.lastElementChild).toBe(questionHost.current);
+    questionHost.current!.textContent = "Pending question";
     fireEvent(window, new Event("beforeprint"));
 
     const clone = printClone();
     expect(clone).not.toBeNull();
     expect(clone?.querySelectorAll("[data-thread-message-row]").length).toBe(2);
     expect(clone?.textContent).toContain("fix the bug");
+    expect(clone?.textContent).not.toContain("Pending question");
     expect(document.documentElement.dataset.printing).toBe("thread");
   });
 

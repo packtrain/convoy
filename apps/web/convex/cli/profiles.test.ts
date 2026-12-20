@@ -216,10 +216,11 @@ describe("cliProfiles", () => {
         paths: [
           { path: "/home/user/project1" },
           { path: "/home/user/project2", label: "Custom Label" },
+          { path: "C:\\code\\project3\\" },
         ],
       });
 
-      expect(result).toHaveLength(2);
+      expect(result).toHaveLength(3);
       expect(result[0].path).toBe("/home/user/project1");
       expect(result[0].id).toBeDefined();
       expect(result[1].path).toBe("/home/user/project2");
@@ -227,9 +228,11 @@ describe("cliProfiles", () => {
       // Verify in DB
       await t.run(async (runCtx) => {
         const profile = await runCtx.db.get("cliProfiles", profileId);
-        expect(profile?.paths).toHaveLength(2);
+        expect(profile?.paths).toHaveLength(3);
         expect(profile?.paths[0].label).toBe("project1"); // Default from basename
         expect(profile?.paths[1].label).toBe("Custom Label");
+        // A Windows path's basename too: another member's Automation shows labels, never full paths.
+        expect(profile?.paths[2].label).toBe("project3");
       });
     });
 
@@ -334,6 +337,11 @@ describe("cliProfiles", () => {
           "git@github.com:user/repo.git",
         );
       });
+
+      // The CLI reads `origin` on every register: a path reported without one has none now.
+      await t.mutation(internal.cli.profiles.syncPaths, { profileId, paths: [{ path: "/home/user/myproject" }] });
+      const cleared = await t.run((runCtx) => runCtx.db.get("cliProfiles", profileId));
+      expect(cleared?.paths[0].gitRemoteUrl).toBeUndefined();
     });
   });
 

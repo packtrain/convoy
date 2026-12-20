@@ -13,10 +13,10 @@ export default function AgentThreadsPlaygroundPage() {
     <p className="mt-5 text-xs leading-5 text-[#8f94a1]">Thread crop based on the product UI with an explanatory diagram around it. Agents and threads are fictional; the motion stops under reduced motion.</p>
     {/* Crops used on the Agent threads feature page. */}
     <h2 className="mt-12 text-lg font-medium">Feature page crops</h2>
-    {[crops.ThreadStage, crops.SteerStage, crops.SharedStage].map((Scene, i) => <div key={i} className="mt-4 h-[620px] overflow-hidden rounded-xl border border-white/10"><Scene /></div>)}
+    {[crops.ThreadStage, crops.SteerStage, crops.AnnotateStage, crops.SharedStage].map((Scene, i) => <div key={i} className="mt-4 h-[620px] overflow-hidden rounded-xl border border-white/10"><Scene /></div>)}
     <div className="mt-4 grid gap-4 lg:grid-cols-2">
       {(["claude-code", "codex", "opencode", "cursor", "antigravity"] as const).map(runtime => <div key={runtime} className="h-[640px] overflow-hidden rounded-xl border border-white/10"><crops.RuntimePicker runtime={runtime} /></div>)}
-      {Object.entries(crops).filter(([name]) => !["ThreadStage", "SteerStage", "SharedStage", "RuntimePicker"].includes(name)).map(([name, Crop]) => { const Fragment = Crop as () => React.ReactNode; return <div key={name} className="flex h-[340px] items-center justify-center overflow-hidden rounded-xl border border-white/10 px-4"><Fragment /></div>; })}
+      {Object.entries(crops).filter(([name]) => !["ThreadStage", "SteerStage", "AnnotateStage", "SharedStage", "RuntimePicker"].includes(name)).map(([name, Crop]) => { const Fragment = Crop as () => React.ReactNode; return <div key={name} className="flex h-[340px] items-center justify-center overflow-hidden rounded-xl border border-white/10 px-4"><Fragment /></div>; })}
     </div>
   </main>;
 }

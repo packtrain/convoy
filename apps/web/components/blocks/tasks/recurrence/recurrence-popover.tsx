@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { RecurrenceInfo } from "./recurrence-info";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   DEFAULT_RECURRENCE_RULE,
@@ -36,13 +37,13 @@ import {
   applyWorkflowSeed,
   canHoldWorktree,
   isOwnTarget,
-  RecurrenceThreadComposer,
+  StoredThreadComposer,
   threadDraftKey,
   toStoredComposer,
   toThreadDraft,
   type ThreadDraft,
   type WorkflowSeedState,
-} from "./recurrence-thread-composer";
+} from "@/components/blocks/thread/stored-thread-composer";
 import { useRecurrenceMutations } from "./use-recurrence-mutations";
 import { RunOnMachinePicker } from "./recurrence-run-picker";
 
@@ -215,6 +216,10 @@ function RecurrenceEditor({
   const [pickedDatePrefix, setDatePrefix] = useState<boolean | undefined>(undefined);
   const datePrefix = pickedDatePrefix ?? storedDatePrefix;
   const datePrefixChanged = datePrefix !== storedDatePrefix;
+  const storedBackgroundThread = recurrence?.backgroundThread ?? false;
+  const [pickedBackgroundThread, setBackgroundThread] = useState<boolean | undefined>(undefined);
+  const backgroundThread = pickedBackgroundThread ?? storedBackgroundThread;
+  const backgroundThreadChanged = backgroundThread !== storedBackgroundThread;
   const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   // Run now by a member who is not the Acting user asks for their own profile (docs/specs/recurring-tasks.md#run-now).
@@ -307,7 +312,7 @@ function RecurrenceEditor({
     needsOwnProfile && !profilesLoading && !isOwnTarget(threadDraft, profiles) ? "Pick your CLI profile and path" : null;
   // The gone-profile warning and the connect hint already say what to pick.
   const noProfiles = !profilesLoading && profiles.length === 0;
-  const unchanged = scheduleUnchanged && !createInChanged && !datePrefixChanged && !threadChanged && !startThreadChanged && !agentChanged;
+  const unchanged = scheduleUnchanged && !createInChanged && !datePrefixChanged && !backgroundThreadChanged && !threadChanged && !startThreadChanged && !agentChanged;
   // A stored rule the CLI accepted may not be valid for its new unit yet; slots would throw.
   const invalid = ruleError(rule);
   // The server keeps the first slot unless the rule or timezone changes, so the preview does too.
@@ -340,6 +345,7 @@ function RecurrenceEditor({
         timezone,
         ...(createInChanged ? { targetList: createIn?.ref ?? null } : {}),
         ...(datePrefixChanged ? { datePrefix } : {}),
+        ...(backgroundThreadChanged ? { backgroundThread } : {}),
         ...(startThreadChanged ? { startThread } : {}),
         ...(threadChanged ? { thread: toStoredComposer(draftToStore) } : {}),
         ...(agentChanged ? { delegatedToAgentId: agentId ?? null } : {}),
@@ -399,8 +405,9 @@ function RecurrenceEditor({
           </label>
           {startThread ? (
             <>
-              <RecurrenceThreadComposer
+              <StoredThreadComposer
                 key={composerKey}
+                placeholder="Prompt for every occurrence's thread. Type / to insert a saved prompt."
                 projectId={projectId}
                 profiles={profiles}
                 value={threadDraft}
@@ -427,6 +434,21 @@ function RecurrenceEditor({
               ) : threadProblem && !profileGone ? (
                 <p className="text-xs text-destructive">{threadProblem}</p>
               ) : null}
+              {/* A Workflow run is not one thread, so it ignores the switch. */}
+              {threadDraft.workflow ? null : (
+                <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+                  {/* Not a wrapping label: it would hand its clicks to the info button. */}
+                  <span className="flex items-center gap-1">
+                    <label htmlFor="recurrence-background-thread" className="cursor-pointer">
+                      Run in a background thread
+                    </label>
+                    <RecurrenceInfo label="About background threads">
+                      Keeps the thread out of the thread list. It still shows in Watch Tower and in Background threads.
+                    </RecurrenceInfo>
+                  </span>
+                  <Switch id="recurrence-background-thread" checked={backgroundThread} onCheckedChange={setBackgroundThread} />
+                </div>
+              )}
             </>
           ) : null}
         </div>

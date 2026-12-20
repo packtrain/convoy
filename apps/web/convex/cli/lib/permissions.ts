@@ -14,6 +14,8 @@ import { checkApiKey } from "../../lib/access/auth";
 import { hashApiKey } from "../../lib/access/apiKeys";
 import { findApiKeyByHash } from "../../apiKeys/lib/apiKeysRepo";
 import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
+import { getVisibleArtifactById } from "../../artifacts/lib/artifactsRepo";
+import { MAX_MESSAGE_ARTIFACTS, type CliMessageArtifact } from "../../lib/contracts/validators";
 import { getMessageById } from "./cliMessagesRepo";
 import { getCliProfileById } from "./cliProfilesRepo";
 import { getSessionById } from "./cliSessionsRepo";
@@ -324,6 +326,30 @@ export async function requireAccessibleCliTask(
   );
 
   return task;
+}
+
+/** A message's artifacts (OS-3036): each once, of the thread's project the principal can view; a task artifact's task must be live. */
+export async function requireMessageArtifacts(
+  ctx: MutationCtx,
+  principal: ProjectAccessPrincipal,
+  artifactIds: Id<"artifacts">[] | undefined,
+  expectedProjectId: Id<"projects">,
+): Promise<CliMessageArtifact[]> {
+  const uniqueIds = [...new Set(artifactIds ?? [])];
+  if (uniqueIds.length === 0) return [];
+  ensure(uniqueIds.length <= MAX_MESSAGE_ARTIFACTS).isTrue(errors.TOO_MANY_MESSAGE_ARTIFACTS);
+  await requireAuthorizedProject(ctx, principal, expectedProjectId, ProjectPermission.TASK_VIEW, {
+    convexErrorMessage: errors.MESSAGE_ARTIFACT_NOT_FOUND,
+  });
+  const userId = getPrincipalUserId(principal);
+  const fetched = await Promise.all(uniqueIds.map((artifactId) => getVisibleArtifactById(ctx, artifactId, userId)));
+  const artifacts = fetched.filter((artifact): artifact is Doc<"artifacts"> => artifact?.projectId === expectedProjectId);
+  ensure(artifacts.length === uniqueIds.length).isTrue(errors.MESSAGE_ARTIFACT_NOT_FOUND);
+  // Mirrors artifacts/lib/permissions getReadableArtifact, batched: several artifacts of one task share its read.
+  const taskIds = [...new Set(artifacts.flatMap((artifact) => (artifact.taskId ? [artifact.taskId] : [])))];
+  const tasks = await Promise.all(taskIds.map((taskId) => getActiveTaskById(ctx, taskId)));
+  ensure(tasks.every((task) => task && !task.isDeleted)).isTrue(errors.MESSAGE_ARTIFACT_NOT_FOUND);
+  return artifacts.map((artifact) => ({ artifactId: artifact._id, name: artifact.name }));
 }
 
 /** A live agent-bridge key (not an MCP OAuth token), or null; `teamWorker` when a team environment's machine minted it. */

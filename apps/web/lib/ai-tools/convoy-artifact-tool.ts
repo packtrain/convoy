@@ -6,6 +6,7 @@ import {
   parseMcpToolName,
 } from "@/lib/ai-tools/mcp-tool";
 import { isRecord } from "@/lib/type-guards";
+import { LEGACY_ARTIFACT_TOOL_NAMES } from "@/convex/mcp/lib/artifacts/constants";
 
 export type ConvoyArtifactToolKind =
   | "create_task_artifact"
@@ -33,7 +34,7 @@ export type ConvoyArtifactToolPayload = {
   artifactName?: string;
   /** From input (id-based tools) or output (create); links to the artifact page. */
   artifactId?: string;
-  /** Task ref from input.taskId (create/list). */
+  /** Task ref from input.taskId (create/list); absent for project artifacts. */
   taskRef?: string;
   /** Artifact body from input (create/update) or output (get). */
   content?: string;
@@ -79,24 +80,24 @@ function parseArtifactAction(
   done: boolean
 ): ParsedAction | null {
   if (kind === "create_task_artifact") {
-    if (typeof input.name !== "string" || typeof input.taskId !== "string") {
+    if (typeof input.name !== "string") {
       return null;
     }
     const result = done ? extractMcpToolResult(output) : undefined;
     return {
       action: done ? "Created artifact" : "Create artifact",
       artifactName: input.name,
-      taskRef: input.taskId,
+      // A project artifact has no task (docs/specs/project-artifacts.md#mcp).
+      ...(typeof input.taskId === "string" ? { taskRef: input.taskId } : {}),
       ...(typeof result === "string" ? { artifactId: result } : {}),
       ...contentFields(input),
     };
   }
 
   if (kind === "list_task_artifacts") {
-    if (typeof input.taskId !== "string") return null;
     const base = {
       action: done ? "Listed artifacts" : "List artifacts",
-      taskRef: input.taskId,
+      ...(typeof input.taskId === "string" ? { taskRef: input.taskId } : {}),
     };
     if (!done) return base;
     const result = extractMcpToolResult(output);
@@ -148,6 +149,9 @@ function parseArtifactAction(
   }
 
   if (kind === "move_task_artifact") {
+    if (input.taskId === null) {
+      return { action: done ? "Moved artifact to the project" : "Move artifact to the project", artifactId };
+    }
     if (typeof input.taskId !== "string") return null;
     return {
       action: done ? "Moved artifact" : "Move artifact",
@@ -185,10 +189,11 @@ export function parseConvoyArtifactToolPart(
   if (!isDynamicToolUIPart(part)) return null;
 
   const name = parseMcpToolName(part.toolName);
-  if (!name || !isConvoyMcpTool(name) || !ARTIFACT_KINDS.has(name.tool)) {
-    return null;
-  }
-  const kind = name.tool as ConvoyArtifactToolKind;
+  if (!name || !isConvoyMcpTool(name)) return null;
+  // Kinds use the old names; the new ones render the same row.
+  const tool = (LEGACY_ARTIFACT_TOOL_NAMES as Record<string, string>)[name.tool] ?? name.tool;
+  if (!ARTIFACT_KINDS.has(tool)) return null;
+  const kind = tool as ConvoyArtifactToolKind;
 
   const input = "input" in part ? part.input : undefined;
   if (!isRecord(input)) return null;

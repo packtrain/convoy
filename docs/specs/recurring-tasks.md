@@ -339,7 +339,10 @@ agent automation and Workflow Prompt steps do. It holds:
 - the prompt, which may be empty;
 - the CLI profile and working path;
 - the workspace: Work locally (the path as is) or New worktree, the choice
-  agent automation offers (`WorkspacePreferenceSelector`). New worktree creates
+  agent automation offers (`WorkspacePreferenceSelector`). It sits in the
+  composer's context bar after the working path, where the new-thread
+  composer has its live picker, and replaces the read-only workspace chip that
+  would otherwise say how the path itself is checked out. New worktree creates
   a fresh worktree for every Occurrence off the repository's default branch,
   on a branch named after the Occurrence. A named new branch is not offered,
   because the same name cannot be created twice, and no base branch is stored,
@@ -365,6 +368,22 @@ agent automation and Workflow Prompt steps do. It holds:
   "Could not load the workflow". Nothing is hidden;
 - CLI type, model, effort, and mode overrides. They apply to a single thread.
   A Workflow run takes them from the workflow.
+
+Under the composer, a "Run in a background thread" switch, off by default
+(OS-3060), keeps every Occurrence's thread out of the project's thread list.
+The thread still shows in the Background threads view
+([Thread list → Background threads view](cli-thread-list.md#background-threads-view-os-2513)),
+in Watch Tower, and on the Occurrence, as an Automation's does
+([Automations → Background thread](automations.md#background-thread)).
+
+- `taskRecurrences.backgroundThread`, where unset means off, so a Recurrence
+  saved before the switch keeps its threads in the list. It sits beside
+  `startThread` and `datePrefix`, outside the composer, so it is set
+  without picking a profile and does not change the Acting user. A copy of
+  the Recurring task keeps it.
+- A Workflow run ignores it: the run's container and lane threads are not one
+  thread. The switch hides while a Workflow is picked, and its stored value
+  is kept.
 
 An Automation stores the same composer ([Automations → Stored composer](automations.md#stored-composer)),
 so the two share one validator, `storedComposerValidator` in
@@ -652,6 +671,9 @@ Occurrence in the same transaction.
   run would need an index on `workflowRuns.attachedTaskId`. The run page
   shows the lanes.
 - `agentWorkSource` is the new value `recurrence`.
+- The thread stores `recurrenceId`, the Recurrence that started it. With
+  `backgroundThread` on, `insertCliThread` also sets `isBackground`, and the
+  row's background badge reads "Recurring task" (repeat icon).
 - The agent's "automation enabled" flag is not consulted. The switch is the
   opt-in.
 
@@ -743,7 +765,8 @@ create, edit, and run Recurring tasks.
 ```bash
 convoy tasks recurrence set <taskId|ref> --every <n><h|d|w|mo|y> [--at HH:mm] [--on mon,tue] [--day <1-31>] [--month <1-12>] [--tz <iana>]
                                          [--list <list> | --under-task] [--date-prefix | --no-date-prefix]
-                                         [--start-thread | --no-start-thread] [--prompt <text>] [--profile-id <id> --path-id <id>]
+                                         [--start-thread | --no-start-thread] [--background | --no-background]
+                                         [--prompt <text>] [--profile-id <id> --path-id <id>]
                                          [--workspace local|worktree] [--workflow <id|name> | --no-workflow]
                                          [--cli-type <type>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
 convoy tasks recurrence pause <taskId|ref>
@@ -759,6 +782,9 @@ convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrence
   which is also the default for a new Recurrence.
 - `--no-date-prefix` names Occurrences after the task alone; `--date-prefix`
   turns the slot-time prefix back on.
+- `--background` starts each Occurrence's thread as a background thread;
+  `--no-background` puts it back in the thread list. Runs on ends with
+  " · background thread" while it is on and no Workflow is stored.
 - `--tz` defaults to the machine's timezone.
 - `--profile-id` and `--path-id` are required with `--start-thread` when none
   are stored. They must be the caller's own, so the caller becomes the Acting
@@ -810,7 +836,7 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
 - `create_task` and `update_task` take a `recurrence` argument with the same
   fields as `recurrence set`, as JSON: `every`, `at`, `on` (an array), `day`,
   `month`, `timezone` for `--tz`, `paused`, `list` (`null` for
-  `--under-task`), `datePrefix`, `startThread`, `prompt`, `profileId`, `pathId`,
+  `--under-task`), `datePrefix`, `startThread`, `backgroundThread`, `prompt`, `profileId`, `pathId`,
   `workspace`, `workflow` (`null` for `--no-workflow`), `cliType`,
   `cliModel`, `cliEffort` and `cliMode`. The handlers call the same `set`
   and `remove` the UI and CLI use.
@@ -857,7 +883,9 @@ context. Field tables: [mcp-server.md](mcp-server.md#create_task).
   "Create in" picker (half the controls' column wide; a long List name
   truncates), the "Add the date to occurrence names" switch, the "Start a
   thread for every occurrence" switch (its label
-  styled like the row labels above it), the composer, and a footer with Run now, Pause or Resume, Remove
+  styled like the row labels above it), the composer, the "Run in a
+  background thread" switch, whose description sits in an info button's
+  popover beside the label (hidden while a Workflow is picked), and a footer with Run now, Pause or Resume, Remove
   repeat, and Save or "Make recurring". Save stays disabled until the rule,
   the timezone, Create in, a switch or the composer changes, and while the
   draft cannot be stored (the reason shows in place of the preview, or below

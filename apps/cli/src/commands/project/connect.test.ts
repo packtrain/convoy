@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { projectIdentity } from "./validators.js";
 const mocks = vi.hoisted(() => ({ runtimes: vi.fn(), launch: vi.fn(), profile: vi.fn(), runner: vi.fn(), configured: vi.fn() }));
 vi.mock("./launcher.js", () => ({ launchProject: mocks.launch, isProjectEnvironment: mocks.configured, sharedRuntimeStates: mocks.runtimes, watchSharedLogins: () => () => {} }));
@@ -15,6 +16,8 @@ import { disableConnectEvents } from "../../lib/connect-events.js";
 
 const config = { convexUrl: "https://example.com", apiKey: "secret", projectId: "a", profileKey: "a", paths: ["/workspace/a"] };
 beforeEach(() => {
+  // Isolated registrations need the Linux launcher; Windows refuses them first (OS-2982).
+  stubPlatform("linux");
   vi.clearAllMocks();
   mocks.configured.mockReturnValue(true);
   mocks.profile.mockReturnValue({

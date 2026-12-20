@@ -51,7 +51,7 @@ export function ProjectArchiveDialog({
       title={label}
       description={
         archiving
-          ? `"${project?.name}" will be hidden from the sidebar and project pickers. Its tasks, threads, and links keep working, and you can unarchive it at any time. Any Recurring tasks in it are paused and stay paused after you unarchive it.`
+          ? `"${project?.name}" will be hidden from the sidebar and project pickers. Its tasks, threads, and links keep working, and you can unarchive it at any time. Any Recurring tasks and Automations in it are paused and stay paused after you unarchive it.`
           : `"${project?.name}" will show in the sidebar and project pickers again.${
               hasPausedRecurringTasks ? " Its Recurring tasks stay paused. Resume them one by one." : ""
             }`

@@ -2,6 +2,7 @@ import {
   cloneElement,
   createContext,
   useContext,
+  useEffect,
   type HTMLAttributes,
   type MouseEvent,
   type ReactElement,
@@ -56,11 +57,27 @@ export function DrawerTrigger({
 
 export function DrawerContent({
   children,
+  onEscapeKeyDown,
   ...props
-}: HTMLAttributes<HTMLDivElement>) {
+}: HTMLAttributes<HTMLDivElement> & { onEscapeKeyDown?: (event: KeyboardEvent) => void }) {
   const drawer = useContext(DrawerMockContext);
+  const open = drawer?.open ?? false;
+  const onOpenChange = drawer?.onOpenChange;
+  // As Radix's dismissable layer: Escape on document capture, before bubble listeners; preventDefault keeps it open.
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      onEscapeKeyDown?.(event);
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      onOpenChange?.(false);
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [open, onOpenChange, onEscapeKeyDown]);
 
-  return drawer?.open ? <div {...props}>{children}</div> : null;
+  return open ? <div {...props}>{children}</div> : null;
 }
 
 export function DrawerDescription(

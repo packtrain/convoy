@@ -47,6 +47,54 @@ A successful install prints the command help. On macOS, Linux, and Windows,
 the global command is `convoy`. To run without a global install, substitute
 `npx @useconvoy/cli` for `convoy` in the commands below.
 
+### Windows
+
+Native Windows support is in progress. Install from PowerShell or Command
+Prompt as a standard user. You don't need admin rights, Developer Mode or WSL,
+and paths with spaces work. Verified so far: installing, `convoy --version`,
+setting up a profile with an API key, a project read with `convoy projects
+list`, and removing the profile with `convoy config delete`.
+
+`convoy connect` runs Codex threads on Windows when Codex is installed with npm
+(`npm install -g @openai/codex`). Stop ends the run together with the commands
+it started, and other threads keep running. The thread's agent can attach
+files: its `convoy` command is the same CLI as the connection, also under
+`npx`. Codex exec mode (`convoy connect --codex-exec`) works the same way,
+including Stop and continuing a thread.
+
+Claude Code threads work the same way, with Claude Code installed by npm
+(`npm install -g @anthropic-ai/claude-code`) or by its native installer, on
+x64 Windows. The native installer puts `claude.exe` in
+`%USERPROFILE%\.local\bin`; add that folder to `PATH`, or point
+`CONVOY_CLAUDE_EXECUTABLE` at the file. Convoy writes the keys a run needs to a folder in your temp
+directory that only your account, SYSTEM and Administrators can open. If
+`TMP` or `TEMP` points at a folder other accounts can open, the run stops
+with an error instead. Browser sign-in, ARM64 Windows and other agents are
+not verified on Windows yet.
+
+Worktree threads need only Git: Git for Windows or MinGit, without Git Bash.
+Convoy creates the worktree next to your repo in `<repo>-worktrees`, reuses
+it for later messages, and shows its changes, history and diffs.
+
+Worktree setup scripts and Workflow Bash steps run in Git Bash, which comes
+with [Git for Windows](https://git-scm.com/download/win) but not with MinGit.
+Convoy uses the Bash that belongs to the `git` first on your `PATH`, never
+WSL's `bash`. Without it, the run stops with an error saying what to install.
+After installing, open a new terminal and restart `convoy connect`. Worktree
+setup scripts receive Windows paths in `CONVOY_PARENT_PATH` and
+`CONVOY_WORKTREE_PATH`; quote them, as in `cp "$CONVOY_PARENT_PATH/.env.local" .`.
+Windows line endings in a script are fine. Stop and timeouts end the script
+and the commands it started. A process that detaches from the script's
+environment can survive; if the CLI warns that some processes may still run,
+check for them before you retry.
+
+On Windows, Convoy runs foreground connections on your own account. These
+exit with an error before changing anything: `convoy run`, managed
+environment commands and `--env`, `--isolated`, `--mode isolated`, and a
+profile saved with `isolated = true`. The CLI does not refuse `--remote`, but
+managing a Linux machine from Windows is not verified yet. For isolation, use
+one of the [Windows isolation options](/docs/cli/isolation-options#windows).
+
 For a source checkout, follow the
 [contributor quickstart](/docs/quickstart-source). There, substitute
 `pnpm cli:dev` for `convoy`.

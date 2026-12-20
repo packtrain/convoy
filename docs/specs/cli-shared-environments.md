@@ -12,7 +12,9 @@ another project's files and use the same logins. It suits a personal laptop,
 dev box or VM. Isolated mode is for machines where projects must not see each
 other.
 
-Shared mode runs on macOS and Linux. Windows is unsupported and says so.
+Shared mode runs on macOS and Linux. On native Windows, only foreground
+connections run so far, and the service still refuses to start; see
+[CLI on native Windows](cli-windows.md).
 
 ## Mode
 
@@ -139,7 +141,10 @@ launch frame on stdin with `mode: "shared"`. The runtimes' config homes,
 worker when set (CLI 0.134.1, OS-2250), so the service's runtimes read the same
 config as a foreground connect. `CONVOY_ANTIGRAVITY_EXECUTABLE` passes the same
 way (CLI 0.158.0, OS-2474), so a service worker runs the agy that `project
-check` and `project login` resolved. The devcontainer template depends on this: its
+check` and `project login` resolved. `CONVOY_CLAUDE_EXECUTABLE` and
+`CONVOY_CODEX_EXECUTABLE` pass too (CLI 0.240.0, OS-2984). `service start`
+makes each executable override absolute against the folder it ran in, since
+the service and its workers run in `/`. The devcontainer template depends on this: its
 private `CODEX_HOME` keeps the Codex state database off the host mount. Other
 provider variables, such as the Bedrock token, do not pass; a project under the
 service gets them from [managed credentials](#credentials). OS-2654 kept this
@@ -259,11 +264,14 @@ service or lease folder reads as a free lease.
 `project shell <profile>` opens `$SHELL` (else `/bin/sh`) in the project folder
 with the user's own environment and inherited stdio; its exit status is not an
 error. `project shell --login <runtime>` and `project login` run the runtime's
-own login command (`codex login --device-auth`, `claude auth login`,
-`NO_OPEN_BROWSER=1 cursor-agent login`, `opencode auth login`, `agy acp
---login` with the resolved agy, spawned directly) in the user's
-HOME, through `/bin/sh -c 'exec /usr/bin/env …'` so the runtime replaces the
-shell and a cancelled TUI stops it. A login applies to every project in the
+own login command in the user's HOME. `codex login --device-auth`, `claude
+auth login` and `agy acp --login` are spawned directly, on the executable the
+status check resolved, overrides included (Codex and Claude Code since CLI
+0.240.0, OS-2984). When it can't be found, the login fails with "<runtime> is
+not installed on this account" and the install command, and runs nothing.
+`NO_OPEN_BROWSER=1 cursor-agent login` and `opencode auth login` run through
+`/bin/sh -c 'exec /usr/bin/env …'` so the runtime replaces the shell and a
+cancelled TUI stops it. A login applies to every project in the
 environment. Neither takes the project lease, pauses the project or reloads it
 afterwards (CLI 0.133.0, OS-2248): Claude Code picks up new tokens without a
 reload, and Codex is unverified, so `project login` and the TUI say the login
@@ -291,8 +299,8 @@ advertises `local-shared-v1`.
 `~/Library/LaunchAgents/build.convoy.service.plist`, mode 0644, that runs
 `convoy service start` in the foreground at each login. Nothing installs it
 silently. It holds the running Node and CLI paths as absolute paths, plus
-`PATH`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and `CONVOY_ANTIGRAVITY_EXECUTABLE`
-from the shell that ran enable,
+`PATH`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the `CONVOY_*_EXECUTABLE`
+overrides (made absolute) from the shell that ran enable,
 because launchd starts jobs with a minimal environment. Enable starts nothing
 now. `convoy service disable` deletes the file and leaves a running service
 alone.

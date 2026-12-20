@@ -14,7 +14,7 @@ describe("userPreferences", () => {
         threadSortBy: "lastActivity",
         threadCompactLayout: true,
         threadGroupDone: true,
-        pullRequestCompactLayout: false,
+        pullRequestCompactLayout: true,
         continueAfterUsageLimit: false,
         continueAfterApiError: false,
         cliFavoriteCombos: [],
@@ -40,7 +40,7 @@ describe("userPreferences", () => {
         threadSortBy: "created",
         threadCompactLayout: true,
         threadGroupDone: true,
-        pullRequestCompactLayout: false,
+        pullRequestCompactLayout: true,
         continueAfterUsageLimit: true,
         continueAfterApiError: true,
         cliFavoriteCombos: [],
@@ -59,7 +59,7 @@ describe("userPreferences", () => {
         threadSortBy: "lastActivity",
         threadCompactLayout: true,
         threadGroupDone: true,
-        pullRequestCompactLayout: false,
+        pullRequestCompactLayout: true,
         continueAfterUsageLimit: false,
         continueAfterApiError: false,
         cliFavoriteCombos: [],
@@ -83,7 +83,7 @@ describe("userPreferences", () => {
         threadSortBy: "created",
         threadCompactLayout: true,
         threadGroupDone: true,
-        pullRequestCompactLayout: false,
+        pullRequestCompactLayout: true,
         continueAfterUsageLimit: false,
         continueAfterApiError: false,
         cliFavoriteCombos: [],
@@ -112,6 +112,7 @@ describe("userPreferences", () => {
         expect(prefs).not.toBeNull();
         expect(prefs?.threadSortBy).toBe("created");
         expect(prefs?.threadCompactLayout).toBe(true);
+        expect(prefs?.pullRequestCompactLayout).toBe(true);
       });
     });
 

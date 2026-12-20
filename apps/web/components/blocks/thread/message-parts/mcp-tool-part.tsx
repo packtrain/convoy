@@ -14,7 +14,7 @@ export function McpToolPart({ payload, onDebug }: McpToolPartProps) {
   return (
     <CollapsibleToolPart
       icon={Plug}
-      title={formatMcpToolTitle(payload.tool)}
+      title={formatMcpToolTitle(payload)}
       trailing={
         <span className="shrink-0 rounded border border-border bg-muted px-1.5 text-xs text-muted-foreground">
           {payload.server}

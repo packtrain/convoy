@@ -1,22 +1,24 @@
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { action, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../../_generated/server";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { AGENT, getAuthenticatedAccess, isAgentRunThread } from "../../lib/access/auth";
 import { hasAuthorizedProjectPermission, requireAuthorizedProject } from "../../lib/access/permissions";
-import { GUIDE_PROMPT_MAX, guideChangesValidator, guideStepValidator, parseAttachedPullRequest, pullRequestStateValidator } from "../../lib/contracts/github";
+import { GUIDE_PROMPT_MAX, guideChangesValidator, guideStepValidator, parseAttachedPullRequest, pullRequestStateValidator, type SettledReviewThread } from "../../lib/contracts/github";
+import { automationPullRequestSubjectValidator, automationTriggerValidator, pullRequestPassesStoredFields } from "../../lib/contracts/automations";
+import { getAutomationById } from "../../automations/lib/automationsRepo";
 import { ensure } from "../../lib/shared/ensure";
 import { getUsersByIds } from "../../users/lib/usersRepo";
 import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
 import { errors } from "./errors";
-import { githubFetch, mintRepositoryToken, repoPath, requireConfig, toUserError } from "./lib/github";
-import { list as asList, num, record, str } from "./lib/parsers";
+import { githubFetch, githubGraphql, isAccessLoss, mintRepositoryToken, repoPath, requireConfig, syncRetryWaitMs, toUserError } from "./lib/github";
+import { list as asList, num, record, str, trustedReviewThreads } from "./lib/parsers";
 import { validateGuide, type GuideRevision } from "./lib/invariants";
-import { completeGuide, deleteGuide, failGuide, getGuideById, getGuideByThreadId, getGuideSteps, listGuidesForPullRequest } from "./lib/integrationPullRequestGuidesRepo";
+import { completeGuide, deleteGuide, failGuide, getGuideById, getGuideByThreadId, getGuideSteps, hasLiveGuideForHead, listGuidesForPullRequest } from "./lib/integrationPullRequestGuidesRepo";
 import { findRepositoryLinkForProjectAndRepository, getRepositoryLinkById, listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
 import { findLinkedRepository, getRepositoryById } from "./lib/integrationRepositoriesRepo";
-import { getPullRequestByNumber } from "./lib/integrationPullRequestsRepo";
+import { getPullRequestById, getPullRequestByNumber } from "./lib/integrationPullRequestsRepo";
 import { getGuidePrompt, setGuidePrompt } from "./lib/integrationGuidePromptsRepo";
 import { authorizeIntegrationProject, getReadableRepositoryAccess } from "./lib/permissions";
 import { guideDetailValidator, guideSummaryValidator, syncContextValidator, toGuideSummary, toSyncContext, type SyncContext } from "./lib/validators";
@@ -360,3 +362,93 @@ export async function submitGuide(ctx: ActionCtx, args: ObjectType<typeof submit
   });
   return { status: "accepted" as const, guideId: run.guideId };
 }
+
+/**
+ * What a Generate a PR Guide run's review-thread read reads with: the repository while the project's link holds, and
+ * the pull request's number. Null once the Automation is gone, paused, or on another Trigger, the pull request fails its
+ * conditions, or its head has a Guide, so a waiting read stops before GitHub. `needed` false: an edit since dropped the
+ * Guide, so the run goes ahead without the read.
+ */
+export const getReviewThreadsReadTarget = internalQuery({
+  args: {
+    linkId: v.id("integrationRepositoryLinks"),
+    pullRequestId: v.id("integrationPullRequests"),
+    automationId: v.id("automations"),
+    triggerKind: automationTriggerValidator.fields.kind,
+  },
+  returns: v.union(
+    v.null(),
+    v.object({ needed: v.literal(false) }),
+    v.object({ needed: v.literal(true), context: syncContextValidator, number: v.number(), repositoryLinkId: v.id("integrationRepositoryLinks"), generation: v.number() })
+  ),
+  handler: async (ctx, { linkId, pullRequestId, automationId, triggerKind }) => {
+    const automation = await getAutomationById(ctx, automationId);
+    if (!automation || automation.paused || automation.trigger.kind !== triggerKind) return null;
+    if (!automation.actions.some((action) => action.kind === "generate_pr_guide")) return { needed: false as const };
+    const pullRequest = await getPullRequestById(ctx, pullRequestId);
+    if (!pullRequest || !pullRequestPassesStoredFields(automation, pullRequest)) return null;
+    if (await hasLiveGuideForHead(ctx, automation.projectId, pullRequest)) return null;
+    const link = await getRepositoryLinkById(ctx, linkId);
+    const linked = link?.status === "active" && link.projectId === automation.projectId && link.repositoryId === pullRequest.repositoryId;
+    const repository = linked ? await getRepositoryById(ctx, pullRequest.repositoryId) : null;
+    return repository && link
+      ? { needed: true as const, context: toSyncContext(link, repository), number: pullRequest.number, repositoryLinkId: link._id, generation: link.generation }
+      : null;
+  },
+});
+
+/** The head GitHub has and the review threads, each with its first comment's author. */
+const REVIEW_THREADS_QUERY = `query($id: ID!) { node(id: $id) { ... on PullRequest {
+  headRefOid
+  reviewThreads(first: 100) { nodes { isResolved isOutdated path line originalLine comments(first: 1) { nodes { author { login __typename } authorAssociation body } } } }
+} } }`;
+
+/**
+ * Reads the pull request's settled review threads for a Generate a PR Guide run, since Convoy stores none, then runs it
+ * with them (docs/specs/automations.md#generate-a-pr-guide). A failed read retries with the sync backoff, then runs without them, as the Guide tab does.
+ */
+export const readReviewThreadsForAutomation = internalAction({
+  args: {
+    automationId: v.id("automations"),
+    eventId: v.id("events"),
+    triggerKind: automationTriggerValidator.fields.kind,
+    subject: automationPullRequestSubjectValidator,
+    attempt: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { attempt = 1, ...run }) => {
+    const target = await ctx.runQuery(internal.integrations.github.guides.getReviewThreadsReadTarget, {
+      linkId: run.subject.linkId,
+      pullRequestId: run.subject.id,
+      automationId: run.automationId,
+      triggerKind: run.triggerKind,
+    });
+    if (!target) return null;
+    if (!target.needed) {
+      await ctx.runMutation(internal.automations.runs.run, run);
+      return null;
+    }
+    let reviewThreads: { headSha: string | null; settled: SettledReviewThread[] } = { headSha: null, settled: [] };
+    // Only the token and the REST read tell lost access: GraphQL reports any error it cannot name as a 422.
+    let graphql = false;
+    try {
+      const token = await mintRepositoryToken(requireConfig(), target.context.installationId, target.context.providerRepositoryId);
+      const pullRequest = record(await githubFetch(`${repoPath(target.context)}/pulls/${target.number}`, { token }));
+      graphql = true;
+      reviewThreads = trustedReviewThreads(record(await githubGraphql(token, REVIEW_THREADS_QUERY, { id: str(pullRequest.node_id) })).node);
+    } catch (error) {
+      // Lost access: the Guide run could not read the repository either.
+      if (!graphql && isAccessLoss(error)) {
+        await ctx.scheduler.runAfter(0, internal.integrations.github.sync.confirmRepositoryAccess, { repositoryLinkId: target.repositoryLinkId, expectedGeneration: target.generation });
+        return null;
+      }
+      const wait = syncRetryWaitMs(attempt, error);
+      if (wait !== null) {
+        await ctx.scheduler.runAfter(wait, internal.integrations.github.guides.readReviewThreadsForAutomation, { ...run, attempt: attempt + 1 });
+        return null;
+      }
+    }
+    await ctx.runMutation(internal.automations.runs.run, { ...run, subject: { ...run.subject, reviewThreads } });
+    return null;
+  },
+});

@@ -12,10 +12,12 @@ import { configureProject, saveProjectRegistration, projectRemoval, unregisterPr
 import { runService } from "./workflow.js";
 import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey } from "./enrollments.js";
 import type { ServiceManagement } from "./validators.js";
+import { ignoreWorkingDirectoryInCommandSearch } from "../../lib/paths.js";
 
 // Closing a readiness reader must not own the daemon lifetime.
 process.stdout.on("error", () => {});
 process.stderr.on("error", () => {});
+ignoreWorkingDirectoryInCommandSearch();
 
 const RUNNING = "Service already running. Use convoy service status.";
 

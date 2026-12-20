@@ -21,7 +21,7 @@ vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated:
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
 vi.mock("convex/react", () => ({
   useQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(reference).endsWith(":listLinkTargets") ? linkTargets : rows,
+    getFunctionName(reference).endsWith(":listLinkTargets") ? linkTargets : getFunctionName(reference).endsWith(":getName") ? "Review PRs" : rows,
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(reference).endsWith(":sendNow") ? sendNowMock : removeMock,
 }));
@@ -407,7 +407,7 @@ describe("MessageQueue: queued rows", () => {
     expect(refs[1]?.querySelector("svg.lucide-file-image")).not.toBeNull();
   });
 
-  test("files-only message shows the file name instead of an empty row (OS-1877)", () => {
+  test("files-only and artifacts-only messages show the name instead of an empty row (OS-1877, OS-3036)", () => {
     render(
       <MessageQueue
         threadId={threadId}
@@ -417,6 +417,12 @@ describe("MessageQueue: queued rows", () => {
             text: "",
             steerRequested: false,
             attachments: [{ fileName: "CleanShot 2026-09-01 at 19.40.34.png", contentType: "image/png" }],
+          },
+          {
+            _id: "queued-artifacts" as Id<"cliMessages">,
+            text: "",
+            steerRequested: false,
+            artifacts: [{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }],
           },
         ]}
         canSteer={false}
@@ -429,6 +435,7 @@ describe("MessageQueue: queued rows", () => {
     expect(
       screen.getByText("CleanShot 2026-09-01 at 19.40.34.png")
     ).toBeDefined();
+    expect(screen.getByText("Spec")).toBeDefined();
   });
 
   test("files-only message with several files shows a count (OS-1877)", () => {
@@ -562,7 +569,9 @@ describe("MessageQueue: queued rows", () => {
     ["pullRequestWatch", "Sent by Convoy's watch on this thread's pull request", "GitHub"],
     ["usageLimit", "Scheduled by Convoy to continue after the usage limit resets", "Usage limit"],
     ["apiError", "Scheduled by Convoy to continue after an API error", "API error"],
-  ] as const)("a queued %s message keeps its badge", (automatedSender, title, label) => {
+    ["automation", "Sent by the automation Review PRs", "Review PRs"],
+  ] as const)("a queued %s message keeps its badge", (kind, title, label) => {
+    const automatedSender = kind === "automation" ? { kind, automationId: "auto_1" as Id<"automations"> } : { kind };
     render(
       <MessageQueue
         threadId={threadId}

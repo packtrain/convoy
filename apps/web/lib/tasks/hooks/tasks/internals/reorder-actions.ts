@@ -1,8 +1,7 @@
 import { useCallback, type RefObject } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { toastMutationRejection } from "@/lib/errors";
-import { calculateRankBetween } from "@/lib/tasks/rank";
-import { buildDuplicateRankHealingUpdates } from "@/lib/tasks/rank-healing";
+import { planRankInsert, type RankUpdate } from "@/lib/tasks/rank";
 import { planClosedTasksToBottom } from "@/lib/tasks/closed-task-ordering";
 import { toTaskMutationArgs } from "@/lib/tasks/task-mutations";
 import { pendingDetailsFromUpdate } from "@/lib/tasks/optimistic-assignees";
@@ -44,31 +43,23 @@ export function useTaskReorderActions({
 
       const siblings = getChildren(effectiveParentId, items).filter((t) => t._id !== sourceId);
 
-      let newRank: string;
-
-      if (isAddTaskTarget) {
-        const lastRank = siblings[siblings.length - 1]?.rank;
-        newRank = calculateRankBetween(lastRank, undefined);
-      } else {
+      let insertIndex = siblings.length;
+      if (!isAddTaskTarget) {
         const targetIndex = siblings.findIndex((t) => t._id === targetId);
         if (targetIndex === -1) return;
-        const insertIndex = position === "after" ? targetIndex + 1 : targetIndex;
-
-        const sourceTask = items.find((task) => task._id === sourceId);
-        if (sourceTask?.parentId === effectiveParentId) {
-          const healingUpdates = buildDuplicateRankHealingUpdates(siblings, insertIndex, [sourceId]);
-          if (healingUpdates) {
-            batchUpdateRanksMutation({ updates: healingUpdates }).catch(toastMutationRejection);
-            return;
-          }
-        }
-
-        const prevRank = siblings[insertIndex - 1]?.rank;
-        const nextRank = siblings[insertIndex]?.rank;
-        newRank = calculateRankBetween(prevRank, nextRank);
+        insertIndex = position === "after" ? targetIndex + 1 : targetIndex;
       }
 
-      updateRankMutation({ id: sourceId as Id<"tasks">, rank: newRank }).catch(toastMutationRejection);
+      const sourceTask = items.find((task) => task._id === sourceId);
+      const moved = splitRankPlan(
+        planRankInsert(siblings, insertIndex, [sourceId as Id<"tasks">]),
+        [sourceId],
+        sourceTask?.parentId === effectiveParentId,
+        (updates) => batchUpdateRanksMutation({ updates }).catch(toastMutationRejection)
+      );
+      for (const update of moved) {
+        updateRankMutation(update).catch(toastMutationRejection);
+      }
     },
     [batchUpdateRanksMutation, updateRankMutation, tasksRef]
   );
@@ -96,23 +87,15 @@ export function useTaskReorderActions({
       const insertIndex = rankTarget.position === "after" ? targetIndex + 1 : targetIndex;
 
       const sourceTask = items.find((task) => task._id === sourceId);
-      if (sourceTask && sourceTask.parentId === null) {
-        const healingUpdates = buildDuplicateRankHealingUpdates(siblings, insertIndex, [sourceId]);
-        if (healingUpdates) {
-          batchUpdateRanksMutation({ updates: healingUpdates }).catch(toastMutationRejection);
-          updateMutation(toTaskMutationArgs(sourceId, updates)).catch(toastMutationRejection);
-          return;
-        }
-      }
-
-      const prevRank = siblings[insertIndex - 1]?.rank;
-      const nextRank = siblings[insertIndex]?.rank;
-      updateMutation(
-        toTaskMutationArgs(sourceId, {
-          ...updates,
-          rank: calculateRankBetween(prevRank, nextRank),
-        })
-      ).catch(toastMutationRejection);
+      const [moved] = splitRankPlan(
+        planRankInsert(siblings, insertIndex, [sourceId as Id<"tasks">]),
+        [sourceId],
+        sourceTask?.parentId === null,
+        (updates) => batchUpdateRanksMutation({ updates }).catch(toastMutationRejection)
+      );
+      updateMutation(toTaskMutationArgs(sourceId, moved ? { ...updates, rank: moved.rank } : updates)).catch(
+        toastMutationRejection
+      );
     },
     [assigneeDetails, batchUpdateRanksMutation, tasksRef, updateMutation]
   );
@@ -147,30 +130,15 @@ export function useTaskReorderActions({
         insertIndex = position === "after" ? targetIndex + 1 : targetIndex;
       }
 
-      const selectedAlreadyInScope = selected.every((task) => task.parentId === effectiveParentId);
-      if (selectedAlreadyInScope) {
-        const healingUpdates = buildDuplicateRankHealingUpdates(
-          remaining,
-          insertIndex,
-          selected.map((task) => task._id)
-        );
-        if (healingUpdates) {
-          batchUpdateRanksMutation({ updates: healingUpdates }).catch(toastMutationRejection);
-          return;
-        }
-      }
-
-      const result = [...remaining.slice(0, insertIndex), ...selected, ...remaining.slice(insertIndex)];
-
-      const startIdx = insertIndex;
-      const endIdx = insertIndex + selected.length;
-      const finalNextRank = result[endIdx]?.rank;
-
-      for (let i = startIdx; i < endIdx; i++) {
-        const prevRank = result[i - 1]?.rank;
-        const newRank = calculateRankBetween(prevRank, finalNextRank);
-        result[i] = { ...result[i], rank: newRank };
-        updateRankMutation({ id: result[i]._id, rank: newRank }).catch(toastMutationRejection);
+      const selectedIds = selected.map((task) => task._id);
+      const moved = splitRankPlan(
+        planRankInsert(remaining, insertIndex, selectedIds),
+        selectedIds,
+        selected.every((task) => task.parentId === effectiveParentId),
+        (updates) => batchUpdateRanksMutation({ updates }).catch(toastMutationRejection)
+      );
+      for (const update of moved) {
+        updateRankMutation(update).catch(toastMutationRejection);
       }
     },
     [batchUpdateRanksMutation, updateRankMutation, tasksRef]
@@ -199,4 +167,23 @@ export function useTaskReorderActions({
     moveTask,
     moveClosedToBottom,
   };
+}
+
+/**
+ * Sends a plan's healed run as one batch and returns the moved tasks' updates left to write.
+ * Moved tasks join the batch only when they already share the run's scope.
+ */
+function splitRankPlan(
+  plan: RankUpdate<Id<"tasks">>[],
+  movedIds: readonly string[],
+  movedInScope: boolean,
+  sendBatch: (updates: RankUpdate<Id<"tasks">>[]) => void
+): RankUpdate<Id<"tasks">>[] {
+  if (plan.length === movedIds.length) return plan;
+  if (movedInScope) {
+    sendBatch(plan);
+    return [];
+  }
+  sendBatch(plan.filter((update) => !movedIds.includes(update.id)));
+  return plan.filter((update) => movedIds.includes(update.id));
 }
