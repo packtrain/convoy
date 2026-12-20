@@ -1,9 +1,10 @@
-import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { readWindowsSecuritySync, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
+import { runPowerShellSync } from "../../agent/sdk/runtime/process-group.js";
 import { pipeEndpointSchema, type PipeEndpoint } from "./validators.js";
 
 const STATE_ERROR = "Service state requires canonical, private control-account directories under HOME.";
@@ -192,17 +193,22 @@ export function leasePath(identity: string, home = homedir(), create = true): st
 
 export const LAUNCH_AGENT_LABEL = "build.convoy.service";
 export const SYSTEMD_UNIT = "convoy.service";
-/** The LaunchAgent on macOS, the systemd user unit on Linux. */
+/** The LaunchAgent on macOS, the systemd user unit on Linux, the sign-in launcher's command file on Windows. */
 export const loginJobPath = (home = homedir(), platform = process.platform) => platform === "linux"
   ? join(home, ".config", "systemd", "user", SYSTEMD_UNIT)
+  : platform === "win32" ? join(home, ".convoy", "service", "login.txt")
   : join(home, "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);
 
-/** Writes the login job when its content differs; with `refresh`, only one that already exists. */
+/** Writes the login job when its content differs, through this call's own renamed copy; with `refresh`, only one that already exists. */
 export function writeLoginJob(content: string, refresh = false, file = loginJobPath()): boolean {
   const current = existsSync(file) ? readFileSync(file, "utf8") : undefined;
   if (current === content || (refresh && current === undefined)) return false;
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content, { mode: 0o644 });
+  const staged = `${file}.${randomBytes(4).toString("hex")}.new`;
+  try {
+    writeFileSync(staged, content, { mode: 0o644, flag: "wx" });
+    renameSync(staged, file);
+  } finally { rmSync(staged, { force: true }); }
   return true;
 }
 
@@ -213,7 +219,101 @@ export function lingering() {
   return { linger: existsSync(join("/var/lib/systemd/linger", user)), user };
 }
 
+const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const RUN_VALUE = "Convoy";
+// .NET's registry API, not reg.exe: paths compare as Unicode, and input and output travel as base64 UTF-8 whatever the
+// console code page. GetValue and DeleteValue hide some errors, so presence comes from GetValueNames (which throws) and
+// each change is read back. Failures return as `error`, not PowerShell's CLIXML stderr. StartupApproved is Task Manager's off switch.
+const RUN_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
+$step = 'read input'
+$out = try {
+  $in = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json
+  $step = 'open Run'; $run = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
+  $step = 'read Run'; $present = @($run.GetValueNames()) -contains $in.name
+  $ours = $present -and [string]$run.GetValue($in.name, $null, 'DoNotExpandEnvironmentNames') -eq $in.command
+  if ($in.register -and $present -and -not $ours) { @{ foreign = $true } }
+  else {
+    if ($in.register) { $step = 'write Run'; $run.SetValue($in.name, $in.command)
+      if ([string]$run.GetValue($in.name, $null, 'DoNotExpandEnvironmentNames') -ne $in.command) { throw 'the value did not change' } }
+    elseif ($ours) { $step = 'delete Run'; $run.DeleteValue($in.name, $false)
+      if (@($run.GetValueNames()) -contains $in.name) { throw 'the value is still there' } }
+    if ($in.register -or $ours) {
+      $step = 'delete StartupApproved'
+      $approved = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', $true)
+      if ($approved) { $approved.DeleteValue($in.name, $false); if (@($approved.GetValueNames()) -contains $in.name) { throw 'the value is still there' } }
+    }
+    @{ changed = [bool]($in.register -or $ours) }
+  }
+} catch { @{ error = "$($step): $($_.Exception.Message)" } }
+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($out | ConvertTo-Json -Compress)))`;
+/** Registers (or removes, only if it starts this launcher) the Run value, clearing its off switch. */
+function updateRunValue(register: boolean, file: string, name: string): { foreign?: boolean; changed?: boolean } {
+  let result: { foreign?: boolean; changed?: boolean; error?: string };
+  try {
+    const output = runPowerShellSync(RUN_SCRIPT, Buffer.from(JSON.stringify({ register, name, command: `"${launcherPath(file)}"` }), "utf8").toString("base64"));
+    result = JSON.parse(Buffer.from(output.trim(), "base64").toString("utf8")) as typeof result;
+  } catch { result = { error: "Windows PowerShell 5.1 did not run; Convoy needs it in Full Language mode" }; }
+  if (result.error) throw new Error(`Convoy could not update ${RUN_KEY}\\${name}: ${result.error}`);
+  return result;
+}
+const launcherPath = (file: string) => join(dirname(file), "login.exe");
+// A GUI program, so sign-in opens no console; it starts the command file's program with no window. Any argument: exit 0.
+const LAUNCHER = String.raw`
+using System; using System.Diagnostics; using System.IO; using System.Reflection;
+[assembly: AssemblyTitle("Convoy service")] [assembly: AssemblyProduct("Convoy")]
+public static class ConvoyLogin {
+  public static int Main(string[] args) {
+    if (args.Length > 0) return 0;
+    try {
+      var lines = File.ReadAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "login.txt"));
+      if (lines.Length < 2) return 1;
+      var start = new ProcessStartInfo(lines[0], lines[1]) { UseShellExecute = false, CreateNoWindow = true };
+      for (var i = 2; i < lines.Length; i++) { var at = lines[i].IndexOf('='); if (at > 0) start.Environment[lines[i].Substring(0, at)] = lines[i].Substring(at + 1); }
+      Process.Start(start);
+      return 0;
+    } catch (Exception) { return 1; }
+  }
+}`;
+
+/** Windows: compiles the launcher beside the command file and proves Windows lets it run, then puts it in place. */
+export function buildWindowsLauncher(file = loginJobPath()): void {
+  const staged = join(dirname(file), `login.${randomBytes(4).toString("hex")}.exe`);
+  try {
+    try {
+      // The path goes as base64: PowerShell 5.1 reads stdin in the console code page.
+      runPowerShellSync(`$ErrorActionPreference = 'Stop'; Add-Type -OutputType WindowsApplication -OutputAssembly ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))) -TypeDefinition @'\n${LAUNCHER}\n'@`,
+        Buffer.from(staged, "utf8").toString("base64"));
+    } catch { throw new Error("Windows PowerShell 5.1 could not build the sign-in launcher; Convoy needs it in Full Language mode. Run convoy service start -b after you sign in instead."); }
+    // An AppLocker or Smart App Control policy may refuse a program in the profile: say so now, not silently at sign-in.
+    if (spawnSync(staged, ["--check"], { windowsHide: true, timeout: 10000 }).status !== 0) {
+      throw new Error("Windows did not let the sign-in launcher run; a policy such as AppLocker or Smart App Control may block programs in your profile. Run convoy service start -b after you sign in instead.");
+    }
+    renameSync(staged, launcherPath(file));
+  } finally { rmSync(staged, { force: true }); }
+}
+
+/**
+ * Windows: builds the launcher, then points the per-user Run value at it. A `name` value holding another program is left alone.
+ * Spec: docs/specs/cli-shared-environments.md#start-at-login-on-windows
+ */
+export function registerWindowsLogin(file = loginJobPath(), name = RUN_VALUE): void {
+  const command = `"${launcherPath(file)}"`;
+  if (command.length > 260) {
+    throw new Error(`A Run value holds at most 260 characters, and the launcher path ${command} has ${command.length}. Use a shorter profile path, or run convoy service start -b after you sign in.`);
+  }
+  buildWindowsLauncher(file);
+  // Its command isn't printed: it may hold another program's arguments.
+  if (updateRunValue(true, file, name).foreign) throw new Error(`${RUN_KEY}\\${name} already starts another program. Remove or rename that entry, then run convoy service enable again.`);
+}
+
+/** Windows: deletes the Run value if it starts this launcher, and its off switch; true when it did. */
+export function unregisterWindowsLogin(file = loginJobPath(), name = RUN_VALUE): boolean {
+  return Boolean(updateRunValue(false, file, name).changed);
+}
+
+/** Deletes the login job's files; on Windows the launcher too, after `unregisterWindowsLogin`. */
 export function removeLoginJob(file = loginJobPath()): boolean {
+  if (process.platform === "win32") rmSync(launcherPath(file), { force: true });
   if (!existsSync(file)) return false;
   unlinkSync(file);
   return true;

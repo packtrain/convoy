@@ -11,8 +11,8 @@ import { readRegistrationConfig } from "../../lib/config/toml.js";
 import { sharedServiceSnapshot } from "./resolution.js";
 import { ServiceClient, serviceRequest, serviceEndpoint } from "./client.js";
 import { ServiceLogs } from "./logs.js";
-import { LAUNCH_AGENT_LABEL, loginJobPath, removeLoginJob, servicePaths, SYSTEMD_UNIT, systemdRunning, lingering, writeLoginJob } from "./paths.js";
-import { launchAgentPlist, systemdUserUnit } from "./formatters.js";
+import { LAUNCH_AGENT_LABEL, loginJobPath, registerWindowsLogin, removeLoginJob, unregisterWindowsLogin, servicePaths, SYSTEMD_UNIT, systemdRunning, lingering, writeLoginJob } from "./paths.js";
+import { launchAgentPlist, systemdUserUnit, windowsLoginJob } from "./formatters.js";
 import { chooseEnvironmentMode, environmentMode, recordEnvironmentMode, refuseSavedOnWindows } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
 import { readLocalEnvironment } from "../environment/paths.js";
@@ -48,7 +48,7 @@ export async function startService(background: boolean, quiet = false): Promise<
     throw new Error("This environment is isolated, but the project launcher registry /etc/convoy-projects.json is missing. Reinstall the launcher; isolated projects never run unsandboxed.");
   }
   const paths = servicePaths();
-  if (!windows) try { writeLoginJob(loginJob(), true); } catch { /* a stale login job never blocks a start */ }
+  try { writeLoginJob(loginJob(), true); } catch { /* a stale login job never blocks a start */ }
   const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
   const entrypoint = fileURLToPath(new URL(`./service-entrypoint.${extension}`, import.meta.url));
   const args = [...process.execArgv, entrypoint], cwd = windows ? paths.directory : "/";
@@ -163,10 +163,11 @@ export async function startService(background: boolean, quiet = false): Promise<
   }
 }
 
-/** The login job runs this CLI with the caller's PATH, since launchd and systemd start with a minimal one. */
+/** The login job runs this CLI with the caller's PATH, since launchd and systemd start with a minimal one, and a Run value holds no PATH. */
 function loginJob(): string {
   const environment = { ...process.env.PATH ? { PATH: process.env.PATH } : {}, ...sharedRuntimeEnv() };
   const command = [process.execPath, ...process.execArgv, process.argv[1], "service", "start"];
+  if (process.platform === "win32") return windowsLoginJob(command, environment);
   return process.platform === "linux" ? systemdUserUnit(command, environment) : launchAgentPlist(LAUNCH_AGENT_LABEL, command, environment);
 }
 
@@ -174,7 +175,7 @@ function requireLoginJobs(): void {
   if (targetEnvironment()) throw new Error("A managed Docker environment restarts with Docker. Rebuild one created before CLI 0.141.0.");
   if (process.platform === "linux") {
     if (!systemdRunning()) throw new Error("This machine has no systemd, so nothing can start the service at boot. Run convoy service start -b from its own init.");
-  } else if (process.platform !== "darwin") throw new Error("Starting at login needs macOS or Linux.");
+  } else if (process.platform !== "darwin" && process.platform !== "win32") throw new Error("Starting at login needs macOS, Windows or Linux.");
 }
 
 const systemctl = (action: "enable" | "disable") => spawnSync("systemctl", ["--user", action, SYSTEMD_UNIT], { encoding: "utf8" });
@@ -232,11 +233,19 @@ serviceCommand.command("stop").action(() => report(async () => {
   console.log("Service stopped. Project data retained.");
 }));
 // Spec: docs/specs/cli-shared-environments.md#start-at-boot-on-linux
-serviceCommand.command("enable").description("Start the service at each macOS login or Linux boot")
+serviceCommand.command("enable").description("Start the service at each macOS login, Windows sign-in or Linux boot")
   .action(() => report(async () => {
     requireLoginJobs();
+    // Windows: the start's own refusals first, then the private service folder that holds the job.
+    if (process.platform === "win32") { windowsServiceMode(); servicePaths(); }
     writeLoginJob(loginJob());
     const notStarted = "It is not started now; run convoy service start -b.";
+    if (process.platform === "win32") {
+      // No rollback: the files may serve an earlier or concurrent enable, and without the Run value they start nothing.
+      registerWindowsLogin();
+      console.log(`The service starts at each sign-in. ${notStarted}`);
+      return;
+    }
     if (process.platform !== "linux") { console.log(`The service starts at each login (${loginJobPath()}). ${notStarted}`); return; }
     const enabled = systemctl("enable");
     if (enabled.status !== 0) {
@@ -251,8 +260,11 @@ serviceCommand.command("disable").description("Stop starting the service at logi
   .action(() => report(async () => {
     requireLoginJobs();
     if (process.platform === "linux") systemctl("disable"); // best effort: systemd ignores a wants link to a deleted unit
-    const when = process.platform === "linux" ? "at boot or login" : "at login";
-    console.log(removeLoginJob() ? `The service no longer starts ${when}. A running service keeps running.` : `The service was not set to start ${when}.`);
+    // Windows: the Run value first; files only inside a service folder that passes its check.
+    const unregistered = process.platform === "win32" && unregisterWindowsLogin();
+    if (process.platform === "win32") servicePaths(undefined, false);
+    const when = process.platform === "linux" ? "at boot or login" : process.platform === "win32" ? "at sign-in" : "at login";
+    console.log(removeLoginJob() || unregistered ? `The service no longer starts ${when}. A running service keeps running.` : `The service was not set to start ${when}.`);
   }));
 serviceCommand.command("logs").option("--follow", "Follow operational events; Ctrl+C detaches")
   .option("--profile <key>", "Filter by profile").option("--json", "Print NDJSON")

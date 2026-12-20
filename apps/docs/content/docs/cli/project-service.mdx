@@ -147,9 +147,9 @@ background, and the PC shows as Online in Settings → Environments. Pick it in
 a project's working-directory menu to set the project up there, or register a
 folder yourself with `convoy project add <folder>`. A folder set up from the
 web must be inside your profile, starting with `~/`. The mode is always shared:
-projects run as your account, with your own logins. Starting at sign-in comes
-in a later release, so after a restart run `convoy service start -b` again;
-`convoy service enable` exits with an error.
+projects run as your account, with your own logins. To bring the service
+back after you sign out or restart, see [Start at sign-in on
+Windows](#start-at-sign-in-on-windows).
 
 `convoy project shell` opens Command Prompt (`ComSpec`) in the project
 folder. `convoy project login` runs the Codex and Claude Code sign-ins, which
@@ -219,6 +219,28 @@ convoy`. `convoy service disable` removes the unit.
 
 Enable refuses a machine without systemd, such as a dev container, and a managed
 Docker environment, which restarts with Docker.
+
+## Start at sign-in on Windows
+
+```powershell
+convoy service enable
+```
+
+Enable adds a `Convoy` entry to your account's startup programs
+(`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), so the service
+starts, with no window, each time you sign in to Windows. It doesn't start
+before anyone signs in, and other accounts' startup programs don't change.
+The entry starts a small launcher in `%USERPROFILE%\.convoy\service`, which
+records your current `PATH` so the service finds the agent runtimes your
+terminal finds. Enable doesn't start the service now; run `convoy service
+start -b` for that. It shows in Task Manager → Startup apps as "Convoy
+service"; enabling again turns a switched-off entry back on.
+
+`convoy service disable` removes the entry and the launcher without stopping
+a running service. After updating the CLI or Node, the next `convoy service
+start` updates the launcher's paths. If a policy such as AppLocker or Smart
+App Control blocks programs in your profile, enable exits with an error;
+start the service with `convoy service start -b` after you sign in instead.
 
 ## Add and remove projects while running
 

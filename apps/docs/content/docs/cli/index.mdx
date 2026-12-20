@@ -91,7 +91,8 @@ check for them before you retry.
 On Windows, Convoy runs foreground connections on your own account, and a
 private [project service](/docs/cli/project-service#windows). From CLI
 0.255.0, `convoy environment enroll` makes the PC a personal environment that
-runs threads from the web. These exit with an error before changing anything:
+runs threads from the web, and from 0.256.0 `convoy service enable` starts
+it each time you sign in. These exit with an error before changing anything:
 `convoy run`, managed environment commands and `--env`, `--isolated`,
 `--mode isolated`, and a profile saved with `isolated = true`. The CLI does not refuse `--remote`, but
 managing a Linux machine from Windows is not verified yet. For isolation, use

@@ -1,4 +1,4 @@
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,8 +24,37 @@ vi.mock("node:fs", async (original) => {
   }) as typeof fs.mkdirSync;
   const realpathSync = Object.assign((...args: Parameters<typeof fs.realpathSync>) => fs.realpathSync(...args), {
     native: (path: string) => { if (path === native.fail) throw Object.assign(new Error("UNKNOWN"), { code: "UNKNOWN" }); return fs.realpathSync.native(path); } });
-  return { ...fs, default: { ...fs, mkdirSync, realpathSync }, mkdirSync, realpathSync };
+  // OS-2783 CR1 #8: a rename that fails once.
+  const renameSync = ((from: string, to: string) => { if (fault.rename) { fault.rename = false; throw Object.assign(new Error("EBUSY"), { code: "EBUSY" }); } return fs.renameSync(from, to); }) as typeof fs.renameSync;
+  return { ...fs, default: { ...fs, mkdirSync, realpathSync, renameSync }, mkdirSync, realpathSync, renameSync };
 });
+const fault = vi.hoisted(() => ({ rename: false }));
+// OS-2783: a fake launcher build and registry script, so their failures run on any host.
+const registry = vi.hoisted(() => ({ on: false, run: new Map<string, string>(), approved: new Set<string>(), denied: false, built: 0 }));
+vi.mock("node:child_process", async (original) => {
+  const actual = await original<typeof import("node:child_process")>();
+  const spawnSync = ((command: string, args: string[], options: object) => registry.on && command.endsWith(".exe") ? { status: 0 }
+    : actual.spawnSync(command, args, options)) as typeof actual.spawnSync;
+  return { ...actual, default: { ...actual, spawnSync }, spawnSync };
+});
+vi.mock("../../agent/sdk/runtime/process-group.js", async (original) => ({ ...await original<typeof import("../../agent/sdk/runtime/process-group.js")>(),
+  runPowerShellSync: (script: string, input: string) => {
+    const decoded = Buffer.from(input, "base64").toString("utf8");
+    if (script.includes("Add-Type")) {
+      // CR2 #6: only ever inside a test's own temp folder.
+      if (!decoded.startsWith(realpathSync.native(tmpdir()))) throw new Error(`build outside the fixture: ${decoded}`);
+      registry.built++; writeFileSync(decoded, "exe"); return "";
+    }
+    // What the registry script does, without the registry; it reports its own failures in the result.
+    const reply = (result: object) => Buffer.from(JSON.stringify(result)).toString("base64");
+    if (registry.denied) return reply({ error: "delete StartupApproved: Requested registry access is not allowed." });
+    const { register, name, command } = JSON.parse(decoded) as { register: boolean; name: string; command: string };
+    const current = registry.run.get(name), ours = current === command;
+    if (register && current !== undefined && !ours) return reply({ foreign: true });
+    if (register) registry.run.set(name, command); else if (ours) registry.run.delete(name);
+    if (register || ours) registry.approved.delete(name);
+    return reply({ changed: register || ours });
+  } }));
 // A pipe that never answers the connect, as a busy one can (CR3 #5).
 const net = vi.hoisted(() => ({ pending: undefined as undefined | import("node:net").Socket }));
 vi.mock("node:net", async (original) => {
@@ -34,7 +63,7 @@ vi.mock("node:net", async (original) => {
 });
 const login = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/browser-login.js", () => ({ runBrowserLogin: login, LoginStartError: class extends Error {} }));
-const { leasePath, servicePaths, verifyPrivateRecord, writePipeEndpoint } = await import("./paths.js");
+const { leasePath, registerWindowsLogin, servicePaths, unregisterWindowsLogin, verifyPrivateRecord, writeLoginJob, writePipeEndpoint } = await import("./paths.js");
 const { ServiceClient, serviceEndpoint } = await import("./client.js");
 const { ServiceEndpointError } = await import("./errors.js");
 const { readLocalEnvironment, updateEnrollment } = await import("../environment/paths.js");
@@ -311,5 +340,49 @@ describe("private records (OS-2782)", () => {
       await expect(enrollLocal({ url: "https://example.convex.cloud" })).rejects.toThrow("Cannot read managed credentials");
       expect(login).not.toHaveBeenCalled();
     } finally { rmSync(join(dirname(config), "credentials-v1.json.enabled")); }
+  });
+});
+
+// OS-2783 CR1–3. Closest: paths.test.ts' native HKCU test, which can't make the registry deny access.
+describe("sign-in start in HKCU Run", () => {
+  beforeEach(() => { Object.assign(registry, { on: true, denied: false, built: 0 }); registry.run.clear(); registry.approved.clear(); });
+  afterEach(() => { registry.on = false; fault.rename = false; });
+  // A non-ASCII profile reaches PowerShell as base64 UTF-8 (CR1 #5, CR2 #2).
+  const job = () => { const dir = join(home(), "Ünï 日"); mkdirSync(dir); const file = join(dir, "login.txt"); writeFileSync(file, "x"); return { dir, file, ours: `"${join(dir, "login.exe")}"` }; };
+
+  it("registers its launcher, turns a switched-off entry back on, and removes only its own value", () => {
+    const { dir, file, ours } = job();
+    registry.approved.add("Convoy");
+    registerWindowsLogin(file);
+    registerWindowsLogin(file);
+    expect(registry.run.get("Convoy")).toBe(ours);
+    expect(existsSync(join(dir, "login.exe"))).toBe(true);
+    expect(registry.approved.has("Convoy")).toBe(false);
+    expect(unregisterWindowsLogin(file)).toBe(true);
+    expect(registry.run.has("Convoy")).toBe(false);
+    expect(unregisterWindowsLogin(file)).toBe(false);
+  });
+  it("leaves another program's Convoy value alone, without printing its command (CR1 #4, CR3 #5)", () => {
+    const { file } = job();
+    registry.run.set("Convoy", "C:\\Other\\convoy.exe --token %API_TOKEN%");
+    expect(() => registerWindowsLogin(file)).toThrow("already starts another program");
+    expect(() => registerWindowsLogin(file)).not.toThrow("--token");
+    expect(unregisterWindowsLogin(file)).toBe(false);
+    expect(registry.run.get("Convoy")).toBe("C:\\Other\\convoy.exe --token %API_TOKEN%");
+  });
+  it("fails, rather than reporting nothing registered, when the registry refuses access (CR2 #1)", () => {
+    const { file, ours } = job();
+    registry.run.set("Convoy", ours); registry.denied = true;
+    // CR3 #4: the step and .NET's message, not PowerShell's CLIXML stderr.
+    expect(() => unregisterWindowsLogin(file)).toThrow("could not update HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Convoy: delete StartupApproved: Requested registry access is not allowed.");
+    expect(() => registerWindowsLogin(file)).toThrow("Requested registry access is not allowed.");
+    expect(registry.run.get("Convoy")).toBe(ours);
+  });
+  it("keeps the previous job and leaves no copy behind when publishing a new one fails (CR1 #8)", () => {
+    const { dir, file } = job();
+    fault.rename = true;
+    expect(() => writeLoginJob("new", false, file)).toThrow("EBUSY");
+    expect(readFileSync(file, "utf8")).toBe("x");
+    expect(readdirSync(dir)).toEqual(["login.txt"]);
   });
 });

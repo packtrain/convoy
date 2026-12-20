@@ -4,7 +4,9 @@ import { existsSync, linkSync, readFileSync, realpathSync, statSync, chmodSync, 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { tsxImport } from "../../__tests__/test-helpers.js";
-import { acquireLock, leasePath, lockHolder, loginJobPath, removeLoginJob, servicePaths, privateFile, writeLoginJob } from "./paths.js";
+import { acquireLock, buildWindowsLauncher, leasePath, lockHolder, loginJobPath, registerWindowsLogin, removeLoginJob, servicePaths, privateFile, unregisterWindowsLogin, writeLoginJob } from "./paths.js";
+import { windowsLoginJob } from "./formatters.js";
+import { runPowerShellSync } from "../../agent/sdk/runtime/process-group.js";
 
 const windows = process.platform === "win32";
 const homes: string[] = [];
@@ -164,7 +166,7 @@ describe.runIf(windows)("service state on Windows (OS-2986)", () => {
     expect(existsSync(join(dir, ".convoy"))).toBe(false);
   }, ACL_TIMEOUT);
 });
-// Windows has no login job yet (OS-2783), and reports no mode bits.
+// Windows reports no mode bits; its job is checked below.
 it.skipIf(windows).each(["darwin", "linux"] as const)("writes the %s login job, refreshes only an existing one and removes it", (platform) => {
   const dir = home(), file = loginJobPath(dir, platform);
   expect(file).toBe(join(dir, platform === "linux" ? ".config/systemd/user/convoy.service" : "Library/LaunchAgents/build.convoy.service.plist"));
@@ -178,3 +180,53 @@ it.skipIf(windows).each(["darwin", "linux"] as const)("writes the %s login job, 
   expect(removeLoginJob(file)).toBe(true);
   expect(removeLoginJob(file)).toBe(false);
 });
+// OS-2783, closest: the job test above, which has no Run value. The value holds only the launcher's quoted path, so it must fit the 260-character limit.
+it("keeps the Windows login job in the service folder and refuses a launcher path too long for a Run value", () => {
+  expect(loginJobPath("C:\\Users\\me", "win32")).toBe(join("C:\\Users\\me", ".convoy", "service", "login.txt"));
+  expect(() => registerWindowsLogin(join(`C:\\${"x".repeat(250)}`, "login.txt"))).toThrow("260 characters");
+});
+const waitFor = (file: string) => { const deadline = Date.now() + 10000; while (!existsSync(file) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); };
+// Closest: the darwin/linux job test above, which has no launcher. No registry here (CR1 #6); a non-ASCII folder (CR1 #5).
+it.runIf(windows)("builds a hidden launcher that starts the saved command with its variables, and exits 1 on a stale Node path (OS-2783)", () => {
+  const dir = join(home(), "Ünï 日"), file = join(dir, "login.txt"), out = join(dir, "ran.txt");
+  mkdirSync(dir);
+  writeLoginJob(windowsLoginJob([process.execPath, "-e", `require("fs").writeFileSync(${JSON.stringify(out)}, process.env.CONVOY_LOGIN_PROBE)`], { CONVOY_LOGIN_PROBE: "a b" }), false, file);
+  buildWindowsLauncher(file);
+  expect(spawnSync(join(dir, "login.exe")).status).toBe(0);
+  waitFor(out);
+  expect(readFileSync(out, "utf8")).toBe("a b");
+  // CR1 #7: a missing program ends the launcher quietly, not with an unhandled .NET exception.
+  writeLoginJob(windowsLoginJob([join(dir, "gone", "node.exe"), "x"], {}), false, file);
+  expect(spawnSync(join(dir, "login.exe")).status).toBe(1);
+  writeFileSync(file, "only one line\r\n");
+  expect(spawnSync(join(dir, "login.exe")).status).toBe(1);
+}, 60000);
+// Writes the account's real HKCU Run, so only on a disposable account: TEST_WINDOWS_HKCU=1 (CR1 #6). Only its own
+// values: keys open through CreateSubKey, never New-Item -Force, which replaces a key and every app's switch in it (CR3 #1).
+it.runIf(windows && process.env.TEST_WINDOWS_HKCU === "1")("registers the launcher in HKCU Run from a non-ASCII profile, and removes only its own value (OS-2783)", () => {
+  const dir = join(home(), "Ünï 日"), file = join(dir, "login.txt"), name = `ConvoyTest-${process.pid}`, sentinel = `${name}-sentinel`;
+  const open = (key: string) => `[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\\Microsoft\\Windows\\CurrentVersion\\${key}')`;
+  const RUN = open("Run"), APPROVED = open("Explorer\\StartupApproved\\Run");
+  // Read back through PowerShell as base64 UTF-8, not reg.exe's console code page (CR2 #2).
+  const read = (key: string, value: string) => Buffer.from(runPowerShellSync(`$v = ${key}.GetValue('${value}', $null, 'DoNotExpandEnvironmentNames'); if ($null -ne $v) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]($v -join ','))) }`).trim(), "base64").toString("utf8");
+  mkdirSync(dir);
+  writeLoginJob(windowsLoginJob([process.execPath, "-e", ""], {}), false, file);
+  try {
+    runPowerShellSync(`$a = ${APPROVED}; $a.SetValue('${name}', [byte[]](3,0,0,0,0,0,0,0,0,0,0,0), 'Binary'); $a.SetValue('${sentinel}', [byte[]](3,0,0,0,0,0,0,0,0,0,0,0), 'Binary')`);
+    expect(read(APPROVED, name)).toBe("3,0,0,0,0,0,0,0,0,0,0,0");
+    registerWindowsLogin(file, name);
+    registerWindowsLogin(file, name);
+    expect(read(RUN, name)).toBe(`"${join(dir, "login.exe")}"`);
+    expect(read(APPROVED, name)).toBe("");
+    expect(unregisterWindowsLogin(file, name)).toBe(true);
+    expect(read(RUN, name)).toBe("");
+    expect(unregisterWindowsLogin(file, name)).toBe(false);
+    runPowerShellSync(`${RUN}.SetValue('${name}', 'C:\\Other\\x.exe --token %API_TOKEN%', 'ExpandString')`);
+    expect(() => registerWindowsLogin(file, name)).toThrow("already starts another program");
+    expect(unregisterWindowsLogin(file, name)).toBe(false);
+    expect(read(RUN, name)).toBe("C:\\Other\\x.exe --token %API_TOKEN%");
+    expect(read(APPROVED, sentinel)).toBe("3,0,0,0,0,0,0,0,0,0,0,0");
+  } finally {
+    runPowerShellSync(`${RUN}.DeleteValue('${name}', $false); $a = ${APPROVED}; $a.DeleteValue('${name}', $false); $a.DeleteValue('${sentinel}', $false)`);
+  }
+}, 120000);

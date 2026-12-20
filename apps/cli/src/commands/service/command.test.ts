@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), tree: vi.fn(async () => {}), outside: vi.fn(), paths: vi.fn(() => ({ directory: "/private", socket: "/private/control.sock", lock: "/private/lock" })), config: vi.fn(() => ({ profiles: {} as Record<string, unknown> })), spawn: vi.fn(), spawnSync: vi.fn(() => ({ status: 0, stderr: "" })), writeJob: vi.fn(), removeJob: vi.fn(() => true), systemdRunning: vi.fn(() => true), lingering: vi.fn(() => ({ linger: false, user: "ec2-user" })), request: vi.fn(), mode: vi.fn(() => "isolated"), choose: vi.fn(async () => "shared") }));
+const mocks = vi.hoisted(() => ({ open: vi.fn(), tree: vi.fn(async () => {}), outside: vi.fn(), paths: vi.fn(() => ({ directory: "/private", socket: "/private/control.sock", lock: "/private/lock" })), config: vi.fn(() => ({ profiles: {} as Record<string, unknown> })), spawn: vi.fn(), spawnSync: vi.fn(() => ({ status: 0, stderr: "" })), writeJob: vi.fn(), register: vi.fn(), unregister: vi.fn(() => true), removeJob: vi.fn(() => true), systemdRunning: vi.fn(() => true), lingering: vi.fn(() => ({ linger: false, user: "ec2-user" })), request: vi.fn(), mode: vi.fn(() => "isolated"), choose: vi.fn(async () => "shared") }));
 vi.mock("../environment/resolution.js", async (original) => ({ ...await original<typeof import("../environment/resolution.js")>(), recordEnvironmentMode: mocks.mode, chooseEnvironmentMode: mocks.choose }));
 vi.mock("../../agent/sdk/runtime/process-group.js", async (original) => ({ ...await original<typeof import("../../agent/sdk/runtime/process-group.js")>(), spawnOutsideJob: mocks.outside, killWindowsTree: mocks.tree }));
 vi.mock("../../lib/config/toml.js", async (original) => ({ ...await original<typeof import("../../lib/config/toml.js")>(), readConfig: mocks.config, readRegistrationConfig: () => mocks.config() }));
@@ -12,13 +12,13 @@ vi.mock("../project/launcher.js", async (original) => ({ ...await original<typeo
 vi.mock("./client.js", () => ({ serviceEndpoint: () => "/test", serviceRequest: mocks.request, ServiceClient: { open: mocks.open } }));
 vi.mock("./paths.js", () => ({ servicePaths: mocks.paths, verifyPrivateRecord: () => {}, privateFile: () => {},
   LAUNCH_AGENT_LABEL: "build.convoy.service", SYSTEMD_UNIT: "convoy.service", loginJobPath: () => "/home/u/.config/systemd/user/convoy.service",
-  writeLoginJob: mocks.writeJob, removeLoginJob: mocks.removeJob, systemdRunning: mocks.systemdRunning, lingering: mocks.lingering }));
+  writeLoginJob: mocks.writeJob, registerWindowsLogin: mocks.register, unregisterWindowsLogin: mocks.unregister, removeLoginJob: mocks.removeJob, systemdRunning: mocks.systemdRunning, lingering: mocks.lingering }));
 import { serviceCommand, startService } from "./command.js";
 
 // The POSIX cases run as Linux everywhere; the Windows ones set win32 themselves.
 let restorePlatform: () => void;
 beforeEach(() => { restorePlatform = onPlatform("linux"); mocks.tree.mockResolvedValue(undefined); });
-afterEach(() => { restorePlatform(); vi.restoreAllMocks(); mocks.spawn.mockReset(); for (const mock of [mocks.open, mocks.tree, mocks.outside, mocks.paths, mocks.mode, mocks.spawnSync, mocks.writeJob, mocks.removeJob, mocks.systemdRunning, mocks.lingering]) mock.mockClear(); mocks.request.mockReset(); process.exitCode = undefined; });
+afterEach(() => { restorePlatform(); vi.restoreAllMocks(); mocks.spawn.mockReset(); for (const mock of [mocks.open, mocks.tree, mocks.outside, mocks.paths, mocks.mode, mocks.spawnSync, mocks.writeJob, mocks.register, mocks.unregister, mocks.removeJob, mocks.systemdRunning, mocks.lingering]) mock.mockClear(); mocks.request.mockReset(); process.exitCode = undefined; });
 function child() {
   return Object.assign(new EventEmitter(), {
     pid: 1234, stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), unref: vi.fn(),
@@ -86,6 +86,42 @@ it("enables the LaunchAgent on macOS without systemctl", async () => {
     expect(mocks.spawnSync).not.toHaveBeenCalled();
   } finally { restore(); }
 });
+// OS-2783: a Run value starts a hidden launcher; the command and PATH live in the private service folder.
+// Closest: the macOS enable test above, which has no folder check, Run value or rollback.
+it("enables the Windows sign-in start after the service folder check, and leaves the files when registering fails", async () => {
+  const restore = onPlatform("win32"), log = vi.spyOn(console, "log").mockImplementation(() => {}), error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubEnv("PATH", "C:\\Tools;C:\\Windows"); vi.stubEnv("CODEX_HOME", "C:\\codex"); vi.stubEnv("GITHUB_TOKEN", "secret");
+  for (const name of ["CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE"]) vi.stubEnv(name, "");
+  try {
+    await serviceCommand.parseAsync(["enable"], { from: "user" });
+    expect(mocks.paths.mock.invocationCallOrder[0]).toBeLessThan(mocks.writeJob.mock.invocationCallOrder[0]);
+    const [content, refresh] = mocks.writeJob.mock.calls[0];
+    expect(refresh).toBeUndefined();
+    expect(content.split("\r\n").slice(0, 1)).toEqual([process.execPath]);
+    expect(content).toMatch(/ service start\r\nPATH=C:\\Tools;C:\\Windows\r\nCODEX_HOME=C:\\codex\r\n$/);
+    expect(content).not.toContain("secret");
+    expect(mocks.register.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.writeJob.mock.invocationCallOrder[0]);
+    expect(log.mock.calls[0][0]).toMatch(/^The service starts at each sign-in\. It is not started now/);
+    expect(mocks.spawnSync).not.toHaveBeenCalled();
+    mocks.register.mockImplementationOnce(() => { throw new Error("Windows did not let the launcher run."); });
+    await serviceCommand.parseAsync(["enable"], { from: "user" });
+    expect(error.mock.calls[0][0]).toBe("Windows did not let the launcher run.");
+    // CR3 #3: no rollback. A failed enable leaves an earlier or concurrent registration's files; without a Run value they start nothing.
+    expect(mocks.unregister).not.toHaveBeenCalled();
+    expect(mocks.removeJob).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    // CR1 #3: the Run value goes first; files only after the folder passes its non-creating check.
+    mocks.paths.mockClear(); mocks.unregister.mockClear(); mocks.removeJob.mockClear();
+    await serviceCommand.parseAsync(["disable"], { from: "user" });
+    expect(mocks.paths).toHaveBeenCalledWith(undefined, false);
+    expect(mocks.unregister.mock.invocationCallOrder[0]).toBeLessThan(mocks.paths.mock.invocationCallOrder[0]);
+    expect(mocks.paths.mock.invocationCallOrder[0]).toBeLessThan(mocks.removeJob.mock.invocationCallOrder[0]);
+    expect(log.mock.calls.at(-1)![0]).toBe("The service no longer starts at sign-in. A running service keeps running.");
+    mocks.unregister.mockReturnValueOnce(false); mocks.removeJob.mockReturnValueOnce(false);
+    await serviceCommand.parseAsync(["disable"], { from: "user" });
+    expect(log.mock.calls.at(-1)![0]).toBe("The service was not set to start at sign-in.");
+  } finally { vi.unstubAllEnvs(); restore(); }
+});
 it("settles the mode before starting, and prints it from service mode", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await serviceCommand.parseAsync(["mode", "--mode", "isolated"], { from: "user" });
@@ -107,7 +143,7 @@ it("waits for readiness before detaching and strips provider environment", async
   vi.unstubAllEnvs();
 });
 // OS-2986: Windows forwards an allowlist, never the whole environment, and runs in the private service folder.
-it("starts the Windows service with the allowlisted environment, in its folder, without a mode record or login job", async () => {
+it("starts the Windows service with the allowlisted environment, in its folder, without a mode record, refreshing only an existing login job", async () => {
   const restore = onPlatform("win32");
   for (const [name, value] of [["USERPROFILE", "C:\\Users\\me"], ["APPDATA", "C:\\Users\\me\\AppData\\Roaming"], ["SystemRoot", "C:\\Windows"],
     ["PATHEXT", ".COM;.EXE"], ["TEMP", "C:\\Users\\me\\AppData\\Local\\Temp"], ["ComSpec", "C:\\Windows\\system32\\cmd.exe"], ["CODEX_HOME", "C:\\codex"],
@@ -130,7 +166,10 @@ it("starts the Windows service with the allowlisted environment, in its folder, 
     // A job that forbids leaving it is said, not hidden.
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("stops when the terminal closes"));
     expect(mocks.mode).not.toHaveBeenCalled();
-    expect(mocks.writeJob).not.toHaveBeenCalled();
+    // OS-2783: after the folder check, and never the Run value.
+    expect(mocks.writeJob).toHaveBeenCalledWith(expect.stringMatching(/ service start\r\n/), true);
+    expect(mocks.paths.mock.invocationCallOrder[0]).toBeLessThan(mocks.writeJob.mock.invocationCallOrder[0]);
+    expect(mocks.register).not.toHaveBeenCalled();
   } finally { vi.unstubAllEnvs(); restore(); }
 });
 // CR1 #1: before readiness the record may name another, running service.
@@ -321,13 +360,21 @@ it("refuses root on POSIX but starts where getuid is missing", async () => {
 it.each([
   ["an isolated registration", { project_isolation: { identity: "a".repeat(64), organization_id: "o" } }, "unsupported on Windows"],
   ["a shared registration saved with isolated = true", { project_mode: "shared", isolated: true }, "unsupported on Windows"],
-])("refuses %s on Windows before any write", async (_, saved, message = "unsupported on Windows") => {
-  const restore = onPlatform("win32");
-  mocks.config.mockReturnValueOnce({ profiles: { a: { name: "A", url: "https://x", api_key: "k", project_id: "p", paths: ["C:\\a"], ...saved } } });
+])("refuses %s on Windows before any write, and enable refuses it too", async (_, saved, message = "unsupported on Windows") => {
+  const restore = onPlatform("win32"), error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const config = { profiles: { a: { name: "A", url: "https://x", api_key: "k", project_id: "p", paths: ["C:\\a"], ...saved } } };
+  mocks.config.mockReturnValueOnce(config);
   try {
     await expect(startService(true)).rejects.toThrow(message);
     expect(mocks.paths).not.toHaveBeenCalled();
     expect(mocks.spawn).not.toHaveBeenCalled();
+    // OS-2783 CR2 #5: a sign-in start would only meet the same refusal, unseen.
+    mocks.config.mockReturnValueOnce(config);
+    await serviceCommand.parseAsync(["enable"], { from: "user" });
+    expect(error.mock.calls[0][0]).toContain(message);
+    expect(mocks.paths).not.toHaveBeenCalled();
+    expect(mocks.writeJob).not.toHaveBeenCalled();
+    expect(mocks.register).not.toHaveBeenCalled();
   } finally { restore(); }
 });
 it("runs the entrypoint itself instead of /usr/bin/flock, with the fixed PATH in isolated mode", async () => {

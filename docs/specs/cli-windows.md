@@ -17,8 +17,9 @@ that. Later slices extend it.
   enrolls the machine as a personal shared environment
   (`convoy environment enroll`), registers projects (`project add`, or setup
   from the web) and runs web threads in the service; see
-  [Enrollment](#enrollment). Starting at sign-in is slice 09, so
-  `service enable` still refuses.
+  [Enrollment](#enrollment). From slice 09 `service enable` starts the
+  service at each sign-in; see
+  [Start at login on Windows](cli-shared-environments.md#start-at-login-on-windows).
 - Runtimes: Codex installed with npm, on the app-server transport (slice 02)
   and on the exec transport, `convoy connect --codex-exec` (slice 03). Claude
   Code installed with npm or the native installer, on x64 (slice 04).
@@ -556,7 +557,8 @@ Before anything is written, `startService` refuses:
 Windows writes no mode record: `chooseEnvironmentMode` and `startService`
 read the mode without saving it, and it is always shared. The POSIX root
 refusal stays; Windows has no `getuid`, and its absence no longer
-reads as root. No login job is written or refreshed (slice 09).
+reads as root. After the state check it refreshes an existing sign-in job
+(slice 09), never the Run value.
 
 `startService` spawns the entrypoint with `windowsHide`, in the private
 service folder as its working folder, with an allowlist of the environment,
@@ -1246,5 +1248,29 @@ branch's web app run locally and a browser signed in as the agent preview user.
 | Users granted read on `.convoy`, then `environment enroll`, packed 0.255.0 and 0.255.1 | Refused in 3.4 s and 5.6 s with "Unsafe service state … grants access to S-1-5-32-545", before printing a code |
 | Grant removed, `service start -b`, `project list` | 8.8 s and 3.3 s on 0.255.0; 13.7 s and 3.8 s on 0.255.1 |
 | Second account reads `.convoy`, `.convoy\service` and its files, `.config\convoy`, `config.toml` | `UnauthorizedAccessException` each |
+
+Slice 09, 2026-12-20, same VM and accounts. Packed CLI 0.256.0 in a prefix
+with spaces; enable from SSH, sign-ins at the VM's console. Claude Code 2.1.347
+in `%USERPROFILE%\.local\bin`, which the sign-in `PATH` lacks, on Bedrock
+through a temporary `CLAUDE_CONFIG_DIR`. Backend: the shared dev deployment,
+with this branch's web app run locally.
+
+| Check | Result |
+|---|---|
+| `src/commands/service` natively, after review round 3, code page 850 | 240 pass, 22 skipped. The launcher test builds in a folder named `Ünï 日`, starts the saved command with its variable, and exits 1 on a missing Node path and a one-line job. With `TEST_WINDOWS_HKCU=1` the Run round trip passes from `Ünï 日`: it clears a switched-off entry, enables twice, refuses a foreign expandable value without printing it, and a sentinel beside its values survives; Run and StartupApproved are clean afterwards |
+| Packed 0.256.0 after review: enable, enable, `start -b`, disable, disable | Enable 6.4 s, one Run value, service not started; disable 3.3 s, service kept running, then "was not set"; no Run value or `login.*` file left |
+| An earlier opt-in HKCU run (review round 2) | Its setup used `New-Item -Force`, which replaced `Explorer\StartupApproved\Run` on this account with an empty key, dropping any other app's saved startup switch; fixed in round 3 |
+| `service enable` with the service stopped, before review | 4.6 s; one `Convoy` Run value holding the quoted launcher path; `login.txt` with the enable-time `PATH`; `login.exe` inheriting the private folder's rules; the service stays stopped |
+| Enable twice, enable while running | One Run value, one service (service and worker, 2 `node`) |
+| `service start` (from enroll) after enable | `login.txt` refreshed with `CLAUDE_CONFIG_DIR`; no Run value written |
+| First console sign-in (with the new-account onboarding) | Service started in the console session once Explorer ran; Task Manager → Startup apps shows "Convoy service", Enabled; project online, Settings showed WindowsDev Online |
+| Web thread after that sign-in: `where claude`, `node -p process.platform` | `C:\Users\convoy.WindowsDev\.local\bin\claude.exe`, `win32`: found through the saved `PATH` |
+| Restart, sign in | Service back in the new console session, project online. A terminal window flashed once; the user didn't catch its title |
+| The launcher started in the console session through Task Scheduler, with a watcher recording visible console and Terminal windows (it records a deliberate `cmd` console as a Windows Terminal window) | Whole chain started (CLI, 7 hidden PowerShell checks, service, worker, `claude.exe`, `git`); no visible window |
+| `service disable` twice, service running | "no longer starts at sign-in", then "was not set to start"; service kept running; Run value, `login.txt` and `login.exe` gone |
+| Manual `service start -b` after disable | Ready; no Run value or `login.*` file written |
+| Sign out and in, disabled | Service unavailable, no `node`; no window flashed |
+| Second account's `HKCU\…\Run` before and after | Unchanged |
+| Source of the one flash after the restart; AppLocker or Smart App Control in enforce mode (the VM's is in evaluation mode) | Not verified |
 
 The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.
