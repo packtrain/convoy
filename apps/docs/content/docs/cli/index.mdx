@@ -89,11 +89,11 @@ environment can survive; if the CLI warns that some processes may still run,
 check for them before you retry.
 
 On Windows, Convoy runs foreground connections on your own account, and a
-private [project service](/docs/cli/project-service#windows) without projects
-yet. These
-exit with an error before changing anything: `convoy run`, managed
-environment commands and `--env`, `--isolated`, `--mode isolated`,
-`convoy project add`, and a profile saved with `isolated = true`. The CLI does not refuse `--remote`, but
+private [project service](/docs/cli/project-service#windows). From CLI
+0.255.0, `convoy environment enroll` makes the PC a personal environment that
+runs threads from the web. These exit with an error before changing anything:
+`convoy run`, managed environment commands and `--env`, `--isolated`,
+`--mode isolated`, and a profile saved with `isolated = true`. The CLI does not refuse `--remote`, but
 managing a Linux machine from Windows is not verified yet. For isolation, use
 one of the [Windows isolation options](/docs/cli/isolation-options#windows).
 

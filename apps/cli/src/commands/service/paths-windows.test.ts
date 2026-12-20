@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The Windows rules on any host: descriptors come from a fake reader, so each PowerShell call is counted (OS-2986).
 const USER = "S-1-5-21-1-2-3-1002";
@@ -32,9 +32,16 @@ vi.mock("node:net", async (original) => {
   const actual = await original<typeof import("node:net")>();
   return { ...actual, connect: () => (net.pending = new actual.Socket()) };
 });
-const { leasePath, servicePaths, writePipeEndpoint } = await import("./paths.js");
+const login = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/browser-login.js", () => ({ runBrowserLogin: login, LoginStartError: class extends Error {} }));
+const { leasePath, servicePaths, verifyPrivateRecord, writePipeEndpoint } = await import("./paths.js");
 const { ServiceClient, serviceEndpoint } = await import("./client.js");
 const { ServiceEndpointError } = await import("./errors.js");
+const { readLocalEnvironment, updateEnrollment } = await import("../environment/paths.js");
+const { environmentMode } = await import("../environment/resolution.js");
+const { enrollLocal, unenrollLocal } = await import("../environment/enroll.js");
+const { sharedServiceSnapshot } = await import("./resolution.js");
+const { getConfigPath, mutateConfig, readRegistrationConfig } = await import("../../lib/config/toml.js");
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 const homes: string[] = [];
@@ -42,6 +49,10 @@ beforeEach(() => { Object.defineProperty(process, "platform", { value: "win32" }
 afterEach(() => { Object.defineProperty(process, "platform", platform); for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
 function home() { const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "cv-win-")); homes.push(dir); return dir; }
 const checked = () => reader.calls.flat();
+const STATE_ERROR_START = "Service state requires canonical, private control-account directories under HOME.";
+// A failed record check is kept a minute (CR1 #5); a test that fixes the rules moves past it.
+const afterFailure = () => { const now = Date.now() + 61_000; vi.spyOn(Date, "now").mockReturnValue(now); };
+afterEach(() => { vi.restoreAllMocks(); });
 
 // CR1 #5: a lease's folder holds lock files, so it is checked before the first lease path is handed out.
 it("creates and checks the leases folder with the others, and hands out no lease path when it is refused", () => {
@@ -135,4 +146,137 @@ it("aborts an open whose pipe never connects", async () => {
   expect(net.pending!.destroyed).toBe(true);
   const aborted = new AbortController(); aborted.abort();
   await expect(ServiceClient.open(record, aborted.signal)).rejects.toThrow("detached");
+});
+
+// OS-2782: the enrollment key and the registrations live outside the service folders, so their records pass the same rules.
+describe("private records (OS-2782)", () => {
+  const enrollment = { url: "https://example.convex.cloud", environmentId: "environment", apiKey: "secret", name: "pc" };
+  it("writes and reads an enrollment in a checked folder, checking it once per process, and refuses a linked record", () => {
+    const dir = home(), convoy = join(dir, ".convoy"), record = join(convoy, "environment.json");
+    updateEnrollment(dir, "shared", enrollment.url, () => enrollment);
+    expect(checked()).toEqual(expect.arrayContaining([dir, convoy]));
+    expect(readLocalEnvironment(dir)).toEqual({ schema: 1, mode: "shared", enrollments: [enrollment] });
+    const calls = reader.calls.length;
+    readLocalEnvironment(dir);
+    expect(reader.calls.length).toBe(calls);
+    linkSync(record, join(dir, "copy.json"));
+    expect(() => readLocalEnvironment(dir)).toThrow(record);
+  });
+  it("writes no enrollment into a folder another account can open, and reads none from a record it can", () => {
+    const dir = home(), convoy = join(dir, ".convoy"), record = join(convoy, "environment.json");
+    mkdirSync(convoy); reader.refuse.add(convoy);
+    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to S-1-5-32-545`);
+    expect(existsSync(record)).toBe(false);
+    reader.refuse.clear();
+    writeFileSync(record, JSON.stringify({ schema: 1, mode: "shared", enrollments: [enrollment] }));
+    reader.refuse.add(record);
+    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to S-1-5-32-545`);
+  });
+  // CR1 #9, #4: the mode is always shared, so only enrollment readers read the record, and they refuse an isolated one.
+  it("reads the mode without the record, and refuses an isolated record before unenroll deletes anything", async () => {
+    const dir = home(), record = join(dir, ".convoy", "environment.json");
+    mkdirSync(join(dir, ".convoy"));
+    writeFileSync(record, JSON.stringify({ schema: 1, mode: "isolated", enrollments: [enrollment] }));
+    expect(environmentMode(dir, () => true)).toBe("shared");
+    expect(reader.calls).toHaveLength(0);
+    expect(() => readLocalEnvironment(dir)).toThrow(`Delete ${record}`);
+    const remove = vi.fn(async () => ({ status: "ok" as const }));
+    await expect(unenrollLocal({}, dir, remove)).rejects.toThrow("unsupported on Windows");
+    expect(remove).not.toHaveBeenCalled();
+  });
+  // CR1 #3: registrations are checked before config.toml is parsed; the snapshot itself reads nothing.
+  it("checks config.toml before reading registrations from it", () => {
+    const config = getConfigPath(), folder = dirname(config);
+    mkdirSync(folder, { recursive: true }); writeFileSync(config, "not [valid toml");
+    reader.refuse.add(folder);
+    expect(() => readRegistrationConfig()).toThrow(`${folder} grants access to S-1-5-32-545`);
+    reader.refuse.clear(); reader.calls.length = 0; afterFailure();
+    writeFileSync(config, "");
+    expect(readRegistrationConfig()).toEqual({ profiles: {} });
+    expect(checked()).toEqual(expect.arrayContaining([dirname(folder), folder, config]));
+    const registration = { name: "A", url: "https://example.convex.cloud", api_key: "k", project_id: "p", paths: [resolve("/code/a")], project_mode: "shared" as const, project_organization: "o" };
+    reader.calls.length = 0;
+    expect(sharedServiceSnapshot({ profiles: { a: registration } })).toHaveLength(1);
+    expect(reader.calls).toHaveLength(0);
+    // CR1 #6: a sandbox Windows can't honor refuses in the snapshot too, so add and reconcile never launch it.
+    expect(() => sharedServiceSnapshot({ profiles: { a: { ...registration, isolated: true } } })).toThrow("isolated sandbox");
+  });
+  // CR1 #2: a folder removed and recreated, or a record replaced, is checked again.
+  it("checks a recreated folder and a replaced record again", () => {
+    const dir = home(), convoy = join(dir, ".convoy"), record = join(convoy, "environment.json");
+    updateEnrollment(dir, "shared", enrollment.url, () => enrollment);
+    readLocalEnvironment(dir);
+    rmSync(convoy, { recursive: true });
+    mkdirSync(convoy); reader.refuse.add(convoy);
+    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to S-1-5-32-545`);
+    reader.refuse.clear(); afterFailure();
+    updateEnrollment(dir, "shared", enrollment.url, () => enrollment);
+    readLocalEnvironment(dir);
+    rmSync(record); writeFileSync(record, JSON.stringify({ schema: 1, mode: "shared", enrollments: [enrollment] })); reader.refuse.add(record);
+    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to S-1-5-32-545`);
+  });
+  // CR1 #5: a reconcile every 2 s must not rerun PowerShell for a record that keeps failing.
+  it("keeps a failed check for a minute", () => {
+    const dir = home(), convoy = join(dir, ".convoy");
+    mkdirSync(convoy); writeFileSync(join(convoy, "environment.json"), JSON.stringify({ schema: 1, mode: "shared" })); reader.refuse.add(convoy);
+    expect(() => readLocalEnvironment(dir)).toThrow("grants access");
+    const calls = reader.calls.length;
+    expect(() => readLocalEnvironment(dir)).toThrow("grants access");
+    expect(reader.calls.length).toBe(calls);
+  });
+  // CR3 #1: a rewrite carries every registration forward into a file that inherits the private folder's rules, so it
+  // must not turn a refused config.toml into an accepted one.
+  it("refuses a config rewrite of a refused config.toml that holds registrations", () => {
+    const config = getConfigPath(), folder = dirname(config);
+    mkdirSync(folder, { recursive: true });
+    const saved = '[profiles.a]\nname = "A"\nurl = "https://example.convex.cloud"\napi_key = "k"\nproject_id = "p"\npaths = ["/code/a"]\nproject_mode = "shared"\nproject_organization = "o"\n';
+    // A new file ID, as a replaced file has: an earlier test here checked this path.
+    if (existsSync(config)) renameSync(config, `${config}.old`);
+    writeFileSync(config, saved); reader.refuse.add(config);
+    expect(() => mutateConfig(next => { next.profiles.a!.concurrency = 2; })).toThrow(`${config} grants access`);
+    expect(readFileSync(config, "utf8")).toBe(saved);
+  });
+  // CR2 #9: two failing records keep their own backoff, so alternating reads don't rerun PowerShell.
+  it("keeps each record's failure apart", () => {
+    const dir = home(), convoy = join(dir, ".convoy"), other = join(dir, ".config");
+    for (const folder of [convoy, other]) { mkdirSync(folder); reader.refuse.add(folder); }
+    writeFileSync(join(convoy, "environment.json"), "{}"); writeFileSync(join(other, "config.toml"), "");
+    for (const file of [join(convoy, "environment.json"), join(other, "config.toml")]) expect(() => verifyPrivateRecord(file, dir)).toThrow("grants access");
+    const calls = reader.calls.length;
+    for (const file of [join(convoy, "environment.json"), join(other, "config.toml"), join(convoy, "environment.json")]) expect(() => verifyPrivateRecord(file, dir)).toThrow("grants access");
+    expect(reader.calls.length).toBe(calls);
+  });
+  // CR2 #2: only a record that is really absent reads as "not enrolled"; a dangling link refuses.
+  // A file symlink needs Developer Mode on Windows, so this runs on hosts that can make one.
+  it.skipIf(process.platform === "win32")("refuses an enrollment record that is a dangling link", () => {
+    const dir = home();
+    mkdirSync(join(dir, ".convoy"));
+    symlinkSync(join(dir, "gone.json"), join(dir, ".convoy", "environment.json"));
+    expect(() => readLocalEnvironment(dir)).toThrow("Unsafe file");
+  });
+  // CR1 #11: the chain is HOME-relative, and a link in it is named before any descriptor is read.
+  it("refuses a record outside HOME and one behind a link", () => {
+    const dir = home(), elsewhere = home();
+    expect(() => verifyPrivateRecord(join(elsewhere, "x.json"), dir)).toThrow(`is outside ${dir}`);
+    mkdirSync(join(elsewhere, "real"));
+    symlinkSync(join(elsewhere, "real"), join(dir, ".convoy"), "junction");
+    // Resolved or not, the junction is named and refused; Windows may refuse to resolve one a standard user made.
+    expect(() => verifyPrivateRecord(join(dir, ".convoy", "environment.json"), dir)).toThrow(`${STATE_ERROR_START} ${join(dir, ".convoy")}`);
+    expect(reader.calls).toHaveLength(0);
+  });
+  // CR1 #1: enroll checks what it will write and run before the browser step.
+  it("enrolls nothing when the record folder or a registration would be refused", async () => {
+    const { homedir } = process.getBuiltinModule("node:os");
+    // CR3 #2: no .convoy yet, so the folder enroll would create (inheriting a grant here) is made and checked first.
+    const convoy = join(homedir(), ".convoy");
+    rmSync(convoy, { recursive: true, force: true }); reader.refuse.add(convoy);
+    await expect(enrollLocal({ url: "https://example.convex.cloud" })).rejects.toThrow(`${convoy} grants access`);
+    reader.refuse.clear(); afterFailure();
+    const config = getConfigPath();
+    mkdirSync(dirname(config), { recursive: true });
+    writeFileSync(config, '[profiles.a]\nname = "A"\nurl = "https://example.convex.cloud"\napi_key = "k"\nproject_id = "p"\npaths = ["C:\\\\a"]\nproject_isolation = { identity = "' + "a".repeat(64) + '", organization_id = "o" }\n');
+    await expect(enrollLocal({ url: "https://example.convex.cloud" })).rejects.toThrow("unsupported on Windows");
+    expect(login).not.toHaveBeenCalled();
+    expect(existsSync(join(convoy, "environment.json"))).toBe(false);
+  });
 });

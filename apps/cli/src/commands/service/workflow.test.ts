@@ -11,6 +11,7 @@ import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
 import { ServiceLogs } from "./logs.js";
+import { ServiceStartupError } from "./errors.js";
 import { isRunning } from "../../__tests__/test-helpers.js";
 import { runPowerShell } from "../../agent/sdk/runtime/process-group.js";
 
@@ -53,7 +54,7 @@ function sharedProfile(path = resolve("/Users/me/code/a")) {
     paths: [path], project_mode: "shared" as const, project_organization: "org" };
 }
 describe("shared startup snapshot", () => {
-  // The snapshot's rules on any host; Windows refuses registrations outright until slice 08 (OS-2986), tested below.
+  // The snapshot's rules on any host; Windows first checks config.toml (paths-windows.test.ts).
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   beforeEach(() => { Object.defineProperty(process, "platform", { value: "linux" }); });
   afterEach(() => { Object.defineProperty(process, "platform", platform); });
@@ -61,13 +62,6 @@ describe("shared startup snapshot", () => {
     const result = sharedServiceSnapshot({ profiles: { a: sharedProfile() } });
     expect(result).toEqual([expect.objectContaining({ key: "a", identity: projectIdentity("https://example.convex.cloud", "org", "project"),
       path: resolve("/Users/me/code/a"), config: expect.objectContaining({ mode: "shared", apiKey: "secret-token", organizationId: "org", jsonEvents: true }) })]);
-  });
-  // OS-2986 CR2 #2: config.toml is outside the checked service state, so Windows runs none until slice 08 checks it.
-  it("refuses saved registrations on Windows", async () => {
-    const { stubPlatform } = await import("../../__tests__/test-helpers.js");
-    stubPlatform("win32");
-    expect(() => sharedServiceSnapshot({ profiles: { a: sharedProfile() } })).toThrow("Registered projects don't run in the Windows service yet");
-    expect(sharedServiceSnapshot({ profiles: {} })).toEqual([]);
   });
   it("does not start ordinary profiles", () => {
     const { project_mode: _mode, project_organization: _org, ...ordinary } = sharedProfile();
@@ -302,7 +296,7 @@ it("keeps each runtime's version and login, dropping unknown runtimes and values
   await serviceRequest(p.socket, { op: "stop" });
 });
 
-// Registered projects run in the Windows service from slice 08 (OS-2986).
+// POSIX paths and a Unix socket; paths-windows.test.ts covers the Windows config check (OS-2782).
 it.skipIf(process.platform === "win32")("names the runtime's own login for a shared project's notice (OS-2247)", async () => {
   const p = paths();
   const service = await runService(p, sharedServiceSnapshot({ profiles: { a: sharedProfile() } }), () => spawn(process.execPath, ["-e", `
@@ -534,12 +528,12 @@ it("reconciles additions without restarting siblings and retains workers on inva
   const p = paths(); const { config, environment } = snapshot();
   const a = serviceSnapshot(config, environment)[0];
   const b = { ...a, key: "b", identity: "b".repeat(64), config: { ...a.config, profileKey: "b" } };
-  let desired = [a]; let invalid = false;
+  let desired = [a]; let invalid: boolean | "curated" = false;
   const launches: string[] = [];
   const service = await runService(p, desired, (entry) => {
     launches.push(entry.key);
     return spawn(process.execPath, ["-e", "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]);
-  }, 1000, 35000, { snapshot: () => { if (invalid) throw new Error("secret invalid config"); return desired; } });
+  }, 1000, 35000, { snapshot: () => { if (invalid === "curated") throw new ServiceStartupError(`Unsafe service state: config.toml ${"x".repeat(300)}`); if (invalid) throw new Error("secret invalid config"); return desired; } });
   services.push(service);
   desired = [a, b];
   await serviceRequest(p.socket, { op: "reconcile" });
@@ -548,6 +542,27 @@ it("reconciles additions without restarting siblings and retains workers on inva
   await expect(serviceRequest(p.socket, { op: "reconcile" })).rejects.toThrow("configuration");
   expect((await serviceRequest(p.socket, { op: "status" })).profiles).toHaveLength(2);
   expect(JSON.stringify(await serviceRequest(p.socket, { op: "logs" }))).not.toContain("secret invalid");
+  // OS-2782 CR1 #5: a curated reason, such as an unsafe config.toml on Windows, is logged once.
+  invalid = false; await serviceRequest(p.socket, { op: "reconcile" });
+  invalid = "curated";
+  for (let attempt = 0; attempt < 2; attempt++) await expect(serviceRequest(p.socket, { op: "reconcile" })).rejects.toThrow("configuration");
+  // CR2 #5: a long reason is cut to the protocol's 256 characters, so the log response still parses.
+  const logged = JSON.stringify(await serviceRequest(p.socket, { op: "logs" }));
+  expect(logged.split("Unsafe service state: config.toml").length - 1).toBe(1);
+});
+
+// OS-2782 CR2 #4: keeping the last valid workers on a bad config must not keep one whose enrollment was revoked.
+it("stops a revoked worker even while the configuration is invalid", async () => {
+  const p = paths(); const { config, environment } = snapshot();
+  const a = serviceSnapshot(config, environment)[0];
+  const b = { ...a, key: "b", identity: "b".repeat(64), config: { ...a.config, profileKey: "b", convexUrl: "https://other.convex.cloud" } };
+  // Read only by reconcile, after both workers started.
+  const revokedUrl = "https://other.convex.cloud";
+  const service = await runService(p, [a, b], () => spawn(process.execPath, ["-e", "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]), 1000, 35000,
+    { snapshot: () => { throw new ServiceStartupError("Unsafe service state: config.toml"); }, revoked: entry => entry.config.convexUrl === revokedUrl });
+  services.push(service);
+  await expect(serviceRequest(p.socket, { op: "reconcile" })).rejects.toThrow("configuration");
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.map(profile => profile.profile)).toEqual(["a"]);
 });
 
 it("refuses live removal without interrupt and stops only the selected identity", async () => {

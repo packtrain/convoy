@@ -1,4 +1,3 @@
-import { windowsUnsupported } from "../../lib/config/toml.js";
 import { spawn } from "node:child_process";
 import { enrollCommand } from "../environment/enroll.js";
 import type { EnvironmentProposal, EnvironmentMaintenance, EnvironmentForm, EnvironmentProgress } from "../environment/validators.js";
@@ -80,9 +79,7 @@ export function connections(selected?: string, home = homedir()): { targets: Con
   const runnable = mode === "shared" || isolated;
   const targets: Connection[] = [{
     id: "local", name: "Local", transport: "unix", endpoint: join(home, ".convoy/service/control.sock"),
-    // Windows registers projects from slice 08, with checks of its own (OS-2986).
-    addProject: runnable && process.platform !== "win32" ? addLocalProject : undefined,
-    ...(process.platform === "win32" ? { addProjectUnavailable: `${windowsUnsupported("Registering a project")} Projects run in the Windows service from a later release.` } : {}),
+    addProject: runnable ? addLocalProject : undefined,
     // An isolated project's folder is private to its account; its worker reports the repos.
     repos: mode === "shared" ? projectRepos : undefined,
     // Not as root on POSIX; Windows has no getuid.

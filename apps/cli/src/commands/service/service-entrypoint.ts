@@ -2,7 +2,7 @@ import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { mutateCredentials } from "../../lib/config/credentials/resolution.js";
 import { exitAfterFlush } from "../../lib/connect-events.js";
 import { ServiceStartupError, ServiceUnavailableError, startupFailure } from "./errors.js";
-import { readConfig } from "../../lib/config/toml.js";
+import { readConfig, readRegistrationConfig } from "../../lib/config/toml.js";
 import { inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment } from "../project/launcher.js";
 import { environmentMode } from "../environment/resolution.js";
 import { acquireLock, LockHeldError, servicePaths } from "./paths.js";
@@ -39,8 +39,8 @@ async function main() {
   const setups = new SetupRequestWatcher();
   monitor.onBeat = () => setups.sync(monitor.accepted());
   if (environmentMode() === "shared") {
-    snapshot = sharedServiceSnapshot(readConfig(), new CredentialStore().read(), monitor.keys());
-    management = { mode: "shared", snapshot: () => sharedServiceSnapshot(readConfig(), new CredentialStore().read(), monitor.keys()),
+    snapshot = sharedServiceSnapshot(readRegistrationConfig(), new CredentialStore().read(), monitor.keys());
+    management = { mode: "shared", snapshot: () => sharedServiceSnapshot(readRegistrationConfig(), new CredentialStore().read(), monitor.keys()),
       enrollments: () => monitor.status(),
       revoked: (entry) => monitor.revoked(entry.config.convexUrl),
       credentials: async (request, accounted) => mutateCredentials(request, "shared", undefined, accounted),

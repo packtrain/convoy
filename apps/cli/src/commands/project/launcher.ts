@@ -211,7 +211,7 @@ export async function projectShell(identity: string, signal?: AbortSignal, login
     : `Project shell exited with status ${code}.`);
 }
 
-/** Shared mode: `$SHELL` in the project folder, or the runtime's own login in HOME. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
+/** Shared mode: `$SHELL` (Windows: `ComSpec`) in the project folder, or the runtime's own login in HOME. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
 export async function sharedShell(folder: string, signal?: AbortSignal, login?: LoginRuntime): Promise<void> {
   signal?.throwIfAborted();
   if (!login && !existsSync(folder)) throw new Error(`Project folder ${folder} is missing.`);
@@ -220,10 +220,13 @@ export async function sharedShell(folder: string, signal?: AbortSignal, login?: 
   const direct = directArgs ? await (login === "antigravity" ? resolveAgy() : resolveRuntime(login!).catch(() => undefined)) : undefined;
   signal?.throwIfAborted();
   if (directArgs && !direct) throw new Error(`${loginRuntimeLabels[login!]} is not installed on this account. Install it: ${USER_INSTALLS[login!]}.`);
+  // Windows has neither /bin/sh nor /usr/bin/env. Spec: docs/specs/cli-windows.md#projects
+  const windows = process.platform === "win32";
+  if (windows && login && !directArgs) throw new Error(`Signing in to ${loginRuntimeLabels[login]} from Convoy is unsupported on Windows. Run ${LOGIN_COMMANDS[login].replace(/^\S+=\S+ /, "")} yourself on this account.`);
   const code = await terminalExit(direct && directArgs ? spawn(direct.command, [...direct.args, ...directArgs], { cwd: homedir(), stdio: "inherit" }) : login
     // exec /usr/bin/env: the runtime takes the spawned PID, so abort's SIGTERM reaches it, env prefix included.
     ? spawn("/bin/sh", ["-c", `exec /usr/bin/env ${LOGIN_COMMANDS[login]}`], { cwd: homedir(), stdio: "inherit" })
-    : spawn(process.env.SHELL || "/bin/sh", [], { cwd: folder, stdio: "inherit" }), signal);
+    : spawn(windows ? process.env.ComSpec || "cmd.exe" : process.env.SHELL || "/bin/sh", [], { cwd: folder, stdio: "inherit" }), signal);
   // A shell's status is its last command's, so only a login's counts.
   if (login && code !== 0) throw new Error(`Runtime login exited with status ${code}.`);
 }

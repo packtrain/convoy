@@ -2,7 +2,7 @@ import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, m
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { readWindowsSecuritySync, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
 import { pipeEndpointSchema, type PipeEndpoint } from "./validators.js";
 
@@ -35,10 +35,12 @@ function realFolder(target: string): void {
     throw new Error(`${STATE_ERROR} ${target}${native && native !== target ? ` resolves to ${native}` : " is not a real folder Convoy can resolve"}.`);
   }
 }
-/** A regular, singly linked file; false when it is gone. */
-function realFile(target: string): boolean {
+/** A regular, singly linked file; false when it is gone. `fix` replaces the service folder's wording. */
+function realFile(target: string, fix?: string): boolean {
   const info = lstatSync(target, { throwIfNoEntry: false });
-  if (info && (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1)) throw new Error(`Unsafe service file ${target}. Only regular files belong in ${dirname(target)}.`);
+  if (info && (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1)) {
+    throw new Error(fix ? `Unsafe file ${target}: it must be a regular file with one link. ${fix}` : `Unsafe service file ${target}. Only regular files with one link belong in ${dirname(target)}.`);
+  }
   return Boolean(info);
 }
 
@@ -55,8 +57,7 @@ function windowsServicePaths(home: string, create: boolean) {
   if (verifiedHomes.has(home) && folders.every(present)) return paths;
   // Nothing private exists yet, and a client finds no endpoint record.
   if (!create && !present(directory)) return paths;
-  const ancestors: string[] = [];
-  for (let parent = dirname(home); ; parent = dirname(parent)) { ancestors.push(parent); if (parent === dirname(parent)) break; }
+  const ancestors = homeAncestors(home);
   /** Every folder present and every entry in it, in one call; true when all three folders were there. */
   const check = () => {
     const existing = folders.filter(present);
@@ -78,6 +79,44 @@ function windowsServicePaths(home: string, create: boolean) {
   }
   if (complete) verifiedHomes.add(home);
   return paths;
+}
+
+/** Every folder above HOME, up to the drive root. */
+function homeAncestors(home: string): string[] {
+  const ancestors: string[] = [];
+  for (let parent = dirname(home); ; parent = dirname(parent)) { ancestors.push(parent); if (parent === dirname(parent)) break; }
+  return ancestors;
+}
+
+/** Path → identity of what passed its rule, shared by every record, so HOME and its ancestors are read once. */
+const verifiedRecords = new Map<string, bigint>();
+/** Each record's last failed check, kept a minute so a 2 s reconcile doesn't rerun PowerShell. */
+const recordFailures = new Map<string, { key: string; error: Error; at: number }>();
+const identity = (target: string) => { try { return lstatSync(target, { bigint: true }).ino; } catch { return undefined; } };
+
+/**
+ * Windows: a record under HOME that holds keys (`environment.json`, `config.toml`) gets the service state's rules: HOME
+ * and its ancestors, each folder below HOME private and real, the record regular, singly linked and private. A path is
+ * read again when what sits there changes. Spec: docs/specs/cli-windows.md#private-records
+ */
+export function verifyPrivateRecord(file: string, home = homedir()): void {
+  const step = relative(home, dirname(file));
+  if (step === ".." || step.startsWith(`..${sep}`) || isAbsolute(step)) throw new Error(`Convoy keeps ${file} under your profile, but it is outside ${home}.`);
+  const folders = step ? step.split(sep).map((_, index, parts) => join(home, ...parts.slice(0, index + 1))) : [];
+  // A folder below a missing one can't exist yet.
+  const missing = folders.findIndex(folder => !present(folder));
+  const existing = missing < 0 ? folders : folders.slice(0, missing);
+  for (const folder of [home, ...existing]) realFolder(folder);
+  const targets: Array<[string, Rule]> = [...homeAncestors(home).map((target): [string, Rule] => [target, "ancestor"]), [home, "home"],
+    ...existing.map((target): [string, Rule] => [target, "folder"]), ...realFile(file, "Delete the extra link, or recreate the file.") ? [[file, "file"] as [string, Rule]] : []];
+  const pending = targets.map(([target, rule]) => ({ target, rule, id: identity(target) })).filter(({ target, id }) => id === undefined || verifiedRecords.get(target) !== id);
+  if (!pending.length) return;
+  const key = pending.map(({ target, id }) => `${target}:${id}`).join("|"), failed = recordFailures.get(file);
+  if (failed?.key === key && Date.now() - failed.at < 60_000) throw failed.error;
+  try { verifyWindows(home, pending.map(({ target, rule }) => [target, rule]), dirname(file)); }
+  catch (error) { recordFailures.set(file, { key, error: error as Error, at: Date.now() }); throw error; }
+  recordFailures.delete(file);
+  for (const { target, id } of pending) if (id !== undefined) verifiedRecords.set(target, id);
 }
 
 /** `socket` is the Unix socket, or on Windows the private record naming the pipe and its key. */

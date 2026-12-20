@@ -12,9 +12,10 @@ another project's files and use the same logins. It suits a personal laptop,
 dev box or VM. Isolated mode is for machines where projects must not see each
 other.
 
-Shared mode runs on macOS and Linux. On native Windows the service starts
-from CLI 0.254.0 but runs no registered projects until slice 08; see
-[CLI on native Windows](cli-windows.md#service).
+Shared mode runs on macOS, Linux and native Windows. On Windows the service
+starts from CLI 0.254.0 and runs registered projects from CLI 0.255.0, once
+`config.toml` passes the service state's rules; see
+[CLI on native Windows](cli-windows.md#enrollment).
 
 ## Mode
 
@@ -163,8 +164,9 @@ inventory deletes its session files from `HOME/.gemini/antigravity-cli`.
 On Windows (OS-2986) the service and each worker get an allowlist instead:
 the profile, app data, system and temp folders, `ComSpec`, `PATH`, `PATHEXT`
 and the runtime overrides above. The service runs in its private service
-folder and workers in the profile, not `/`. See
-[cli-windows.md](cli-windows.md#service).
+folder and workers in the profile, not `/`. `project shell` opens `ComSpec`,
+and Cursor's and OpenCode's logins refuse there. See
+[cli-windows.md](cli-windows.md#projects).
 
 In shared mode, `PATH` is the one the service was started with: the shell that
 ran `convoy service start`, or the TUI process. The service records it at start

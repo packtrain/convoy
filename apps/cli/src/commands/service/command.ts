@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
 import { isProjectEnvironment, serviceEnv, sharedRuntimeEnv } from "../project/launcher.js";
 import { killWindowsTree, spawnOutsideJob } from "../../agent/sdk/runtime/process-group.js";
-import { readConfig } from "../../lib/config/toml.js";
+import { readRegistrationConfig } from "../../lib/config/toml.js";
 import { sharedServiceSnapshot } from "./resolution.js";
 import { ServiceClient, serviceRequest, serviceEndpoint } from "./client.js";
 import { ServiceLogs } from "./logs.js";
@@ -15,6 +15,8 @@ import { LAUNCH_AGENT_LABEL, loginJobPath, removeLoginJob, servicePaths, SYSTEMD
 import { launchAgentPlist, systemdUserUnit } from "./formatters.js";
 import { chooseEnvironmentMode, environmentMode, recordEnvironmentMode, refuseSavedOnWindows } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
+import { readLocalEnvironment } from "../environment/paths.js";
+import { homedir } from "node:os";
 
 async function report(action: () => Promise<void>) {
   try { await action(); } catch (error) {
@@ -23,14 +25,16 @@ async function report(action: () => Promise<void>) {
   }
 }
 
-/** Windows: no mode record is written, and an isolated registration refuses before any write. Spec: docs/specs/cli-windows.md#service */
-function windowsServiceMode() {
-  const config = readConfig();
+/**
+ * Windows, before the service folders or an enrollment are written: config.toml and the machine record pass their checks,
+ * and no registration or record is isolated. No mode record is written. Spec: docs/specs/cli-windows.md#service
+ */
+export function windowsServiceMode(home = homedir()): EnvironmentMode {
+  const config = readRegistrationConfig();
   for (const profile of Object.values(config.profiles)) if (profile.project_mode || profile.project_isolation) refuseSavedOnWindows(profile);
-  // Registered projects wait for slice 08; refused here, before the service folders exist.
   sharedServiceSnapshot(config);
-  // A saved record reads as unsafe on Windows, so it refuses here too.
-  return environmentMode();
+  readLocalEnvironment(home);
+  return environmentMode(home);
 }
 
 /** Shared mode keeps the starting PATH for its workers; isolated mode uses a fixed one. Spec: docs/specs/cli-shared-environments.md#execution */

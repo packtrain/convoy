@@ -29,7 +29,8 @@ export class ServiceLogs {
   }
   add(profile: string, message: string) {
     if (this.mode !== "writer") throw new Error("Retained log readers cannot write.");
-    const entry = { seq: ++this.sequence, ts: Date.now(), profile, message };
+    // The protocol's limits (logSchema), so one long reason can't invalidate a log response.
+    const entry = { seq: ++this.sequence, ts: Date.now(), profile: profile.slice(0, 80), message: message.slice(0, 256) };
     const line = JSON.stringify(entry) + "\n";
     if (statSync(this.file).size + Buffer.byteLength(line) > this.limit) {
       if (existsSync(this.file + ".1")) unlinkSync(this.file + ".1");

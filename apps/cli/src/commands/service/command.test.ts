@@ -6,11 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ open: vi.fn(), tree: vi.fn(async () => {}), outside: vi.fn(), paths: vi.fn(() => ({ directory: "/private", socket: "/private/control.sock", lock: "/private/lock" })), config: vi.fn(() => ({ profiles: {} as Record<string, unknown> })), spawn: vi.fn(), spawnSync: vi.fn(() => ({ status: 0, stderr: "" })), writeJob: vi.fn(), removeJob: vi.fn(() => true), systemdRunning: vi.fn(() => true), lingering: vi.fn(() => ({ linger: false, user: "ec2-user" })), request: vi.fn(), mode: vi.fn(() => "isolated"), choose: vi.fn(async () => "shared") }));
 vi.mock("../environment/resolution.js", async (original) => ({ ...await original<typeof import("../environment/resolution.js")>(), recordEnvironmentMode: mocks.mode, chooseEnvironmentMode: mocks.choose }));
 vi.mock("../../agent/sdk/runtime/process-group.js", async (original) => ({ ...await original<typeof import("../../agent/sdk/runtime/process-group.js")>(), spawnOutsideJob: mocks.outside, killWindowsTree: mocks.tree }));
-vi.mock("../../lib/config/toml.js", async (original) => ({ ...await original<typeof import("../../lib/config/toml.js")>(), readConfig: mocks.config }));
+vi.mock("../../lib/config/toml.js", async (original) => ({ ...await original<typeof import("../../lib/config/toml.js")>(), readConfig: mocks.config, readRegistrationConfig: () => mocks.config() }));
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: mocks.spawnSync, execFile: vi.fn() }));
 vi.mock("../project/launcher.js", async (original) => ({ ...await original<typeof import("../project/launcher.js")>(), isProjectEnvironment: () => true }));
 vi.mock("./client.js", () => ({ serviceEndpoint: () => "/test", serviceRequest: mocks.request, ServiceClient: { open: mocks.open } }));
-vi.mock("./paths.js", () => ({ servicePaths: mocks.paths, privateFile: () => {},
+vi.mock("./paths.js", () => ({ servicePaths: mocks.paths, verifyPrivateRecord: () => {}, privateFile: () => {},
   LAUNCH_AGENT_LABEL: "build.convoy.service", SYSTEMD_UNIT: "convoy.service", loginJobPath: () => "/home/u/.config/systemd/user/convoy.service",
   writeLoginJob: mocks.writeJob, removeLoginJob: mocks.removeJob, systemdRunning: mocks.systemdRunning, lingering: mocks.lingering }));
 import { serviceCommand, startService } from "./command.js";
@@ -321,7 +321,6 @@ it("refuses root on POSIX but starts where getuid is missing", async () => {
 it.each([
   ["an isolated registration", { project_isolation: { identity: "a".repeat(64), organization_id: "o" } }, "unsupported on Windows"],
   ["a shared registration saved with isolated = true", { project_mode: "shared", isolated: true }, "unsupported on Windows"],
-  ["a shared registration, until slice 08 checks config.toml (CR2 #2)", { project_mode: "shared", project_organization: "o" }, "Registered projects don't run in the Windows service yet"],
 ])("refuses %s on Windows before any write", async (_, saved, message = "unsupported on Windows") => {
   const restore = onPlatform("win32");
   mocks.config.mockReturnValueOnce({ profiles: { a: { name: "A", url: "https://x", api_key: "k", project_id: "p", paths: ["C:\\a"], ...saved } } });

@@ -42,7 +42,9 @@ On Windows (CLI 0.254.0, OS-2986) there is no socket: the service listens on a
 named pipe renamed at each start and publishes it, with a key, in the private
 record `~/.convoy/service/control.json`. Client and service each prove the key
 before any frame, and the state's owner and access rules are read through
-PowerShell. See [cli-windows.md](cli-windows.md#service).
+PowerShell. See [cli-windows.md](cli-windows.md#service). From CLI 0.255.0
+(OS-2782) it runs registered projects, after `config.toml` and the enrollment
+record pass the same rules ([cli-windows.md](cli-windows.md#private-records)).
 
 Local control uses bounded NDJSON, version 1, a request ID and an operation:
 status, logs, stop, reconcile, project.add or project.remove. The original one-request contract is superseded by the negotiated persistent

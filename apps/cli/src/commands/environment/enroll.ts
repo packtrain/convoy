@@ -1,4 +1,6 @@
 import { homedir, hostname } from "node:os";
+import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 import { z } from "zod";
 import { runBrowserLogin, LoginStartError } from "../../lib/browser-login.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
@@ -8,8 +10,8 @@ import type { FunctionReturnType } from "convex/server";
 import { promptUrl } from "../setup/prompts.js";
 import { ServiceUnavailableError } from "../service/errors.js";
 import { serviceRequest } from "../service/client.js";
-import { servicePaths } from "../service/paths.js";
-import { startService } from "../service/command.js";
+import { servicePaths, verifyPrivateRecord } from "../service/paths.js";
+import { startService, windowsServiceMode } from "../service/command.js";
 import { docker } from "./docker.js";
 import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
 import { readLocalEnvironment, updateEnrollment } from "./paths.js";
@@ -66,6 +68,14 @@ export async function receiveEnrollment(enrollment: Enrollment, home = homedir()
 /** Enrolls the machine this runs on. */
 export async function enrollLocal(options: { url?: string }) {
   const home = homedir();
+  // Windows: what enroll writes and starts passes its checks before the browser step. Spec: docs/specs/cli-windows.md#enrollment
+  if (process.platform === "win32") {
+    // The folder the key goes in, made now: what it inherits is only known once it exists.
+    mkdirSync(join(home, ".convoy"), { recursive: true, mode: 0o700 });
+    verifyPrivateRecord(join(home, ".convoy", "environment.json"), home);
+    windowsServiceMode(home);
+    servicePaths(home, false);
+  }
   const enrollment = await approve(options.url, {
     mode: environmentMode(home),
     current: url => readLocalEnvironment(home)?.enrollments?.find(item => item.url === url)?.environmentId,

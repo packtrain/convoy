@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import { ServiceStartupError } from "./errors.js";
 import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { killWindowsTree } from "../../agent/sdk/runtime/process-group.js";
@@ -198,9 +199,12 @@ export async function runService(
     renewRejected();
     let desired: Snapshot;
     try { desired = await management.snapshot(); }
-    catch {
-      if (!configurationError) logs.add("service", "Invalid configuration; keeping last valid workers.");
+    catch (error) {
+      // Only a curated reason, such as an unsafe config.toml on Windows: other errors may quote the file.
+      if (!configurationError) logs.add("service", `Invalid configuration; keeping last valid workers.${error instanceof ServiceStartupError ? ` ${error.message}` : ""}`);
       configurationError = true;
+      // A confirmed revocation still stops its workers; it doesn't depend on the config.
+      for (const [identity, worker] of workers) if (management.revoked?.(worker.entry)) { await halt(worker); workers.delete(identity); }
       throw new Error("Invalid configuration; existing connections were retained. Repair config and retry.");
     }
     if (stopping) throw new Error("Service is stopping.");

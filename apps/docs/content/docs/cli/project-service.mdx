@@ -7,8 +7,8 @@ The project service keeps registered projects connected after the terminal
 closes. An environment runs its projects in one of two modes:
 
 - **Shared** (the default): every project runs as your account, with your
-  logins. Works on macOS and Linux with no administrator setup, and on
-  [Windows](#windows) without projects yet. See
+  logins. Works on macOS, Linux and [Windows](#windows) with no
+  administrator setup. See
   [Shared environments](#shared-environments).
 - **Isolated** (opt-in): each project gets its own Linux account, sandbox and
   private HOME. Needs the administrator setup from
@@ -135,13 +135,26 @@ again. Normal project registration changes do not require this restart.
 
 ## Windows
 
-The service runs on Windows as your own account, from CLI 0.254.0. It
-doesn't run projects yet. `convoy project add` exits with an error, and so
-does `convoy service start` while `config.toml` holds a registered project:
-run it with `convoy connect --profile <key>`, or remove it with
-`convoy project remove`. Registering projects, enrolling the machine and
-starting at sign-in come in later releases, so `convoy service enable` also
-exits with an error.
+The service runs on Windows as your own account, from CLI 0.254.0. From CLI
+0.255.0 you can enroll the PC and run threads on it from the web:
+
+```powershell
+convoy environment enroll
+```
+
+Approve the code in your browser. Enroll starts the service in the
+background, and the PC shows as Online in Settings → Environments. Pick it in
+a project's working-directory menu to set the project up there, or register a
+folder yourself with `convoy project add <folder>`. A folder set up from the
+web must be inside your profile, starting with `~/`. The mode is always shared:
+projects run as your account, with your own logins. Starting at sign-in comes
+in a later release, so after a restart run `convoy service start -b` again;
+`convoy service enable` exits with an error.
+
+`convoy project shell` opens Command Prompt (`ComSpec`) in the project
+folder. `convoy project login` runs the Codex and Claude Code sign-ins, which
+aren't verified on Windows yet; for Cursor and OpenCode it exits with an
+error that names the command to run yourself.
 
 ```powershell
 convoy service start -b
@@ -157,9 +170,14 @@ checks that only your account, SYSTEM and Administrators can change your
 profile folder or open the service folder. If another account can, start
 exits with the folder and the account it found, for example
 `Unsafe service state: C:\Users\you\.convoy grants access to S-1-5-32-545`.
-Remove that access, then start again. Isolated projects and managed
-environments stay unsupported on Windows; a saved isolated registration
-makes start exit before it changes anything.
+Remove that access, then start again. Two files that hold keys get the same
+check: `%USERPROFILE%\.convoy\environment.json`, the PC's environment key,
+which enroll, unenroll and the service check, and
+`%USERPROFILE%\.config\convoy\config.toml`, each project's key, which the
+service, `convoy project` commands and any change to a file holding projects
+check. Isolated projects and managed environments stay unsupported on
+Windows; `--env`, `--mode isolated` and a saved isolated registration make
+the command exit before it changes anything.
 
 Each `service` command checks the folders with Windows PowerShell 5.1, which
 takes about a second.

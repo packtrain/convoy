@@ -17,7 +17,7 @@ const { runService } = await import("./workflow.js");
 const { serviceRequest, ServiceClient } = await import("./client.js");
 const { sharedServiceSnapshot } = await import("./resolution.js");
 
-// Shared registrations run in the Windows service from slice 08, which checks config.toml first (OS-2986).
+// POSIX paths and a Unix socket; paths-windows.test.ts covers the Windows config check (OS-2782).
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); vi.clearAllMocks(); });
 const online = () => spawn(process.execPath, ["-e", "console.log(JSON.stringify({v:1,event:'status',status:'online'})); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));"], { stdio: "pipe" });

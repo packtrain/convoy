@@ -1,6 +1,7 @@
 import { authDescriptor, assertCredentialNames, launchCapabilities, launchPayload } from "../../lib/config/credentials/resolution.js";
 import type { CredentialData } from "../../lib/config/credentials/validators.js";
 import { ServiceStartupError } from "./errors.js";
+import { requireHonoredOnWindows } from "../../lib/config/toml.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolve, dirname, isAbsolute } from "node:path";
 import type { ConfigFile } from "../../lib/config/types.js";
@@ -43,10 +44,6 @@ export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironm
 /** Shared mode: registrations the service runs as this account. Spec: docs/specs/cli-shared-environments.md#execution */
 /** `keys`: backend URL → environment key; null keeps that backend's registrations stopped. */
 export function sharedServiceSnapshot(config: ConfigFile, credentials?: CredentialData, keys = new Map<string, string | null>()): ServiceProfile[] {
-  // Windows: config.toml is outside the checked service state; slice 08 runs registrations with checks of their own.
-  if (process.platform === "win32" && Object.values(config.profiles).some(profile => profile.project_mode)) {
-    throw new ServiceStartupError("Registered projects don't run in the Windows service yet. Run them with convoy connect --profile <key>, or remove them with convoy project remove.");
-  }
   if (credentials) assertCredentialNames(credentials, config.keys);
   if (Object.values(config.profiles).some(profile => profile.project_isolation)) {
     throw new ServiceStartupError("This environment is shared, but config.toml holds isolated registrations. They need the project launcher; it never runs them unsandboxed. Remove them with convoy project remove.");
@@ -54,6 +51,8 @@ export function sharedServiceSnapshot(config: ConfigFile, credentials?: Credenti
   const seen = new Map<string, string>();
   return Object.entries(config.profiles).sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, profile]) => {
     if (!profile.project_mode) return [];
+    // Windows can't honor a saved sandbox, so add and reconcile never launch one. Spec: docs/specs/cli-windows.md#enrollment
+    try { requireHonoredOnWindows(profile); } catch (error) { throw new ServiceStartupError((error as Error).message); }
     const organization = profile.project_organization;
     const path = profile.paths[0];
     if (!profileKeySchema.safeParse(key).success || !organization || profile.paths.length !== 1 || !isAbsolute(path) || resolve(path) !== path ||
