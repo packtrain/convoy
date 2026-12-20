@@ -53,9 +53,14 @@ export function assertDeploymentUrl(url: string): URL {
   return deployment;
 }
 
-/** Who a team environment's workspace runs as; OS-2922 adds the project's service account. Unknown kinds fail to parse. */
-export const executionIdentitySchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("member"), userId: z.string().min(1) }).strict()]);
+/** Who a team environment's workspace runs as: a member, or the project's service account (OS-2922). Unknown kinds fail to parse. */
+export const executionIdentitySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("member"), userId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("project"), projectId: z.string().min(1), userId: z.string().min(1) }).strict(),
+]);
 export type ExecutionIdentity = z.infer<typeof executionIdentitySchema>;
+/** `project_isolation.execution_identity` as saved in config. */
+export type SavedExecutionIdentity = { kind: "member"; user_id: string } | { kind: "project"; project_id: string; user_id: string };
 
 /** A team workspace runs only under the machine key that minted it, so one naming none never runs. */
 export function isUnsourcedTeamRegistration(isolation: { execution_identity?: unknown; environment_key_id?: string }): boolean {
@@ -63,16 +68,31 @@ export function isUnsourcedTeamRegistration(isolation: { execution_identity?: un
 }
 
 /** A registration's execution identity, from its `project_isolation`; none for a user environment's. */
-export function executionIdentityOf(isolation?: { execution_identity?: { kind: "member"; user_id: string } }): ExecutionIdentity | undefined {
+export function executionIdentityOf(isolation?: { execution_identity?: SavedExecutionIdentity }): ExecutionIdentity | undefined {
   const saved = isolation?.execution_identity;
-  return saved && { kind: saved.kind, userId: saved.user_id };
+  if (!saved) return undefined;
+  return saved.kind === "project" ? { kind: "project", projectId: saved.project_id, userId: saved.user_id } : { kind: "member", userId: saved.user_id };
 }
+
+/** The identity in its saved config shape. */
+export function savedExecutionIdentity(identity: ExecutionIdentity): SavedExecutionIdentity {
+  return identity.kind === "project" ? { kind: "project", project_id: identity.projectId, user_id: identity.userId } : { kind: "member", user_id: identity.userId };
+}
+
+/** Whether two execution identities name the same workspace; two absent ones (a user environment's) do. */
+export function sameExecutionIdentity(a?: ExecutionIdentity, b?: ExecutionIdentity): boolean {
+  return JSON.stringify(a && identityParts(a)) === JSON.stringify(b && identityParts(b));
+}
+
+// A member's parts stay [kind, userId], so existing Spaces keep their sandbox identity.
+const identityParts = (identity: ExecutionIdentity) =>
+  identity.kind === "project" ? [identity.kind, identity.projectId, identity.userId] : [identity.kind, identity.userId];
 
 /** The launcher's sandbox identity; a team environment adds the execution identity, so each member's workspace is its own (OS-2685). */
 export function projectIdentity(url: string, organizationId: string, projectId: string, identity?: ExecutionIdentity): string {
   const deployment = assertDeploymentUrl(url);
   return createHash("sha256")
-    .update(JSON.stringify([deployment.href.replace(/\/$/, ""), organizationId, projectId, ...(identity ? [identity.kind, identity.userId] : [])]))
+    .update(JSON.stringify([deployment.href.replace(/\/$/, ""), organizationId, projectId, ...(identity ? identityParts(identity) : [])]))
     .digest("hex");
 }
 

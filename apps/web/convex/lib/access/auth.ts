@@ -69,9 +69,11 @@ export async function getIdentityEmail(ctx: QueryCtx | MutationCtx): Promise<str
  * What a team worker key may call (cli-team-environments.md#agent-access-to-convoy): `bridge`, the agent bridge's own
  * calls; `agent`, the calls its agent makes with the run's thread context.
  */
-export type AccessOptions = { bridge?: boolean; agent?: boolean };
+export type AccessOptions = { bridge?: boolean; agent?: boolean; projectRun?: boolean };
 export const BRIDGE: AccessOptions = { bridge: true };
 export const AGENT: AccessOptions = { agent: true };
+/** A member's agent, and a project run's agent, which reaches nothing else (cli-team-environments.md#the-projects-service-account). */
+export const AGENT_OR_PROJECT_RUN: AccessOptions = { agent: true, projectRun: true };
 /** Reads the bridge and the agent's `convoy` share: project resolution. */
 export const BRIDGE_OR_AGENT: AccessOptions = { bridge: true, agent: true };
 
@@ -99,7 +101,7 @@ async function isActiveTurn(ctx: QueryCtx | MutationCtx, payload: ThreadContextP
 }
 
 /** The member a Space's agent credential acts for, with the turn it proved; null for anything else. */
-async function authenticateAgent(ctx: QueryCtx | MutationCtx, threadContext: string): Promise<{ user: Doc<"users">; principal: AuthenticatedAccess } | null> {
+async function authenticateAgent(ctx: QueryCtx | MutationCtx, threadContext: string, projectRun: boolean): Promise<{ user: Doc<"users">; principal: AuthenticatedAccess } | null> {
   const payload = await readThreadContext(threadContext);
   if (payload?.kind !== "thread" || !payload.workerKeyId) return null;
   const key = await ctx.db.get("apiKeys", payload.workerKeyId);
@@ -110,9 +112,17 @@ async function authenticateAgent(ctx: QueryCtx | MutationCtx, threadContext: str
   // The member: the key's, the context's and the thread's are one person.
   if (payload.userId !== key.userId || thread.userId !== key.userId) return null;
   const user = await ctx.db.get("users", key.userId);
-  if (!user) return null;
+  // A project run's agent reaches only the calls that check its grants.
+  if (!user || (user.serviceProjectId !== undefined && !projectRun)) return null;
   const run = { threadId: thread._id, messageId: payload.messageId, attribution: toAttribution(payload) };
-  return { user, principal: { userId: user._id, apiKeyScope: normalizeApiKeyScope(key), teamWorker: { ...checked.teamWorker, run } } };
+  return {
+    user,
+    principal: { userId: user._id, apiKeyScope: normalizeApiKeyScope(key), teamWorker: { ...checked.teamWorker, run }, ...serviceOf(user) },
+  };
+}
+
+function serviceOf(user: Doc<"users">): { serviceProjectId?: Id<"projects"> } {
+  return user.serviceProjectId !== undefined ? { serviceProjectId: user.serviceProjectId } : {};
 }
 
 export async function getAuthenticatedAccess(
@@ -147,7 +157,7 @@ export async function getOptionalAuthenticatedAccess(
   }
 
   if (apiKey?.startsWith(AGENT_CREDENTIAL_PREFIX)) {
-    return options?.agent ? authenticateAgent(ctx, apiKey.slice(AGENT_CREDENTIAL_PREFIX.length)) : null;
+    return options?.agent ? authenticateAgent(ctx, apiKey.slice(AGENT_CREDENTIAL_PREFIX.length), options.projectRun === true) : null;
   }
 
   if (apiKey) {
@@ -163,7 +173,8 @@ export async function getOptionalAuthenticatedAccess(
     if (!checked.valid || (checked.teamWorker && !options?.bridge)) return null;
 
     const user = await ctx.db.get("users", apiKeyDoc.userId);
-    if (!user) {
+    // A service account holds only a Space's worker key, which acts through the bridge alone.
+    if (!user || (user.serviceProjectId !== undefined && !checked.teamWorker)) {
       return null;
     }
 
@@ -173,6 +184,7 @@ export async function getOptionalAuthenticatedAccess(
         userId: user._id,
         apiKeyScope: normalizeApiKeyScope(apiKeyDoc),
         ...(checked.teamWorker && { teamWorker: checked.teamWorker }),
+        ...serviceOf(user),
       },
     };
   }

@@ -3,6 +3,7 @@ import type { Id } from "../../convex/_generated/dataModel.js";
 import type { ConvoyClient } from "../../lib/config/index.js";
 import { resolveOptionalStringInput } from "../../lib/text-input.js";
 import { buildThreadComposer, type ThreadComposerFlags } from "../tasks/parsers.js";
+import { parseCliType } from "../threads/parsers.js";
 
 // Spelled out: the generated API's types do not resolve in the CLI build.
 export type Condition = { field: string; operator: "any_of" | "all_of" | "contains" | "starts_with" | "ends_with"; values: string[] };
@@ -10,7 +11,7 @@ export type Condition = { field: string; operator: "any_of" | "all_of" | "contai
 /** The sign before a text value, for each text operator. */
 export const TEXT_SIGNS = { "~": "contains", "^=": "starts_with", "$=": "ends_with" } as const;
 type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS]; conditions: Condition[]; outsideAuthors?: boolean };
-type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path" | "list";
+type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path" | "list" | "workspace" | "grant";
 type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed";
 export type StartThreadAction = {
   kind: "start_thread";
@@ -29,7 +30,10 @@ export type StartThreadAction = {
 };
 export type CreateTaskAction = { kind: "create_task"; listKey: string; taskTypeKey?: string; labelId?: Id<"projectLabels"> };
 /** Its prompt is the Guide run's, built when it runs, so the stored one is empty; `guidePrompt` replaces the project's Guide prompt. */
-export type GeneratePrGuideAction = { kind: "generate_pr_guide"; composer: StartThreadAction["composer"]; guidePrompt?: string };
+export type GeneratePrGuideAction = { kind: "generate_pr_guide"; composer: StartThreadAction["composer"] | ProjectRunComposer; guidePrompt?: string };
+/** A project run's runtime: the project's Space is its profile and path (docs/specs/automations.md#run-as-project). */
+export type ProjectRunComposer = { cliType: string; cliModel?: string; cliEffort?: string; mode?: string };
+export type RunAs = "member" | "project";
 type Action = StartThreadAction | CreateTaskAction | GeneratePrGuideAction;
 export type Automation = {
   _id: Id<"automations">;
@@ -39,15 +43,17 @@ export type Automation = {
   trigger: Trigger;
   actions: Action[];
   actingUser: { _id: Id<"users">; name: string };
+  runAs: RunAs;
   pauseReason?: "run_limit";
-  lastRun?: { at: number; outcome: "ran" | "skipped"; reason?: SkipReason; missing?: Missing };
+  lastRun?: { at: number; outcome: AutomationRun["outcome"]; reason?: SkipReason; missing?: Missing };
   runWindow?: { startedAt: number; count: number };
 };
 export type AutomationRun = {
   _id: string;
   at: number;
   aboutLabel: string;
-  outcome: "ran" | "skipped";
+  // `queued`: a project run waiting for the project's workspace.
+  outcome: "ran" | "skipped" | "queued";
   reason?: SkipReason;
   missing?: Missing;
   error?: string;
@@ -80,6 +86,8 @@ export const TRIGGER_FLAGS = {
 } as const;
 /** `--do` values, one per Action. */
 export const ACTION_FLAGS = { thread: "start_thread", task: "create_task", guide: "generate_pr_guide" } as const satisfies Record<string, Action["kind"]>;
+/** `--run-as` values. */
+export const RUN_AS_FLAGS = { member: "member", project: "project" } as const satisfies Record<string, RunAs>;
 
 /** The Triggers the outside authors switch is for. */
 export function isIssueTrigger(kind: Trigger["kind"]): boolean {
@@ -221,6 +229,15 @@ export function parseActionKind(value: string): Action["kind"] {
   return parseFlag(ACTION_FLAGS, "--do", value);
 }
 
+export function parseRunAs(value: string | undefined): RunAs | undefined {
+  return value === undefined ? undefined : parseFlag(RUN_AS_FLAGS, "--run-as", value);
+}
+
+/** A member's composer names their profile; a project run's does not. */
+export function isMemberComposer(composer: GeneratePrGuideAction["composer"]): composer is StartThreadAction["composer"] {
+  return "profileId" in composer;
+}
+
 export interface AutomationFlags extends Omit<ThreadComposerFlags, "prompt"> {
   // false for --no-prompt: a Guide goes back to the project's Guide prompt.
   prompt?: string | false;
@@ -241,6 +258,7 @@ export interface AutomationFlags extends Omit<ThreadComposerFlags, "prompt"> {
   taskType?: string | false;
   label?: string | false;
   startThread?: boolean;
+  runAs?: string;
 }
 
 /** `--list` and `--label` as stored: the list key and the label ID, read once only when either is given. */
@@ -279,13 +297,24 @@ function canonical(value: unknown): string {
 export function buildActions(
   flags: AutomationFlags,
   stored: Action[] | undefined,
-  resolved: { agentId: Id<"projectAgents"> | null | undefined; listKey?: string; labelId?: Id<"projectLabels"> | null }
+  resolved: { agentId: Id<"projectAgents"> | null | undefined; listKey?: string; labelId?: Id<"projectLabels"> | null },
+  storedRunAs: RunAs = "member"
 ): Action[] | undefined {
   const storedThread = stored?.find((action): action is StartThreadAction => action.kind === "start_thread");
   const storedTask = stored?.find((action): action is CreateTaskAction => action.kind === "create_task");
   const storedGuide = stored?.find((action): action is GeneratePrGuideAction => action.kind === "generate_pr_guide");
+  // A project run's composer has no profile, so it seeds no member's thread or Guide.
+  const memberGuide = storedGuide && isMemberComposer(storedGuide.composer) ? storedGuide.composer : undefined;
   const kind = flags.do ? parseActionKind(flags.do) : (stored?.[0]?.kind ?? "start_thread");
+  const runAs = parseRunAs(flags.runAs) ?? storedRunAs;
+  const runAsChanged = runAs !== storedRunAs;
   if (flags.prompt === false && flags.promptFile !== undefined) throw new Error("Cannot use --no-prompt and --prompt-file together.");
+  if (runAs === "project") {
+    if (kind !== "generate_pr_guide") throw new Error("--run-as project is for --do guide: only a PR Guide runs as the project.");
+    if (anySet(flags, ["profileId", "pathId", "workspace"]) || typeof flags.agent === "string" || flags.foreground === true) {
+      throw new Error("--profile-id, --path-id, --workspace, --agent, and --foreground are not for --run-as project: it runs in the project's workspace, in a new worktree.");
+    }
+  }
   if (kind === "generate_pr_guide") {
     if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");
     // --no-agent and --no-foreground ask for what a Guide already is.
@@ -293,13 +322,17 @@ export function buildActions(
       throw new Error("--agent and --foreground are not for --do guide: a Guide runs in the background, without an agent.");
     }
     if (flags.workspace !== undefined && flags.workspace !== "worktree") throw new Error("A Guide runs in a new worktree, since its agent checks out the pull request.");
-    if (stored && !flags.do && !anySet(flags, THREAD_FLAGS)) return undefined;
-    // A thread's profile and runtime carry over to a Guide.
-    const from = (storedGuide ?? storedThread)?.composer;
-    const composer = buildThreadComposer({ ...flags, prompt: undefined }, from ?? null).thread ?? from;
-    if (!composer) throw new Error("--profile-id and --path-id are required.");
+    if (stored && !flags.do && !runAsChanged && !anySet(flags, THREAD_FLAGS)) return undefined;
     // --prompt replaces only the project's Guide prompt; left out, a stored one stays (docs/specs/automations.md#generate-a-pr-guide).
     const guidePrompt = flags.prompt === false ? undefined : (readPrompt(flags) ?? storedGuide?.guidePrompt);
+    if (runAs === "project") {
+      const composer = buildProjectComposer(flags, (storedGuide ?? storedThread)?.composer);
+      return unlessUnchanged([{ kind: "generate_pr_guide", composer, ...(guidePrompt !== undefined ? { guidePrompt } : {}) }], stored);
+    }
+    // A thread's profile and runtime carry over to a Guide; a project run's runtime only with a profile from the flags.
+    const from = memberGuide ?? storedThread?.composer;
+    const composer = buildThreadComposer({ ...flags, prompt: undefined }, from ?? storedGuide?.composer ?? null).thread ?? from;
+    if (!composer) throw new Error("--profile-id and --path-id are required.");
     return unlessUnchanged(
       [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" }, workspace: "worktree" }, ...(guidePrompt !== undefined ? { guidePrompt } : {}) }],
       stored
@@ -307,7 +340,7 @@ export function buildActions(
   }
   if (flags.prompt === false) throw new Error("--no-prompt is for --do guide: a thread needs its prompt.");
   // A Guide's profile, workspace, and runtime carry over to a thread; the server gives it the Trigger's prompt.
-  const fromGuide: StartThreadAction | undefined = storedGuide && { kind: "start_thread", composer: storedGuide.composer, background: true };
+  const fromGuide: StartThreadAction | undefined = memberGuide && { kind: "start_thread", composer: memberGuide, background: true };
   const seed = storedThread ?? fromGuide;
   const thread = () =>
     seed
@@ -327,6 +360,19 @@ export function buildActions(
   const withThread = flags.startThread ?? (storedTask !== undefined && storedThread !== undefined);
   if (!withThread && anySet(flags, THREAD_FLAGS)) throw new Error("The thread flags need --start-thread on a Create a task automation.");
   return unlessUnchanged(withThread ? [task, thread()] : [task], stored);
+}
+
+/** A project run's runtime from the flags over the stored one; `--cli-type` defaults to Claude Code. */
+function buildProjectComposer(flags: AutomationFlags, stored: ProjectRunComposer | StartThreadAction["composer"] | undefined): ProjectRunComposer {
+  // A new runtime drops the model and effort chosen for the old one, as the composer does.
+  const kept = flags.cliType === undefined || flags.cliType === stored?.cliType ? stored : undefined;
+  const composer = {
+    cliType: parseCliType(flags.cliType) ?? stored?.cliType ?? "claude-code",
+    cliModel: flags.cliModel ?? kept?.cliModel,
+    cliEffort: flags.cliEffort ?? kept?.cliEffort,
+    mode: flags.cliMode ?? kept?.mode,
+  };
+  return Object.fromEntries(Object.entries(composer).filter(([, value]) => value !== undefined)) as ProjectRunComposer;
 }
 
 function unlessUnchanged(next: Action[], stored: Action[] | undefined): Action[] | undefined {

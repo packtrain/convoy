@@ -26,6 +26,7 @@ import {
   mergeProfilePaths,
   mergeRepoEntries,
   setProfileName,
+  markProfileReposReported,
   setProfilePathsIfChanged,
 } from "./lib/cliProfilesRepo";
 import {
@@ -211,6 +212,11 @@ export const syncRepos = mutation({
 
     const merged = mergeRepoEntries(profile.paths, { parentPath: args.path, repos: args.repos.slice(0, MAX_PROFILE_REPOS) });
     await setProfilePathsIfChanged(ctx, profile, merged);
+    // A multi-repository project Space reports its clones after it registers; what queued meanwhile runs now.
+    if (principal.serviceProjectId) {
+      await markProfileReposReported(ctx, profile);
+      await ctx.scheduler.runAfter(0, internal.automations.runs.dispatchQueued, { projectId: profile.projectId });
+    }
     return null;
   },
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertManagedPath, launcherCheckSchema, loginRuntimeSchema, projectIdentity, requireProjectScope } from "./validators.js";
+import { assertManagedPath, executionIdentityOf, executionIdentitySchema, launcherCheckSchema, loginRuntimeSchema, projectIdentity, requireProjectScope } from "./validators.js";
 import { keyRuntimeSchema } from "../../lib/config/credentials/validators.js";
 import { workerStateSchema } from "../service/validators.js";
 
@@ -14,6 +14,20 @@ describe("project identities and credentials", () => {
     const member = (userId: string) => ({ kind: "member" as const, userId });
     expect(projectIdentity("https://example.com", "org", "a", member("alice"))).not.toBe(identity);
     expect(projectIdentity("https://example.com", "org", "a", member("alice"))).not.toBe(projectIdentity("https://example.com", "org", "a", member("bob")));
+    // Existing member Spaces keep their sandbox identity.
+    expect(projectIdentity("https://example.com", "org", "a", member("alice"))).toBe("c4788a26de23047ca5ab7d025582295b2a532ad5c842081f10f6f6b87254a7e6");
+    // The project's service account has a Space of its own, apart from any member's (OS-2922).
+    const service = { kind: "project" as const, projectId: "a", userId: "alice" };
+    expect(projectIdentity("https://example.com", "org", "a", service)).not.toBe(projectIdentity("https://example.com", "org", "a", member("alice")));
+    expect(projectIdentity("https://example.com", "org", "a", service)).not.toBe(identity);
+  });
+  it("parses a member or project execution identity and refuses any other kind", () => {
+    expect(executionIdentitySchema.parse({ kind: "project", projectId: "a", userId: "svc" })).toEqual({ kind: "project", projectId: "a", userId: "svc" });
+    expect(executionIdentitySchema.parse({ kind: "member", userId: "alice" })).toEqual({ kind: "member", userId: "alice" });
+    expect(executionIdentitySchema.safeParse({ kind: "service", userId: "svc" }).success).toBe(false);
+    expect(executionIdentitySchema.safeParse({ kind: "project", userId: "svc" }).success).toBe(false);
+    expect(executionIdentityOf({ execution_identity: { kind: "project", project_id: "a", user_id: "svc" } })).toEqual({ kind: "project", projectId: "a", userId: "svc" });
+    expect(executionIdentityOf({ execution_identity: { kind: "member", user_id: "alice" } })).toEqual({ kind: "member", userId: "alice" });
   });
   it.each(["http://example.com", "https://user:password@example.com", "https://example.com?token=x"])("rejects unsafe deployment %s", (url) => {
     expect(() => projectIdentity(url, "org", "a")).toThrow();

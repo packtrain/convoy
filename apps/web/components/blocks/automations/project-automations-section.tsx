@@ -143,7 +143,8 @@ function AutomationRow({
   // A problem takes the last result's place (docs/specs/automations.md#ui).
   const problem = automationProblem(automation);
   const { lastRun } = automation;
-  const lastResult = lastRun ? `${lastRun.outcome === "ran" ? "ran" : lastRun.reason === "failed" ? "failed" : "skipped"} ${formatRelativeTime(lastRun.at).toLowerCase()}` : null;
+  const lastWord = lastRun?.outcome === "skipped" ? (lastRun.reason === "failed" ? "failed" : "skipped") : lastRun?.outcome;
+  const lastResult = lastRun ? `${lastWord} ${formatRelativeTime(lastRun.at).toLowerCase()}` : null;
   return (
     <div className="flex w-full items-stretch transition-colors hover:bg-muted/50">
       <AppLink
@@ -169,7 +170,7 @@ function AutomationRow({
           </span>
           <span className="block truncate text-xs text-muted-foreground">
             {ruleInWords(automation.trigger.kind, automation.actions.map((action) => action.kind), automation.trigger.conditions, repositoryNames ?? undefined)} · as{" "}
-            {automation.actingUser.name}
+            {automation.runAs === "project" ? "Project" : automation.actingUser.name}
             {problem ? null : lastResult ? ` · ${lastResult}` : null}
           </span>
         </span>

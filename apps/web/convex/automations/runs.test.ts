@@ -1593,7 +1593,8 @@ describe("Generate a PR Guide", () => {
     reads = graphqlReads(setup);
     await start();
     await drain(setup.t, 1_000);
-    const composer = automation.actions[0].kind === "generate_pr_guide" ? automation.actions[0].composer : null;
+    const first = automation.actions[0];
+    const composer = first.kind === "generate_pr_guide" && "profileId" in first.composer ? first.composer : null;
     await setup.asUser.mutation(api.automations.core.update, {
       automationId: setup.automationId,
       actions: [{ kind: "start_thread", composer: { ...composer!, prompt: { displayContent: "Review it." } }, background: true }],

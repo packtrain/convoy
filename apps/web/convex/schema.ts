@@ -99,6 +99,10 @@ import {
   automationRoundsValidator,
   automationRunAsValidator,
   automationRunOutcomeValidator,
+  automationQueuedEventValidator,
+  projectGrantActionValidator,
+  projectGrantIntegrationValidator,
+  projectGrantResourceValidator,
   automationRunWindowValidator,
   automationSkipReasonValidator,
   automationTriggerValidator,
@@ -156,11 +160,14 @@ export default defineSchema({
     setupProjectId: v.optional(v.id("projects")),
     // The setup's linked thread; cleared with setupProjectId (docs/specs/onboarding.md#first-thread).
     setupThreadId: v.optional(v.id("cliThreads")),
+    // The project's service account: no login, no membership (docs/specs/automations.md#run-as-project).
+    serviceProjectId: v.optional(v.id("projects")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_token", ["tokenIdentifier"])
-    .index("by_email", ["email"]),
+    .index("by_email", ["email"])
+    .index("by_serviceProjectId", ["serviceProjectId"]),
 
   // Convex Auth sign-up code while email verification is off. Written and deleted inside
   // one sign-up transaction; see docs/specs/auth-adapters.md#email-verification.
@@ -350,6 +357,10 @@ export default defineSchema({
     lastOpenedAt: v.optional(v.number()),
     // Runs per hour for each Automation; absent means 100 (docs/specs/automations.md#the-run-limit).
     automations: v.optional(v.object({ runsPerHour: v.number() })),
+    // The team environment project runs use, picked on the first Run as Project save (docs/specs/automations.md#run-as-project).
+    serviceEnvironmentId: v.optional(v.id("environments")),
+    // When the current setup of its Space was asked for: a queued run from before it is skipped, never replayed.
+    serviceSpaceRequestedAt: v.optional(v.number()),
     isArchived: v.boolean(),
     createdBy: v.id("users"),
     createdAt: v.number(),
@@ -937,6 +948,20 @@ export default defineSchema({
     taskRef: v.optional(v.string()),
     // Who it ran as, so the runs list links a thread only for its owner without reading the thread.
     actingUserId: v.optional(v.id("users")),
+    // A `queued` run's event, run again when the project's Space registers (docs/specs/automations.md#run-as-project).
+    queued: v.optional(automationQueuedEventValidator),
+  })
+    .index("by_automationId", ["automationId"])
+    .index("by_automationId_and_outcome", ["automationId", "outcome"])
+    .index("by_projectId_and_outcome", ["projectId", "outcome"]),
+
+  // What one project-run Automation's runs may do (docs/specs/automations.md#run-as-project). Written with the Automation.
+  projectGrants: defineTable({
+    projectId: v.id("projects"),
+    automationId: v.id("automations"),
+    integration: projectGrantIntegrationValidator,
+    resource: projectGrantResourceValidator,
+    action: projectGrantActionValidator,
   }).index("by_automationId", ["automationId"]),
 
   // Per-recipient notifications (OS-1354) — the hub every delivery channel consumes.
@@ -1124,6 +1149,8 @@ export default defineSchema({
     cloneUrl: v.optional(v.string()),
     // Team environment: the worker key minted for this request; cancel and failure revoke it (OS-2685).
     workerKeyId: v.optional(v.id("apiKeys")),
+    // `project`: the project's service account's Space (docs/specs/cli-team-environments.md#the-projects-service-account).
+    executionKind: v.optional(v.literal("project")),
     status: setupRequestStatusValidator,
     error: v.optional(v.string()),
   })
@@ -1159,6 +1186,8 @@ export default defineSchema({
     // composers can offer runtime/model options while the CLI is offline.
     // A live session's availableClis always wins over this snapshot.
     lastKnownClis: v.optional(v.array(availableCliValidator)),
+    // A project Space: when it first reported its repositories, so a missing clone stops waiting (docs/specs/automations.md#run-as-project).
+    reposReportedAt: v.optional(v.number()),
     // Usage limits runs hit on this connection's keys; a reconnect clears them (OS-2974).
     keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
     // Set when the profile registered on an environment key (cli-user-environments.md).

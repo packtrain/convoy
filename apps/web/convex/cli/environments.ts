@@ -7,7 +7,9 @@ import { API_KEY_USAGE_MIN_INTERVAL_MS, hashApiKey } from "../lib/access/apiKeys
 import { hasOrgPermission, hasProjectAccess, requireAuthorizedProject, requireOrgPermission } from "../lib/access/permissions";
 import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
 import { getProjectById, getProjectsByIds } from "../projects/lib/projectsRepo";
-import { getUsersByIds } from "../users/lib/usersRepo";
+import { settleGuideRun } from "../integrations/github/lib/integrationPullRequestGuidesRepo";
+import { listPendingThreadsByProfile } from "./threads/lib/cliThreadsRepo";
+import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { generateEnrollmentToken } from "./lib/login/codes";
 import { CLI_LOGIN_CLEANUP_GRACE_MS, TEAM_ENROLLMENT_TOKEN_TTL_MS } from "./lib/login/constants";
 import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnrollmentRequests } from "./lib/login/requestsRepo";
@@ -173,12 +175,14 @@ async function deleteEnvironment(ctx: MutationCtx, environment: Doc<"environment
     await disconnectSession(ctx, session._id, STREAM_ENVIRONMENT_DELETED_REASON);
   }
   for (const profile of await listActiveProfilesByEnvironment(ctx, environment._id)) {
+    if ((await getUserById(ctx, profile.userId))?.serviceProjectId === profile.projectId) await settleRemovedProjectSpace(ctx, profile, STREAM_ENVIRONMENT_DELETED_REASON);
     await deleteRuntimeCatalogsByProfile(ctx, profile._id);
     await softDeleteCliProfile(ctx, profile._id, profile.userId);
     await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: profile._id });
   }
   for (const request of await listSetupRequestsByEnvironment(ctx, environment._id)) {
     await deleteSetupRequest(ctx, request._id);
+    if (request.executionKind === "project") await skipQueuedForRemovedSpace(ctx, request.projectId, environment._id);
   }
   await revokeEnrollmentTokens(ctx, environment._id);
   // A team environment whose machine never enrolled has no key; its unused tokens die with it.
@@ -187,6 +191,21 @@ async function deleteEnvironment(ctx: MutationCtx, environment: Doc<"environment
     await ctx.scheduler.runAfter(0, internal.apiKeys.core.deleteWorkersOfSource, { sourceKeyId: environment.apiKeyId });
   }
   await softDeleteEnvironment(ctx, environment._id);
+}
+
+/**
+ * The project's Space on `environmentId` went: the events that waited for it are skipped, unless the project runs on
+ * another environment now (docs/specs/automations.md#run-as-project).
+ */
+async function skipQueuedForRemovedSpace(ctx: MutationCtx, projectId: Id<"projects">, environmentId: Id<"environments">) {
+  if ((await getProjectById(ctx, projectId))?.serviceEnvironmentId !== environmentId) return;
+  await ctx.scheduler.runAfter(0, internal.automations.runs.skipQueued, { projectId, before: Date.now() });
+}
+
+/** A project Space's profile went: its queue is skipped and its unclaimed Guides fail, as no worker claims them now. */
+async function settleRemovedProjectSpace(ctx: MutationCtx, profile: Doc<"cliProfiles">, reason: string) {
+  if (profile.environmentId) await skipQueuedForRemovedSpace(ctx, profile.projectId, profile.environmentId);
+  for (const thread of await listPendingThreadsByProfile(ctx, profile._id)) await settleGuideRun(ctx, thread, reason);
 }
 
 /** Organization settings → Environments, for owners and admins. Spec: docs/specs/cli-team-environments.md */
@@ -359,10 +378,15 @@ export const removeSpace = mutation({
     const user = await getAuthenticatedUser(ctx);
     const environment = await requireSpacesManage(ctx, user._id, args.environmentId, args.projectId);
     const profiles = (await listActiveProfilesByEnvironment(ctx, environment._id)).filter((profile) => profile.userId === args.userId && profile.projectId === args.projectId);
+    const projectSpace = (await getUserById(ctx, args.userId))?.serviceProjectId === args.projectId;
     // deleteProfile revokes the Space's worker keys.
-    for (const profile of profiles) await deleteProfile(ctx, profile, user._id, STREAM_SPACE_REMOVED_REASON);
+    for (const profile of profiles) {
+      await deleteProfile(ctx, profile, user._id, STREAM_SPACE_REMOVED_REASON);
+      if (projectSpace) await settleRemovedProjectSpace(ctx, profile, STREAM_SPACE_REMOVED_REASON);
+    }
     const request = await findSetupRequest(ctx, environment._id, args.projectId, args.userId);
     if (request) await deleteSetupRequest(ctx, request._id);
+    if (request && projectSpace) await skipQueuedForRemovedSpace(ctx, args.projectId, environment._id);
     // A key minted for a setup that never registered.
     if (profiles.length === 0 && environment.apiKeyId) await deleteMemberWorkerKeys(ctx, environment.apiKeyId, args.userId, args.projectId);
     return null;

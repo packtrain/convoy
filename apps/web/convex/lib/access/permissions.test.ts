@@ -43,8 +43,8 @@ describe("project authorization helpers", () => {
       const access = await authorizeProjectAccess(runCtx, user._id, project._id, ProjectPermission.PROJECT_VIEW);
 
       expect(access?.project._id).toBe(project._id);
-      expect(access?.orgMembership.userId).toBe(user._id);
-      expect(access?.orgMembership.role).toBe("owner");
+      expect(access?.orgMembership?.userId).toBe(user._id);
+      expect(access?.orgMembership?.role).toBe("owner");
       expect(access?.projectMembership?.role).toBe("project-admin");
     });
   });
@@ -74,7 +74,7 @@ describe("project authorization helpers", () => {
       const access = await requireAuthorizedProject(runCtx, user._id, loadedProject, ProjectPermission.PROJECT_UPDATE);
 
       expect(access.project._id).toBe(project._id);
-      expect(access.orgMembership.role).toBe("owner");
+      expect(access.orgMembership?.role).toBe("owner");
     });
   });
 
@@ -108,7 +108,7 @@ describe("project authorization helpers", () => {
       const access = await requireAuthorizedProject(runCtx, admin._id, project._id, ProjectPermission.PROJECT_UPDATE);
 
       expect(access.project._id).toBe(project._id);
-      expect(access.orgMembership.role).toBe("admin");
+      expect(access.orgMembership?.role).toBe("admin");
       expect(access.projectMembership?.role).toBe("project-admin");
     });
   });

@@ -20,6 +20,8 @@ import {
   resolveProjectAgentId,
   resolveTaskTargets,
   mergeNames,
+  parseRunAs,
+  RUN_AS_FLAGS,
   type AutomationFlags,
 } from "./parsers.js";
 
@@ -52,7 +54,8 @@ export function addAutomationOptions(command: Command): Command {
     .option("--agent <agent>", "Project agent (ID or name) the thread runs as")
     .option("--no-agent", "Run without a Project agent")
     .option("--foreground", "Show the threads in the thread list, not only in Background threads")
-    .option("--no-foreground", "Keep the threads out of the thread list, the default");
+    .option("--no-foreground", "Keep the threads out of the thread list, the default")
+    .option("--run-as <who>", `Who it runs as: ${Object.keys(RUN_AS_FLAGS).join(", ")}. project runs --do guide as the project's service account, in the project's workspace, with no member's profile`);
 }
 
 type CreateOptions = AutomationFlags & OutputOptions & { org?: string };
@@ -67,6 +70,7 @@ export const createAutomationCommand = addGlobalOptions(
     if (!options.on) throw new Error("--on is required.");
     if (!options.do) throw new Error("--do is required.");
     parseActionKind(options.do);
+    const runAs = parseRunAs(options.runAs);
     parseTrigger(options.on, [], options.outsideAuthors);
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
     const parsed = await parseWheres(client, projectId, options.where || []);
@@ -75,7 +79,7 @@ export const createAutomationCommand = addGlobalOptions(
     const targets = await resolveTaskTargets(client, projectId, options);
     // Without --prompt the server stores the Trigger's default prompt; without --workspace, a worktree per run.
     const actions = buildActions(options, undefined, { agentId, ...targets }) ?? [];
-    const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, { projectId, name: options.name, trigger, actions });
+    const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, { projectId, name: options.name, trigger, actions, ...(runAs ? { runAs } : {}) });
     const automation = await requireAutomation(client, automationId);
     const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), mergeNames(parsed.names, targets.names));
     printOutput(resolveOutputMode(options), automation, (value) => {

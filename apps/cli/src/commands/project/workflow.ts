@@ -22,7 +22,7 @@ import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOptions } from "../setup/resolution.js";
 import { promptApiKey, promptProfileKey, promptUrl } from "../setup/prompts.js";
 import { checkLauncher, inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment, prepareProject, projectRequest, projectShell } from "./launcher.js";
-import { ProjectAddError, assertChildPath, assertManagedPath, assertNoTraversal, assertDeploymentUrl, validateProfileKey, projectIdentity, executionIdentityOf, type ExecutionIdentity, registrationIdentity, requireProjectScope, requireVisibleProject, loginRuntimeLabels, type LoginRuntime, type ProjectAccounts, type ProjectEnvironment, type ProjectAddResult, type ProjectCheck } from "./validators.js";
+import { ProjectAddError, assertChildPath, assertManagedPath, assertNoTraversal, assertDeploymentUrl, validateProfileKey, projectIdentity, executionIdentityOf, savedExecutionIdentity, type ExecutionIdentity, registrationIdentity, requireProjectScope, requireVisibleProject, loginRuntimeLabels, type LoginRuntime, type ProjectAccounts, type ProjectEnvironment, type ProjectAddResult, type ProjectCheck } from "./validators.js";
 import { projectChecks, repoLines, sharedProjectChecks, type BackendProbe } from "./formatters.js";
 import { discoverRepositories, type DiscoveredRepo } from "../../lib/git/index.js";
 import { authDescriptor } from "../../lib/config/credentials/resolution.js";
@@ -103,7 +103,7 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
       name: options.profileName?.trim() || project.name, url, api_key: apiKey, project_id: project._id, paths: [target],
       ...(shared ? { project_mode: "shared" as const, project_organization: project.organizationId }
         : { project_isolation: { identity, organization_id: project.organizationId,
-          ...(options.team && { execution_identity: { kind: options.team.identity.kind, user_id: options.team.identity.userId },
+          ...(options.team && { execution_identity: savedExecutionIdentity(options.team.identity),
             environment_key_id: options.team.environmentKeyId }) } }),
     };
     const registration = { key: profileKey, profile };

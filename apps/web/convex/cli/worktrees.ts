@@ -13,7 +13,7 @@ import { mutation, query, type MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { ConvexError, v } from "convex/values";
 import { getAuthenticatedAccess, BRIDGE } from "../lib/access/auth";
-import { requireAuthorizedProject } from "../lib/access/permissions";
+import { requireAuthorizedProject, requireProjectRunGrant } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { errors } from "./errors";
@@ -22,7 +22,7 @@ import { getThreadById, listThreadsByProfilePath, listThreadsClaimedBySession, r
 import { requireSessionOwnership, requireThreadClaimedBySession } from "./lib/permissions";
 import { cliExecutionWorkspaceValidator, toExecutionWorkspace } from "./lib/validators";
 import { isContainerThread, isThreadDone } from "./lib/watchStatus";
-import { isPathInUse } from "./lib/claims";
+import { assertThreadClaimedBySession, isPathInUse } from "./lib/claims";
 import { getEnvironmentById, listActiveProfilesByEnvironment } from "./lib/environmentsRepo";
 import {
   WORKTREE_CLEANUP_DISK_FREE_PERCENT,
@@ -231,6 +231,11 @@ export const resolveCreated = mutation({
     // on the invariant, and only for as long as containers keep no `git`.
     ensure(isContainerThread(thread)).isFalse(errors.CLI_ON_CONTAINER);
     await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
+    // A project run reports its worktree only on its live claim, under its grants (docs/specs/automations.md#run-as-project).
+    if (principal.serviceProjectId) {
+      await assertThreadClaimedBySession(ctx, thread, args.sessionId);
+      await requireProjectRunGrant(ctx, thread, { kind: "run" });
+    }
 
     const worktree = await ensure(thread.git?.worktree).notNull(errors.WORKTREE_SPEC_MISSING);
 

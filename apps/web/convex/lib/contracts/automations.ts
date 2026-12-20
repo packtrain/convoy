@@ -1,7 +1,8 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 import { storedComposerValidator } from "./storedComposer";
-import { isTrustedAuthor } from "./github";
+import { cliEffortValidator, cliModelValidator, cliTypeValidator, statusValidator } from "./validators";
+import { isTrustedAuthor, settledReviewThreadValidator } from "./github";
 
 // Stored Automation shapes and the two catalogs (docs/specs/automations.md#the-catalog).
 // The stored shape is wider than v1's UI, so conditions and chains need no migration.
@@ -235,10 +236,20 @@ export const createTaskActionValidator = v.object({
 });
 export type CreateTaskAction = Infer<typeof createTaskActionValidator>;
 
+/** A project run's runtime: the project's Space is its profile and path, so no member picks one (docs/specs/automations.md#run-as-project). */
+export const projectRunComposerValidator = v.object({
+  cliType: cliTypeValidator,
+  cliModel: v.optional(cliModelValidator),
+  cliEffort: v.optional(cliEffortValidator),
+  mode: v.optional(v.string()),
+});
+export type ProjectRunComposer = Infer<typeof projectRunComposerValidator>;
+
 /** The Guide run the Generate guide button starts; the prompt is built at run time, so the stored one is empty (docs/specs/automations.md#generate-a-pr-guide). */
 export const generatePrGuideActionValidator = v.object({
   kind: v.literal("generate_pr_guide"),
-  composer: storedComposerValidator,
+  // A project run's composer has no profile: Convoy runs it in the project's Space.
+  composer: v.union(storedComposerValidator, projectRunComposerValidator),
   // Replaces the project's Guide prompt; unset uses it.
   guidePrompt: v.optional(v.string()),
 });
@@ -250,8 +261,9 @@ export type ThreadAction = StartThreadAction | GeneratePrGuideAction;
 export const automationActionValidator = v.union(startThreadActionValidator, createTaskActionValidator, generatePrGuideActionValidator);
 export type AutomationAction = Infer<typeof automationActionValidator>;
 
-/** `member` is the Acting user; `project` arrives with the service account (OS-2921). */
+/** `member` is the Acting user; `project` is the project's service account (docs/specs/automations.md#run-as-project). */
 export const automationRunAsValidator = v.union(v.literal("member"), v.literal("project"));
+export type AutomationRunAs = Infer<typeof automationRunAsValidator>;
 
 /** The thing an event was about, kept on its run. */
 export const automationRunAboutValidator = v.union(
@@ -273,10 +285,11 @@ export type AutomationRounds = Infer<typeof automationRoundsValidator>;
  * What an `unavailable` skip found gone. `checkout`: no path on the profile is a checkout of the event's repository.
  * `path`: a task run's stored path is gone from the profile, or can no longer hold a worktree. `list`: Create a task's List is gone.
  */
-export const AUTOMATION_MISSING = ["acting_user", "cli_profile", "agent", "checkout", "path", "list"] as const;
+export const AUTOMATION_MISSING = ["acting_user", "cli_profile", "agent", "checkout", "path", "list", "workspace", "grant"] as const;
 export type AutomationMissing = (typeof AUTOMATION_MISSING)[number];
 
-export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"));
+// `queued`: a project run waiting for the project's Space to finish setting up (docs/specs/automations.md#run-as-project).
+export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"), v.literal("queued"));
 export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"));
 export const automationMissingValidator = v.union(...AUTOMATION_MISSING.map((missing) => v.literal(missing)));
 
@@ -402,3 +415,51 @@ export function issuePassesStoredFields(
   if (!rule.trigger.outsideAuthors && !isTrustedAuthor({ association: issue.authorAssociation, isBot: issue.authorIsBot === true })) return false;
   return conditionsPass(rule.trigger.conditions.filter((condition) => condition.field !== "description"), issueFields(issue, label, undefined));
 }
+
+/**
+ * What an event hands its run: the pull request, issue, or commit and the project's link to its repository, or the task
+ * with the statuses of a status change and the rounds of the thread or run that caused it, read once by the fan-out.
+ */
+export const automationEventSubjectValidator = v.union(
+  // `reviewThreads` is set once a Generate a PR Guide run read them: the head GitHub had, null when the read failed.
+  v.object({
+    ...automationPullRequestSubjectValidator.fields,
+    reviewThreads: v.optional(v.object({ headSha: v.union(v.string(), v.null()), settled: v.array(settledReviewThreadValidator) })),
+  }),
+  v.object({
+    kind: v.literal("task"),
+    id: v.id("tasks"),
+    oldStatus: v.optional(statusValidator),
+    newStatus: v.optional(statusValidator),
+    rounds: v.optional(automationRoundsValidator),
+  }),
+  // `read` is set once a run that needs the issue's body read it.
+  v.object({ ...automationIssueSubjectValidator.fields, read: v.optional(automationIssueReadValidator) }),
+  automationCommitSubjectValidator
+);
+export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
+
+/** A `queued` run's event: what `run` needs to run it again (docs/specs/automations.md#run-as-project). */
+export const automationQueuedEventValidator = v.object({
+  eventId: v.id("events"),
+  triggerKind: automationTriggerValidator.fields.kind,
+  subject: automationEventSubjectValidator,
+  runAs: v.optional(automationRunAsValidator),
+});
+export type AutomationQueuedEvent = Infer<typeof automationQueuedEventValidator>;
+
+// A project-run Automation's grants, by integration, resource and action (docs/specs/automations.md#run-as-project).
+export const projectGrantIntegrationValidator = v.union(v.literal("github"), v.literal("convoy"));
+export const projectGrantResourceValidator = v.union(v.literal("repository"), v.literal("pull_request_guide"));
+export const projectGrantActionValidator = v.union(v.literal("read"), v.literal("submit"));
+export type ProjectGrant = { integration: Infer<typeof projectGrantIntegrationValidator>; resource: Infer<typeof projectGrantResourceValidator>; action: Infer<typeof projectGrantActionValidator> };
+
+export const GUIDE_REPOSITORY_READ: ProjectGrant = { integration: "github", resource: "repository", action: "read" };
+export const GUIDE_SUBMIT: ProjectGrant = { integration: "convoy", resource: "pull_request_guide", action: "submit" };
+
+/** The grants each Action needs to run as Project; null: it cannot run as Project yet. */
+export const PROJECT_RUN_GRANTS: Record<AutomationActionKind, readonly ProjectGrant[] | null> = {
+  start_thread: null,
+  create_task: null,
+  generate_pr_guide: [GUIDE_REPOSITORY_READ, GUIDE_SUBMIT],
+};

@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import { TEXT_SIGNS, type Automation, type AutomationRun, type Condition, type ConditionOptions } from "./parsers.js";
+import { TEXT_SIGNS, isMemberComposer, type Automation, type AutomationRun, type Condition, type ConditionOptions } from "./parsers.js";
 
 const WHEN = {
   "pull_request.opened": "a pull request opens",
@@ -23,6 +23,8 @@ const MISSING = {
   checkout: () => "The CLI profile has no checkout of the repository",
   path: () => "The path it runs in is gone from the CLI profile, or can no longer hold a worktree",
   list: () => "The List for new tasks is gone",
+  workspace: () => "The project's workspace is not ready",
+  grant: () => "The project's grant for this automation is gone",
 } satisfies Record<NonNullable<AutomationRun["missing"]>, (name?: string) => string>;
 
 /** "When a pull request opens, start a thread" (docs/specs/automations.md#ui). */
@@ -57,6 +59,7 @@ export function formatProblem(automation: Automation): string | null {
 /** It names the member the run ran as, who may no longer be the Acting user. */
 export function formatRunOutcome(run: AutomationRun): string {
   if (run.outcome === "ran") return "ran";
+  if (run.outcome === "queued") return "queued: waiting for the project's workspace";
   if (run.reason === "unavailable") return `skipped: ${run.missing ? MISSING[run.missing](run.actingUserName) : "unavailable"}`;
   if (run.reason === "run_limit") return "skipped: Runs per hour reached, paused";
   if (run.reason === "round_limit") return "skipped: round limit reached";
@@ -67,7 +70,7 @@ export function formatAutomationRow(automation: Automation, names: ConditionOpti
   const state = automation.paused ? chalk.yellow(" paused") : "";
   const problem = formatProblem(automation);
   const where = automation.trigger.conditions.map((condition) => formatCondition(condition, names)).join(" ");
-  const last = automation.lastRun ? ` · last ${automation.lastRun.outcome === "ran" ? "ran" : "skipped"} ${new Date(automation.lastRun.at).toLocaleString()}` : "";
+  const last = automation.lastRun ? ` · last ${automation.lastRun.outcome} ${new Date(automation.lastRun.at).toLocaleString()}` : "";
   const rule = `${formatRule(automation)}${where ? ` where ${where}` : ""}`;
   return `${automation._id}  ${automation.name}${state}\n    ${chalk.dim(rule)}${problem ? chalk.yellow(` · ${problem}`) : chalk.dim(last)}`;
 }
@@ -76,7 +79,7 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
   console.log(`${automation.name}${automation.paused ? chalk.yellow(" (paused)") : ""}`);
   console.log(`  ID: ${automation._id}`);
   console.log(`  Rule: ${formatRule(automation)}`);
-  console.log(`  Runs as: ${automation.actingUser.name}`);
+  console.log(`  Runs as: ${automation.runAs === "project" ? "Project" : automation.actingUser.name}`);
   for (const condition of automation.trigger.conditions) console.log(`  Where: ${formatCondition(condition, names)}`);
   const problem = formatProblem(automation);
   if (problem) console.log(chalk.yellow(`  Warning: ${problem}`));
@@ -90,13 +93,16 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
     }
     const { composer } = action;
     const runtime = [composer.cliType, composer.cliModel, composer.cliEffort, composer.mode].filter(Boolean).join(" ");
-    console.log(`  Thread: profile ${composer.profileId} · path ${composer.pathId} · ${composer.workspace === "worktree" ? "new worktree" : "local"} · ${runtime}`);
+    const where = isMemberComposer(composer)
+      ? `profile ${composer.profileId} · path ${composer.pathId} · ${composer.workspace === "worktree" ? "new worktree" : "local"}`
+      : "the project's workspace · new worktree";
+    console.log(`  Thread: ${where} · ${runtime}`);
     if (action.kind === "generate_pr_guide") {
       console.log(action.guidePrompt === undefined ? "  Prompt: the project's Guide prompt (Settings → Pull requests)" : `  Guide prompt:\n${action.guidePrompt.replace(/^/gm, "    ")}`);
       continue;
     }
     console.log(`  Background thread: ${action.background ? "on" : "off"}`);
     if (action.projectAgentId) console.log(`  Agent: ${action.projectAgentId}`);
-    console.log(`  Prompt:\n${composer.prompt.displayContent.replace(/^/gm, "    ")}`);
+    console.log(`  Prompt:\n${action.composer.prompt.displayContent.replace(/^/gm, "    ")}`);
   }
 }

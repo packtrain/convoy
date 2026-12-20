@@ -151,6 +151,14 @@ _Avoid_: Trigger, manual run
 The user a Recurrence or an Automation acts as when it creates Occurrences, performs Actions, and starts threads: the member who set it up, or whoever last picked its CLI profile.
 _Avoid_: Owner, runner, creator; Execution principal until OS-1040 defines it for Recurrences and Automations
 
+**Project service account**:
+The built-in, non-human identity a project's Run as Project Automations run as. It has no login, membership or seat, and acts only through the Project grants of the Automation that started a run, in the project's own Space.
+_Avoid_: Bot, system user, project user
+
+**Project grant**:
+One thing a project-run Automation's runs may do, named by integration, resource and action (GitHub repository read, Convoy Guide submit). Written and removed with the Automation.
+_Avoid_: Permission (a role's), scope (an API key's)
+
 **Automation**:
 A project rule that pairs one Trigger with an Action: when the Trigger's event happens and its conditions pass, Convoy performs the Action as the Automation's Acting user.
 _Avoid_: Trigger (only its "when" half), rule, watch (a Pull request watch messages an existing thread), webhook, hook; unqualified "automation" for agent automation

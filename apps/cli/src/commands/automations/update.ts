@@ -7,7 +7,7 @@ import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } 
 import { printAutomation } from "./formatters.js";
 import { requireAutomation } from "./get.js";
 import { addAutomationOptions } from "./create.js";
-import { buildActions, isIssueTrigger, parseActionKind, parseTrigger, parseWheres, conditionNamesFor, resolveProjectAgentId, resolveTaskTargets, mergeNames, type AutomationFlags } from "./parsers.js";
+import { buildActions, isIssueTrigger, parseActionKind, parseRunAs, parseTrigger, parseWheres, conditionNamesFor, resolveProjectAgentId, resolveTaskTargets, mergeNames, type AutomationFlags } from "./parsers.js";
 
 export const updateAutomationCommand = addGlobalOptions(
   addOutputOptions(
@@ -28,10 +28,11 @@ export const updateAutomationCommand = addGlobalOptions(
   await runOneShotCommand(cmd, async ({ client }) => {
     const stored = await requireAutomation(client, automationId);
     if (options.do) parseActionKind(options.do);
+    const runAs = parseRunAs(options.runAs);
     const agentId =
       typeof options.agent === "string" ? await resolveProjectAgentId(client, stored.projectId, options.agent) : options.agent === false ? null : undefined;
     const targets = await resolveTaskTargets(client, stored.projectId, options);
-    const actions = buildActions(options, stored.actions, { agentId, ...targets });
+    const actions = buildActions(options, stored.actions, { agentId, ...targets }, stored.runAs);
     // --where replaces the stored conditions, --no-where drops them, and neither keeps them.
     const parsed = options.where === undefined ? undefined : await parseWheres(client, stored.projectId, options.where || []);
     const conditions = parsed?.conditions ?? stored.trigger.conditions;
@@ -44,6 +45,7 @@ export const updateAutomationCommand = addGlobalOptions(
       ...(options.name !== undefined ? { name: options.name } : {}),
       ...(triggerChanged ? { trigger: options.on ? parseTrigger(options.on, conditions, outsideAuthors) : { ...stored.trigger, conditions, outsideAuthors } } : {}),
       ...(actions ? { actions } : {}),
+      ...(runAs ? { runAs } : {}),
     });
     const updated = await requireAutomation(client, automationId);
     const names = await conditionNamesFor(client, [updated], resolveOutputMode(options), mergeNames(parsed?.names, targets.names));

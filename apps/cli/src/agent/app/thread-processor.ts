@@ -80,6 +80,8 @@ export interface MessageHandlerOptions {
   createScriptRunner?: () => CliRuntimeRunner;
   /** A team Space: its agent can't attach to the reply, report Checks or edit agent files yet (cli-team-environments.md#agent-access-to-convoy). */
   team?: boolean;
+  /** The project's service account's Space: a run sees its own repository only (docs/specs/automations.md#run-as-project). */
+  projectRun?: boolean;
 }
 
 function normalizeCliMode(mode: unknown): CliMode | undefined {
@@ -773,12 +775,13 @@ export function createMessageHandler(
               console.warn(chalk.yellow(`[Repos] chat ${shortId} scan failed: ${error instanceof Error ? error.message : String(error)}`));
               return [];
             }) ?? [];
-            if (repos.length > 0) {
+            // A project run reports its clones but is told of no other repository, nor given the folder that holds them.
+            if (repos.length > 0 && !options.projectRun) {
               runExecution = withPromptLine(runExecution, projectFolder
                 ? projectFolderInstruction(projectFolder, workingDirectory, repos)
                 : repositoryContextInstruction(repos));
             }
-            additionalDirectories = projectFolder && repos.length > 0 ? [projectFolder] : undefined;
+            additionalDirectories = projectFolder && repos.length > 0 && !options.projectRun ? [projectFolder] : undefined;
           }
 
           const interactionRouter = options.interactionRouter;

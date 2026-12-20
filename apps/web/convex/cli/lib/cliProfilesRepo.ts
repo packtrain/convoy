@@ -218,6 +218,11 @@ export async function setProfileName(ctx: MutationCtx, profileId: Id<"cliProfile
 }
 
 /** Replace a profile's path entries. */
+/** A project Space reported its repositories (docs/specs/automations.md#run-as-project); only the first report writes. */
+export async function markProfileReposReported(ctx: MutationCtx, profile: Doc<"cliProfiles">): Promise<void> {
+  if (profile.reposReportedAt === undefined) await ctx.db.patch("cliProfiles", profile._id, { reposReportedAt: Date.now() });
+}
+
 export async function setProfilePaths(ctx: MutationCtx, profileId: Id<"cliProfiles">, paths: ProfilePathEntry[]): Promise<void> {
   await ctx.db.patch("cliProfiles", profileId, { paths });
 }

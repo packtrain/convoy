@@ -18,7 +18,7 @@ import { environmentMode, managedMounts } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
 import { inspectProjectEnvironmentAsync } from "../project/launcher.js";
-import { executionIdentityOf, executionIdentitySchema, projectIdentity } from "../project/validators.js";
+import { executionIdentityOf, executionIdentitySchema, projectIdentity, sameExecutionIdentity } from "../project/validators.js";
 import { applyTeamBindings, dropTeamBindings } from "../../lib/config/credentials/resolution.js";
 import { toUserFacingError } from "../../lib/convex-error.js";
 
@@ -270,7 +270,7 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
   // environment has one registration per workspace identity.
   const handAdded = mode === "isolated" ? Object.entries(profiles()).find(([key, profile]) => key !== request.profileKey &&
     profile.project_isolation && profile.project_id === request.projectId && normalizeConvexUrl(profile.url) === normalizeConvexUrl(url) &&
-    executionIdentityOf(profile.project_isolation)?.userId === identity?.userId)?.[0] : undefined;
+    sameExecutionIdentity(executionIdentityOf(profile.project_isolation), identity ?? undefined))?.[0] : undefined;
   // A newer backend may ask for a source this CLI predates; never set up an empty folder instead.
   // A team request's "clone" names no URL: it means the project's linked repositories.
   if (identity === null || (request.source !== "empty" && !(request.source === "clone" && Boolean(request.cloneUrl) !== team))) {
@@ -279,11 +279,13 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
     // A personal enrollment never takes a team request, nor a team one a personal request, so team keys stay in team workspaces.
     failure = new Error(team ? "This request names no workspace member, so this team environment set up nothing."
       : "This request is for a team workspace, but this machine is a personal environment on this backend. Nothing was set up.");
+  } else if (identity?.kind === "project" && identity.projectId !== request.projectId) {
+    failure = new Error("This request names another project's service account. Nothing was set up.");
   } else if (team && mode !== "isolated") {
     failure = new Error("Team environments need an isolated machine. Delete the environment in Convoy and enroll an isolated one.");
   } else if (handAdded) {
     // `project remove` keeps the launcher's workspace, so removing it would not make a retry work.
-    failure = new Error(team ? `This member's workspace for this project is already on this machine as ${handAdded}. An organization admin removes it on the machine, then retry.`
+    failure = new Error(team ? `${identity?.kind === "project" ? "The project's workspace" : "This member's workspace for this project"} is already on this machine as ${handAdded}. An organization admin removes it on the machine, then retry.`
       : `This project is already registered on this machine as ${handAdded}. Keep using that profile; setting it up again from the web isn't supported yet, so discard this setup.`);
   } else if (mode === "shared" && !request.folder) {
     // The backend reads the mode from the environment row, the CLI from this machine.
@@ -305,7 +307,7 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
       const cloneToken = isolatedClone ? await token(url, apiKey, request._id) : null;
       // A team workspace runs on its own worker key, in a sandbox of its own, on the team's default keys.
       const worker = identity ? memberKeySchema.safeParse(await memberKey(url, apiKey, request._id)).data : undefined;
-      if (identity && (worker?.executionIdentity.kind !== identity.kind || worker.executionIdentity.userId !== identity.userId || worker.projectId !== request.projectId)) {
+      if (identity && (!worker || !sameExecutionIdentity(worker.executionIdentity, identity) || worker.projectId !== request.projectId)) {
         throw new Error(`Convoy issued a worker key for another workspace. Nothing was set up; delete that key in API Keys.`);
       }
       if (worker && identity) teamKeys(sandbox = projectIdentity(url, worker.organizationId, request.projectId, identity));

@@ -24,7 +24,7 @@ A team environment keeps four things apart from the start:
 | The machine | The environment, through its environment key | Heartbeat, unenroll, and run its pending setups, minting each member's worker key. It never runs as a person |
 | The enrolling admin | Whoever added the environment (`createdBy`) | None after enrollment. Recorded for display and audit only |
 | A member run | The member who started the thread, in their Space | That member's own permissions |
-| A project run | The project's service account (OS-2921) | Only the grant the project gave it (slice 4.5 on) |
+| A project run | The project's service account ([below](#the-projects-service-account)) | Only the grants of the Automation that started it |
 
 The environment key belongs to the machine. Unlike a user environment's key it
 has no human owner (`apiKeys.userId` is absent), so it resolves to no user
@@ -34,7 +34,8 @@ organization. It authorizes only calls that resolve key → environment:
 `cli/environments.heartbeatByKey` and `removeByKey`, and the set-up calls in
 [Spaces](#spaces), where it mints one worker key per member and project. That
 key belongs to the member. The machine key is never a credential an agent
-holds. Minting for the project's service account is OS-2921.
+holds. It mints the project's service account's key the same way
+([below](#the-projects-service-account)).
 
 The trigger (the person who pressed Send, or the automation that fired) is
 recorded separately from the execution identity. A missing member never falls
@@ -575,7 +576,10 @@ has none, with the same suffix. It
 sets `startFromOrigin` on every Space thread's worktree, whatever the starter
 sent, and drops a base of `HEAD`, which would skip the fetch. An existing
 worktree path, as a fork uses, passes. A Space with no repository runs in its
-folder, even when a workflow or Project agent seeded a worktree. The folder that holds several repositories is refused: "A team
+folder, even when a workflow or Project agent seeded a worktree. A
+repository's [worktree setup script](cli-worktrees.md) runs in a Space
+without a member's approval: approval guards a member's own machine, and a
+team environment is the organization's. The folder that holds several repositories is refused: "A team
 environment runs each thread in a worktree of one of its repositories. Pick a
 repository, not the folder that holds them." This is one point read of the
 environment for a profile on an environment.
@@ -749,6 +753,50 @@ call Convoy at all. Project automation (OS-2921) adds its own actor and keeps
 these checks apart: worker, project and active turn are verified first, then
 the actor's grant. Until then any other actor is refused.
 
+### The project's service account
+
+OS-2921, OS-2922. A Run as Project Automation
+([automations](automations.md#run-as-project)) runs in a Space of its own:
+the project's service account's, on the environment the project stored as
+`serviceEnvironmentId`. It is set up as a member's is, with these
+differences:
+
+- The setup request's `userId` is the account and `executionKind` is
+  `project`. `listPendingByKey`, `createWorkerKeyByKey` and the registration
+  carry `executionIdentity: { kind: "project", projectId, userId }`, and the
+  machine refuses a key whose identity differs. The sandbox identity hashes
+  the kind and the project, so the account's UID, HOME, folder and worker key
+  are its own, apart from every member's.
+- No member's access gates it. The machine runs the request, mints its key
+  and registers its profile while the project is live and the environment is
+  connected and is the one the project stored; a request left on a previous
+  environment sets up nothing. Nobody sees it in the composer's offered list or
+  `listByProject`, so no member can pick it: the profile belongs to the
+  account, and a member's threads check their own.
+- It runs on the team's default model key, as any Space does.
+- The account's worker key reaches the bridge's calls in its own project
+  only, as `CLI_THREAD` and `TASK_VIEW`, and nothing else
+  (`getProjectAccessDecision`). Its agent's `sk_agent_` credential passes the
+  same turn checks as a member's agent, with the account as the member, and
+  then reaches only the functions that opt in with `PROJECT_RUN`: Guide
+  submit, complete and fail, and the git credential helper's token. Each
+  calls `requireProjectRunGrant`. Every other call answers as for no key,
+  tasks and artifacts included.
+- Claim, run start and each claimed-session call of a project thread check
+  the grant too, so pausing or deleting the Automation, or switching it to
+  Me, stops queued work: the claim holds the thread's queue and fails its
+  Guide with "This automation's permissions were revoked", and the worker
+  moves on.
+- A pushed branch fails: the token is read only.
+- A run sees its own repository only as far as Convoy hands it out: it starts
+  in a worktree of its pull request's repository, gets no project folder and
+  no line listing the Space's other repositories, and its token reads that
+  repository alone. The Space still clones every linked repository under the
+  account's one OS user, so another repository's files stay readable on
+  disk; a sandbox per run that holds only the granted repository is OS-3168.
+- Workspaces lists the account's Space as "Project", and Remove removes it
+  like a member's. The next project-run save sets it up again.
+
 ### No CLI commands
 
 Rule 19 asks for a `convoy` command for every action. Connect is a one-time
@@ -762,12 +810,16 @@ commands reach it as any profile.
 
 A Space's pending uploads (`generateTaskAttachmentUploadUrl`,
 `registerPendingUploadedAttachment`) are checked against the member only, as
-for any project-scoped key; attaching one checks the project. Guide submit
-checks the turn before its GitHub read and not again when it writes. The
+for any project-scoped key; attaching one checks the project. A member's
+Guide submit checks the turn before its GitHub read and not again when it
+writes; a project run's checks again at the write. The
 worker key is in the worker's memory under the Space's UID; a host that lets
 a process read a parent's memory (no Yama `ptrace_scope`) exposes it.
 A worker that fails after `project add` and before it registers leaves the
 request pending, as on a user environment; Cancel and Use again start over.
+A machine on CLI 0.256.0 or older reads a project request as naming no
+member and fails it with "This request names no workspace member"; the
+project's Space needs CLI 0.257.0 on the machine.
 Removing such a request, by Cancel or an admin's Remove, leaves no profile to
 remember its key by, so a first use on another machine can take that key and
 this machine's next setup then fails with "already on this machine as …".
@@ -847,6 +899,19 @@ few more while the disk is under 15% free; see
 [automatic cleanup](cli-worktrees.md#automatic-cleanup). Workspaces reads
 nothing new: the oversized worktrees are on the profile it already reads.
 
+Slice 4.5: an agent call of a project run adds the grant check: the
+thread's Automation, its grant rows (at most 2 per Automation, by index), its
+Guide by thread and the repository's link, and for a token the repository.
+Claims, run starts and workspace calls of a project thread add the same
+reads; a member's add nothing, since the key's principal tells them apart. A
+thread event or a Guide write of an Automation's thread reads its owner once
+to skip the account; other threads read nothing. A setup script lookup in a
+Space reads the session's environment. Saving a project-run Automation reads the
+project's connected environments once. The Automation page subscribes to
+`projectWorkspace` while Run as Project is shown: three point or indexed
+reads, re-run on a setup or register. A Space's register schedules one pass
+over the project's queued runs (by index).
+
 ## Delivery
 
 Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
@@ -856,5 +921,7 @@ OS-2871): admins inspect and remove one member's Space. Slice 4 (OS-2687): the
 project's repositories are cloned, and each thread gets a worktree from a fresh
 fetch. Slice 4.1 (OS-2832): idle worktrees are removed, their branch kept and
 their uncommitted changes saved in git on the machine, then restored on the
-thread's next message. The rest follows the list in the
+thread's next message. Slice 4.5 (OS-2921, OS-2922): automatic Guides run as
+the project's service account in its own Space, under per-Automation grants.
+The rest follows the list in the
 OS-2648 plan.

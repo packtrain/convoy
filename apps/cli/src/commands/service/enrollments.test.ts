@@ -416,6 +416,29 @@ it("a team setup runs project add on the member's worker key, after copying the 
   const older = { "os-1": { ...bobs.os, api_key: "worker-alice", project_isolation: { ...bobs.os.project_isolation, execution_identity: { kind: "member" as const, user_id: "alice" } } } };
   expect(await run({ profiles: () => older })).toBe(false);
   expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("already on this machine as os-1. An organization admin removes it"));
+
+  // The project's service account gets a Space like a member's, under its own identity (OS-2922).
+  const service = { kind: "project" as const, projectId: "p1", userId: "svc" };
+  const serviceRequest = { ...request, executionIdentity: service } as unknown as PendingSetup;
+  const serviceKey = { id: "k5", key: "worker-svc", environmentKeyId: "id-t", organizationId: "o1", projectId: "p1", executionIdentity: service };
+  // A member's Space with the same user id is not the service account's.
+  const svcMember = { "os-1": { ...bobs.os, project_isolation: { ...bobs.os.project_isolation, execution_identity: { kind: "member" as const, user_id: "svc" } } } };
+  memberKey.mockResolvedValueOnce(serviceKey as never);
+  expect(await run({ profiles: () => svcMember }, serviceRequest)).toBe(true);
+  expect(teamKeys).toHaveBeenLastCalledWith(projectIdentity(URL_A, "o1", "p1", service));
+  expect(add).toHaveBeenLastCalledWith("os-2", expect.objectContaining({ apiKey: "worker-svc", team: { identity: service, environmentKeyId: "id-t" } }), expect.anything());
+  add.mockClear();
+  // A key for another project's service account, or one minted for a member, is never used.
+  for (const minted of [{ ...serviceKey, executionIdentity: { ...service, projectId: "p2" } }, { ...serviceKey, executionIdentity: { kind: "member", userId: "svc" } }]) {
+    memberKey.mockResolvedValueOnce(minted as never);
+    expect(await run({}, serviceRequest)).toBe(false);
+    expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("for another workspace"));
+  }
+  // A request naming another project's service account mints nothing.
+  memberKey.mockClear();
+  expect(await run({}, { ...request, executionIdentity: { ...service, projectId: "p2" } } as unknown as PendingSetup)).toBe(false);
+  expect(memberKey).not.toHaveBeenCalled();
+  expect(add).not.toHaveBeenCalled();
 });
 
 // The OS-2685 test above covers the worker key with no linked repository; cloning needs its own launcher and token fakes.

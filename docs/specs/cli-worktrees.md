@@ -72,7 +72,9 @@ pointing at the **parent** repo path. On claim, before the first run of the
 run, the CLI:
 
 1. Fails the run if the repo has a setup script the user has not approved
-   (see [Worktree setup scripts](#worktree-setup-scripts)).
+   (see [Worktree setup scripts](#worktree-setup-scripts)). On a team
+   environment's Space the script counts as approved: approval guards a
+   member's own machine ([team environments](cli-team-environments.md#threads-run-in-worktrees)).
 2. Appends an `convoy_notice` chunk ("Creating worktree …") to the
    assistant message (bridge-level chunk type, normalized runtime-agnostically
    to a `runtime-notice` event).

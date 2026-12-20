@@ -1,4 +1,5 @@
 import type { Id } from "../_generated/dataModel";
+import { isProjectRunThread } from "../lib/access/permissions";
 import type { MutationCtx } from "../_generated/server";
 import type { DispatchedEvent, EventHandler } from "../lib/eventRegistry";
 import type { NotificationSnapshot, NotificationType } from "../lib/contracts/notifications";
@@ -212,7 +213,8 @@ async function fanOutThreadEvent(ctx: MutationCtx, event: ThreadEvent): Promise<
   if (!thread || thread.isDeleted) {
     return;
   }
-  if (event.actorUserId === thread.userId) {
+  // A project run's owner is the project's service account, which reads no inbox.
+  if (event.actorUserId === thread.userId || (await isProjectRunThread(ctx, thread))) {
     return;
   }
   // Rows are read per organization (docs/specs/notifications.md), so a thread

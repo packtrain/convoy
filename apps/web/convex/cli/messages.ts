@@ -2025,11 +2025,15 @@ async function resolveWorktreeSetupForRun(
   projectId: Id<"projects">,
   userId: Id<"users">,
   workspace: CliExecutionWorkspace,
+  session: Doc<"cliSessions">,
 ): Promise<Infer<typeof worktreeSetupForRunValidator> | undefined> {
   if (workspace.worktree?.status !== "pending") return undefined;
   const found = await findWorktreeSetupForWorkspace(ctx, projectId, workspace);
   if (!found) return undefined;
   const { repoKey, setup } = found;
+  // Approval guards a member's own machine; a team environment's Space runs the script as is (cli-team-environments.md#threads-run-in-worktrees).
+  const environment = session.environmentId ? await getEnvironmentById(ctx, session.environmentId) : null;
+  if (environment?.scope === "team") return { status: "approved", repoKey, script: setup.script, revision: setup.revision };
   const approval = await findWorktreeSetupApproval(ctx, userId, setup._id);
   return approval?.revision === setup.revision
     ? { status: "approved", repoKey, script: setup.script, revision: setup.revision }
@@ -2219,7 +2223,7 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
         pathId: workspace.pathId, path: workspace.path, worktree: undefined, previousWorkingDirectory: chat.path, legacyCheckpointsUnsafe: true,
       });
     }
-    const worktreeSetup = await resolveWorktreeSetupForRun(ctx, chat.projectId, principal.userId, workspace);
+    const worktreeSetup = await resolveWorktreeSetupForRun(ctx, chat.projectId, principal.userId, workspace, session);
     const threadContext = await mintThreadContext(ctx, {
       chat, session, userId: principal.userId, messageId: assistantMessageId,
       model: resolvedCliModel ?? latestMessage?.cliModel, effort: resolvedCliEffort ?? latestMessage?.cliEffort, now,

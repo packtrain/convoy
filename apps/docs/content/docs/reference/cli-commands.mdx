@@ -325,6 +325,7 @@ both steps.
 | `automations delete <automationId>` | Delete an Automation. The threads it started stay |
 | `automations runs <automationId>` | List an Automation's recent runs, newest first, and why a skipped one was skipped |
 | `automations limit [<runsPerHour>]` | Print the project's Runs per hour, or set it |
+| `automations workspace [--retry]` | Show the project's workspace, where Automations that run as the project run |
 | `lists list` | List project Lists (Backlog and friends) |
 | `lists create` | Create a project List |
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
@@ -740,6 +741,12 @@ convoy automations create --name "Triage bugs" --on issue-labeled --do task \
 convoy automations create --name "Guide PRs" --on pr-opened --do guide \
   --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
   [--prompt <text> | --prompt-file <path>]
+
+convoy automations create --name "Guide PRs" --on pr-opened --do guide \
+  --run-as project [--cli-type <type>] [--cli-model <model>] \
+  [--prompt <text> | --prompt-file <path>]
+
+convoy automations workspace [--retry]
 ```
 
 - `--do guide` writes a Guide for the pull request, as Generate guide on its
@@ -752,6 +759,17 @@ convoy automations create --name "Guide PRs" --on pr-opened --do guide \
   pull request. A commit that already has a Guide, ready or being written,
   gets no second one. The prompt lists the resolved and outdated review
   threads started by the repository's people.
+- `--run-as project` runs a Guide as the project instead of as you, in the
+  project's workspace on a team environment connected to the project. It
+  takes `--do guide` only and refuses `--profile-id`, `--path-id`,
+  `--workspace`, `--agent`, and `--foreground`. `--cli-type` defaults to
+  `claude-code`. It needs project admin rights. Events that arrive while the
+  workspace is still setting up wait as `queued` runs. On `update`,
+  `--run-as member` switches back and needs `--profile-id` and `--path-id`;
+  leaving the flag out keeps the stored choice.
+- `convoy automations workspace` prints the project's workspace and its
+  environment: ready, setting up, waiting for the machine, or failed with the
+  error. `--retry` sets up a failed one again.
 
 - `--do task` creates a task in the `--list` you name, by ref or name, with
   an optional `--task-type` and `--label`. A pull request's task is named

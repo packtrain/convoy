@@ -1,18 +1,20 @@
 import { createHash } from "node:crypto";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { createTestContext } from "../../convex-testing";
+import { buildPathEntry, createTestContext } from "../../convex-testing";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { errors } from "./errors";
 import { ONLINE_THRESHOLD_MS, STREAM_SPACE_REMOVED_REASON } from "./lib/constants";
 import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
+import { insertAutomationRun } from "../automations/lib/automationRunsRepo";
+import { patchAutomation } from "../automations/lib/automationsRepo";
 import { AGENT, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess } from "../lib/access/permissions";
 import { TEAM_CONTEXT_OF_OTHER_KEY } from "../lib/access/threadContext";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { errors as watchErrors, errors as githubErrors } from "../integrations/github/errors";
-import { connectedProject, stubGithubAppEnv } from "../../convex-testing/github";
+import { connectedProject, drain, fakePullRequest, signedWebhook, stubGithubAppEnv } from "../../convex-testing/github";
 
 const VERIFIER = "test-verifier-secret";
 type Ctx = ReturnType<typeof createTestContext>;
@@ -1406,6 +1408,550 @@ describe("team environments slice 4: the project's repositories are cloned, and 
       expect((await laneBranches())[0]?.branch).not.toBe(first[0]?.branch);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("team environments slice 4.5: automatic Guides run as the project's service account (OS-2921, OS-2922)", () => {
+  const REMOTE = "git@github.com:acme/repo-1.git";
+  const guideAction = { kind: "generate_pr_guide" as const, composer: { cliType: "claude-code" as const } };
+  const prOpened = { kind: "pull_request.opened" as const, conditions: [] };
+
+  /** linkedSpace's setup, with a Run as Project Guide Automation saved by the project admin. */
+  async function projectRunSetup() {
+    await stubGithubAppEnv();
+    const linked = await connectedProject([]);
+    const team = await connectedTeamEnvironment(linked.ctx, linked);
+    const automationId = await team.asUser.mutation(api.automations.core.create, {
+      projectId: team.project._id, name: "Guide PRs", trigger: prOpened, actions: [guideAction], runAs: "project",
+    });
+    const account = (await team.t.run(async (db) => db.db.query("users").withIndex("by_serviceProjectId", (q) => q.eq("serviceProjectId", team.project._id)).unique()))!;
+    /** The machine sets up the account's Space and its worker registers with a clone of acme/repo-1. */
+    const registerSpace = async (remote: string | null = REMOTE) => {
+      const [request] = await team.t.query(api.cli.setupRequests.listPendingByKey, { apiKey: team.machineKey });
+      const worker = await team.t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: team.machineKey, requestId: request._id });
+      const workerKeyId = await keyIdOf(team.t, worker.key);
+      const root = `/srv/convoy-projects/${request.profileKey}`;
+      const session = await team.t.mutation(internal.cli.sessions.register, {
+        instanceId: "project-space", userId: account._id, apiKeyId: workerKeyId, projectId: team.project._id, profileKey: request.profileKey,
+        paths: [{ path: root, ...(remote ? { gitRemoteUrl: remote } : {}) }],
+      });
+      return { ...session, request, worker, root };
+    };
+    /** Links one more of the installation's repositories, as Integrations settings does. */
+    const link = async (id: number) => {
+      linked.github.addRepository({ id });
+      await team.t.run(async (db) => {
+        const first = (await db.db.get("integrationRepositoryLinks", linked.repositoryLinkId))!;
+        const repositoryId = await db.db.insert("integrationRepositories", { organizationId: team.org._id, provider: "github", host: "github.com", providerRepositoryId: id,
+          owner: "acme", name: `repo-${id}`, isPrivate: true, htmlUrl: `https://github.com/acme/repo-${id}`, syncStatus: "synced" });
+        await db.db.insert("integrationRepositoryLinks", { organizationId: first.organizationId, projectId: first.projectId, repositoryId, provider: "github",
+          github: first.github, status: "active", generation: first.generation, connectedBy: first.connectedBy, connectedAt: first.connectedAt });
+      });
+    };
+    const openPull = async (number: number) => {
+      const now = Date.now();
+      linked.github.state.pulls.get(1)!.push(fakePullRequest(number, { createdAt: now, updatedAt: now }));
+      await signedWebhook(team.t, "pull_request", { action: "opened", installation: { id: 77 }, repository: { id: 1 }, pull_request: { number } });
+      await drain(team.t, 20_000);
+    };
+    const runs = () => team.t.run((db) => db.db.query("automationRuns").withIndex("by_automationId", (q) => q.eq("automationId", automationId)).collect());
+    const grants = () => team.t.run((db) => db.db.query("projectGrants").withIndex("by_automationId", (q) => q.eq("automationId", automationId)).collect());
+    return { ...team, ctx: linked.ctx, github: linked.github, repositoryLinkId: linked.repositoryLinkId, automationId, account, registerSpace, openPull, runs, grants, link };
+  }
+
+  /** The worker claims the thread and starts its turn; the agent's credential is the turn's context. */
+  async function startTurn(t: T, space: { sessionId: Id<"cliSessions">; worker: { key: string } }, threadId: Id<"cliThreads">) {
+    const userMessageIds = await t.run(async (db) => (await db.db.query("cliMessages").withIndex("by_thread_and_createdAt", (q) => q.eq("threadId", threadId)).collect()).filter((m) => m.role === "user").map((m) => m._id));
+    const claimed = await t.mutation(api.cli.threads.runControl.claimThread, { threadId, sessionId: space.sessionId, leaseMs: 60_000, apiKey: space.worker.key });
+    if (!claimed) return null;
+    const started = await t.mutation(api.cli.messages.startRunResponse, { threadId, sessionId: space.sessionId, userMessageIds, apiKey: space.worker.key });
+    return { ...started, userMessageIds, credential: `sk_agent_${started.threadContext}` };
+  }
+
+  test("with no member online, a pull request opened during setup is queued, then Guided in the project's Space as the project: one repository read, only its own Guide submitted, and a pause stops it all", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const { t, asUser, project, environmentId, account, registerSpace, openPull, runs, grants, github, user, machineKey, ctx } = await projectRunSetup();
+      // The account: no email, no token, no membership, and the project keeps the environment it picked.
+      expect(account).toMatchObject({ name: "Project", email: "", serviceProjectId: project._id });
+      expect(account.tokenIdentifier).toBeUndefined();
+      expect(await t.run(async (db) => hasProjectAccess(db, account._id, project._id, ProjectPermission.PROJECT_VIEW))).toBe(false);
+      expect((await t.run((db) => db.db.get("projects", project._id)))?.serviceEnvironmentId).toBe(environmentId);
+      expect((await grants()).map(({ integration, resource, action }) => `${integration}/${resource}/${action}`).sort()).toEqual(["convoy/pull_request_guide/submit", "github/repository/read"]);
+      expect(await asUser.query(api.automations.core.projectWorkspace, { projectId: project._id })).toEqual({ environmentName: "Build box", state: "setting_up" });
+
+      // The machine sees the project's identity, never a member's.
+      const [pending] = await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey });
+      expect(pending.executionIdentity).toEqual({ kind: "project", projectId: project._id, userId: account._id });
+
+      await openPull(3);
+      expect(await runs()).toEqual([expect.objectContaining({ outcome: "queued", actingUserId: account._id })]);
+      expect(await t.run((db) => db.db.query("cliThreads").collect())).toHaveLength(0);
+
+      const space = await registerSpace();
+      expect(space.worker.executionIdentity).toEqual({ kind: "project", projectId: project._id, userId: account._id });
+      await drain(t, 20_000);
+      expect(await asUser.query(api.automations.core.projectWorkspace, { projectId: project._id })).toEqual({ environmentName: "Build box", state: "ready" });
+      const [thread] = await t.run((db) => db.db.query("cliThreads").collect());
+      expect(thread).toMatchObject({ userId: account._id, profileId: space.profileId, pullRequestGuide: expect.anything(), isBackground: true });
+      expect(await runs()).toEqual([expect.objectContaining({ outcome: "ran", threadId: thread._id, actingUserId: account._id })]);
+      const [guide] = await t.run((db) => db.db.query("integrationPullRequestGuides").collect());
+      expect(guide).toMatchObject({ threadId: thread._id, requesterId: account._id, status: "writing" });
+      // No member's inbox hears about it, and no member can pick its profile.
+      expect((await t.query(api.cli.profiles.listByProject, { projectId: project._id, apiKey: (await asUser.mutation(api.apiKeys.core.create, { name: "Laptop" })).key })).map((p) => p._id)).not.toContain(space.profileId);
+
+      const run = (await startTurn(t, space, thread._id))!;
+      const ask = (name: string) => t.action(api.integrations.github.credentials.mintForRun, { apiKey: run.credential, owner: "acme", name });
+      expect(await ask("repo-1")).toEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number) });
+      // Read only, whatever a grant says: a push fails at GitHub.
+      expect(JSON.parse(String(github.fetchMock.mock.lastCall?.[1]?.body))).toEqual({ repository_ids: [1], permissions: { contents: "read", metadata: "read" } });
+      // Nothing outside its grants: tasks, comments, other functions, the MCP endpoint.
+      expect(await t.query(api.tasks.core.listByProject, { projectId: project._id, apiKey: run.credential })).toEqual([]);
+      const task = (await ctx.task(project._id, user._id))._id;
+      await expect(t.mutation(api.tasks.comments.create, { taskId: task, content: "x", apiKey: run.credential })).rejects.toThrow("Not authenticated");
+      await expect(t.query(api.integrations.github.guides.readForRun, { threadId: thread._id, apiKey: run.credential })).rejects.toThrow("Not authenticated");
+      const mcp = await t.fetch("/api/mcp", { method: "POST", headers: { Authorization: `Bearer ${run.credential}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+      expect(mcp.status).toBe(401);
+
+      // Pausing revokes: the next token, the next submit and the next run start are refused.
+      await asUser.mutation(api.automations.core.setPaused, { automationId: thread.automationId!, paused: true });
+      expect(await grants()).toEqual([]);
+      expect(await ask("repo-1")).toBeNull();
+      await expect(t.action(api.integrations.github.guides.submit, { threadId: thread._id, failure: "late", apiKey: run.credential })).rejects.toThrow("This automation's permissions were revoked");
+      await expect(t.mutation(api.cli.messages.startRunResponse, { threadId: thread._id, sessionId: space.sessionId, userMessageIds: run.userMessageIds, apiKey: space.worker.key })).rejects.toThrow("This automation's permissions were revoked");
+
+      // Resumed, the Guide's own submit works; a member's key never reaches the account's thread.
+      await asUser.mutation(api.automations.core.setPaused, { automationId: thread.automationId!, paused: false });
+      expect(await t.action(api.integrations.github.guides.submit, { threadId: thread._id, failure: "No diff to explain", apiKey: run.credential })).toEqual({ status: "accepted", guideId: guide._id });
+      expect((await t.run((db) => db.db.get("integrationPullRequestGuides", guide._id)))?.status).toBe("failed");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a revoked grant blocks queued work: the claim holds the thread and fails its Guide with why", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const { t, asUser, automationId, registerSpace, openPull } = await projectRunSetup();
+      const space = await registerSpace();
+      await openPull(5);
+      const [thread] = await t.run((db) => db.db.query("cliThreads").collect());
+      await asUser.mutation(api.automations.core.remove, { automationId });
+      expect(await startTurn(t, space, thread._id)).toBeNull();
+      expect((await t.run((db) => db.db.get("cliThreads", thread._id)))?.queueHeldAt).toEqual(expect.any(Number));
+      const [guide] = await t.run((db) => db.db.query("integrationPullRequestGuides").collect());
+      expect(guide).toMatchObject({ status: "failed", failureReason: "This automation's permissions were revoked" });
+      expect(await t.run((db) => db.db.query("projectGrants").collect())).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("only a project admin saves a project run, only for Guides, only with a connected environment, and the grants follow every change", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+    await stubGithubAppEnv();
+    const linked = await connectedProject([]);
+    const team = await connectedTeamEnvironment(linked.ctx, linked);
+    const { t, asUser, project, bob, environmentId } = team;
+    const create = (as: AsUser, actions: unknown[]) =>
+      as.mutation(api.automations.core.create, { projectId: project._id, name: "Guides", trigger: prOpened, actions: actions as never, runAs: "project" });
+    await expect(create(bob.asUser, [guideAction])).rejects.toThrow("Only a project admin can run an automation as the project");
+    const profile = await linked.ctx.cliProfile(team.user._id, project._id, { paths: [buildPathEntry({ gitRemoteUrl: REMOTE })] });
+    const memberComposer = { prompt: { displayContent: "Review" }, profileId: profile._id, pathId: profile.paths[0].id, cliType: "claude-code" as const, workspace: "worktree" as const };
+    await expect(create(asUser, [{ kind: "start_thread", composer: memberComposer, background: true }])).rejects.toThrow("Run as Project runs only the Generate a PR Guide action");
+    await expect(create(asUser, [{ kind: "generate_pr_guide", composer: memberComposer }])).rejects.toThrow("A project run uses the project's workspace");
+    await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [] }));
+    await expect(create(asUser, [guideAction])).rejects.toThrow("Run as Project needs a team environment connected to this project");
+    await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [project._id] }));
+
+    const automationId = await create(asUser, [guideAction]);
+    const grants = () => t.run((db) => db.db.query("projectGrants").withIndex("by_automationId", (q) => q.eq("automationId", automationId)).collect());
+    expect(await grants()).toHaveLength(2);
+    // A second project run reuses the account and its Space.
+    await create(asUser, [guideAction]);
+    expect(await t.run(async (db) => (await db.db.query("users").withIndex("by_serviceProjectId", (q) => q.eq("serviceProjectId", project._id)).collect()).length)).toBe(1);
+    expect(await t.run(async (db) => (await db.db.query("setupRequests").collect()).filter((request) => request.executionKind === "project").length)).toBe(1);
+    // A member who saved it can't change, pause, resume or delete it; Bob saving a member rule elsewhere is unaffected.
+    await t.run(async (db) => db.db.patch("automations", automationId, { actingUserId: bob.user._id }));
+    await expect(bob.asUser.mutation(api.automations.core.setPaused, { automationId, paused: true })).rejects.toThrow("Only a project admin");
+    await expect(bob.asUser.mutation(api.automations.core.update, { automationId, name: "Mine" })).rejects.toThrow("Only a project admin");
+    // Switching to Me drops the grants; switching back needs the runtime-only composer again.
+    await asUser.mutation(api.automations.core.update, { automationId, runAs: "member", actions: [{ kind: "generate_pr_guide", composer: memberComposer }] });
+    expect(await grants()).toEqual([]);
+    await asUser.mutation(api.automations.core.update, { automationId, runAs: "project", actions: [guideAction] });
+    expect(await grants()).toHaveLength(2);
+    await asUser.mutation(api.automations.core.remove, { automationId });
+    expect(await grants()).toEqual([]);
+  });
+
+  // Review round 1 (CR OS-2921): the replay, revocation and recovery edges.
+  test("a queued event replays only as the project: a switch to Me drops it, a failed setup turns it into a skip, and a full page dispatches again", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const { t, asUser, project, automationId, registerSpace, openPull, runs, machineKey, ctx, user } = await projectRunSetup();
+      await openPull(3);
+      const [queued] = await runs();
+      expect(queued.outcome).toBe("queued");
+      // A compact event: the review threads are read again when it runs (CR #5).
+      expect(queued.queued?.subject).not.toHaveProperty("reviewThreads");
+      // Switched to Me while the Space set up: the event never runs as a member (CR #2).
+      const profile = await ctx.cliProfile(user._id, project._id, { paths: [buildPathEntry({ gitRemoteUrl: REMOTE })] });
+      const memberComposer = { prompt: { displayContent: "" }, profileId: profile._id, pathId: profile.paths[0].id, cliType: "claude-code" as const, workspace: "worktree" as const };
+      await asUser.mutation(api.automations.core.update, { automationId, runAs: "member", actions: [{ kind: "generate_pr_guide", composer: memberComposer }] });
+      await registerSpace();
+      await drain(t, 20_000);
+      expect(await t.run((db) => db.db.query("cliThreads").collect())).toEqual([]);
+      expect(await runs()).toEqual([expect.objectContaining({ outcome: "skipped", reason: "unavailable", missing: "grant" })]);
+
+      // A failed setup turns what waited into skips that say why (CR #3).
+      await asUser.mutation(api.automations.core.update, { automationId, runAs: "project", actions: [guideAction] });
+      await t.run(async (db) => {
+        for (const row of await db.db.query("cliProfiles").collect()) if (row.userId !== user._id) await db.db.patch("cliProfiles", row._id, { isDeleted: true });
+      });
+      await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
+      await openPull(4);
+      const [request] = await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey });
+      expect(request).toBeDefined();
+      await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId: request._id, error: "clone failed" });
+      await drain(t, 1_000);
+      expect((await runs()).find((row) => row.aboutLabel.includes("#4"))).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "workspace", error: "clone failed" });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a queued run survives the 100-run history, and a dispatch of more than a page schedules the rest", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, project, automationId, openPull, runs } = await projectRunSetup();
+      await openPull(3);
+      const [real] = await runs();
+      const { about, queued } = real;
+      await t.run(async (db) => db.db.delete("automationRuns", real._id));
+      await t.run(async (db) => {
+        await db.db.insert("automationRuns", { automationId, projectId: project._id, about, aboutLabel: "first", outcome: "queued", queued: queued as never });
+        for (let index = 0; index < 99; index++) await db.db.insert("automationRuns", { automationId, projectId: project._id, about, aboutLabel: `r${index}`, outcome: "skipped", reason: "failed" });
+        await db.db.patch("automations", automationId, { runCount: 100 });
+      });
+      await t.run(async (db) => insertAutomationRun(db, { automationId, projectId: project._id, about, aboutLabel: "new", outcome: "skipped", reason: "failed" }, 100));
+      const rows = await t.run((db) => db.db.query("automationRuns").withIndex("by_automationId", (q) => q.eq("automationId", automationId)).collect());
+      expect(rows.map((row) => row.aboutLabel)).toContain("first");
+      expect(rows).toHaveLength(100);
+
+      await t.run(async (db) => {
+        for (let index = 0; index < 250; index++) await db.db.insert("automationRuns", { automationId, projectId: project._id, about, aboutLabel: `q${index}`, outcome: "queued", queued: queued as never });
+        await db.db.patch("automations", automationId, { paused: true });
+      });
+      await t.mutation(internal.automations.runs.dispatchQueued, { projectId: project._id });
+      await drain(t, 5_000);
+      const left = await t.run((db) => db.db.query("automationRuns").withIndex("by_projectId_and_outcome", (q) => q.eq("projectId", project._id).eq("outcome", "queued")).collect());
+      expect(left).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a multi-repository Space queues events until its repositories are reported, then Guides in the pull request's own clone", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const { t, registerSpace, openPull, runs, link } = await projectRunSetup();
+      await link(2);
+      const space = await registerSpace(null);
+      await drain(t, 5_000);
+      await openPull(3);
+      expect(await runs()).toEqual([expect.objectContaining({ outcome: "queued" })]);
+      await t.mutation(api.cli.profiles.syncRepos, { profileId: space.profileId, sessionId: space.sessionId, path: space.root, apiKey: space.worker.key, repos: [
+        { path: `${space.root}/repo-1`, relativePath: "repo-1", gitRemoteUrl: REMOTE },
+        { path: `${space.root}/repo-2`, relativePath: "repo-2", gitRemoteUrl: "git@github.com:acme/repo-2.git" },
+      ] });
+      await drain(t, 20_000);
+      const [thread] = await t.run((db) => db.db.query("cliThreads").collect());
+      expect(thread?.git?.worktree?.parentPath).toBe(`${space.root}/repo-1`);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("revocation reaches the worktree report and an unlinked repository; a run-limit pause keeps started Guides going; setup scripts need no approval", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const { t, asUser, project, user, automationId, registerSpace, openPull, link, repositoryLinkId, bob } = await projectRunSetup();
+      await t.run(async (db) => db.db.insert("projectWorktreeSetups", { projectId: project._id, repoKey: "acme/repo-1", script: "npm ci", revision: 1, createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 1 }));
+      const space = await registerSpace();
+      // The admin who saved it leaves: the project's run goes on (OS-2922).
+      await t.run(async (db) => {
+        const membership = await db.db.query("projectMembers").withIndex("by_project_and_user", (q) => q.eq("projectId", project._id).eq("userId", user._id)).first();
+        await db.db.delete("projectMembers", membership!._id);
+      });
+      await openPull(3);
+      const [thread] = await t.run((db) => db.db.query("cliThreads").collect());
+      // A member's key reaches neither the account's thread nor its profile.
+      const bobsKey = (await bob.asUser.mutation(api.apiKeys.core.create, { name: "Laptop" })).key;
+      await expect(t.mutation(api.cli.threads.runControl.claimThread, { threadId: thread._id, sessionId: space.sessionId, leaseMs: 60_000, apiKey: bobsKey })).rejects.toThrow();
+      const run = (await startTurn(t, space, thread._id))!;
+      // On a team environment the repository's setup script runs without a member's approval.
+      expect(run.worktreeSetup).toMatchObject({ status: "approved", script: "npm ci" });
+      await link(2);
+      const ask = (name: string) => t.action(api.integrations.github.credentials.mintForRun, { apiKey: run.credential, owner: "acme", name });
+      expect(await ask("repo-2")).toBeNull();
+
+      // The run limit pauses it: started Guides keep their grants (CR #12).
+      await t.run(async (db) => patchAutomation(db, automationId, { paused: true, pauseReason: "run_limit" }));
+      expect(await ask("repo-1")).not.toBeNull();
+      // A pause by hand stops the worktree report too (CR #7).
+      await t.run(async (db) => patchAutomation(db, automationId, { paused: false, pauseReason: undefined }));
+      await asUser.mutation(api.automations.core.setPaused, { automationId, paused: true }).catch(() => undefined);
+      await t.run(async (db) => patchAutomation(db, automationId, { paused: true }));
+      await expect(t.mutation(api.cli.worktrees.resolveCreated, { threadId: thread._id, sessionId: space.sessionId, path: "/srv/w", branch: "b", apiKey: space.worker.key })).rejects.toThrow("This automation's permissions were revoked");
+
+      // Unlinking the pull request's repository revokes too (CR #6).
+      await t.run(async (db) => patchAutomation(db, automationId, { paused: false }));
+      expect(await ask("repo-1")).not.toBeNull();
+      await t.run(async (db) => db.db.patch("integrationRepositoryLinks", repositoryLinkId, { status: "disconnected" } as never));
+      expect(await ask("repo-1")).toBeNull();
+      await expect(t.mutation(api.cli.worktrees.resolveCreated, { threadId: thread._id, sessionId: space.sessionId, path: "/srv/w", branch: "b", apiKey: space.worker.key })).rejects.toThrow("This automation's permissions were revoked");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a removed project Space comes back with Retry; only admins retry, and only they read the setup error", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, asUser, project, bob, registerSpace, machineKey } = await projectRunSetup();
+      const [request] = await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey });
+      await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId: request._id, error: "clone failed" });
+      expect(await bob.asUser.query(api.automations.core.projectWorkspace, { projectId: project._id })).toEqual({ environmentName: "Build box", state: "failed" });
+      expect(await asUser.query(api.automations.core.projectWorkspace, { projectId: project._id })).toEqual({ environmentName: "Build box", state: "failed", error: "clone failed" });
+      await expect(bob.asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id })).rejects.toThrow("Only a project admin");
+      await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
+      const space = await registerSpace();
+      // Removed from Workspaces: Retry sets it up again with no edit to the rule.
+      await t.run(async (db) => db.db.patch("cliProfiles", space.profileId, { isDeleted: true }));
+      expect(await asUser.query(api.automations.core.projectWorkspace, { projectId: project._id })).toBeNull();
+      await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
+      expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Review round 2 (CR OS-2921): archive, a submit across Space removal, history, and the queue's edges.
+  test("archiving revokes a run-limited project run, and a submit whose Space was removed during its GitHub read writes nothing (CR round 2 #1, #2)", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const { t, asUser, project, environmentId, account, automationId, registerSpace, openPull, grants } = await projectRunSetup();
+      const space = await registerSpace();
+      await openPull(3);
+      const [thread] = await t.run((db) => db.db.query("cliThreads").collect());
+      const run = (await startTurn(t, space, thread._id))!;
+      const ask = () => t.action(api.integrations.github.credentials.mintForRun, { apiKey: run.credential, owner: "acme", name: "repo-1" });
+      await t.run(async (db) => patchAutomation(db, automationId, { paused: true, pauseReason: "run_limit" }));
+      expect(await ask()).not.toBeNull();
+      await asUser.mutation(api.projects.core.setArchived, { id: project._id, isArchived: true });
+      expect(await grants()).toEqual([]);
+      expect(await ask()).toBeNull();
+
+      await asUser.mutation(api.projects.core.setArchived, { id: project._id, isArchived: false });
+      await asUser.mutation(api.automations.core.setPaused, { automationId, paused: false });
+      const context = await t.query(internal.integrations.github.guides.getSubmitContext, { threadId: thread._id, apiKey: run.credential });
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: account._id });
+      await expect(t.mutation(internal.integrations.github.guides.complete, {
+        guideId: context.guideId, threadId: thread._id, repositoryLinkId: context.repositoryLinkId, generation: context.generation, steps: [], apiKey: run.credential,
+      })).rejects.toThrow();
+      expect((await t.run((db) => db.db.get("integrationPullRequestGuides", context.guideId)))?.status).not.toBe("ready");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a run fanned out as Project stays one after a switch to Me, credited to no one; only admins read a setup error in the history (CR round 2 #3, #4, #11)", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, asUser, bob, project, automationId, user, ctx, machineKey, openPull, runs, repositoryLinkId } = await projectRunSetup();
+      await openPull(3);
+      const [queued] = await runs();
+      const profile = await ctx.cliProfile(user._id, project._id, { paths: [buildPathEntry({ gitRemoteUrl: REMOTE })] });
+      const memberComposer = { prompt: { displayContent: "" }, profileId: profile._id, pathId: profile.paths[0].id, cliType: "claude-code" as const, workspace: "worktree" as const };
+      await t.mutation(internal.automations.fanout.fanOut, { triggerKind: "pull_request.opened", pullRequestId: (queued.queued!.subject as { id: Id<"integrationPullRequests"> }).id, eventId: queued.queued!.eventId, linkId: repositoryLinkId });
+      await asUser.mutation(api.automations.core.update, { automationId, runAs: "member", actions: [{ kind: "generate_pr_guide", composer: memberComposer }] });
+      await drain(t, 5_000);
+      expect(await t.run((db) => db.db.query("cliThreads").collect())).toEqual([]);
+      const dropped = (await runs()).find((row) => row.missing === "grant");
+      expect(dropped).toMatchObject({ outcome: "skipped", reason: "unavailable" });
+      expect(dropped?.actingUserId).toBeUndefined();
+
+      await asUser.mutation(api.automations.core.update, { automationId, runAs: "project", actions: [guideAction] });
+      const [request] = await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey });
+      await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId: request._id, error: "clone failed in /srv/convoy-projects" });
+      await drain(t, 1_000);
+      await openPull(4);
+      const history = (as: AsUser) => as.query(api.automations.core.runs, { automationId, paginationOpts: { numItems: 20, cursor: null } });
+      const errors = (page: { page: { missing?: string; error?: string }[] }) => page.page.filter((row) => row.missing === "workspace").map((row) => row.error);
+      expect(errors(await history(asUser))).toEqual(["clone failed in /srv/convoy-projects", "clone failed in /srv/convoy-projects"]);
+      expect(errors(await history(bob.asUser))).toEqual([undefined, undefined]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("removing the Space skips what waited for it, a late failure skips only what queued before it, and an empty report ends the wait (CR round 2 #5, #6, #7)", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, asUser, project, environmentId, account, openPull, runs, registerSpace } = await projectRunSetup();
+      await openPull(3);
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: account._id });
+      await drain(t, 1_000);
+      expect(await runs()).toEqual([expect.objectContaining({ outcome: "skipped", reason: "unavailable", missing: "workspace" })]);
+
+      const failedAt = Date.now();
+      vi.advanceTimersByTime(1_000);
+      await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
+      await openPull(4);
+      await t.mutation(internal.automations.runs.skipQueued, { projectId: project._id, error: "the earlier attempt", before: failedAt });
+      expect((await runs()).find((row) => row.aboutLabel.includes("#4"))).toMatchObject({ outcome: "queued" });
+
+      // A Space whose folder holds no clone reports so: the event waits no longer.
+      const space = await registerSpace(null);
+      await drain(t, 5_000);
+      expect((await runs()).find((row) => row.aboutLabel.includes("#4"))).toMatchObject({ outcome: "queued" });
+      await t.mutation(api.cli.profiles.syncRepos, { profileId: space.profileId, sessionId: space.sessionId, path: space.root, apiKey: space.worker.key, repos: [] });
+      await drain(t, 5_000);
+      expect((await runs()).find((row) => row.aboutLabel.includes("#4"))).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "checkout" });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Review round 3 (CR OS-2921): removal's reach, a replacement Space, unclaimed Guides, reconnects and the summary.
+  test("only a removal of the project's own Space skips its queue, and a replacement Space never replays what came before it (CR round 3 #1, #2)", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, asUser, project, environmentId, account, openPull, runs, registerSpace } = await projectRunSetup();
+      await openPull(3);
+      const other = await t.run(async (db) => {
+        const { _id: _, _creationTime: __, apiKeyId: ___, ...rest } = (await db.db.get("environments", environmentId))!;
+        return db.db.insert("environments", { ...rest, name: "Other box" } as never);
+      });
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId: other, projectId: project._id, userId: account._id });
+      await drain(t, 1_000);
+      expect(await runs()).toEqual([expect.objectContaining({ outcome: "queued" })]);
+
+      // Removed, set up again and registered before the removal's skip ran: the old event is skipped, not run.
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: account._id });
+      await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
+      await registerSpace();
+      await t.mutation(internal.automations.runs.dispatchQueued, { projectId: project._id });
+      await drain(t, 20_000);
+      expect(await t.run((db) => db.db.query("cliThreads").collect())).toEqual([]);
+      expect(await runs()).toEqual([expect.objectContaining({ outcome: "skipped", reason: "unavailable", missing: "workspace" })]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("removing the Space fails its unclaimed Guide; a reported Space stays reported across a reconnect; a late skip leaves a newer last run (CR round 3 #3, #4, #5)", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, asUser, project, environmentId, account, automationId, openPull, runs, registerSpace } = await projectRunSetup();
+      let space = await registerSpace();
+      await openPull(3);
+      const [guide] = await t.run((db) => db.db.query("integrationPullRequestGuides").collect());
+      expect(guide.status).toBe("writing");
+      await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: account._id });
+      expect((await t.run((db) => db.db.get("integrationPullRequestGuides", guide._id)))).toMatchObject({ status: "failed", failureReason: "Workspace removed by an admin" });
+
+      await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
+      space = await registerSpace(null);
+      await t.mutation(api.cli.profiles.syncRepos, { profileId: space.profileId, sessionId: space.sessionId, path: space.root, apiKey: space.worker.key, repos: [] });
+      await drain(t, 5_000);
+      await t.run(async (db) => db.db.patch("cliSessions", space.sessionId, { isOnline: false }));
+      await openPull(4);
+      expect((await runs()).find((row) => row.aboutLabel.includes("#4"))).toMatchObject({ outcome: "skipped", missing: "checkout" });
+
+      // Two waiting events either side of a late failure's cutoff: the newer stays the last run.
+      await t.run(async (db) => {
+        for (const row of await db.db.query("cliProfiles").collect()) if (row.userId === account._id) await db.db.patch("cliProfiles", row._id, { isDeleted: true });
+      });
+      await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
+      await openPull(5);
+      const cutoff = Date.now() + 1;
+      vi.advanceTimersByTime(1_000);
+      await openPull(6);
+      await t.mutation(internal.automations.runs.skipQueued, { projectId: project._id, error: "clone failed", before: cutoff });
+      expect((await runs()).find((row) => row.aboutLabel.includes("#5"))).toMatchObject({ outcome: "skipped" });
+      expect((await runs()).find((row) => row.aboutLabel.includes("#6"))).toMatchObject({ outcome: "queued" });
+      expect((await t.run((db) => db.db.get("automations", automationId)))?.lastRun?.outcome).toBe("queued");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("one rule queues at most 100 events; once they settle the history trims to 100 and keeps the new run; deleting the rule leaves no row (CR round 2 #8, #9)", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, asUser, project, automationId, openPull, runs } = await projectRunSetup();
+      await openPull(3);
+      const [first] = await runs();
+      const { about, queued } = first;
+      await t.run(async (db) => {
+        for (let index = 0; index < 100; index++) await db.db.insert("automationRuns", { automationId, projectId: project._id, about, aboutLabel: `r${index}`, outcome: "skipped", reason: "failed" });
+        for (let index = 0; index < 99; index++) await db.db.insert("automationRuns", { automationId, projectId: project._id, about, aboutLabel: `q${index}`, outcome: "queued", queued: queued as never });
+        await db.db.patch("automations", automationId, { runCount: 200 });
+      });
+      await openPull(4);
+      expect((await runs()).find((row) => row.aboutLabel.includes("#4"))).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "workspace" });
+      expect((await runs()).filter((row) => row.outcome === "queued")).toHaveLength(100);
+
+      await t.mutation(internal.automations.runs.skipQueued, { projectId: project._id, error: "clone failed" });
+      await drain(t, 1_000);
+      await t.run(async (db) => insertAutomationRun(db, { automationId, projectId: project._id, about, aboutLabel: "new", outcome: "skipped", reason: "failed" }, (await db.db.get("automations", automationId))!.runCount!));
+      const rows = await runs();
+      expect(rows).toHaveLength(100);
+      expect(rows.map((row) => row.aboutLabel)).toContain("new");
+
+      await t.run(async (db) => {
+        for (let index = 0; index < 100; index++) await db.db.insert("automationRuns", { automationId, projectId: project._id, about, aboutLabel: `p${index}`, outcome: "queued", queued: queued as never });
+      });
+      await asUser.mutation(api.automations.core.remove, { automationId });
+      await drain(t, 1_000);
+      expect(await runs()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
     }
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePaginatedQuery } from "convex/react";
-import { AlertTriangle, CircleCheck, CircleSlash, CircleX } from "lucide-react";
+import { AlertTriangle, CircleCheck, CircleSlash, CircleX, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
@@ -12,8 +12,9 @@ import { missingText } from "./automation-catalog";
 
 const PAGE_SIZE = 10;
 
-const OUTCOME_LOOK: Record<"ran" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
+const OUTCOME_LOOK: Record<"ran" | "queued" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
   ran: { icon: CircleCheck, className: "text-muted-foreground" },
+  queued: { icon: Clock, className: "text-muted-foreground" },
   failed: { icon: CircleX, className: "text-destructive" },
   unavailable: { icon: AlertTriangle, className: "text-warning" },
   run_limit: { icon: CircleSlash, className: "text-muted-foreground" },
@@ -23,6 +24,7 @@ const OUTCOME_LOOK: Record<"ran" | NonNullable<AutomationRunReturn["reason"]>, {
 /** What a run did, or why it was skipped (docs/specs/automations.md#automation-runs). It names who the run ran as. */
 function outcomeText(run: AutomationRunReturn): string {
   if (run.outcome === "ran") return "Ran";
+  if (run.outcome === "queued") return "Queued: waiting for the project's workspace";
   if (run.reason === "unavailable") return run.missing ? `Skipped: ${missingText(run.missing, run.actingUserName)}` : "Skipped";
   if (run.reason === "run_limit") return "Skipped: Runs per hour reached, so the automation paused";
   if (run.reason === "round_limit") return "Skipped: round limit reached";
@@ -47,7 +49,7 @@ export function AutomationRuns({
       <ul className="divide-y rounded-md border text-sm">
         {results.map((run) => {
           // A failure reads red, a skip that needs a fix amber, a limit skip muted, as GitHub Actions marks runs.
-          const look = OUTCOME_LOOK[run.outcome === "ran" ? "ran" : (run.reason ?? "failed")];
+          const look = OUTCOME_LOOK[run.outcome === "skipped" ? (run.reason ?? "failed") : run.outcome];
           return (
             <li key={run._id} className="flex items-start gap-3 px-3 py-2.5">
               <look.icon className={`mt-0.5 size-4 shrink-0 ${look.className}`} aria-hidden="true" />

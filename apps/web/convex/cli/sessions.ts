@@ -1,7 +1,9 @@
 import { v, ConvexError } from "convex/values";
 import { mutation, query, internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { requireAuthorizedProject } from "../lib/access/permissions";
+import { requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
+import { internal } from "../_generated/api";
+import { getProjectById } from "../projects/lib/projectsRepo";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { checkApiKey, getAuthenticatedUser, isOwnedApiKey } from "../lib/access/auth";
 import { API_KEY_USAGE_MIN_INTERVAL_MS } from "../lib/access/apiKeys";
@@ -22,7 +24,7 @@ import {
   VISIBLE_THRESHOLD_MS,
 } from "./lib/constants";
 import { join } from "../lib/shared/join";
-import { getUsersByIds } from "../users/lib/usersRepo";
+import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
 import { findOrCreateProfile, getActiveCliProfilesByIds, getActiveProfileByIdentity, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
 import { forgetDefaultKeyUsageLimits } from "./lib/keyUsageLimits";
@@ -107,18 +109,25 @@ async function resolveOwnedSession(ctx: QueryCtx, sessionId: Id<"cliSessions">, 
  * Spec: docs/specs/cli-team-environments.md#spaces
  */
 async function requireTeamRegistration(ctx: MutationCtx, args: {
-  userId: Id<"users">; projectId: Id<"projects">; apiKeyId: Id<"apiKeys">; profileKey?: string;
+  principal: AuthenticatedAccess; projectId: Id<"projects">; apiKeyId: Id<"apiKeys">; profileKey?: string;
   environment: Doc<"environments"> | null; setupRequest: Doc<"setupRequests"> | null;
 }): Promise<void> {
-  const existing = await getActiveProfileByIdentity(ctx, { userId: args.userId, projectId: args.projectId, profileKey: args.profileKey });
+  const { userId, serviceProjectId } = args.principal;
+  const existing = await getActiveProfileByIdentity(ctx, { userId, projectId: args.projectId, profileKey: args.profileKey });
   const existingEnvironment = existing?.environmentId ? await getEnvironmentById(ctx, existing.environmentId) : null;
   if (args.environment?.scope !== "team") {
-    ensure(existingEnvironment?.scope === "team").isFalse(errors.PROFILE_OF_OTHER_ENVIRONMENT);
+    // The service account runs only in a team environment's Space.
+    ensure(existingEnvironment?.scope === "team" || serviceProjectId !== undefined).isFalse(errors.PROFILE_OF_OTHER_ENVIRONMENT);
     return;
   }
   if (existing) ensure(existing.environmentId).eq(args.environment._id, errors.PROFILE_OF_OTHER_ENVIRONMENT);
-  else ensure(args.setupRequest?.workerKeyId === args.apiKeyId && args.setupRequest.profileKey === args.profileKey).isTrue(errors.SETUP_REQUEST_NOT_FOUND);
-  await requireAuthorizedProject(ctx, args.userId, args.projectId, ProjectPermission.CLI_THREAD);
+  else {
+    const request = args.setupRequest;
+    // The request's identity matches the key's owner: a member's request never registers the account, nor the reverse.
+    const sameKind = (request?.executionKind === "project") === (serviceProjectId !== undefined);
+    ensure(request?.workerKeyId === args.apiKeyId && request.profileKey === args.profileKey && sameKind).isTrue(errors.SETUP_REQUEST_NOT_FOUND);
+  }
+  await requireAuthorizedProject(ctx, args.principal, args.projectId, ProjectPermission.CLI_THREAD);
   ensure(isConnectedTeamEnvironment(args.environment, args.projectId)).isTrue(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
 }
 
@@ -175,13 +184,11 @@ export const register = internalMutation({
     const key = await getApiKeyById(ctx, apiKeyId);
     ensure((await checkApiKey(ctx, key)).valid && key?.userId === userId).isTrue(errors.API_KEY_REVOKED);
 
+    // A project's service account registers its own project's Space alone (docs/specs/cli-team-environments.md#the-projects-service-account).
+    const serviceProjectId = (await getUserById(ctx, userId))?.serviceProjectId;
+    const principal = { userId, apiKeyScope: args.apiKeyScope ?? { kind: "unscoped" as const }, ...(serviceProjectId && { serviceProjectId }) };
     // Check project access
-    await requireAuthorizedProject(
-      ctx,
-      { userId, apiKeyScope: args.apiKeyScope ?? { kind: "unscoped" } },
-      projectId,
-      ProjectPermission.TASK_VIEW
-    );
+    await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_VIEW);
 
     // Model catalogs go to their own table; the hot rows keep `{ type, version,
     // provider }` (OS-1721).
@@ -190,8 +197,12 @@ export const register = internalMutation({
     const environmentId = environment?._id;
     // The registered profile is a setup's result, so its request goes (cli-user-environments.md#first-use-in-a-project).
     const setupRequest = environmentId ? await findSetupRequest(ctx, environmentId, projectId, userId) : null;
-    await requireTeamRegistration(ctx, { userId, projectId, apiKeyId, profileKey: args.profileKey, environment, setupRequest });
+    await requireTeamRegistration(ctx, { principal, projectId, apiKeyId, profileKey: args.profileKey, environment, setupRequest });
     if (setupRequest) await deleteSetupRequest(ctx, setupRequest._id);
+    // Events that came in while the project's Space set up run now, on the environment the project runs on (docs/specs/automations.md#run-as-project).
+    if (serviceProjectId && environmentId && (await getProjectById(ctx, projectId))?.serviceEnvironmentId === environmentId) {
+      await ctx.scheduler.runAfter(0, internal.automations.runs.dispatchQueued, { projectId });
+    }
 
     const advertised = args.availableClis ?? [];
     const { runtimes: availableClis, catalogs } = splitAdvertisedCatalogs(advertised);

@@ -86,7 +86,10 @@ export const ProfileSchema = z.object({
     /** The environment key that minted `api_key`; absent for a manual key's worker. Spec: docs/specs/cli-user-environments.md#first-use-in-a-project */
     environment_key_id: z.string().min(1).optional(),
     /** Who a team environment's workspace runs as; part of `identity`. Spec: docs/specs/cli-team-environments.md#spaces */
-    execution_identity: z.object({ kind: z.literal("member"), user_id: z.string().min(1) }).strict().optional(),
+    execution_identity: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("member"), user_id: z.string().min(1) }).strict(),
+      z.object({ kind: z.literal("project"), project_id: z.string().min(1), user_id: z.string().min(1) }).strict(),
+    ]).optional(),
   }).optional(),
   /** Registered shared project, run by the service without the launcher. Spec: docs/specs/cli-shared-environments.md */
   project_mode: z.literal("shared").optional(),

@@ -40,7 +40,7 @@ export async function listSetupRequestsByUserAndProject(ctx: Ctx, userId: Id<"us
 
 export async function insertSetupRequest(
   ctx: MutationCtx,
-  props: Pick<Doc<"setupRequests">, "environmentId" | "userId" | "projectId" | "profileKey" | "folder" | "source" | "cloneUrl">
+  props: Pick<Doc<"setupRequests">, "environmentId" | "userId" | "projectId" | "profileKey" | "folder" | "source" | "cloneUrl" | "executionKind">
 ): Promise<Id<"setupRequests">> {
   return ctx.db.insert("setupRequests", { ...props, status: "pending" });
 }

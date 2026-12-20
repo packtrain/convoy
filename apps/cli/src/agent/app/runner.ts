@@ -62,6 +62,8 @@ export interface AgentRunnerOptions {
   signedOutClis?: LoginRuntime[];
   /** A team environment's member workspace: organization keys only, and MCP configs checked before each run. */
   team?: boolean;
+  /** The project's service account's Space (docs/specs/automations.md#run-as-project). */
+  projectRun?: boolean;
 }
 
 export interface AgentRunner {
@@ -517,6 +519,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
         team: options.team,
+        projectRun: options.projectRun,
       }
     );
 

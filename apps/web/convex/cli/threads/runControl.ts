@@ -4,7 +4,8 @@ import { v } from "convex/values";
 import { getAuthenticatedAccess,
   getAuthenticatedUser,
   getOptionalAuthenticatedAccess, BRIDGE } from "../../lib/access/auth";
-import { requireAuthorizedProject } from "../../lib/access/permissions";
+import { checkProjectRunGrant, requireAuthorizedProject, type AuthenticatedAccess } from "../../lib/access/permissions";
+import { settleGuideRun } from "../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import {
   assertThreadOwnedByUser,
   requireSessionOwnership,
@@ -203,6 +204,7 @@ export const claimThread = mutation({
     if (!chat.hasPendingUserMessages && !chat.activeAssistantMessageId && chat.processingState === "idle") {
       return false;
     }
+    if (await refuseRevokedProjectRun(ctx, principal, chat, now)) return false;
 
     // A held queue (Stop kept the messages, OS-1374) waits for the user's next
     // send/retry — never claimable, even if a race put it back into a pending list.
@@ -224,6 +226,19 @@ export const claimThread = mutation({
     return true;
   },
 });
+
+/**
+ * A project run whose grants are gone never starts: a queue is held so no worker claims it again, and its Guide fails with
+ * why (docs/specs/automations.md#run-as-project).
+ */
+async function refuseRevokedProjectRun(ctx: MutationCtx, principal: AuthenticatedAccess, thread: Doc<"cliThreads">, now: number): Promise<boolean> {
+  if (!principal.serviceProjectId) return false;
+  const problem = await checkProjectRunGrant(ctx, thread, { kind: "run" });
+  if (!problem) return false;
+  if (thread.hasPendingUserMessages) await setThreadPendingUserMessages(ctx, thread._id, true, now, { holdQueue: true });
+  await settleGuideRun(ctx, thread, problem);
+  return true;
+}
 
 /**
  * Extend an active chat claim lease.

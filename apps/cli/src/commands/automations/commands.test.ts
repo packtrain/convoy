@@ -23,6 +23,7 @@ import { getAutomationCommand } from "./get.js";
 import { listAutomationsCommand } from "./list.js";
 import { pauseAutomationCommand, resumeAutomationCommand } from "./pause.js";
 import { updateAutomationCommand } from "./update.js";
+import { workspaceAutomationsCommand } from "./workspace.js";
 
 const projects = [
   { _id: "proj_1", name: "Web", alias: "WEB", organizationId: "org_1", organizationName: "Acme", organizationSlug: "acme", role: { name: "org-owner", permissions: ["*"] } },
@@ -225,6 +226,78 @@ describe("automations commands", () => {
     expect(mutation.mock.lastCall?.[1].actions).toEqual([{ kind: "start_thread", composer: guide.composer, background: true }]);
   });
 
+  // Closest: the --do guide test above, whose composer names a member's profile; a project run has none.
+  it("--run-as project sends a Guide with only the runtime, refuses member flags and other Actions, and update switches it", async () => {
+    const projectGuide = { kind: "generate_pr_guide", composer: { cliType: "claude-code" } };
+    let current: unknown = { ...stored, runAs: "project", actions: [projectGuide] };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.get)) return current;
+      if (name === getFunctionName(api.agents.projectAgents.listByProject)) return [{ _id: "agent_1", name: "Reviewer" }];
+      return projects;
+    });
+    const base = { name: "Guide", on: "pr-opened", do: "guide", runAs: "project" };
+    await expect(invoke(createAutomationCommand, { ...base, do: "thread" })).rejects.toThrow("--run-as project is for --do guide");
+    for (const flag of [{ profileId: "profile_1" }, { pathId: "path_1" }, { workspace: "worktree" }, { agent: "Reviewer" }, { foreground: true }]) {
+      await expect(invoke(createAutomationCommand, { ...base, ...flag })).rejects.toThrow("not for --run-as project");
+    }
+    await expect(invoke(createAutomationCommand, { ...base, runAs: "team" })).rejects.toThrow('Invalid --run-as "team"');
+    expect(mutation).not.toHaveBeenCalled();
+
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, base);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.create, {
+      projectId: "proj_1", name: "Guide", trigger: { kind: "pull_request.opened", conditions: [] }, actions: [projectGuide], runAs: "project",
+    });
+    expect(output()).toContain("Runs as: Project");
+    expect(output()).toContain("Thread: the project's workspace · new worktree · claude-code");
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { ...base, cliType: "codex", cliModel: "gpt-5", prompt: "Only the tests." });
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([{ kind: "generate_pr_guide", composer: { cliType: "codex", cliModel: "gpt-5" }, guidePrompt: "Only the tests." }]);
+
+    // Update keeps Run as when it is left out; a member's runtime carries over to a project run, and back needs a profile.
+    await invoke(updateAutomationCommand, { cliModel: "opus" }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, { automationId: "auto_1", actions: [{ ...projectGuide, composer: { cliType: "claude-code", cliModel: "opus" } }] });
+    await expect(invoke(updateAutomationCommand, { do: "thread" }, ["auto_1"])).rejects.toThrow("--run-as project is for --do guide");
+    await expect(invoke(updateAutomationCommand, { runAs: "member" }, ["auto_1"])).rejects.toThrow("--profile-id and --path-id are required");
+    await invoke(updateAutomationCommand, { runAs: "member", profileId: "profile_1", pathId: "path_1" }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, {
+      automationId: "auto_1", runAs: "member",
+      actions: [{ kind: "generate_pr_guide", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", cliType: "claude-code", workspace: "worktree" } }],
+    });
+    current = { ...stored, runAs: "member", actions: [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" }, workspace: "worktree" } }] };
+    await invoke(updateAutomationCommand, { runAs: "project" }, ["auto_1"]);
+    expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, {
+      automationId: "auto_1", runAs: "project", actions: [{ kind: "generate_pr_guide", composer: { cliType: "codex", cliModel: "gpt-5" } }],
+    });
+  });
+
+  it("workspace prints the project's workspace and its state; --retry sets it up again first", async () => {
+    let workspace: unknown = null;
+    query.mockImplementation(async (fn: FunctionReference<"query">) => (getFunctionName(fn) === getFunctionName(api.automations.core.projectWorkspace) ? workspace : projects));
+    await invoke(workspaceAutomationsCommand, {});
+    expect(query).toHaveBeenLastCalledWith(api.automations.core.projectWorkspace, { projectId: "proj_1" });
+    expect(output()).toContain("No project workspace yet");
+    for (const [state, words] of [
+      ["ready", "Runs in the project's workspace on build-01"],
+      ["setting_up", "Setting up…"],
+      ["waiting", "Waiting for build-01"],
+      ["failed", "Setup failed: clone refused"],
+    ] as const) {
+      workspace = { environmentName: "build-01", state, ...(state === "failed" ? { error: "clone refused" } : {}) };
+      await invoke(workspaceAutomationsCommand, {});
+      expect(output()).toContain(words);
+    }
+    // Only a project admin reads the error, and only they retry (CR OS-2921 round 3 #6).
+    workspace = { environmentName: "build-01", state: "failed" };
+    await invoke(workspaceAutomationsCommand, {});
+    expect(output()).toContain("Setup failed. A project admin can retry with `convoy automations workspace --retry`");
+    expect(output()).not.toContain("unknown error");
+    expect(mutation).not.toHaveBeenCalled();
+    await invoke(workspaceAutomationsCommand, { retry: true });
+    expect(mutation).toHaveBeenCalledWith(api.automations.core.retryProjectWorkspace, { projectId: "proj_1" });
+  });
+
   // Closest: the test above, whose stored Action has no label; Convex returns fields sorted by name.
   it("a rename leaves a labeled Create a task alone; a task-only rule takes a thread only with --start-thread or --do thread, as a new one gets it", async () => {
     const sorted = { kind: "create_task", labelId: "label_1", listKey: "list:l1", taskTypeKey: "bug" };
@@ -323,6 +396,9 @@ describe("automations commands", () => {
           page: [
             { _id: "run_2", at: 0, aboutLabel: "acme/web#5 PR 5", outcome: "skipped", reason: "unavailable", missing: "cli_profile", actingUserName: "Bob" },
             { _id: "run_1", at: 0, aboutLabel: "acme/web#4 PR 4", outcome: "ran", taskId: "task_1", taskRef: "WEB-12", threadId: "thread_1" },
+            { _id: "run_3", at: 0, aboutLabel: "acme/web#6 PR 6", outcome: "queued" },
+            { _id: "run_4", at: 0, aboutLabel: "acme/web#7 PR 7", outcome: "skipped", reason: "unavailable", missing: "workspace" },
+            { _id: "run_5", at: 0, aboutLabel: "acme/web#8 PR 8", outcome: "skipped", reason: "unavailable", missing: "grant" },
           ],
           isDone: true,
           continueCursor: "",
@@ -335,6 +411,10 @@ describe("automations commands", () => {
     // Each run names the member it ran as, not today's Acting user.
     expect(output()).toContain("acme/web#5 PR 5\n    skipped: Bob's CLI profile is gone");
     expect(output()).toContain("acme/web#4 PR 4\n    ran · task WEB-12 · thread thread_1");
+    // A project run waits for, or is skipped for, the project's workspace and grant.
+    expect(output()).toContain("acme/web#6 PR 6\n    queued: waiting for the project's workspace");
+    expect(output()).toContain("acme/web#7 PR 7\n    skipped: The project's workspace is not ready");
+    expect(output()).toContain("acme/web#8 PR 8\n    skipped: The project's grant for this automation is gone");
     await expect(invoke(runsAutomationCommand, { limit: "500" }, ["auto_1"])).rejects.toThrow("--limit must be a whole number from 1 to 100");
 
     await invoke(limitAutomationsCommand, {});

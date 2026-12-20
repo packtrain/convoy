@@ -8,7 +8,7 @@ import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { AutomationSettingsPage } from "./automation-settings-page";
 
 // New file: no test renders the Automation page. Which fields Save sends decides who the Acting user becomes.
-const live = vi.hoisted(() => ({ canUseThreads: true, automation: null as unknown, paths: [{ id: "path_1", kind: "repo" }] as { id: string; kind?: string; parentPathId?: string }[] }));
+const live = vi.hoisted(() => ({ canUseThreads: true, canEditProject: true, workspace: null as unknown, automation: null as unknown, paths: [{ id: "path_1", kind: "repo" }] as { id: string; kind?: string; parentPathId?: string }[] }));
 const updateMock = vi.hoisted(() => vi.fn());
 const createMock = vi.hoisted(() => vi.fn());
 const setPausedMock = vi.hoisted(() => vi.fn());
@@ -38,7 +38,7 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
     args === "skip"
       ? undefined
-      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
+      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", projectWorkspace: live.workspace, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
   useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "create" ? createMock : ref === "setPaused" ? setPausedMock : vi.fn()),
 }));
 vi.mock("@/convex/_generated/api", () => ({
@@ -61,12 +61,14 @@ vi.mock("@/convex/_generated/api", () => ({
         taskConditionOptions: "taskConditionOptions",
         repositories: "repositories",
         runs: "runs",
+        projectWorkspace: "projectWorkspace",
+        retryProjectWorkspace: "retryProjectWorkspace",
       },
     },
   },
 }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1", organizationSlug: "acme", projectAlias: "WEB" }) }));
-vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: () => ({ canUseThreads: live.canUseThreads }) }));
+vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: () => ({ canUseThreads: live.canUseThreads, canEditProject: live.canEditProject }) }));
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: () => ({ profiles: [{ _id: "profile_1", paths: live.paths }], isLoading: false }),
 }));
@@ -149,6 +151,8 @@ describe("AutomationSettingsPage", () => {
     reads.failRepositories = false;
     reads.taskOptions = "ok";
     live.canUseThreads = true;
+    live.canEditProject = true;
+    live.workspace = null;
   });
 
   test("a rename sends only the name, though another tab flipped Background thread meanwhile", () => {
@@ -443,6 +447,65 @@ describe("AutomationSettingsPage", () => {
     });
   });
 
+  // Closest: "Generate a PR Guide keeps the composer's selectors…"; Run as Project swaps the composer for a runtime, so it can't extend it.
+  test("Run as Project is a project admin's, for Guides only: it saves the runtime alone and shows where the project's workspace stands", async () => {
+    live.automation = { ...stored, actions: [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } }] };
+    live.workspace = { environmentName: "Build box", state: "failed", error: "clone failed" };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Run as" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Project" }));
+    expect(screen.queryByRole("button", { name: "Pick the folder" })).toBeNull();
+    expect(screen.getByText("Runs in the project's workspace on Build box. Setup failed: clone failed")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", actions: [{ kind: "generate_pr_guide", composer: { cliType: "claude-code" } }], runAs: "project" });
+    cleanup();
+
+    // A stored project run keeps the model and effort the CLI set when only its Guide prompt changes (CR #10); a removed Space offers Retry (CR #11).
+    live.workspace = null;
+    live.automation = { ...stored, runAs: "project", actions: [{ kind: "generate_pr_guide", composer: { cliType: "codex", cliModel: "gpt-6.3-astra", cliEffort: "high" } }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    // Away to another runtime and back keeps the stored model and effort (CR round 2 #10).
+    for (const runtime of ["Claude Code", "Codex"]) {
+      fireEvent.keyDown(screen.getByRole("combobox", { name: "Runtime" }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("option", { name: runtime }));
+    }
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Guide prompt" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Custom" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateMock).toHaveBeenLastCalledWith({
+      automationId: "auto_1",
+      actions: [{ kind: "generate_pr_guide", composer: { cliType: "codex", cliModel: "gpt-6.3-astra", cliEffort: "high" }, guidePrompt: "Project rules." }],
+    });
+    cleanup();
+
+    // Start a thread can't run as Project, and a member who isn't an admin can't pick it.
+    live.automation = stored;
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Run as" }), { key: "Enter" });
+    expect((await screen.findByRole("option", { name: "Project, for Generate a PR Guide" })).getAttribute("aria-disabled")).toBe("true");
+    cleanup();
+    live.canEditProject = false;
+    live.automation = { ...stored, actions: [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Run as" }), { key: "Enter" });
+    expect((await screen.findByRole("option", { name: "Project, for project admins" })).getAttribute("aria-disabled")).toBe("true");
+    cleanup();
+    // A member reads a saved project run's failed setup with no Retry, which only an admin may press (CR round 2 #12).
+    live.workspace = { environmentName: "Build box", state: "failed" };
+    live.automation = { ...stored, runAs: "project", actions: [{ kind: "generate_pr_guide", composer: { cliType: "codex" } }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByText("Runs in the project's workspace on Build box. Setup failed.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    cleanup();
+    // A grant skip after a switch to Me was an event from before it, not a lost grant (CR round 2 #11).
+    live.automation = { ...stored, lastRun: { at: 0, outcome: "skipped", reason: "unavailable", missing: "grant" } };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByRole("alert").textContent).toContain("An event from before the switch to Me was dropped");
+    expect(screen.getByRole("alert").textContent).not.toContain("Pause and resume");
+  });
+
   // Closest: "Generate a PR Guide keeps the composer's selectors…", which keeps the project's prompt; Custom stores its own.
   test("a Guide's Custom prompt starts from the project's Guide prompt, saves on the Action, and switches back to the project's", async () => {
     const guide = { kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } };
@@ -613,12 +676,14 @@ describe("AutomationSettingsPage", () => {
       { _id: "run_2", at: Date.now(), about: { kind: "pull_request", id: "pr_2" }, aboutLabel: "acme/web#5 PR 5", outcome: "skipped", reason: "run_limit" },
       { _id: "run_1", at: Date.now(), about: { kind: "pull_request", id: "pr_1" }, aboutLabel: "acme/web#4 PR 4", outcome: "ran", threadId: "thread_1" },
       { _id: "run_0", at: Date.now(), about: { kind: "pull_request", id: "pr_0" }, aboutLabel: "acme/web#3 PR 3", outcome: "ran" },
+      { _id: "run_q", at: Date.now(), about: { kind: "pull_request", id: "pr_9" }, aboutLabel: "acme/web#9 PR 9", outcome: "queued" },
     ];
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     expect(screen.getByRole("alert").textContent).toContain("Paused after 2 runs in an hour");
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(setPausedMock).toHaveBeenCalledWith({ automationId: "auto_1", paused: false });
     expect(screen.getByText("acme/web#5 PR 5").closest("li")?.textContent).toContain("Runs per hour reached");
+    expect(screen.getByText("acme/web#9 PR 9").closest("li")?.textContent).toContain("Queued: waiting for the project's workspace");
     expect(screen.getAllByRole("link", { name: "Open thread" }).map((link) => link.getAttribute("href"))).toEqual(["/o/acme/WEB/threads/thread_1"]);
     // A failed last run's "See its runs" moves focus to Runs, not only the view (UXR OS-2801 round 2).
     cleanup();

@@ -11,38 +11,8 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
-import { statusValidator } from "../../lib/contracts/validators";
-import {
-  automationCommitSubjectValidator,
-  automationIssueReadValidator,
-  automationIssueSubjectValidator,
-  automationPullRequestSubjectValidator,
-  automationRoundsValidator,
-} from "../../lib/contracts/automations";
-import { settledReviewThreadValidator } from "../../lib/contracts/github";
 
-/**
- * What an event hands its run: the pull request, issue, or commit and the project's link to its repository, or the task
- * with the statuses of a status change and the rounds of the thread or run that caused it, read once by the fan-out.
- */
-export const automationEventSubjectValidator = v.union(
-  // `reviewThreads` is set once a Generate a PR Guide run read them: the head GitHub had, null when the read failed.
-  v.object({
-    ...automationPullRequestSubjectValidator.fields,
-    reviewThreads: v.optional(v.object({ headSha: v.union(v.string(), v.null()), settled: v.array(settledReviewThreadValidator) })),
-  }),
-  v.object({
-    kind: v.literal("task"),
-    id: v.id("tasks"),
-    oldStatus: v.optional(statusValidator),
-    newStatus: v.optional(statusValidator),
-    rounds: v.optional(automationRoundsValidator),
-  }),
-  // `read` is set once a run that needs the issue's body read it.
-  v.object({ ...automationIssueSubjectValidator.fields, read: v.optional(automationIssueReadValidator) }),
-  automationCommitSubjectValidator
-);
-export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
+export { automationEventSubjectValidator, type AutomationEventSubject } from "../../lib/contracts/automations";
 
 /** An Automation as the settings list, its page, and the CLI read it. */
 export const automationReturnValidator = v.object({
@@ -107,7 +77,8 @@ export const automationRunReturnValidator = v.object({
 });
 export type AutomationRunReturn = Infer<typeof automationRunReturnValidator>;
 
-export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users">, actingUserName: string | undefined): AutomationRunReturn {
+/** `readsSetupError`: a workspace skip's error, which may name the machine's folders, is a project admin's. */
+export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users">, actingUserName: string | undefined, readsSetupError: boolean): AutomationRunReturn {
   return {
     _id: row._id,
     at: row._creationTime,
@@ -116,7 +87,7 @@ export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users"
     outcome: row.outcome,
     ...(row.reason ? { reason: row.reason } : {}),
     ...(row.missing ? { missing: row.missing } : {}),
-    ...(row.error ? { error: row.error } : {}),
+    ...(row.error && (readsSetupError || row.missing !== "workspace") ? { error: row.error } : {}),
     ...(row.threadId && row.actingUserId === viewerId ? { threadId: row.threadId } : {}),
     ...(row.taskId ? { taskId: row.taskId } : {}),
     ...(row.taskRef ? { taskRef: row.taskRef } : {}),

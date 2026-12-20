@@ -923,6 +923,23 @@ describe("message-handler", () => {
     }
   });
 
+  // Closest is the test above; a project run is granted its pull request's repository alone (docs/specs/automations.md#run-as-project).
+  it("gives a project run neither its project folder nor its other repositories, though it still reports them", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const syncRepos = vi.fn(async () => ["old-app", "repo"]);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos, team: true, projectRun: true });
+    handler.enqueueChat(makePendingChat({ projectFolder: TEST_ROOT }));
+    try {
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
+      const [run] = vi.mocked(mockRunner.execute).mock.calls;
+      expect(run[1]).not.toContain("git repositories");
+      expect(run[2].additionalDirectories).toBeUndefined();
+      expect(syncRepos).toHaveBeenCalledWith(TEST_ROOT);
+    } finally {
+      await handler.shutdown();
+    }
+  });
+
   it("moves a thread whose repo is gone to its folder, with a notice", async () => {
     const chat = makePendingChat({ workingDirectory: join(TEST_ROOT, "gone-app"), projectFolder: TEST_ROOT });
     setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });

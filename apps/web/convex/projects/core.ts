@@ -1,5 +1,5 @@
 import { mutation, query } from "../_generated/server";
-import { listAutomationsByProject, patchAutomation } from "../automations/lib/automationsRepo";
+import { listAutomationsByProject, patchAutomation, pauseByHand } from "../automations/lib/automationsRepo";
 import { internal } from "../_generated/api";
 import { v } from "convex/values";
 import type { Id, Doc } from "../_generated/dataModel";
@@ -64,7 +64,7 @@ import { listRecurrencesByProject, patchRecurrence } from "../tasks/recurrences/
 import { patchTask } from "../tasks/lib/tasksRepo";
 import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
-import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
+import { getActiveOrganizationById, getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
 import { errors } from "./errors";
 
 type ProjectNameSortable = {
@@ -428,7 +428,8 @@ export const setArchived = mutation({
       }
       // And every Automation: an archived project is hidden, not frozen, so they pause as Recurring tasks do (docs/specs/automations.md#stopping).
       for (const row of await listAutomationsByProject(ctx, args.id)) {
-        if (!row.paused) await patchAutomation(ctx, row._id, { paused: true });
+        const patch = pauseByHand(row);
+        if (patch) await patchAutomation(ctx, row._id, patch);
       }
     }
     return null;
@@ -517,6 +518,15 @@ export const listAccessible = query({
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE_OR_AGENT);
     if (!auth) return [];
     const { user, principal } = auth;
+
+    // A project's service account holds no membership: its one project (docs/specs/cli-team-environments.md#the-projects-service-account).
+    if (principal.serviceProjectId) {
+      const project = await getProjectById(ctx, principal.serviceProjectId);
+      const org = project && !project.isDeleted ? await getActiveOrganizationById(ctx, project.organizationId) : null;
+      if (!project || !org) return [];
+      return [{ _id: project._id, name: project.name, alias: project.alias, isArchived: project.isArchived, organizationId: org._id,
+        organizationName: org.name, organizationSlug: org.slug, role: { name: "service", permissions: [] } }];
+    }
 
     const orgMemberships =
       principal.apiKeyScope?.kind === "organization"

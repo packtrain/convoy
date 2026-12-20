@@ -1,8 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import { action, internalQuery } from "../../_generated/server";
 import { internal } from "../../_generated/api";
-import { AGENT, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
-import { hasProjectAccess } from "../../lib/access/permissions";
+import { AGENT_OR_PROJECT_RUN, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
+import { checkProjectRunGrant, hasProjectAccess, projectRunRepositoryId } from "../../lib/access/permissions";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
 import { findLinkedRepository } from "./lib/integrationRepositoriesRepo";
@@ -17,12 +17,16 @@ export const runRepository = internalQuery({
   returns: v.union(v.object({ installationId: v.number(), providerRepositoryId: v.number() }), v.null()),
   handler: async (ctx, args) => {
     // Only a Space's agent credential, on its live turn: the worker key and personal keys prove no run.
-    const access = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
+    const access = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT_OR_PROJECT_RUN);
     const run = access?.principal.teamWorker?.run;
     const thread = run ? await getThreadById(ctx, run.threadId) : null;
     if (!access || !thread || !(await hasProjectAccess(ctx, access.principal, thread.projectId, ProjectPermission.CLI_THREAD))) return null;
+    // A project run reads its pull request's repository alone, under its Automation's grant (docs/specs/automations.md#run-as-project).
+    if (access.principal.serviceProjectId && (await checkProjectRunGrant(ctx, thread, { kind: "repository_read", owner: args.owner, name: args.name }))) return null;
     const linked = await findLinkedRepository(ctx, await listActiveRepositoryLinksForProject(ctx, thread.projectId), args);
     if (!linked || linked.repository.host !== GITHUB_HOST) return null;
+    // A project run's token is for its Guide's repository by id, never another one renamed to that slug.
+    if (access.principal.serviceProjectId && linked.repository._id !== (await projectRunRepositoryId(ctx, thread))) return null;
     return { installationId: linked.link.github.installationId, providerRepositoryId: linked.repository.providerRepositoryId };
   },
 });

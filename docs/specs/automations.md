@@ -646,9 +646,10 @@ Run as is stored as a choice from the first slice: **Me** or **Project**.
   their own CLI profile. A user can only pick their own CLI profiles, so
   whoever picks the profile becomes the Acting user. The row shows
   "alice-macbook · ~/code/convoy, as Alice".
-- **Project** is the project's service account from team environments
-  (OS-2648). It is offered once OS-2921 ships. Until then the server accepts
-  Me only.
+- **Project** is the project's service account
+  ([Run as Project](#run-as-project)). It runs only the Generate a PR Guide
+  Action, in the project's Space on a team environment, with no member's
+  identity, login or profile.
 - Pause, resume, rename, and delete keep the Acting user. Resume clears the
   run limit's reason and its hour.
 - When the Acting user loses `CLI_THREAD` in the project or leaves it, or
@@ -678,6 +679,131 @@ Run as is stored as a choice from the first slice: **Me** or **Project**.
 When a run starts a thread, `createThreadCore` checks the Acting user's
 project permission and profile ownership again, as it does for a workflow
 lane.
+
+### Run as Project
+
+OS-2921, OS-2922. Three things stay apart, and none borrows from a member:
+
+| What | Where | Holds |
+|---|---|---|
+| The account | One `users` row per project, `serviceProjectId` set | Who the project's threads, Space, worker key and Guides belong to. No login, no organization or project membership, no seat, never in a member picker |
+| Its permissions | `projectGrants` rows | What one Automation's runs may do, by integration, resource and action |
+| Where it runs | `projects.serviceEnvironmentId` and the account's Space there | The team environment and the isolated Space every project run uses |
+
+**Who may.** Choosing Project, and every later change to a project-run
+Automation (its name, Trigger, Guide prompt, runtime, a switch back to Me,
+Pause, Resume and Delete), needs `PROJECT_UPDATE`: the Acting user alone
+cannot change one. Project is offered only with
+the Generate a PR Guide Action, the one Action with a grant today, and the
+server refuses it with any other. The member who saved it stays the Acting
+user for the list and the audit; the run never acts as them, and their
+leaving the project changes nothing.
+
+**The account.** Created the first time the project saves a project-run
+Automation, with the name "Project" and no email. It has no token and no auth
+account, so nothing signs in as it. `listUsersByEmail` skips it, so an
+invitation or an account merge never reaches it. Every access check that
+reads membership refuses it; the checks that admit it are named below.
+
+**Its permissions.** Each project-run Automation holds the grants its Actions
+need, and no more. Generate a PR Guide needs two:
+
+| Integration | Resource | Action | Lets the run |
+|---|---|---|---|
+| `github` | `repository` | `read` | Fetch the pull request's own repository: one token per git command, read only, for that repository alone |
+| `convoy` | `pull_request_guide` | `submit` | Submit, complete or fail the Guide of its own thread |
+
+Convoy writes and deletes the rows with the Automation: saving it with
+Project and unpaused writes them, and a pause by hand, archiving the project,
+switching to Me and deleting remove them. The run limit's pause keeps them:
+it stops new events, and Guides already started finish. Pausing a
+run-limited project run by hand, or archiving its project, makes it a pause
+by hand, which revokes; a member's keeps its reason as before. The rows
+are per Automation, so a Guide's thread reads only its own Automation's
+grants: another Automation that later gains write access gives a Guide
+nothing. The git token stays read only whatever a grant says.
+
+A Guide submit checks again at its write, after its GitHub read: the turn's
+credential, its live turn and the grant, so removing the Space during the
+read leaves the Guide as it was.
+
+One check, `requireProjectRunGrant` in `lib/access/permissions.ts`, decides
+for a project run's thread: its Automation is live and Run as Project and
+holds every grant its Actions need, the thread's Guide exists, and its
+repository, by id, is still linked to the project. For a token the repository
+asked for is that one; a repository renamed to the same slug is not. It runs
+at claim, at run start, on every workspace call of the turn (the worktree
+report included), on every git token and on every Guide submit and its
+write. A queued thread whose grant is gone is
+never claimed: the claim holds its queue and fails its Guide with "This
+automation's permissions were revoked", and a turn already running is refused
+at its next workspace call, token or submit.
+
+**Which pull requests.** The Trigger's [author rule](#rules-every-event-passes)
+applies as for any Automation: a pull request from a fork runs only when its
+author is one of the repository's people or an App. The Guide checks the head
+out from the base repository, so a fork's own repository is never read.
+
+**Where it runs.** Saving a project-run Automation needs a team environment
+connected to the project: "Run as Project needs a team environment connected
+to this project. A project admin connects one in Settings → Environments."
+The first save picks the oldest connected one and stores it on the project as
+`serviceEnvironmentId`; later Automations reuse it and its Space. When it is
+no longer live and connected, the next save picks again. The save also asks
+that environment for the account's Space, as a member's first use does,
+with `executionIdentity: { kind: "project", projectId, userId }`
+([team environments](cli-team-environments.md#the-projects-service-account)).
+
+**Setup status.** The Run as section shows the Space under the select:
+"Runs in the project's workspace on build-01", with "Setting up…", "Waiting
+for build-01" while the machine is offline, or "Setup failed:" and the error
+with **Retry**. A saved project run whose Space is gone (removed in
+Workspaces, or its environment disconnected) shows "The project's workspace is
+gone" with **Retry**, which sets it up again on the stored or the oldest
+connected environment. Only `PROJECT_UPDATE` retries, sees **Retry**, and
+reads the error, which may name the machine's folders. The run history keeps
+a `workspace` skip's error from everyone else too. `automations.core.projectWorkspace`
+reads it: the project, its environment, and the account's profile or setup
+request there, three point or indexed reads. The select does not check for a
+connected environment; the save refuses without one.
+
+**Events during setup.** A run that finds the Space still setting up, or a
+Space whose session has not reported its repositories yet, is kept as a
+`queued` run ("Queued: waiting for the project's workspace"), not dropped.
+The Space's first report is stamped on its profile (`reposReportedAt`), and
+stays through a reconnect, so once the Space has reported, a pull request whose repository has no clone there is
+skipped with `checkout`, even when the report was empty. One Automation
+holds at most 100 queued runs; the next event is skipped with `workspace`.
+The row holds the event without the review threads, which are read again,
+and that it runs as Project. When the Space registers on the stored
+environment, or reports its clones, Convoy runs every queued run of the
+project again from the start, 100 a pass, so every rule, condition and grant
+is checked again before anything starts. A queued run is never the one the
+100-run history drops; when they settle, the next run trims the history back
+to 100, never dropping itself. Each run is scheduled with what it was
+accepted as, from the fan-out on. A run that comes back after a switch to Me
+is dropped as `unavailable` with `grant` and names no one: it ran as
+neither. A failed setup turns the project's queued runs into `unavailable`
+skips with `workspace` and the machine's error. Removing the Space, or
+deleting its environment, does the same without the error, and fails the
+Guides its threads had not started, since no worker claims them now. A
+removal changes nothing unless it removed the project's Space on the
+environment the project stores. Either skips only what queued before it, so
+an event queued after a Retry waits for the new setup. Each new setup stamps
+`serviceSpaceRequestedAt` on the project; the replay skips, rather than runs,
+a queued run from before the stamp, so a replacement Space never runs what
+waited for the one removed. A run that finds the setup failed or the environment gone is
+skipped as `unavailable` with `workspace`; one whose grant rows are missing is
+skipped with `grant`.
+
+**The run.** It starts the Guide run as the Generate guide button would, as
+the account: the thread, its worktree branch and the Guide row are the
+account's, and the Guide's requester reads "Project". The thread is a
+background thread, attributed "Project, by the automation <name>". The
+stored composer holds only the runtime (`cliType`, model, effort, mode); the
+profile and path are the account's Space and the repository's checkout in it,
+found as for any Automation. The Space runs on the team's default model key,
+as a member's does.
 
 ## Start a thread
 
@@ -1190,7 +1316,9 @@ convoy automations create --name <name> --on <trigger> --do <action>
                           [--prompt <text> | --prompt-file <path>] [--workspace worktree|local]
                           [--agent <id|name>] [--foreground]
                           [--list <list>] [--task-type <type>] [--label <label>] [--start-thread]
+                          [--run-as member|project]
 convoy automations update <automationId> [the flags of create]
+convoy automations workspace [--retry] [--json]
 convoy automations pause <automationId>
 convoy automations resume <automationId>
 convoy automations delete <automationId>
@@ -1244,6 +1372,12 @@ convoy automations limit [<runsPerHour>]
   ([Default prompts](#default-prompts)). `--no-agent` drops the Project
   agent, and `--no-foreground` turns the Background thread toggle back on.
 - `limit` prints the project's Runs per hour, or sets it.
+- `--run-as project` takes `--do guide` only, refuses `--profile-id`,
+  `--path-id`, `--workspace`, `--agent` and `--foreground`, and stores the
+  runtime flags, `--cli-type` defaulting to `claude-code`. `workspace` prints
+  the project's Space and its state; `--retry` sets a failed one up again.
+  A failed one shows the machine's error to a project admin only; everyone
+  else reads that a project admin can retry.
 - `runs` prints the newest 20 runs, or `--limit` up to 100: what each was
   about, the outcome, and the thread for your own runs. A skipped run names
   the member it ran as, who may no longer be the Acting user.
@@ -1363,9 +1497,14 @@ the other conditions ("and 2 more conditions pass").
   no value yet adds no words to the description.
   Changing the Trigger drops the conditions it does not have and falls back
   to Start a thread when the Action no longer fits.
-- **Run as:** the Acting user's avatar and name, and Project once it exists.
-  It shows the viewer on a new Automation and while an edit to the Trigger
-  or Actions is pending, since saving one makes the viewer the Acting user.
+- **Run as:** the Acting user's avatar and name, or Project. Project is
+  enabled with Generate a PR Guide for a viewer with `PROJECT_UPDATE`;
+  otherwise it is disabled with the reason. Save refuses it when no team
+  environment is connected to the project.
+  With Project the composer becomes a runtime select, and the Space's status
+  shows below ([Run as Project](#run-as-project)). It shows the viewer on a
+  new Automation and while an edit to the Trigger or Actions is pending,
+  since saving one makes the viewer the Acting user.
 - Label added to an issue says under the Trigger that a label an issue opens
   with sets nothing off, and that an Issue opened Automation with a Labels
   condition catches it. Its picker leaves out the back-link label.
@@ -1444,7 +1583,7 @@ Not designed in detail. Each gets its own section here when it is planned.
 - **Templates** for a created task's name and description, and placeholders
   in a prompt. They read the Trigger's field list.
 - **A repeat setting** per Automation, in place of the constant 3.
-- **Run as Project**, when OS-2921 ships.
+- **Run as Project** for other Actions, once their grants exist (OS-2923).
 - **Other integrations.** HubSpot and Slack emit their events on the bus and
   add Triggers and Actions to the catalogs. The engine needs nothing from
   them now.

@@ -74,7 +74,7 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
     try {
       const { mode: _mode, executionIdentity, ...rest } = config;
       await runConnect({
-        ...connectAuth(rest), ...(executionIdentity && { team: true }), cliEntry: CLI_ENTRY,
+        ...connectAuth(rest), ...(executionIdentity && { team: true }), ...(executionIdentity?.kind === "project" && { projectRun: true }), cliEntry: CLI_ENTRY,
         nonInteractive: true, shutdownSignal: shutdown.signal, ...(shared ? { leaseHolder: "service" as const } : {}),
       });
     } catch {

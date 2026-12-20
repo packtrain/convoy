@@ -56,6 +56,8 @@ describe("ProjectAutomationsSection", () => {
       { ...base, _id: "a6", name: "Import", goneList: "create_task", lastRun: { at: minutesAgo(5), outcome: "ran" } },
       { ...base, _id: "a7", name: "Matcher", goneList: "condition", lastRun: { at: minutesAgo(5), outcome: "ran" } },
       { ...base, _id: "a8", name: "Restored", lastRun: { at: minutesAgo(5), outcome: "skipped", reason: "unavailable", missing: "list" } },
+      // A project run waiting for its workspace is neither skipped nor failed (CR OS-2921 round 1 #9).
+      { ...base, _id: "a9", name: "Waiting", runAs: "project", lastRun: { at: minutesAgo(2), outcome: "queued" } },
     ];
     renderSection();
     const row = (name: string) => screen.getByText(name).closest("a")!.textContent;
@@ -81,6 +83,7 @@ describe("ProjectAutomationsSection", () => {
     expect(row("Matcher")).toContain("A List in its conditions is archived or deleted");
     expect(row("Restored")).toContain("skipped 5m ago");
     expect(row("Restored")).not.toContain("archived or deleted");
+    expect(row("Waiting")).toContain("as Project · queued 2m ago");
   });
 
   test("with no automations, the settings button still opens Runs per hour", () => {

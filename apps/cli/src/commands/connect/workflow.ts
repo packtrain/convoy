@@ -102,6 +102,8 @@ interface RunConnectConfig {
   leaseHolder?: "service" | "connect";
   /** A team environment's member workspace (cli-team-environments.md): organization keys only. */
   team?: boolean;
+  /** The project's service account's Space: each run sees its own repository only. */
+  projectRun?: boolean;
   /** The CLI's own entry for the agent's `convoy`, when this process started from another one (the isolated worker). */
   cliEntry?: string;
 }
@@ -538,6 +540,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       codexKeyProviders: codexAppServer && !config.codexAuth ? config.codexKeyProviders : undefined,
       signedOutClis: sharedLoggedOut,
       team: config.team,
+      projectRun: config.projectRun,
     });
 
     connectSpinner.succeed(`Connected to ${chalk.cyan(config.convexUrl)}`);

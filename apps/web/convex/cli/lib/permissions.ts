@@ -5,6 +5,7 @@ import {
   getPrincipalUserId,
   hasProjectAccess,
   requireAuthorizedProject,
+  requireProjectRunGrant,
   type ProjectAccessPrincipal,
   type TeamWorker,
 } from "../../lib/access/permissions";
@@ -42,8 +43,11 @@ export async function requireThreadClaimedBySession(
   await assertThreadClaimedBySession(ctx, thread, sessionId);
   await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
   await requireTeamConnection(ctx, session, thread.projectId);
+  // A project run stops at its next call once its Automation's grants are gone (docs/specs/automations.md#run-as-project).
+  if (typeof principal !== "string" && principal.serviceProjectId) await requireProjectRunGrant(ctx, thread, { kind: "run" });
   return { thread, session, profile };
 }
+
 
 /**
  * A member's worker on a team environment runs only while the environment is live, allowed and connected in the

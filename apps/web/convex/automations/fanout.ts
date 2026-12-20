@@ -78,7 +78,7 @@ export const fanOutTask = internalMutation({
     const rounds = args.rounds ?? (causedByThreadId ? (await getThreadById(ctx, causedByThreadId))?.automationRounds : undefined);
     const subject = { kind: "task" as const, id: taskId, ...(oldStatus ? { oldStatus } : {}), ...(newStatus ? { newStatus } : {}), ...(rounds ? { rounds } : {}) };
     for (const automation of matched) {
-      await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId, triggerKind, subject });
+      await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId, triggerKind, subject, runAs: automation.runAs });
     }
     return null;
   },
@@ -118,7 +118,7 @@ export const fanOut = internalMutation({
             : null;
       if (!subject) return null;
       for (const automation of await listActiveAutomationsForTrigger(ctx, link.projectId, args.triggerKind)) {
-        await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId: args.eventId, triggerKind: args.triggerKind, subject });
+        await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId: args.eventId, triggerKind: args.triggerKind, subject, runAs: automation.runAs });
       }
       return null;
     }

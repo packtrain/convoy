@@ -32,6 +32,8 @@ export const projectValidator = v.object({
   pinnedSystemLists: v.optional(v.array(pinnedSystemTaskListValidator)),
   lastOpenedAt: v.optional(v.number()),
   automations: v.optional(v.object({ runsPerHour: v.number() })),
+  serviceEnvironmentId: v.optional(v.id("environments")),
+  serviceSpaceRequestedAt: v.optional(v.number()),
   isArchived: v.boolean(),
   createdBy: v.id("users"),
   createdAt: v.number(),

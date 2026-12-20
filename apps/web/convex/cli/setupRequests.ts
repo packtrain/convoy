@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
+import { internal } from "../_generated/api";
+import { internalMutation, internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
@@ -8,12 +9,13 @@ import type { ProjectRole } from "../../lib/authz/roles";
 import { environmentModeValidator, setupRequestStatusValidator, setupSourceValidator, isConfiguredPath } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { getActiveOrganizationById } from "../organizations/lib/organizationsRepo";
-import { getProjectById } from "../projects/lib/projectsRepo";
+import { getProjectById, stampProjectServiceSpaceRequest } from "../projects/lib/projectsRepo";
 import { listMembershipsForUser } from "../projects/lib/membersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
 import { errors } from "./errors";
 import { PROFILE_KEY_PATTERN } from "./lib/constants";
-import { executionIdentityValidator } from "./lib/validators";
+import { executionIdentityValidator, type ExecutionIdentity } from "./lib/validators";
+import { getUserById } from "../users/lib/usersRepo";
 import { toCloneRepository, toHttpsCloneUrl } from "./lib/normalize";
 import { findLinkedRepository } from "../integrations/github/lib/integrationRepositoriesRepo";
 import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -331,7 +333,7 @@ export const listPendingByKey = query({
     const allowed = await Promise.all(pending.map((request) => mayRunRequest(ctx, environment, request)));
     return pending.filter((_, index) => allowed[index]).map((request) => ({
       _id: request._id, projectId: request.projectId, profileKey: request.profileKey, folder: request.folder, source: request.source, cloneUrl: request.cloneUrl,
-      ...(environment.scope === "team" && { executionIdentity: { kind: "member" as const, userId: request.userId } }),
+      ...(environment.scope === "team" && { executionIdentity: identityOf(request) }),
     }));
   },
 });
@@ -345,7 +347,10 @@ export const failByKey = mutation({
     const request = await getSetupRequestById(ctx, args.requestId);
     if (!environment || !request || request.environmentId !== environment._id || request.status !== "pending") return null;
     if (request.workerKeyId) await deleteApiKey(ctx, request.workerKeyId);
-    await patchSetupRequest(ctx, request._id, { status: "failed", error: args.error.trim().slice(0, MAX_ERROR_LENGTH) || "Setup failed", workerKeyId: undefined });
+    const error = args.error.trim().slice(0, MAX_ERROR_LENGTH) || "Setup failed";
+    await patchSetupRequest(ctx, request._id, { status: "failed", error, workerKeyId: undefined });
+    // Project runs that waited for this Space are skipped, saying why (docs/specs/automations.md#run-as-project).
+    if (request.executionKind === "project") await ctx.scheduler.runAfter(0, internal.automations.runs.skipQueued, { projectId: request.projectId, error, before: Date.now() });
     return null;
   },
 });
@@ -406,17 +411,61 @@ export const createWorkerKeyByKey = mutation({
     if (kept >= MAX_MACHINE_WORKER_KEYS) throw new ConvexError(errors.TEAM_ENVIRONMENT_FULL);
     const issued = await mintProjectWorkerKey(ctx, request.userId, { project, sourceKeyId: key._id, expiresAt: undefined });
     await patchSetupRequest(ctx, request._id, { workerKeyId: issued.id });
-    // The member and project the key acts as, which the machine checks against the request (OS-2685).
+    // The member, or the project's service account, and project the key acts as, which the machine checks against the request (OS-2685).
     return { ...issued, environmentKeyId: key._id, organizationId: project.organizationId, projectId: project._id,
-      executionIdentity: { kind: "member" as const, userId: request.userId } };
+      executionIdentity: identityOf(request) };
   },
 });
 
-/** The service may run this request: the owner, or on a team environment the member, can still run threads there. */
+/**
+ * The service may run this request: the owner, or on a team environment the member, can still run threads there. The
+ * project's service account's needs no member: a live project and the environment connected.
+ */
 async function mayRunRequest(ctx: QueryCtx, environment: Doc<"environments">, request: Doc<"setupRequests">): Promise<boolean> {
   if (environment.scope === "team" && !isConnectedTeamEnvironment(environment, request.projectId)) return false;
+  if (request.executionKind === "project") {
+    const [account, project] = await Promise.all([getUserById(ctx, request.userId), getProjectById(ctx, request.projectId)]);
+    // Only the environment the project runs on: a request left on a previous one sets up no second Space.
+    return environment.scope === "team" && account?.serviceProjectId === request.projectId && project !== null && !project.isDeleted &&
+      project.serviceEnvironmentId === environment._id;
+  }
   return hasProjectAccess(ctx, environment.scope === "user" ? environment.userId : request.userId, request.projectId, ProjectPermission.CLI_THREAD);
 }
+
+/** Who the request's Space runs as (docs/specs/cli-team-environments.md#the-projects-service-account). */
+function identityOf(request: Doc<"setupRequests">): ExecutionIdentity {
+  return request.executionKind === "project"
+    ? { kind: "project", projectId: request.projectId, userId: request.userId }
+    : { kind: "member", userId: request.userId };
+}
+
+/**
+ * The project's service account's Space on `environmentId`, asked for as a member's first use does; null once its profile
+ * is there. A failed setup goes back to pending. Spec: docs/specs/cli-team-environments.md#the-projects-service-account
+ */
+export const requestProjectSpace = internalMutation({
+  args: { projectId: v.id("projects"), environmentId: v.id("environments"), userId: v.id("users") },
+  returns: v.union(v.id("setupRequests"), v.null()),
+  handler: async (ctx, args) => {
+    const project = await ensure(getProjectById(ctx, args.projectId)).notNull(errors.SETUP_REQUEST_NOT_FOUND);
+    const environment = await getEnvironmentById(ctx, args.environmentId);
+    if (!isConnectedTeamEnvironment(environment, project._id)) throw new ConvexError(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
+    const profiles = await listActiveProfilesByUserAndProject(ctx, args.userId, project._id);
+    if (profiles.some((profile) => profile.environmentId === environment._id)) return null;
+    const existing = await findSetupRequest(ctx, environment._id, project._id, args.userId);
+    if (existing) {
+      if (existing.status === "failed") {
+        await patchSetupRequest(ctx, existing._id, { status: "pending", error: undefined, source: "clone" });
+        await stampProjectServiceSpaceRequest(ctx, project._id);
+      }
+      return existing._id;
+    }
+    if ((await listSetupRequestsByEnvironment(ctx, environment._id)).length >= MAX_MACHINE_WORKER_KEYS) throw new ConvexError(errors.TEAM_ENVIRONMENT_FULL);
+    const profileKey = await chooseProfileKey(ctx, environment, project, args.userId);
+    await stampProjectServiceSpaceRequest(ctx, project._id);
+    return insertSetupRequest(ctx, { environmentId: environment._id, userId: args.userId, projectId: project._id, profileKey, source: "clone", executionKind: "project" });
+  },
+});
 
 /** The environment an environment key belongs to, for the service's calls. */
 async function findEnvironmentByKey(ctx: QueryCtx, apiKey: string): Promise<Doc<"environments"> | null> {
