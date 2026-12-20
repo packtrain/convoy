@@ -112,7 +112,7 @@ export function TaskTypeGlyph({
   const Icon = ICON_BY_KEY[normalizedIcon];
   return (
     <Icon
-      className={cn("size-4", className, sizeClassName)}
+      className={cn("size-4 shrink-0", className, sizeClassName)}
       style={{ color: taskType.color }}
     />
   );
