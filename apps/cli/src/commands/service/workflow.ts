@@ -203,8 +203,9 @@ export async function runService(
       // Only a curated reason, such as an unsafe config.toml on Windows: other errors may quote the file.
       if (!configurationError) logs.add("service", `Invalid configuration; keeping last valid workers.${error instanceof ServiceStartupError ? ` ${error.message}` : ""}`);
       configurationError = true;
-      // A confirmed revocation still stops its workers; it doesn't depend on the config.
-      for (const [identity, worker] of workers) if (management.revoked?.(worker.entry)) { await halt(worker); workers.delete(identity); }
+      // A confirmed revocation still stops its workers. A check that needs the failed config keeps its worker, as before.
+      const check = management.revoked, revoked = (entry: ServiceProfile) => { try { return check?.(entry); } catch { return false; } };
+      for (const [identity, worker] of workers) if (revoked(worker.entry)) { await halt(worker); workers.delete(identity); }
       throw new Error("Invalid configuration; existing connections were retained. Repair config and retry.");
     }
     if (stopping) throw new Error("Service is stopping.");

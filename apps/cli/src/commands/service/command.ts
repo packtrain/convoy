@@ -17,6 +17,7 @@ import { chooseEnvironmentMode, environmentMode, recordEnvironmentMode, refuseSa
 import type { EnvironmentMode } from "../environment/validators.js";
 import { readLocalEnvironment } from "../environment/paths.js";
 import { homedir } from "node:os";
+import { CredentialStore } from "../../lib/config/credentials/store.js";
 
 async function report(action: () => Promise<void>) {
   try { await action(); } catch (error) {
@@ -32,7 +33,8 @@ async function report(action: () => Promise<void>) {
 export function windowsServiceMode(home = homedir()): EnvironmentMode {
   const config = readRegistrationConfig();
   for (const profile of Object.values(config.profiles)) if (profile.project_mode || profile.project_isolation) refuseSavedOnWindows(profile);
-  sharedServiceSnapshot(config);
+  // The startup read, so a credential store the service can't read refuses here too.
+  sharedServiceSnapshot(config, new CredentialStore().read());
   readLocalEnvironment(home);
   return environmentMode(home);
 }

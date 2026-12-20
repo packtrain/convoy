@@ -236,6 +236,30 @@ describe("private records (OS-2782)", () => {
     expect(() => mutateConfig(next => { next.profiles.a!.concurrency = 2; })).toThrow(`${config} grants access`);
     expect(readFileSync(config, "utf8")).toBe(saved);
   });
+  // CR4 #1: the locked read decides, so a registration written in place before the lock is checked too.
+  it("checks a config.toml that gains a registration just before the writer's lock", () => {
+    const config = getConfigPath(), folder = dirname(config);
+    mkdirSync(folder, { recursive: true });
+    if (existsSync(config)) renameSync(config, `${config}.old`);
+    const plain = '[profiles.a]\nname = "A"\nurl = "https://example.convex.cloud"\napi_key = "k"\nproject_id = "p"\npaths = ["/code/a"]\n';
+    const saved = `${plain}project_mode = "shared"\nproject_organization = "o"\n`;
+    writeFileSync(config, plain); reader.refuse.add(config);
+    race.path = `${config}.lock`; race.before = () => writeFileSync(config, saved);
+    expect(() => mutateConfig(next => { next.profiles.a!.name = "B"; })).toThrow(`${config} grants access`);
+    expect(readFileSync(config, "utf8")).toBe(saved);
+    rmSync(config);
+  });
+  // CR4 #2: a record that appears or is replaced while descriptors are read is checked before anyone reads it.
+  it("checks a record that appears or is replaced during its check", () => {
+    const dir = home(), folder = join(dir, ".config"), file = join(folder, "config.toml");
+    mkdirSync(folder);
+    reader.during = () => { writeFileSync(file, "x"); reader.refuse.add(file); };
+    expect(() => verifyPrivateRecord(file, dir)).toThrow(`${file} grants access`);
+    reader.refuse.clear(); afterFailure();
+    renameSync(file, `${file}.1`); writeFileSync(file, "y");
+    reader.during = () => { renameSync(file, `${file}.2`); writeFileSync(file, "z"); reader.during = () => { reader.refuse.add(file); }; };
+    expect(() => verifyPrivateRecord(file, dir)).toThrow(`${file} grants access`);
+  });
   // CR2 #9: two failing records keep their own backoff, so alternating reads don't rerun PowerShell.
   it("keeps each record's failure apart", () => {
     const dir = home(), convoy = join(dir, ".convoy"), other = join(dir, ".config");
@@ -275,8 +299,17 @@ describe("private records (OS-2782)", () => {
     const config = getConfigPath();
     mkdirSync(dirname(config), { recursive: true });
     writeFileSync(config, '[profiles.a]\nname = "A"\nurl = "https://example.convex.cloud"\napi_key = "k"\nproject_id = "p"\npaths = ["C:\\\\a"]\nproject_isolation = { identity = "' + "a".repeat(64) + '", organization_id = "o" }\n');
+    // CR4 #4: an unsupported registration refuses before .convoy is made.
+    rmSync(convoy, { recursive: true, force: true });
     await expect(enrollLocal({ url: "https://example.convex.cloud" })).rejects.toThrow("unsupported on Windows");
     expect(login).not.toHaveBeenCalled();
-    expect(existsSync(join(convoy, "environment.json"))).toBe(false);
+    expect(existsSync(convoy)).toBe(false);
+    // CR4 #5: so does a credential store the service couldn't read at startup.
+    writeFileSync(config, "");
+    writeFileSync(join(dirname(config), "credentials-v1.json.enabled"), "");
+    try {
+      await expect(enrollLocal({ url: "https://example.convex.cloud" })).rejects.toThrow("Cannot read managed credentials");
+      expect(login).not.toHaveBeenCalled();
+    } finally { rmSync(join(dirname(config), "credentials-v1.json.enabled")); }
   });
 });

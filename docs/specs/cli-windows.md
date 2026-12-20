@@ -807,11 +807,13 @@ one. Before Docker, approval or any write, these refuse:
   snapshot refuse a shared registration saved with `isolated = true`, so
   neither add nor reconcile launches a worker for it.
 
-Enroll checks before the browser step what it would write and start: it
-creates `.convoy` if missing (what a new folder inherits is only known once
-it exists) and checks it (`verifyPrivateRecord`), then `config.toml` and its
-registrations, the machine record and the service state
-(`windowsServiceMode`, `servicePaths`). A refusal there mints no key.
+Enroll checks before the browser step what it would write and start. First
+the reads, which write nothing (`windowsServiceMode`): `config.toml` and its
+registrations, the managed credential store the service reads at startup,
+and the machine record. Then it creates `.convoy` if missing (what a new
+folder inherits is only known once it exists) and checks it
+(`verifyPrivateRecord`), then the service state (`servicePaths`). A refusal
+there mints no key.
 
 `--remote` and an SSH `--target` still forward to Linux.
 
@@ -829,11 +831,18 @@ them, in one PowerShell call:
 - The record, when it exists: a regular file with one link that passes the
   private rule.
 
-`mutateConfig`, which every `config.toml` writer goes through, runs it before
-the lock on a file that already holds a registration: a rewrite carries every
+The chain's file IDs are read again after the call. If a folder or the record
+appeared or was replaced meanwhile, the check runs again, up to three times,
+then refuses with "… kept changing while Convoy checked it".
+
+`mutateConfig`, which every `config.toml` writer goes through, runs it under
+the lock when the copy it read there holds a registration: a rewrite carries every
 registration into a new file that inherits the folder's rules, so without it a
 settings change (`project set`) would turn a refused file into an accepted
-one. To recover, remove the grant, or delete the file. `readLocalEnvironment` runs it first, so only a record that is really absent
+one. This covers `project remove` too, so a file refused for its permissions
+is repaired (remove the grant) or deleted before anything rewrites it;
+`project remove` still removes an isolated registration from a file that
+passes. `readLocalEnvironment` runs it first, so only a record that is really absent
 reads as "not enrolled"; a denied lookup or a dangling link refuses. `updateEnrollment`,
 `saveLocalEnvironment` and the isolated claim run it after creating `.convoy`
 and before writing. `readRegistrationConfig` runs it on `config.toml` before
@@ -848,8 +857,8 @@ into a folder nobody checked. `project shell`, `login`, `check` and account
 status also refuse the selected registration if it was saved with
 `isolated = true` or is an isolated registration, before anything spawns or
 the backend is probed; `project list` and `remove` stay available. Other `config.toml`
-readers and writers (`connect`, `setup`, `project remove`, `keys`) don't run
-it: the file is the owner's, and only the code that runs a registration's
+readers (`connect`, `setup`, `project remove`, `keys`) don't run it, and
+their writes check only a file holding registrations: the file is the owner's, and only the code that runs a registration's
 folder with its key needs the proof. A failure names the path and the account
 it found ("Unsafe service state: … grants access to S-1-5-32-545 …"); a
 hard-linked record reads "Unsafe file …: it must be a regular file with one
@@ -902,7 +911,9 @@ shared projects as on POSIX
 - A shared setup from the web needs a folder of `~/` and plain names: no
   leading separator, no `.` or `..` part, no drive (`:`). The same `join` the
   setup then uses must resolve inside the profile with links followed
-  (`canonicalPath`, then `relative`). A leading `/` would land on the drive root, where Authenticated
+  through the deepest existing ancestor, then `relative`. A part that exists
+  but can't be resolved (a dangling link, a folder Convoy can't open) refuses,
+  since it proves nothing about where the folder lands. A leading `/` would land on the drive root, where Authenticated
   Users may create folders, so another account could prepare or later change
   the checkout. The setup fails with "On Windows, the project folder must
   start with ~/, inside your profile." `project add <folder>` takes any folder
@@ -1025,9 +1036,8 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    `convoy` tests and slice 05's folder registration tests: the rest maps
    devcontainer folders with POSIX paths, and no slice owns that yet. From
    slice 07, `src/commands/service`, from slice 08 `enrollments.test.ts`
-   too. `workflow-shared.test.ts` and the tests that run shared registrations
-   through the service still skip on Windows: slice 08 ran their path on the VM
-   by hand, and enabling them waits for a native run of the tests themselves. `bridge.test.ts` skips on Windows: the bridge is a Linux
+   too, and `workflow-shared.test.ts`, which runs shared registrations through
+   the service. `bridge.test.ts` skips on Windows: the bridge is a Linux
    target's end of the SSH transport. On Windows a viewer whose stdout pipe is
    full blocks in its write, since Node writes pipes synchronously there; the
    blocked-viewer test checks that the service drops it and serves the next
@@ -1232,6 +1242,9 @@ branch's web app run locally and a browser signed in as the agent preview user.
 | `project check`, `project shell` (piped `cd`, `exit`), `project login --runtime opencode`/`cursor` | Check ran in-process; `cmd.exe` opened in the project folder; both logins refused before spawning |
 | `environment unenroll` | Deleted; the record kept no enrollment; Settings showed no environments |
 | Interactive sign-in session, `cli-windows` CI job, a clone from the web | Not verified |
-| Review rounds 1–3 fixes (enroll preflight, checked config reader and writer, file-ID cache, setup folder rule, revocation while a record fails, log cut) | Linux and simulated Windows descriptors only: the VM stopped answering SSH before they ran. The rows above ran on the tree before review |
+| Review rounds 1–4 fixes, 2026-12-20, the same tests plus all of `src/commands/project` | No failure that HEAD didn't have (111 left). 13 isolated-mode tests that passed before review now meet the Windows isolated refusal; they skip on Windows. `src/commands/service` passes whole, `workflow-shared.test.ts` included (6 tests) |
+| Users granted read on `.convoy`, then `environment enroll`, packed 0.255.0 and 0.255.1 | Refused in 3.4 s and 5.6 s with "Unsafe service state … grants access to S-1-5-32-545", before printing a code |
+| Grant removed, `service start -b`, `project list` | 8.8 s and 3.3 s on 0.255.0; 13.7 s and 3.8 s on 0.255.1 |
+| Second account reads `.convoy`, `.convoy\service` and its files, `.config\convoy`, `config.toml` | `UnauthorizedAccessException` each |
 
 The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.

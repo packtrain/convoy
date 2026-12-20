@@ -103,6 +103,17 @@ export function verifyPrivateRecord(file: string, home = homedir()): void {
   const step = relative(home, dirname(file));
   if (step === ".." || step.startsWith(`..${sep}`) || isAbsolute(step)) throw new Error(`Convoy keeps ${file} under your profile, but it is outside ${home}.`);
   const folders = step ? step.split(sep).map((_, index, parts) => join(home, ...parts.slice(0, index + 1))) : [];
+  // What sits on the chain afterwards must be what was checked: something that appeared or was replaced meanwhile is checked again.
+  const chain = () => [...folders, file].map(target => String(identity(target))).join("|");
+  for (let attempt = 0; ; attempt++) {
+    const before = chain();
+    checkRecord(file, home, folders);
+    if (chain() === before) return;
+    if (attempt === 2) throw new Error(`${file} kept changing while Convoy checked it. Retry once nothing else writes to it.`);
+  }
+}
+
+function checkRecord(file: string, home: string, folders: string[]): void {
   // A folder below a missing one can't exist yet.
   const missing = folders.findIndex(folder => !present(folder));
   const existing = missing < 0 ? folders : folders.slice(0, missing);

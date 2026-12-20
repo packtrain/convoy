@@ -17,7 +17,7 @@ const { runService } = await import("./workflow.js");
 const { serviceRequest, ServiceClient } = await import("./client.js");
 const { sharedServiceSnapshot } = await import("./resolution.js");
 
-// POSIX paths and a Unix socket; paths-windows.test.ts covers the Windows config check (OS-2782).
+// Runs on Windows too: the control socket path becomes the pipe endpoint record (OS-2782).
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); vi.clearAllMocks(); });
 const online = () => spawn(process.execPath, ["-e", "console.log(JSON.stringify({v:1,event:'status',status:'online'})); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));"], { stdio: "pipe" });
@@ -27,7 +27,7 @@ async function until(check: () => Promise<boolean>) {
   throw new Error("Condition timed out");
 }
 
-it.skipIf(process.platform === "win32")("runs a shared registration through the shared worker, never the launcher, and reaches online", async () => {
+it("runs a shared registration through the shared worker, never the launcher, and reaches online", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
@@ -43,7 +43,7 @@ it.skipIf(process.platform === "win32")("runs a shared registration through the 
   expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].pending).toBe(true);
 });
 
-it.skipIf(process.platform === "win32")("reports the service's mode in status, subscribe snapshots and inspect (OS-2249)", async () => {
+it("reports the service's mode in status, subscribe snapshots and inspect (OS-2249)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
@@ -60,7 +60,7 @@ it.skipIf(process.platform === "win32")("reports the service's mode in status, s
   expect(inspection).toMatchObject({ mode: "shared", profiles: [{ profile: "a", mode: "shared" }] });
 });
 
-it.skipIf(process.platform === "win32")("delivers a shared registration's managed credentials in its worker frame (OS-2248)", async () => {
+it("delivers a shared registration's managed credentials in its worker frame (OS-2248)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
@@ -75,7 +75,7 @@ it.skipIf(process.platform === "win32")("delivers a shared registration's manage
   expect(launcher.shared).toHaveBeenCalledWith(expect.objectContaining({ config: expect.objectContaining({ mode: "shared", claudeAuth }) }));
 });
 
-it.skipIf(process.platform === "win32")("runs shared registrations on the environment key and stops them at once when the environment is deleted (OS-2297)", async () => {
+it("runs shared registrations on the environment key and stops them at once when the environment is deleted (OS-2297)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
@@ -98,7 +98,7 @@ it.skipIf(process.platform === "win32")("runs shared registrations on the enviro
   expect(launcher.shared).toHaveBeenCalledTimes(1);
 });
 
-it.skipIf(process.platform === "win32")("restarts an idle worker on the environment key after enroll, and a busy one once it is idle (OS-2297)", async () => {
+it("restarts an idle worker on the environment key after enroll, and a busy one once it is idle (OS-2297)", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
   launcher.shared.mockImplementation(online);
@@ -131,7 +131,7 @@ it.skipIf(process.platform === "win32")("restarts an idle worker on the environm
   expect(launcher.shared).toHaveBeenLastCalledWith(expect.objectContaining({ config: expect.objectContaining({ apiKey: "sk_environment_2" }) }));
 });
 
-it.skipIf(process.platform === "win32")("keeps a busy manual-key worker running while the first enrollment awaits its heartbeat (OS-2297)", async () => {
+it("keeps a busy manual-key worker running while the first enrollment awaits its heartbeat (OS-2297)", async () => {
   const { EnrollmentMonitor } = await import("./enrollments.js");
   const { updateEnrollment } = await import("../environment/paths.js");
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));

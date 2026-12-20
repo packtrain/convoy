@@ -5,9 +5,8 @@ import { normalizeConvexUrl } from "../../lib/url.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { api } from "../../convex/_generated/api.js";
 import type { FunctionReturnType } from "convex/server";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
-import { canonicalPath } from "../../lib/paths.js";
+import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { readLocalEnvironment } from "../environment/paths.js";
 import { mutateConfig, readConfig } from "../../lib/config/toml.js";
@@ -231,8 +230,23 @@ function insideProfile(folder: string | undefined, root: string): boolean {
   if (!folder?.startsWith("~/")) return false;
   const suffix = folder.slice(2);
   if (/^[\\/]/.test(suffix) || suffix.split(/[\\/]/).some(part => part === "." || part === ".." || part.includes(":"))) return false;
-  const step = relative(canonicalPath(root), canonicalPath(join(root, suffix)));
+  const base = resolvedPath(root), target = resolvedPath(join(root, suffix));
+  if (!base || !target) return false;
+  const step = relative(base, target);
   return Boolean(step) && step !== ".." && !step.startsWith(`..${sep}`) && !isAbsolute(step);
+}
+
+/** Links resolved through the deepest existing ancestor; undefined when a component is there but can't be resolved. */
+function resolvedPath(target: string): string | undefined {
+  const missing: string[] = [];
+  for (let existing = target; ; existing = dirname(existing)) {
+    try { return join(realpathSync.native(existing), ...missing); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(existing) === existing) return undefined;
+      // A dangling link is there, but resolves nowhere.
+      try { if (lstatSync(existing, { throwIfNoEntry: false })) return undefined; } catch { return undefined; }
+      missing.unshift(basename(existing));
+    }
+  }
 }
 
 /** What a request's `~/` means: the account's home, or `/workspace` in a shared managed Docker environment. */

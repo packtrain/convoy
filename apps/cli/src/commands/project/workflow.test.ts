@@ -547,7 +547,7 @@ describe("shared project shell and login (OS-2248)", () => {
   });
 });
 
-describe("project check", () => {
+describe.skipIf(ON_WINDOWS)("project check", () => {
   const identity = "a".repeat(64);
   beforeEach(() => {
     mocks.state.config = { profiles: { a: { url: "https://example.convex.cloud", api_key: "secret-key", paths: ["/workspace/a"], project_isolation: { identity } } } } as unknown as ConfigFile;

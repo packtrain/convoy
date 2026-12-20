@@ -559,7 +559,9 @@ it("stops a revoked worker even while the configuration is invalid", async () =>
   // Read only by reconcile, after both workers started.
   const revokedUrl = "https://other.convex.cloud";
   const service = await runService(p, [a, b], () => spawn(process.execPath, ["-e", "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]), 1000, 35000,
-    { snapshot: () => { throw new ServiceStartupError("Unsafe service state: config.toml"); }, revoked: entry => entry.config.convexUrl === revokedUrl });
+    // CR4 #6: a callback that itself fails on the bad config stops nothing, and the other workers are still checked.
+    { snapshot: () => { throw new ServiceStartupError("Unsafe service state: config.toml"); },
+      revoked: entry => { if (entry.key === "a") throw new Error("Cannot read config"); return entry.config.convexUrl === revokedUrl; } });
   services.push(service);
   await expect(serviceRequest(p.socket, { op: "reconcile" })).rejects.toThrow("configuration");
   expect((await serviceRequest(p.socket, { op: "status" })).profiles?.map(profile => profile.profile)).toEqual(["a"]);

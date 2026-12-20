@@ -47,7 +47,8 @@ it.each(["win32", "darwin"] as const)("reads no managed image record on %s", pla
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-it("lets no other command save a mode while one installs isolated mode", () => {
+// Saves an isolated record, which Windows refuses to read (OS-2782).
+it.skipIf(process.platform === "win32")("lets no other command save a mode while one installs isolated mode", () => {
   const home = mkdtempSync(join(tmpdir(), "convoy-claim-")), claim = join(home, ".convoy/environment.claim");
   try {
     mkdirSync(join(home, ".convoy"), { mode: 0o700 });

@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -30,6 +30,7 @@ it("keeps one private enrollment per backend and the record's mode", () => {
   if (process.platform !== "win32") expect(statSync(join(home, ".convoy/environment.json")).mode & 0o777).toBe(0o600);
 });
 
+const ON_WINDOWS = process.platform === "win32";
 const instancesFile = (home: string) => join(home, "instances.json");
 
 it("withholds a backend's key until its first heartbeat is accepted, then maps keys per backend", async () => {
@@ -168,6 +169,14 @@ it("refuses a Windows setup folder outside the profile before adding anything", 
     for (const folder of ["~/../outside", "~/a/../../b", "~//outside", "~/C:/outside", "~/a\\..\\..\\b"]) {
       expect(await runSetupRequest(URL_A, "key-a", { ...pending("r1"), folder }, { add, report, root, mode: "shared" })).toBe(false);
     }
+    expect(add).not.toHaveBeenCalled();
+    // CR4 #3: a component Convoy can't resolve proves nothing, so a dangling link or a locked folder refuses.
+    symlinkSync(join(tmpdir(), "cv-gone-target"), join(root, "dangling"), "junction");
+    const blocked = ["~/dangling/app"];
+    if (process.getuid?.() !== 0 && !ON_WINDOWS) { mkdirSync(join(root, "locked", "inner"), { recursive: true }); chmodSync(join(root, "locked"), 0); blocked.push("~/locked/inner/app"); }
+    try {
+      for (const folder of blocked) expect(await runSetupRequest(URL_A, "key-a", { ...pending("r1"), folder }, { add, report, root, mode: "shared" })).toBe(false);
+    } finally { if (blocked.length > 1) chmodSync(join(root, "locked"), 0o700); }
     expect(add).not.toHaveBeenCalled();
     expect(await runSetupRequest(URL_A, "key-a", { ...pending("r1"), folder: "~/convoy/os" }, { add, report, root, mode: "shared" })).toBe(true);
     expect(add).toHaveBeenLastCalledWith(join(root, "convoy", "os"), expect.anything(), expect.anything());

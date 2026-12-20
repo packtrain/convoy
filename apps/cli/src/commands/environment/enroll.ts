@@ -70,10 +70,10 @@ export async function enrollLocal(options: { url?: string }) {
   const home = homedir();
   // Windows: what enroll writes and starts passes its checks before the browser step. Spec: docs/specs/cli-windows.md#enrollment
   if (process.platform === "win32") {
+    windowsServiceMode(home);
     // The folder the key goes in, made now: what it inherits is only known once it exists.
     mkdirSync(join(home, ".convoy"), { recursive: true, mode: 0o700 });
     verifyPrivateRecord(join(home, ".convoy", "environment.json"), home);
-    windowsServiceMode(home);
     servicePaths(home, false);
   }
   const enrollment = await approve(options.url, {

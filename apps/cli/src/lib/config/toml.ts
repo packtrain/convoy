@@ -104,10 +104,10 @@ export function readRegistrationConfig(): ConfigFile {
 
 /** Persist a config mutation under the shared writer lock. */
 export function mutateConfig<T>(mutation: (config: ConfigFile) => T): T {
-  // Windows: a rewrite carries every registration into a file that inherits the folder's rules, so a file holding
-  // registrations passes its check first, outside the lock. Spec: docs/specs/cli-windows.md#private-records
-  if (process.platform === "win32" && fs.existsSync(CONFIG_FILE) && holdsRegistrations(readConfig())) verifyPrivateRecord(CONFIG_FILE);
   return withConfigLock((config) => {
+    // Windows: a rewrite carries every registration into a file that inherits the folder's rules, so the locked copy,
+    // if it holds any, passes its check first. Spec: docs/specs/cli-windows.md#private-records
+    if (process.platform === "win32" && holdsRegistrations(config)) verifyPrivateRecord(CONFIG_FILE);
     const result = mutation(config);
     writeConfigSnapshot(config);
     return result;
