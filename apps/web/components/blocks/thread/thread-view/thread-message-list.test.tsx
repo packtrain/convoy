@@ -983,6 +983,28 @@ describe("ThreadMessageList assistant model details", () => {
     ] });
     expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
   });
+
+  // The pairs above compare two catalog values; Claude Code on Bedrock reports the provider's id instead.
+  test("treats a reported provider id as the slot that runs it", () => {
+    renderList({
+      visibleMessages: [
+        createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliModel: "opus-5-5" }),
+        createAssistantMessage({ cliModel: "opus-5-5" }),
+      ],
+      renderStateByMessageId: new Map([
+        [ASSISTANT_MESSAGE_ID, { ...createAssistantRenderState(), metadata: { systemInit: { model: "us.anthropic.claude-opus-5-5" } } }],
+      ]),
+    });
+    expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+  });
+
+  // The rerender case above has no loaded predecessor; here it sits above the "Show more" cut.
+  test("compares the first visible reply with a loaded reply above the cut", () => {
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliModel: "sonnet-5-5" });
+    const visibleMessages = [createUserMessage(), createAssistantMessage({ cliModel: "opus-5-5" })];
+    renderList({ visibleMessages, loadedMessages: [older, ...visibleMessages] });
+    expect(screen.getByRole("separator", { name: "Switched from Claude Code (Sonnet 5.5) to Claude Code (Opus 5.5)" })).toBeTruthy();
+  });
 });
 
 // The branch icon sits under the reply, which the fork copies too (OS-1397).

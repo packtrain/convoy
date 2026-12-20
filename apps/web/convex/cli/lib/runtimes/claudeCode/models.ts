@@ -304,9 +304,18 @@ export function getClaudeModelOption(
 ): CliRuntimeModelOption | undefined {
   const parsed = parseClaudeModelValue(value);
   if (!parsed) {
-    return undefined;
+    return value === undefined ? undefined : getClaudeModelOptionByRunModel(value);
   }
 
   const { slot, key } = parsed;
   return toClaudeModelOption(slot, key, providerOf(key, availableClis));
+}
+
+/** The slot a reported model id runs as, labeled from the provider catalog that lists it (OS-3133). */
+function getClaudeModelOptionByRunModel(runModel: string): CliRuntimeModelOption | undefined {
+  for (const provider of [undefined, ...Object.keys(PROVIDER_MODEL_OPTIONS)] as Array<ClaudeCodeProvider | undefined>) {
+    const slot = CLAUDE_CODE_MODEL_SLOTS.find((candidate) => getProviderAwareClaudeModel(candidate, provider).runModel === runModel);
+    if (slot) return toClaudeModelOption(slot, undefined, provider);
+  }
+  return undefined;
 }

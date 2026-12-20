@@ -453,6 +453,10 @@ describe("cli runtime registry", () => {
         runModel: "us.anthropic.claude-opus-4-8[1m]",
       });
       expect(getCliModelOption({ cliType: "claude-code", value: "opus-5-5@work" })?.label).toBe("Opus 5.5 · work");
+      // Claude Code reports the provider's model id; it labels as the slot that runs it.
+      expect(getCliModelOption({ cliType: "claude-code", value: "us.anthropic.claude-opus-5-5" })).toMatchObject({ value: "opus-5-5", label: "Opus 5.5" });
+      expect(getCliModelOption({ cliType: "claude-code", value: "claude-opus-4-8[1m]" })?.value).toBe("opus-1m");
+      expect(getCliModelOption({ cliType: "claude-code", value: "claude-unknown" })).toBeUndefined();
       expect(isSupportedCliModel("claude-code", "opus-5-5@work")).toBe(true);
       expect(isSupportedCliModel("claude-code", "opus-5-5@a@b")).toBe(false);
     });

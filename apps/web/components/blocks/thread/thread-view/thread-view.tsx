@@ -1019,6 +1019,7 @@ export function ThreadView({
         isOlderMessagesCutActionable={isOlderMessagesCutActionable}
         isLoadingMessages={isLoadingMessages}
         visibleMessages={visibleMessages}
+        loadedMessages={cliMessages.envelopes}
         hasPendingAssistantPlaceholder={hasPendingAssistantPlaceholder}
         pendingAssistantLabel={pendingAssistantLabel}
         isCliOffline={isCliOffline}

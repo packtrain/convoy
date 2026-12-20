@@ -10,6 +10,8 @@ export function resolveRunModel(
     (typeof metadata?.model === "string" && metadata.model) ||
     (isRecord(init) && typeof init.model === "string" && init.model);
   const model = reported || run.cliModel;
-  const label = model && run.cliType ? getCliModelOption(run.cliType, model)?.label : undefined;
-  return { model, label: label ?? model, reported: Boolean(reported) };
+  // `option` may be the slot a reported provider id runs as; the footer keeps that id as reported.
+  const option = model && run.cliType ? getCliModelOption(run.cliType, model) : undefined;
+  const label = option && option.value === model ? option.label : model;
+  return { model, label, option, reported: Boolean(reported) };
 }

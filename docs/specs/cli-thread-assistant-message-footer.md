@@ -51,7 +51,7 @@ time at which the response becomes terminal in the product.
 
 ### Model switches (OS-3133)
 
-Compare each visible assistant run with the preceding visible assistant run, ignoring user messages. Recompute when older runs appear or a runtime reports its model. Every switch uses the same format: runtime SVG and model → runtime SVG and model · local start time. Show both icons even when the runtime stays the same. Keep the icons and time visible and truncate long model labels on one line.
+Compare each visible assistant run with the preceding loaded assistant run, ignoring user messages. A run above the "Show more" cut still counts when its message record is loaded; without its content, it compares by its stored selection. Recompute when older runs appear or a runtime reports its model. Compare catalog values, not raw ids: a reported provider id such as `us.anthropic.claude-opus-5-5` counts as the slot that runs it (Opus 5.5) and takes that slot's label. The footer's Model row still shows the id as reported. Every switch uses the same format: runtime SVG and model → runtime SVG and model · local start time. Show both icons even when the runtime stays the same. Keep the icons and time visible and truncate long model labels on one line.
 
 Within one runtime, skip effort or connection-key changes, missing models and unresolved defaults. While streaming, wait for a reported or resolved model before inferring a model switch. Always show runtime changes, using “Not reported” for missing model labels. Keep runtime names in the tooltip and screen reader label only. Omit attribution: the message sender doesn't establish who changed the model. This display needs no CLI command.
 - Both values truncate within the popover and expose their full text on hover.

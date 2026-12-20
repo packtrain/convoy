@@ -103,10 +103,12 @@ function modelSwitches(
     if (message.role !== "assistant") continue;
     const { cliType } = message;
     const run = resolveRunModel(message, states.get(message._id)?.metadata);
-    const model = run.model && (message.status !== "streaming" || run.reported)
-      ? splitCliModelKey(cliType, run.model).model
+    // Compare catalog values: a reported provider id equals the slot that ran it (OS-3133).
+    const value = run.option?.value ?? run.model;
+    const model = value && (message.status !== "streaming" || run.reported)
+      ? splitCliModelKey(cliType, value).model
       : undefined;
-    const label = model && model !== "default" ? run.label : undefined;
+    const label = model && model !== "default" ? run.option?.label ?? run.model : undefined;
     const current = { cliType, model, label };
     if (previous && (previous.cliType !== cliType || (previous.label && label && previous.model !== model))) {
       switches.set(message._id, { from: previous, to: current });
@@ -336,6 +338,8 @@ interface ThreadMessageListProps {
   /** First load of the thread's messages — placeholders fill the stream. */
   isLoadingMessages?: boolean;
   visibleMessages: ThreadDetailMessage[];
+  /** Every loaded message record, oldest first, so a reply above the cut still marks a model switch. */
+  loadedMessages?: ThreadDetailMessage[];
   /** Host-only: the live transcript's "waiting for CLI" row; the fork prefix omits it. */
   hasPendingAssistantPlaceholder?: boolean;
   pendingAssistantLabel?: string;
@@ -451,6 +455,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   isOlderMessagesCutActionable = true,
   isLoadingMessages = false,
   visibleMessages,
+  loadedMessages,
   hasPendingAssistantPlaceholder = false,
   pendingAssistantLabel = "CLI",
   isCliOffline = false,
@@ -537,8 +542,8 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     .at(-1)?._id;
 
   const switches = useMemo(
-    () => modelSwitches(visibleMessages, renderStateByMessageId),
-    [visibleMessages, renderStateByMessageId],
+    () => modelSwitches(loadedMessages ?? visibleMessages, renderStateByMessageId),
+    [loadedMessages, visibleMessages, renderStateByMessageId],
   );
 
   const body = (
