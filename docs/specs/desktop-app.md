@@ -109,7 +109,8 @@ cost here runs for the app's whole lifetime and must stay bounded:
   system process table (plus one `lsof` per connection for the working
   directory). Scans are cached for 2.5s so concurrent polls share one fork;
   lifecycle transitions (spawn/stop/quit/startup recovery) always take a fresh
-  scan, since a stale snapshot there could target the wrong PID.
+  scan, since a stale snapshot there could target the wrong PID. The supervisor
+  parses one row at a time and caches identities and RSS, not command lines.
 - `set_tray_menu` allocates a new `NSMenu`, one `NSMenuItem` per row and a
   native `NSString` per subtitle, and the replaced tree is released through
   Tauri's deferred main-thread drop. The webview therefore only calls it when
@@ -173,15 +174,41 @@ Children are not auto-respawned on exit — the OS-1236 exit-code/NDJSON state
 machine is still future work; each child appends to the shared daily debug log
 with its profile key in the start header.
 
-**Debug log (OS-1360).** One file per local day under
+### Memory guard (OS-3153)
+
+On macOS, Desktop checks kernel pressure every
+five seconds. Warning or critical pressure blocks new connections. CLI
+0.259.1 and later also defer new runs while pressure lasts. Older CLIs do
+not pause their queues. The tray reports transitions through the existing
+notification preference. These are automatic safeguards, not new CLI actions.
+
+While connections are managed, Desktop samples their combined RSS, including
+descendants in separate process groups. The budget is half of physical RAM
+(one quarter under pressure). If RAM size is unavailable it assumes 16 GiB.
+If two fresh samples a second apart exceed the budget and agree on the
+largest managed tree, Desktop stops that connection. **This interrupts all
+its active runs**, including legitimate high-memory builds. It logs the
+profile, PID, RSS and limit, sends a notification and does not auto-restart.
+
+The group leader must match the saved PID, group, start time, command and
+profile. Desktop sends TERM to its group and to descendants outside it. Two
+seconds later it sends KILL only to sampled PIDs whose group and start time
+still match. A failed process scan cannot authorize a stop or a new launch.
+The check does not target unrelated connections, standalone services, the
+WebView or Desktop itself. It can miss short spikes, processes already
+reparented outside the tree and compressed memory. RSS can count shared
+pages more than once. This is an emergency limit, not a leak diagnosis.
+
+**Debug log (OS-1360, OS-3153).** One file per local day under
 `~/.config/convoy/logs/`, appended to by every child, pruned after 7 days.
 `CONVOY_CLI_DEBUG=1` — a log line per agent stream chunk — is **opt-in** via
 Settings → Advanced → "Verbose agent logging" (`start_agent`'s
 `verboseLogging` argument), because leaving it on unconditionally is what let
 the file reach gigabytes; the start header and child stderr are written either
-way. Today's file is truncated and restarted past 64 MiB, and
-`read_agent_log` seeks to the last 16 KiB rather than reading the file into
-memory (dropping the partial first line left by the seek). The in-app viewer
+way. On start and at each managed-tree check, Desktop truncates daily files
+over 64 MiB, including files still open across midnight. They can exceed the
+limit between checks. `read_agent_log` reads at most the final 16 KiB of its
+initial snapshot even if the writer keeps appending. The in-app viewer
 polls it every 2s while open, with one read in flight at a time.
 
 ## Notifications (OS-1240)
@@ -316,12 +343,12 @@ returns `keys` plus each profile's `provider_key` and `concurrency`.
 | OS-1376 | Per-profile maximum parallel worker control                                        |
 | OS-1360 | Idle memory/allocation churn: process-table cache, menu-rebuild gating, log tail   |
 
-## Measuring memory (OS-1360)
+## Measuring memory (OS-1360, OS-3153)
 
-A desktop session is three heaps that behave differently and must never be
-summed blindly: the Rust/Tauri main process, the hidden WebView plus its WebKit
-helpers (kept alive after the window closes), and one Node `convoy connect`
-child per profile. Any growth claim has to name a PID.
+Track the Rust/Tauri process, hidden WebView and WebKit helpers, profile
+connections, CLI service, project workers and assistants separately. The
+sampler classifies by command but omits arguments from the CSV. Check the
+PID and parent for unrecognized wrappers (`app-other`).
 
 ```bash
 apps/desktop/scripts/mac-memory-triage.sh [name]      # one-shot: what is actually huge, ranked
@@ -339,10 +366,16 @@ them: scoping by process tree silently drops the WebView heaps, while matching
 helpers by name alone sweeps in every other WebKit app (Safari, Slack,
 Electron). The sampler therefore takes the app's own tree plus helpers whose
 command line carries the bundle hint (`CONVOY_BUNDLE_HINT` to override), and
-reports how many helpers it could not attribute instead of guessing.
+reports how many helpers it could not attribute instead of guessing. Pass
+space-separated PIDs in `CONVOY_MEMORY_ROOTS` for the service and any recovered
+connections outside the desktop tree. Their descendants are included. Recheck
+those roots after a restart. Missing roles mean incomplete coverage, not zero.
 
-The report's first job is deciding whether there is a leak at all, because
-macOS exposes three numbers that mean different things:
+The report totals concurrent samples by role and across all roles. A worker that
+started after the baseline or exited before the end still counts at its
+sampled peak. A missing footprint reading suppresses the combined footprint.
+The last sample is meaningful as settled memory only after activity stops.
+System swap is machine-wide. Interpret the process metrics separately:
 
 - **VSZ** is reserved address space. A JS engine reserves enormous ranges it
   never touches, so a huge VSZ — and the huge Activity Monitor figure that
@@ -361,6 +394,16 @@ rebuilds), Web Inspector heap snapshots for `webkit-content`, and
 `--heapsnapshot-signal=SIGUSR2` for a `cli-node` child. Isolate before
 profiling — run with all agents stopped to separate the shell from the CLI, and
 leave Advanced closed unless the log path is what's under test.
+
+**Release gate.** Use an isolated Mac with an external stop condition, not
+the affected workstation. Record a baseline with agents stopped and an
+extended connected idle window. Repeat the same fixed-output runs, early
+cancellations and disconnect/reconnect cycles on both builds. Record counts,
+sampled peak and settled footprint by role and combined after each cycle.
+Check that children exit, settled footprint stops growing and combined idle
+usage is under the proposed 100 MB target. Zero idle workers is OS-3156.
+Linux fixture results on OS-3153 do not establish the cause of the Mac crash
+or clear this gate.
 
 ## Dev commands
 

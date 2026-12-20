@@ -190,6 +190,13 @@ Delta transport protocol (CLI → Convex):
   the resends run out the run fails with the last error. Stopping the buffer
   cancels a pending resend. Other mutations of a run (`startRunResponse`,
   `complete`, `fail`, notices) are not resent.
+- CLI 0.259.1 limits each run's unsent backlog to 8 MiB of UTF-8 data or
+  8192 chunks, including held redaction fragments. This is separate from the
+  batch already in flight. On overflow or permanent upload failure the CLI
+  discards the backlog, aborts the producer even if it has gone quiet, and
+  reports the upload failure. The script runner pauses each pipe until its
+  consumer asks for more output and closes both pipes when it finishes.
+  Returning the iterator early also stops a still-running script tree.
 - Coalescing stops once the merged chunk reaches 32KB; the next delta starts a
   new chunk (OS-1521). Without the cap, deltas accumulating behind a stalled
   send (network hiccup, Convex reconnect) could grow one chunk past the
@@ -385,6 +392,14 @@ and Chrome that way).
   processes can't be attributed to one thread.
 
 ## Reliability Expectations
+
+On macOS the CLI checks the kernel memory pressure level before taking work
+and before starting another run on a claim. At warning or critical pressure it
+leaves work pending and retries after five seconds. A missing pressure reading
+does not block work. Registration failure closes the WebSocket client before
+the next connection attempt. A run shares one outstanding claim renewal
+between the timer and the stream so a stalled connection cannot accumulate
+heartbeat requests.
 
 Claude runs (Agent SDK):
 

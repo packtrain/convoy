@@ -566,7 +566,17 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       });
 
       // Register agent
-      await registerAgent();
+      try {
+        await registerAgent();
+      } catch (error) {
+        if (running) {
+          running = false;
+          const failedClient = client;
+          client = null;
+          await failedClient.close().catch(() => undefined);
+        }
+        throw error;
+      }
       if (!running) return;
 
       stopSession = startSession();

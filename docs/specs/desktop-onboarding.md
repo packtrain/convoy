@@ -51,7 +51,11 @@ GUI apps get a minimal PATH without homebrew/nvm otherwise.
 Row lifecycle: `missing → installing → (sign-in required | failed) → ready`.
 
 - **Install** runs the real installer (`npm install -g …` / `curl … | bash`)
-  as a child process, 5-minute timeout.
+  in its own process group. Desktop kills the group after five minutes.
+  Detection probes time out after ten seconds. Desktop drains both pipes,
+  keeping the first 4 KiB per pipe for detection or the last 4 KiB for
+  installer diagnostics. An inherited pipe cannot hold the reader open
+  indefinitely after the shell exits.
 - On failure: inline panel with the manual command (copyable) + numbered
   steps (Terminal → paste → sign in → Scan again). Button becomes Retry.
 - On success: amber **Sign-in required** panel with the per-CLI login command
@@ -89,12 +93,12 @@ Row lifecycle: `missing → installing → (sign-in required | failed) → ready
   builds always spawn `convoy`. Never spawn through an interactive shell
   (`-i`): without a controlling TTY the kernel stops it (SIGTTIN, state
   `T`), which also rules out resolving `.zshrc` aliases.
-- **Debug log**: the child's stdout (NDJSON) + stderr (human logs, with
-  `CONVOY_CLI_DEBUG=1`) are captured to
+- **Debug log**: the child's stdout (NDJSON) and stderr (verbose logging
+  is opt-in) go to
   `~/.config/convoy/logs/desktop-agent-YYYY-MM-DD.log` (one file per local
-  day, appended with a per-start header; files older than 7 days are pruned
-  on start). The connected panel has a live "Show agent log" tail of today's
-  file.
+  day, appended with a per-start header). See the [memory guard and log
+  limits](desktop-app.md#memory-guard-os-3153) for OS-3153. The
+  connected panel shows at most the last 16 KiB of today's file.
 
 ## Rust commands (src-tauri)
 

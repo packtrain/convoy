@@ -560,7 +560,9 @@ describe("agent-runner shutdown lifecycle", () => {
       const failure = await runner.run().catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(ConnectDiagnosticError);
       expect(failure).toMatchObject({ reason, message: expect.stringMatching(message) });
+      expect(closeMock).toHaveBeenCalledOnce();
     } finally { await runner.stop(); }
+    expect(closeMock).toHaveBeenCalledOnce();
   });
 
   // OS-2551: the heartbeat is one Convex mutation over the WebSocket client.
