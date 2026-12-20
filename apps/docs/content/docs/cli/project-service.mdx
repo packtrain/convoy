@@ -135,8 +135,8 @@ again. Normal project registration changes do not require this restart.
 
 ## Windows
 
-The service runs on Windows as your own account, from CLI 0.254.0. From CLI
-0.255.0 you can enroll the PC and run threads on it from the web:
+From CLI 0.260.0 the service runs on Windows as your own account, and you can
+enroll the PC and run threads on it from the web:
 
 ```powershell
 convoy environment enroll
@@ -182,7 +182,7 @@ the command exit before it changes anything.
 Each `service` command checks the folders with Windows PowerShell 5.1, which
 takes about a second.
 
-From CLI 0.257.0, `convoy keys` manages provider keys for the PC's projects, as
+`convoy keys` manages provider keys for the PC's projects, as
 in any [shared environment](#shared-environments). Bedrock is one example:
 
 ```powershell

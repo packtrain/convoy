@@ -13,7 +13,7 @@ dev box or VM. Isolated mode is for machines where projects must not see each
 other.
 
 Shared mode runs on macOS, Linux and native Windows. On Windows the service
-starts from CLI 0.254.0 and runs registered projects from CLI 0.255.0, once
+starts from CLI 0.260.0 and runs registered projects once
 `config.toml` passes the service state's rules; see
 [CLI on native Windows](cli-windows.md#enrollment).
 
@@ -195,7 +195,7 @@ has that inode and content, so a contender that read it earlier never deletes
 the next owner's lock. A claim left by a crashed process is reported with the
 path to delete. A lock file without a readable holder, such
 as the empty `owner.lock` an older CLI left for flock, is stale.
-On Windows (CLI 0.254.0, OS-2986) the lock is instead a file handle that
+On Windows (CLI 0.260.0, OS-2986) the lock is instead a file handle that
 shares nothing (libuv's `UV_FS_O_EXLOCK`): the kernel frees it when its
 process ends, so there is no stale takeover, no start time and no reused PID;
 the role goes in `<lock>.holder`. See
@@ -364,7 +364,7 @@ it does the LaunchAgent; systemd reads the new file at the next boot or `systemc
 
 ### Start at login on Windows
 
-On native Windows (CLI 0.256.0, OS-2783) `convoy service enable` adds a
+On native Windows (CLI 0.260.0, OS-2783) `convoy service enable` adds a
 per-user Run value, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 `Convoy`, so Explorer starts the service after each interactive sign-in, not
 before it and not at boot. A standard account can write it, and it changes
