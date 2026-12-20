@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -23,6 +23,7 @@ import { Switch } from "@/components/ui/switch";
 import { ActionButton } from "@/components/custom/action-button";
 import { CommandBlock } from "@/components/blocks/thread/no-profiles-state";
 import { showConvexErrorToast } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import { WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS, WORKTREE_CLEANUP_MAX_IDLE_DAYS, WORKTREE_CLEANUP_PROJECT_CAP } from "@/convex/cli/lib/constants";
 
 const DELETE_CONFIRMATION = "delete";
@@ -162,24 +163,32 @@ export function WorktreeCleanupDialog({ environment, onClose }: { environment: C
           <DialogHeader>
             <DialogTitle>Worktree cleanup on {environment?.name}</DialogTitle>
             <DialogDescription>
-              Convoy removes a thread&apos;s worktree a day after the thread is marked done, after it sits idle, when the disk is almost full,
-              or when a project has more than {WORKTREE_CLEANUP_PROJECT_CAP}. The branch stays, and uncommitted changes are saved on the machine;
-              both come back with the thread&apos;s next message. Ignored files, such as .env, are not saved. A worktree whose changes Convoy
-              can&apos;t save, or that a running or queued thread uses, is left alone.
+              Removes worktrees of done or idle threads, and more when the disk is almost full or a project has over{" "}
+              {WORKTREE_CLEANUP_PROJECT_CAP}. Ignored files, such as .env, are not saved.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="worktree-cleanup-enabled">Remove idle worktrees</Label>
-              <Switch id="worktree-cleanup-enabled" checked={enabled} onCheckedChange={setEnabled} />
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="worktree-cleanup-enabled">Clean up worktrees</Label>
+                <Switch id="worktree-cleanup-enabled" checked={enabled} onCheckedChange={setEnabled} aria-describedby="worktree-cleanup-enabled-hint" />
+              </div>
+              <p id="worktree-cleanup-enabled-hint" className="mt-1.5 text-xs text-muted-foreground">
+                {enabled
+                  ? "The thread's next message brings back its branch and uncommitted changes. Kept: worktrees a running or queued thread uses, and ones whose changes can't be saved."
+                  : "Off: Convoy never removes a worktree on this machine."}
+              </p>
             </div>
             <div>
               <Label htmlFor="worktree-cleanup-days">Idle days before removal</Label>
               <Input
                 id="worktree-cleanup-days" type="number" inputMode="numeric" min={1} max={WORKTREE_CLEANUP_MAX_IDLE_DAYS} step={1} value={days}
                 onChange={(event) => setDays(event.target.value)} className="mt-2 w-24" disabled={!enabled} aria-invalid={!valid}
+                aria-describedby="worktree-cleanup-days-hint"
               />
-              <p className="mt-1.5 text-xs text-muted-foreground">From 1 to {WORKTREE_CLEANUP_MAX_IDLE_DAYS} days without a run.</p>
+              <p id="worktree-cleanup-days-hint" className={cn("mt-1.5 text-xs", valid ? "text-muted-foreground" : "text-destructive")}>
+                {valid ? `From 1 to ${WORKTREE_CLEANUP_MAX_IDLE_DAYS} days without a run.` : `Enter a whole number from 1 to ${WORKTREE_CLEANUP_MAX_IDLE_DAYS}.`}
+              </p>
             </div>
           </div>
           <DialogFooter>
@@ -198,13 +207,14 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
   const [typed, setTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
   const confirmed = typed.trim().toLowerCase() === DELETE_CONFIRMATION;
+  const field = useRef<HTMLInputElement>(null);
   const managed = managedName(environment?.hostname);
   const close = () => {
     setTyped("");
     onClose();
   };
   const confirm = async () => {
-    if (!environment) return;
+    if (!environment || !confirmed || deleting) return;
     setDeleting(true);
     try {
       await remove({ environmentId: environment._id });
@@ -219,19 +229,22 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
 
   return (
     <AlertDialog open={environment !== null} onOpenChange={(open) => !open && close()}>
-      <AlertDialogContent>
+      {/* The field, not Cancel, takes focus, so typing confirms right away (UXR round 1). */}
+      <AlertDialogContent onOpenAutoFocus={(event) => { event.preventDefault(); field.current?.focus(); }}>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {environment?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
             {environment?.team?.connected === false ? "No machine has connected with it yet." : "Running turns stop. Files on the machine stay."}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <label className="flex flex-col gap-2 text-sm">
-          <span>
-            Type <span className="font-mono font-medium">{DELETE_CONFIRMATION}</span> to confirm.
-          </span>
-          <Input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label="Type delete to confirm" autoComplete="off" autoFocus />
-        </label>
+        <form onSubmit={(event) => { event.preventDefault(); void confirm(); }}>
+          <label className="flex flex-col gap-2 text-sm">
+            <span>
+              Type <span className="font-mono font-medium">{DELETE_CONFIRMATION}</span> to confirm.
+            </span>
+            <Input ref={field} value={typed} onChange={(event) => setTyped(event.target.value)} aria-label="Type delete to confirm" autoComplete="off" />
+          </label>
+        </form>
         {environment?.team?.connected !== false && (
           <div className="min-w-0 text-sm">
             <p>

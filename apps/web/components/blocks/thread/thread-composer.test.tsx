@@ -1022,6 +1022,49 @@ describe("ThreadComposer", () => {
     expect(workspaceSummary?.getAttribute("tabindex")).toBe("0");
   });
 
+  // Extends the case above to a team Space, whose root folder runs on the machine, never "locally" (UXR round 1).
+  test("a team Space's folder reads as the workspace folder, not Work locally", () => {
+    const repo = { id: "path_2", label: "web", path: "/srv/space/web", kind: "repo" as const, parentPathId: "path_1", gitRemoteUrl: "https://github.com/acme/web" };
+    const renderSpace = (paths: ComponentProps<typeof ThreadComposer>["selectorsProps"]["profiles"][number]["paths"]) => render(
+      <ThreadComposer
+        projectId={undefined}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        selectorsProps={{
+          profiles: [{
+            _id: "profile_1" as Id<"cliProfiles">,
+            name: "Build box",
+            isOnline: true,
+            environment: { name: "Build box", mode: "isolated", scope: "team" },
+            paths: [{ id: "path_1", label: "space", path: "/srv/space" }, ...paths],
+          }],
+          profileId: "profile_1",
+          pathId: "path_1",
+          cliType: "codex",
+          mode: "agent",
+          cliModel: undefined,
+          onBaseRefChange: vi.fn(),
+          onModeChange: vi.fn(),
+        }}
+      />
+    );
+    const tooltip = () => screen.getByText("Workspace folder").parentElement?.parentElement?.getAttribute("data-tooltip-content");
+
+    const view = renderSpace([repo]);
+    expect(screen.queryByText("Work locally")).toBeNull();
+    const summary = screen.getByText("Workspace folder").parentElement;
+    expect(summary?.querySelector(".lucide-laptop")).toBeNull();
+    // Not announced as a worktree (UXR round 2).
+    expect(summary?.getAttribute("aria-label")).toBe("Workspace folder");
+    // The backend refuses a thread in the folder that holds repositories, so the tooltip asks for one (CR UX fixes #3).
+    expect(tooltip()).toBe("Pick a repository on Build box in the working directory menu to start a thread.");
+    view.unmount();
+
+    // An empty Space runs in its folder.
+    renderSpace([]);
+    expect(tooltip()).toBe("Runs in your workspace's folder on Build box.");
+  });
+
   describe("read-only workspace metadata", () => {
     const props = {
       projectId: undefined,

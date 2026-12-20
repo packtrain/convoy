@@ -14,6 +14,7 @@ import { AppLink, appRoute } from "@/lib/navigation";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { SpacesDialog } from "@/components/blocks/organization/settings/environments";
+import { PROJECT_SETTINGS_SECTION_DESCRIPTIONS } from "@/components/blocks/project/settings/project-settings-config";
 
 type AllowedEnvironment = FunctionReturnType<typeof api.cli.environments.listForProject>[number];
 
@@ -29,12 +30,11 @@ function EnvironmentRow({ environment, onConnect, onSpaces, connecting }: { envi
     <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
       <div className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} aria-label={online ? "Online" : "Offline"} />
+          <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} aria-hidden />
           <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {label} · {!environment.connected ? "Not connected" : environment.enrolled ? "Members with thread access see it in the composer"
-            : "Members see it once the machine enrolls"}
+          {label}{!environment.connected ? " · Not connected" : !environment.enrolled ? " · Members see it once the machine enrolls" : ""}
         </span>
       </div>
       {environment.connected ? (
@@ -101,6 +101,8 @@ export function ProjectEnvironmentsSection({ projectId, organizationSlug, canMan
   }
   return (
     <section className="space-y-2" data-testid="project-environments-section">
+      {/* The mobile settings header has no description, and Connect needs it: who sees a connected environment. */}
+      <p className="pb-2 text-sm text-muted-foreground md:hidden">{PROJECT_SETTINGS_SECTION_DESCRIPTIONS.environments}</p>
       {environments.map((environment) => (
         <EnvironmentRow
           key={environment._id}

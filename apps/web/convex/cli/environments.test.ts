@@ -1040,6 +1040,18 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
         const profile = await db.db.query("cliProfiles").withIndex("by_environmentId_and_isDeleted", (q) => q.eq("environmentId", environmentId).eq("isDeleted", false)).filter((q) => q.eq(q.field("userId"), alice.user._id)).first();
         await db.db.patch("cliProfiles", profile!._id, { oversizedWorktrees: [{ path: "/a", bytes: 6_000_000 }, { path: "/b", bytes: 7_000_000 }] });
       });
+      // The project's own Space, set up for its automations, is marked so the dialog never shows it as a member.
+      const serviceAccount = await t.run(async (db) => {
+        const userId = await db.db.insert("users", { email: "", name: "Project", serviceProjectId: project._id, createdAt: 1, updatedAt: 1 });
+        await db.db.insert("setupRequests", { environmentId, userId, projectId: project._id, profileKey: "svc", source: "clone", executionKind: "project", status: "pending" });
+        return userId;
+      });
+      const all = await asUser.query(api.cli.environments.listSpaces, { environmentId });
+      expect(all.filter((row) => row.isProjectAccount).map((row) => row.userId)).toEqual([serviceAccount]);
+      await t.run(async (db) => {
+        const request = await db.db.query("setupRequests").withIndex("by_environmentId_and_projectId_and_userId", (q) => q.eq("environmentId", environmentId).eq("projectId", project._id).eq("userId", serviceAccount)).unique();
+        await db.db.delete("setupRequests", request!._id);
+      });
       const rows = await asUser.query(api.cli.environments.listSpaces, { environmentId });
       expect(rows.find((row) => row.userId === alice.user._id)?.oversizedWorktrees).toEqual({ count: 2, bytes: 13_000_000 });
       const byMember = (list: typeof rows) => Object.fromEntries(list.map((row) => [row.userId, [row.projectName, row.state, row.isOnline, row.error]]));
@@ -1049,7 +1061,7 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
         [carol.user._id]: [project.name, "failed", false, "Launcher refused: disk full"],
       });
       // Who and what state only: no folder, profile key or thread.
-      for (const row of rows) expect(Object.keys(row).filter((key) => !["userId", "userName", "userEmail", "projectId", "projectName", "state", "error", "isOnline", "lastConnectedAt", "oversizedWorktrees"].includes(key))).toEqual([]);
+      for (const row of rows) expect(Object.keys(row).filter((key) => !["userId", "userName", "userEmail", "projectId", "projectName", "state", "error", "isOnline", "lastConnectedAt", "oversizedWorktrees", "isProjectAccount"].includes(key))).toEqual([]);
       // A project admin who is no org admin sees the project's Spaces through Project settings.
       await setProjectRole(t, project._id, bob.user._id, "project-admin");
       expect((await bob.asUser.query(api.cli.environments.listSpaces, { environmentId, projectId: project._id })).map((row) => row.userId).sort()).toEqual([alice.user._id, bob.user._id, carol.user._id].sort());

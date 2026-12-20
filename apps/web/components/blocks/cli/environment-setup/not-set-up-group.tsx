@@ -6,6 +6,9 @@ import { CircleAlert, Clock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { rowLabels, setupStatus, type EnvironmentSetup, type OfferedEnvironment } from "./use-environment-setup";
 
+// `setupStatus`'s text for a failure with no report, as the service stores a blank one.
+const SETUP_FAILED = "Setup failed";
+
 // The row's first action; on the highlighted row it keeps its shape against the highlight.
 const CHIP = "bg-secondary text-secondary-foreground in-data-[selected=true]:bg-background";
 
@@ -57,15 +60,24 @@ function EnvironmentRow({ environment, onSetUp, onDiscard }: { environment: Offe
       showCheckIcon={false}
       className={cn(pending && "cursor-default")}
     >
-      {/* One line in every state; the state is an icon, its text on hover and for screen readers. */}
-      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
-        <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
-        <span className="truncate">{environment.name}</span>
-        <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
+      {/* A user row is one line, its state an icon with the text on hover. A team row has no popup, so its state and
+          error go on a second line, which leaves the name its room beside Retry. */}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
+          <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
+          <span className="truncate">{environment.name}</span>
+          <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
+        </span>
+        {status && environment.scope === "team" && (
+          <span title={status.text} className={cn("line-clamp-2 pl-3.5 text-xs break-words", status.failed ? "text-destructive" : "text-muted-foreground")}>
+            {status.failed && status.text !== SETUP_FAILED ? `${SETUP_FAILED}: ${status.text}` : status.text}
+          </span>
+        )}
       </span>
       <span className="ml-2 flex shrink-0 items-center gap-1.5">
-        {status && <StatusIcon status={status} online={environment.isOnline} />}
+        {/* A team row's second line already says it, so its name keeps the icon's room too. */}
+        {status && environment.scope !== "team" && <StatusIcon status={status} online={environment.isOnline} />}
         {/* The row is the action; this shows it. A failed row opens the popup with the error, Retry and Discard;
             a team environment has no popup, so its failed row carries both. */}
         {!status && <span className={cn("inline-flex h-6 items-center rounded-sm px-2 text-xs", CHIP)}>{labels.action}</span>}

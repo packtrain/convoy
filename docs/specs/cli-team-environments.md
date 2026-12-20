@@ -281,7 +281,9 @@ the org slug in front, then a number. Concurrent first uses by one member, and R
 on the same request: Convex serializes the transactions, and `createTeam`
 returns the existing request (a failed one goes back to pending). The row
 shows "Preparing your workspace…" with a spinner, "Waiting for {environment}"
-while it is offline, or the error with Retry and Discard. When the profile
+while it is offline, or "Setup failed: {error}" with Retry and Discard. The
+state is written on a second line under the name (two lines at most), since a
+team row has no popup to read it in. When the profile
 registers, the composer selects it, as for a user environment.
 
 The machine's service sees the request through `listPendingByKey`, which on a
@@ -383,12 +385,17 @@ setup report, written before the member's agent ever runs there; it may name
 the workspace folder. The list has no folder, profile key, thread or
 transcript field, and no admin role reaches them. A pending request whose
 member lost access still reads "Setting up": telling it apart would cost an
-access read per row. The dialog says that root on the machine can read the
-files, that the member's threads there can't continue, and that a member who
-can still run threads can set it up again. An open dialog follows the live
-row, and closes when the environment goes.
+access read per row. The project's own Space, which its Run as Project
+automations use (`isProjectAccount`), reads "Project automations". The
+dialog's one-line description says admins never see files or threads. An open
+dialog follows the live row, and closes when the environment goes.
 
-**Remove** asks once, then:
+**Remove** asks once, in a line under the row: for a member, that runs stop,
+files stay on the machine, and they can set it up again unless removed from
+the project; for the project's Space, that its automations skip until it is
+set up again. Cancel or Escape backs out of it and returns focus to the row's
+Remove; a removal shows a toast naming the member. Closing the dialog opened
+from the environment's menu focuses that menu button. Then it:
 
 - deletes the member's worker keys for that project on the machine, their
   profile on it and their setup request, so a key minted for an unfinished
@@ -555,7 +562,11 @@ the token in any encoding, so a pattern scrub would catch only the plain one.
 
 On a Space every thread starts in a new worktree from what is on GitHub at
 that moment. The composer offers no "Work locally" for a Space's repository
-and no "Start from origin" switch: it reads "Starts from origin." The base
+and no "Start from origin" switch: it reads "Starts from origin." The Space's
+own folder reads "Workspace folder", never "Work locally", in the composer and
+on a started thread. Its tooltip asks for a repository when the folder holds
+some, since the backend refuses the folder, and otherwise says the thread runs
+in the folder on that machine. The base
 branch list shows only branches GitHub has: the worker's scan marks a local
 branch `onOrigin` when `origin/<name>` exists, whatever it tracks, and the
 list keeps those and the origin-only ones, since the fetch could not find the

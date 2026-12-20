@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { AlertTriangle, ChevronDown, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ChevronDown, Hash, type LucideIcon } from "lucide-react";
 import { SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { NotFoundState } from "@/components/blocks/not-found-state";
@@ -599,21 +599,24 @@ function AutomationForm({
             />
           ) : null}
           {projectRun ? (
-            <div className="col-span-full space-y-2">
+            // The parent's columns, so the Runtime select is as wide as the Action select above it.
+            <div className="col-span-full grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-6 [&>*]:col-span-full">
               <Label htmlFor="automation-project-runtime">Runtime</Label>
-              <SheetSelect
-                value={projectCliType}
-                onValueChange={setProjectCliType}
-                disabled={!canEditRule}
-                title="Runtime"
-                triggerId="automation-project-runtime"
-                triggerClassName="w-full sm:w-64"
-                // A runtime the CLI stored outside the two offered still reads as itself.
-                items={[
-                  ...PROJECT_RUN_RUNTIMES.map((runtime) => ({ value: runtime.value as string, label: runtime.label as string })),
-                  ...(PROJECT_RUN_RUNTIMES.some((runtime) => runtime.value === projectCliType) ? [] : [{ value: projectCliType, label: projectCliType }]),
-                ]}
-              />
+              <div className="sm:col-span-4!">
+                <SheetSelect
+                  value={projectCliType}
+                  onValueChange={setProjectCliType}
+                  disabled={!canEditRule}
+                  title="Runtime"
+                  triggerId="automation-project-runtime"
+                  triggerClassName="w-full"
+                  // A runtime the CLI stored outside the two offered still reads as itself.
+                  items={[
+                    ...PROJECT_RUN_RUNTIMES.map((runtime) => ({ value: runtime.value as string, label: runtime.label as string })),
+                    ...(PROJECT_RUN_RUNTIMES.some((runtime) => runtime.value === projectCliType) ? [] : [{ value: projectCliType, label: projectCliType }]),
+                  ]}
+                />
+              </div>
               {customGuidePrompt !== null ? (
                 <Textarea
                   aria-label="Custom Guide prompt"
@@ -731,7 +734,7 @@ function AutomationForm({
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
-      <SettingsTwoColumnSection title="Run as" description="Who the automation acts as when it starts a thread or creates a task.">
+      <SettingsTwoColumnSection title="Run as" description="Who the automation acts as when it starts a thread, creates a task or writes a Guide.">
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-run-as">Run as</Label>
@@ -759,7 +762,12 @@ function AutomationForm({
                 },
                 {
                   value: "project",
-                  label: !guides ? "Project, for Generate a PR Guide" : !canEditProject ? "Project, for project admins" : "Project",
+                  label: (
+                    <span className="flex items-center gap-2">
+                      <span className="flex size-5 items-center justify-center rounded-full bg-muted" aria-hidden="true"><Hash className="size-3" /></span>
+                      {!guides ? "Project, for Generate a PR Guide" : !canEditProject ? "Project, for project admins" : "Project"}
+                    </span>
+                  ),
                   disabled: !guides || !canEditProject,
                 },
               ]}
@@ -1069,7 +1077,7 @@ function ProjectWorkspaceStatus({
     case "failed":
       return (
         <div className="space-y-1 text-xs">
-          <p className="text-warning">
+          <p className="text-destructive">
             {where}. Setup failed{workspace.error ? `: ${workspace.error}` : "."}
           </p>
           {onRetry ? (

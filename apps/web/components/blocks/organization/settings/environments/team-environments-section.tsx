@@ -26,8 +26,9 @@ function presence({ enrolled, isOnline, lastSeenAt }: TeamEnvironment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-function TeamEnvironmentRow({ environment, onNewCommand, onSpaces, onRename, onCleanup, onDelete }: {
+function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, onRename, onCleanup, onDelete }: {
   environment: TeamEnvironment;
+  menuButton: (element: HTMLButtonElement | null) => void;
   onNewCommand: () => void;
   onSpaces: () => void;
   onRename: () => void;
@@ -40,18 +41,20 @@ function TeamEnvironmentRow({ environment, onNewCommand, onSpaces, onRename, onC
     <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
       <div className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-green-500" : "bg-muted-foreground/40")} aria-label={online ? "Online" : "Offline"} />
+          <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} aria-hidden />
           <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
         </span>
+        {/* State first, so a narrow row cuts the hostname, not the state. */}
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {environment.hostname && environment.hostname !== environment.name && `${environment.hostname} · `}
-          {label} · {projects}
+          {label}
+          {environment.hostname && environment.hostname !== environment.name && ` · ${environment.hostname}`}
+          {` · ${projects}`}
           {environment.createdByName && ` · Added by ${environment.createdByName}`}
         </span>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>
+          <Button ref={menuButton} variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
@@ -100,6 +103,8 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
   // By id too, so an open Workspaces follows a rename and closes when the environment goes.
   const [spacesId, setSpacesId] = useState<Id<"environments"> | null>(null);
   const spaces = environments?.find((environment) => environment._id === spacesId);
+  // Each row's menu button, so closing Workspaces, opened from its menu, focuses it again.
+  const menuButtons = useRef(new Map<Id<"environments">, HTMLButtonElement>());
   // By id, so an open Delete shows the live row and closes when it goes.
   const [toDeleteId, setToDeleteId] = useState<Id<"environments"> | null>(null);
   const toDelete = environments?.find((environment) => environment._id === toDeleteId);
@@ -136,6 +141,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
               <TeamEnvironmentRow
                 key={environment._id}
                 environment={environment}
+                menuButton={(element) => { if (element) menuButtons.current.set(environment._id, element); else menuButtons.current.delete(environment._id); }}
                 onNewCommand={() => void newCommand(environment)}
                 onSpaces={() => setSpacesId(environment._id)}
                 onRename={() => setToRename(environment)}
@@ -162,7 +168,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
       {/* Unmounted on close, so a create that finishes later can't show its command in the next Add. */}
       {adding && <AddTeamEnvironmentDialog organizationId={organizationId} open onOpenChange={setAdding} />}
       <EnrollCommandDialog enrollment={enrollment} onClose={() => setEnrollment(null)} />
-      {spaces && <SpacesDialog key={spaces._id} environment={spaces} onClose={() => setSpacesId(null)} />}
+      {spaces && <SpacesDialog key={spaces._id} environment={spaces} returnFocus={() => menuButtons.current.get(spaces._id)} onClose={() => setSpacesId(null)} />}
       <RenameEnvironmentDialog environment={toRename} onClose={() => setToRename(null)} />
       <WorktreeCleanupDialog environment={toClean} onClose={() => setToClean(null)} />
       {/* Keyed and unmounted with its row, so a typed confirmation never carries over to another row. */}

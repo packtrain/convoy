@@ -36,8 +36,11 @@ export function useThreadProfileClis({
         : undefined,
     [activeProfile, runtimeCatalogs, profileId]
   );
+  const listed = projectProfiles.find((profile) => profile._id === profileId);
   return {
     activeProfile,
-    activeProfileClis: hydratedClis ?? projectProfiles.find((profile) => profile._id === profileId)?.availableClis,
+    activeProfileClis: hydratedClis ?? listed?.availableClis,
+    /** The team environment's name when the profile is a Space, whose folder runs there, never locally. */
+    spaceMachine: listed?.environment?.scope === "team" ? listed.environment.name : undefined,
   };
 }

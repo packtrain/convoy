@@ -90,11 +90,11 @@ export function AddTeamEnvironmentDialog({ organizationId, open, onOpenChange }:
           <form onSubmit={submit} className="min-w-0 space-y-4">
             <DialogHeader>
               <DialogTitle>Add environment</DialogTitle>
-              <DialogDescription>A machine the organization owns. Allowed projects can run their agents on it.</DialogDescription>
+              <DialogDescription>A machine the organization owns. The project you pick can run its agents on it.</DialogDescription>
             </DialogHeader>
             <div className="space-y-2">
               <Label htmlFor="team-environment-name">Name</Label>
-              <Input id="team-environment-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} autoFocus />
+              <Input id="team-environment-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="Build box" autoFocus />
             </div>
             <div className="space-y-2">
               <Label htmlFor="team-environment-project">Project</Label>

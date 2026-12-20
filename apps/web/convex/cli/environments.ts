@@ -341,6 +341,8 @@ export const listSpaces = query({
     isOnline: v.boolean(),
     lastConnectedAt: v.optional(v.number()),
     oversizedWorktrees: v.optional(oversizedSummaryValidator),
+    // The project's service account's Space, which its Run as Project automations use.
+    isProjectAccount: v.optional(v.literal(true)),
   })),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
@@ -361,7 +363,10 @@ export const listSpaces = query({
     const users = new Map((await getUsersByIds(ctx, [...new Set(spaces.map((space) => space.userId))])).filter((member) => member !== null).map((member) => [member._id, member]));
     const projects = new Map((await getProjectsByIds(ctx, [...new Set(spaces.map((space) => space.projectId))])).filter((project) => project !== null && !project.isDeleted).map((project) => [project!._id, project!.name]));
     return spaces
-      .map((space) => ({ ...space, userName: users.get(space.userId)?.name, userEmail: users.get(space.userId)?.email, projectName: projects.get(space.projectId) ?? "Deleted project" }))
+      .map((space) => {
+        const member = users.get(space.userId);
+        return { ...space, userName: member?.name, userEmail: member?.email, projectName: projects.get(space.projectId) ?? "Deleted project", ...(member?.serviceProjectId ? { isProjectAccount: true as const } : {}) };
+      })
       .sort((a, b) => a.projectName.localeCompare(b.projectName) || (a.userName ?? a.userEmail ?? "").localeCompare(b.userName ?? b.userEmail ?? ""));
   },
 });

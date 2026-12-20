@@ -425,7 +425,7 @@ _Avoid_: Shared environment (shared is a user environment's mode), org machine, 
 
 **Space**:
 An isolated workspace on a **Team environment**, created automatically the first time a member uses it in a project. A member in two projects has two Spaces; members never reach each other's.
-_Avoid_: Sandbox, workspace (unqualified), home
+_Avoid_: Sandbox, workspace (unqualified), home. The app's copy says "workspace" for it ("Workspaces on Build box", "Preparing your workspace…"), always qualified by its member or project.
 
 **CLI profile**:
 A user-owned project connection that names a machine/profile identity and its known working paths.

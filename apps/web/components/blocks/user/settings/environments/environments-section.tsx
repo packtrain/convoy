@@ -100,7 +100,7 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
         <div className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
             <span
-              className={cn("size-2 shrink-0 rounded-full", online ? "bg-green-500" : "bg-muted-foreground/40")}
+              className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")}
               aria-label={online ? "Online" : "Offline"}
             />
             <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>

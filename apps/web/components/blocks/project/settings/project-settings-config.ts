@@ -116,7 +116,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     id: "environments",
     icon: HardDrive,
     label: "Environments",
-    description: "Team environments the organization allows here. Connect one, and each member gets a private workspace on it the first time they use it.",
+    description: "Team environments the organization allows here. Connect one, and members with thread access see it in the composer; each gets a private workspace on it the first time they use it.",
     devSettingId: "teamEnvironments",
   },
   {

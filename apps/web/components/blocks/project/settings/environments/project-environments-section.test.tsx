@@ -31,7 +31,8 @@ test("lists the environments the organization allows here; Connect connects one,
   render(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" canManageOrganizationEnvironments={false} />);
   expect(screen.getByText("Online · Not connected")).toBeTruthy();
   expect(screen.getByText("Waiting for the machine · Members see it once the machine enrolls")).toBeTruthy();
-  expect(screen.getByText("Online · Members with thread access see it in the composer")).toBeTruthy();
+  // The page description says who sees a connected one, so the row doesn't repeat it (UXR round 1).
+  expect(screen.getByText("Online")).toBeTruthy();
   expect(screen.getAllByText("Connected")).toHaveLength(2);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect" })); });
   expect(connect).toHaveBeenCalledWith({ environmentId: "e1", projectId: "p1" });
