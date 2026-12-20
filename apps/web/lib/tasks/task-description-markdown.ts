@@ -85,10 +85,14 @@ const TABLE_WIDTHS_LINE = /^<!--[ \t]*table-widths:([^>\n]*)-->[ \t]*(?:\n|$)/;
 const tableTokenizer = Table.config.markdownTokenizer!;
 type TableCellJSON = { attrs?: Record<string, unknown> };
 
-/** Tiptap's view keeps a column's old width when it turns `auto` (undo, a column added before it); prosemirror-tables' update clears it. */
+/**
+ * Tiptap's view keeps a column's old width when it turns `auto` (undo, a column added before it); prosemirror-tables' update clears it.
+ * An unchanged table skips the redraw, which would wipe a drag's width preview.
+ */
 class ColumnWidthTableView extends TableView {
   update(node: ProseMirrorNode) {
     if (!node.sameMarkup(this.node)) return false;
+    if (node === this.node) return true;
     this.node = node;
     updateColumnsOnResize(node, this.colgroup, this.table, this.cellMinWidth);
     return true;

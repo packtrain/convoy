@@ -339,6 +339,18 @@ describe("table controls", () => {
       expect(colWidths(editor)).toEqual(["", "180px", ""]);
     });
 
+    // Not the read-only test below: a transaction there ends the drag; here it must not touch it.
+    test("a drag keeps showing its width through a transaction that leaves the table as it was", async () => {
+      const editor = await renderEditor("| A | B |\n| --- | --- |\n| a | b |");
+      startDrag(editor, "A");
+      fireEvent.mouseMove(window, { clientX: 200, buttons: 1, which: 1 });
+      expect(colWidths(editor)).toEqual(["100px", ""]);
+      // Presence and remote carets dispatch transactions like this one mid-drag.
+      act(() => void editor.view.dispatch(editor.state.tr.setMeta("presence", true)));
+      expect(colWidths(editor)).toEqual(["100px", ""]);
+      fireEvent.mouseUp(window, { clientX: 200 });
+    });
+
     test("a drag whose table is deleted ends, and the next table resizes", async () => {
       const editor = await renderEditor(`${GRID}\n\ntext\n\n| N1 | N2 |\n| --- | --- |\n| n1 | n2 |`);
       startDrag(editor, "A1");
