@@ -42,7 +42,8 @@ to them.
   unsaved marks asks "Discard changes?" first: Keep editing or Discard.
 - Arrows at the sides (and ← →) move to the message's other images that can be
   annotated. While the current image has unsaved marks they're disabled: save
-  or undo first, so nothing is lost by moving on.
+  or undo first, so nothing is lost by moving on. Add to message and Save
+  return focus to the open thread viewer so ← and → work immediately.
 - A composer image pill opens the annotator directly.
 - Every image fits the overlay whole, a tall one too; you zoom in to read it.
   ⌘ or Ctrl with the mouse wheel, or a trackpad pinch, zooms around the

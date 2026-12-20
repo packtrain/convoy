@@ -183,6 +183,7 @@ function AnnotatorContent({
   /** The note whose comment box is open; set on pointer up, only when the press didn't drag. */
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const bottomBand = (caption ? CAPTION_BOTTOM_BAND : BOTTOM_BAND) + (narrow ? TOOLS_BAND : 0);
   const crops = cropsFor(size, { shapes, frames, whole });
@@ -406,6 +407,7 @@ function AnnotatorContent({
   const setComment = (id: string, comment: string) => setShapes((s) => s.map((x) => (x.id === id && x.kind === "note" ? { ...x, comment } : x)));
   const name = shapes.length ? annotatedName(fileName) : fileName;
   const save = () => {
+    dialogRef.current?.focus({ preventScroll: true });
     setSavedSignature(marksSignature({ shapes, frames, whole }));
     onSave({ shapes, frames, whole }, size);
   };
@@ -469,6 +471,7 @@ function AnnotatorContent({
 
   return (
     <DialogPrimitive.Content
+      ref={dialogRef}
       aria-describedby={undefined}
       className="fixed inset-0 z-50 bg-black text-white outline-none"
       onKeyDown={onKeyDown}
