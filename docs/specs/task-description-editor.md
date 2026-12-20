@@ -250,7 +250,10 @@ controls (OS-2956). They live in
 ### Column widths
 
 - Dragging a column's right border resizes it (OS-3041). Read-only editors
-  show the widths but have no handle. A drag ends without resizing when its
+  show the widths but have no handle. While dragging, the column shows its
+  new width and the border line follows the mouse; the width saves on release
+  (OS-3171).
+  A drag ends without resizing when its
   table is deleted (by a collaborator, say) or the editor turns read-only. A width is in pixels, the unit Tiptap
   resizes in. A table wider than its editor scrolls sideways, so a table sized
   in the expanded artifact view scrolls in the narrower description sidebar.
