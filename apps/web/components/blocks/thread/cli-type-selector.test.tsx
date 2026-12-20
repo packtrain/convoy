@@ -300,8 +300,9 @@ describe("CliTypeSelector", () => {
       />
     );
 
-    expect(screen.getByTestId("dropdown-menu-content").classList).toContain(
-      "w-56",
+    // Grows from 224px to 320px to fit its rows (OS-3165).
+    expect([...screen.getByTestId("dropdown-menu-content").classList]).toEqual(
+      expect.arrayContaining(["w-max", "min-w-56", "max-w-80"]),
     );
   });
 
