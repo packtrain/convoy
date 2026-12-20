@@ -1,1 +1,1 @@
-export { BackgroundTasksPill } from "./background-tasks-pill";
+export { BackgroundTasksCard } from "./background-tasks-card";

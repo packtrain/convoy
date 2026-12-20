@@ -240,11 +240,25 @@ describe("ThreadMessageList quoting a selection (OS-2874)", () => {
 
 describe("ThreadMessageList waiting labels", () => {
   test("a streaming reply with no output yet reads Working", () => {
-    renderList({
+    const { rerender, props } = renderList({
       visibleMessages: [createUserMessage(), createAssistantMessage({ chunkCount: 0, status: "streaming" })],
+      backgroundTasks: { messageId: ASSISTANT_MESSAGE_ID, totalCount: 1,
+        tasks: [{ id: "task-1", type: "local_bash", description: "Run integration tests" }] },
     });
 
     expect(screen.getByText("Working")).toBeTruthy();
+    expect(screen.getByText("Run integration tests").closest("[data-thread-message-row]")).toBe(
+      screen.getByText("Working").closest("[data-thread-message-row]")
+    );
+    const previousId = "previous" as Id<"cliMessages">;
+    rerender(<ThreadMessageList
+      {...props}
+      visibleMessages={[createAssistantMessage({ _id: previousId, status: "failed" }), ...props.visibleMessages]}
+      backgroundTasks={{ messageId: ASSISTANT_MESSAGE_ID, totalCount: 0, tasks: [] }}
+      stopConfirmation={{ messageId: previousId, runId: "previous", requestedAt: 1, status: "unconfirmed" }}
+    />);
+    expect(screen.queryByText("Run integration tests")).toBeNull();
+    expect(screen.getByText("Couldn't confirm stopped")).toBeTruthy();
   });
 
   test("says the message is queued while the CLI is offline", () => {

@@ -66,6 +66,7 @@ export interface AssistantCliMessageProps {
   continuationId?: string;
   /** Codex turn id; gates Fork from here (OS-2073). */
   turnId?: string;
+  jobsCard?: React.ReactNode;
   diffSummary?: CliRunDiffSummaryPreview;
   /** Opens the run-file viewer in the thread sidebar (OS-1143). */
   onOpenDiffFile?: (file: CliRunDiffFile, diffSummary: CliRunDiffSummaryPreview) => void;
@@ -187,6 +188,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   timestamp,
   continuationId,
   turnId,
+  jobsCard,
   diffSummary,
   onOpenDiffFile,
   onRevertRun,
@@ -323,8 +325,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   );
 
   if (!renderState) {
-    // No render state yet (bootstrap pending).
-    return null;
+    return jobsCard ?? null;
   }
 
   const hasParts = renderMessage.parts.length > 0;
@@ -334,6 +335,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   if (!hasRenderableContent) {
     return (
       <div className="flex w-full flex-col gap-3">
+        {jobsCard}
         <ConversionFallbackJson
           reason="No renderable chunk events found for this assistant response."
           warnings={renderState.warnings}
@@ -439,6 +441,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
         />
       )}
       <ReplyChecks threadId={threadId} taskId={taskId} messageId={messageId} attachments={attachments} />
+      {jobsCard}
       {diffSummary && (
         <RunChangesCard
           diffSummary={diffSummary}
