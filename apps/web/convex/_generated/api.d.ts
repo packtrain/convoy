@@ -231,6 +231,7 @@ import type * as integrations_github_lib_lifecycle from "../integrations/github/
 import type * as integrations_github_lib_parsers from "../integrations/github/lib/parsers.js";
 import type * as integrations_github_lib_permissions from "../integrations/github/lib/permissions.js";
 import type * as integrations_github_lib_validators from "../integrations/github/lib/validators.js";
+import type * as integrations_github_mergeStatuses from "../integrations/github/mergeStatuses.js";
 import type * as integrations_github_merges from "../integrations/github/merges.js";
 import type * as integrations_github_pullRequestWatches from "../integrations/github/pullRequestWatches.js";
 import type * as integrations_github_pullRequests from "../integrations/github/pullRequests.js";
@@ -686,6 +687,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/lib/parsers": typeof integrations_github_lib_parsers;
   "integrations/github/lib/permissions": typeof integrations_github_lib_permissions;
   "integrations/github/lib/validators": typeof integrations_github_lib_validators;
+  "integrations/github/mergeStatuses": typeof integrations_github_mergeStatuses;
   "integrations/github/merges": typeof integrations_github_merges;
   "integrations/github/pullRequestWatches": typeof integrations_github_pullRequestWatches;
   "integrations/github/pullRequests": typeof integrations_github_pullRequests;

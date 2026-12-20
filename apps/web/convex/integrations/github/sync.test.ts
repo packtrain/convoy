@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
+import type { WithoutSystemFields } from "convex/server";
 import {
   authorizedSetup,
   connectedProject,
@@ -533,5 +534,114 @@ describe("linked pull requests", () => {
     await t.mutation(internal.integrations.github.core.purge, { repositoryLinkId, generation: 2 });
     await drain(t, 5000);
     expect(await linkRows()).toEqual([]);
+  });
+});
+
+// docs/specs/github-integration.md → Merge status in the sidebar.
+describe("merge status invalidation", () => {
+  // Closest: pullRequestWatches' check-event routing, which asserts watch evaluations, not stored rows.
+  test("check events mark every open PR on the head stale once per burst, a fork's too; a review marks its PR, a comment doesn't", async () => {
+    const { project, asUser, github, t, repositoryId, repositoryLinkId } = await connectedProject([fakePullRequest(1), fakePullRequest(2, { headRepositoryId: 5 })]);
+    const rows = async () =>
+      (await asUser.query(api.integrations.github.pullRequests.list, { projectId: project._id, tab: "open", sort: "created", order: "asc", paginationOpts: { numItems: 10, cursor: null } }))
+        .page;
+    const request = async () => {
+      await asUser.mutation(api.integrations.github.mergeStatuses.request, { projectId: project._id, pullRequestIds: (await rows()).map((row) => row._id) });
+      await drain(t, 3000);
+    };
+    const staleAt = (number: number) =>
+      t.run(
+        async (run) =>
+          (await run.db
+            .query("integrationPullRequests")
+            .withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId).eq("number", number))
+            .unique())!.mergeStatusStaleAt ?? null
+      );
+    const base = { installation: { id: 77 }, repository: { id: 1 } };
+    await request();
+
+    // A fork's check run names no PRs; its head finds the row.
+    const forkCheck = () => signedWebhook(t, "check_run", { ...base, action: "completed", check_run: { head_sha: "head-2", pull_requests: [], status: "completed", conclusion: "success" } });
+    await forkCheck();
+    await drain(t, 1000);
+    const first = await staleAt(2);
+    expect(first).not.toBeNull();
+    await forkCheck();
+    await forkCheck();
+    await drain(t, 1000);
+    expect(await staleAt(2)).toBe(first);
+    expect(await staleAt(1)).toBeNull();
+
+    // Stale keeps the last answer on screen and reads again 10s after the last read: one request, for row 2 alone.
+    const [, stale] = await rows();
+    expect(stale.mergeStatus?.mergeable).toBe("clean");
+    vi.setSystemTime(stale.mergeStatusDueAt!);
+    github.state.requests.length = 0;
+    await request();
+    expect(github.state.requests.filter((request) => request === "POST /graphql")).toHaveLength(1);
+    expect((await rows())[1].mergeStatusDueAt! - Date.now()).toBeGreaterThan(60_000);
+
+    await signedWebhook(t, "issue_comment", { ...base, action: "created", issue: { number: 1, pull_request: { url: "x" } } });
+    await drain(t, 1000);
+    expect(await staleAt(1)).toBeNull();
+    await signedWebhook(t, "pull_request_review", { ...base, action: "submitted", pull_request: { number: 1 } });
+    await drain(t, 1000);
+    expect(await staleAt(1)).not.toBeNull();
+
+    // A dismissed approval can block the merge again; it marks the PR without a watch notification.
+    await request();
+    await signedWebhook(t, "pull_request_review", { ...base, action: "dismissed", pull_request: { number: 1 } });
+    await drain(t, 1000);
+    expect((await rows())[0].mergeStatusDueAt! - Date.now()).toBeLessThan(15_000);
+
+    // From an already stale row: a refresh is claimed, then another event lands while it reads. The read's answer may
+    // predate that event, so the row stays stale.
+    await forkCheck();
+    await drain(t, 10_000);
+    await asUser.mutation(api.integrations.github.mergeStatuses.request, { projectId: project._id, pullRequestIds: [(await rows())[1]._id] });
+    const claimedAt = Date.now();
+    vi.setSystemTime(claimedAt + 1000);
+    await t.mutation(internal.integrations.github.sync.fanOutWebhook, {
+      event: { provider: "github", github: { kind: "checks", installationId: 77, repositoryId: 1, headSha: "head-2", numbers: [] } },
+    });
+    const { generation } = (await t.run((run) => run.db.get("integrationRepositoryLinks", repositoryLinkId)))!;
+    const [, row] = await rows();
+    const answer = { headSha: "head-2", mergeable: "clean" as const, mergeBlock: null, checks: null, review: null, draft: false };
+    await t.mutation(internal.integrations.github.mergeStatuses.store, {
+      results: [{ id: row._id, repositoryLinkId, generation, requestedHead: "head-2", requestedBase: "base", answer }],
+      claimedAt,
+    });
+    expect((await rows())[1].mergeStatusDueAt).toBe(claimedAt + 10_000);
+
+    // An event between the claim and the read's start counts too: the read is as old as its claim.
+    vi.setSystemTime(claimedAt + 20_000);
+    await asUser.mutation(api.integrations.github.mergeStatuses.request, { projectId: project._id, pullRequestIds: [row._id] });
+    const secondClaim = Date.now();
+    vi.setSystemTime(secondClaim + 500);
+    await t.mutation(internal.integrations.github.sync.fanOutWebhook, {
+      event: { provider: "github", github: { kind: "checks", installationId: 77, repositoryId: 1, headSha: "head-2", numbers: [] } },
+    });
+    await drain(t, 3000);
+    expect((await rows())[1].mergeStatusDueAt).toBe(secondClaim + 10_000);
+  });
+
+  // Closest: the test above; its rows have distinct heads, so it can't show closed rows sharing one.
+  test("a check event finds an open PR behind closed ones on the same head", async () => {
+    const { t, repositoryId } = await connectedProject([fakePullRequest(1)]);
+    await t.run(async (run) => {
+      const row = (await run.db.query("integrationPullRequests").withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId).eq("number", 1)).unique())!;
+      const fields: Partial<typeof row> = { ...row };
+      delete fields._id;
+      delete fields._creationTime;
+      const copy = fields as WithoutSystemFields<typeof row>;
+      for (let number = 100; number < 125; number++) await run.db.insert("integrationPullRequests", { ...copy, number, state: "closed" });
+      // Newest in the index, so the closed rows come first.
+      await run.db.delete("integrationPullRequests", row._id);
+      await run.db.insert("integrationPullRequests", copy);
+    });
+    await signedWebhook(t, "check_run", { installation: { id: 77 }, repository: { id: 1 }, action: "completed", check_run: { head_sha: "head-1", pull_requests: [] } });
+    await drain(t, 1000);
+    const open = await t.run((run) => run.db.query("integrationPullRequests").withIndex("by_repositoryId_and_number", (q) => q.eq("repositoryId", repositoryId).eq("number", 1)).unique());
+    expect(open!.mergeStatusStaleAt).toBeDefined();
   });
 });

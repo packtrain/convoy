@@ -79,6 +79,8 @@ export type FakePullRequest = {
   behindBy?: number;
   /** GitHub's `mergeable_state` on single-PR reads, such as "blocked" by branch rules. */
   mergeableState?: string;
+  /** GraphQL's `reviewDecision`, such as "REVIEW_REQUIRED"; null by default. */
+  reviewDecision?: string;
   /** A fork's repository id; the head lives in the base repository by default. */
   headRepositoryId?: number;
   /** GitHub's `author_association` on the PR; MEMBER by default. */
@@ -89,6 +91,16 @@ export type FakePullRequest = {
   mergeCommitSha?: string;
   /** GitHub's auto-merge request, set through GraphQL; REST serves it as `auto_merge`. */
   autoMerge?: { method: string; login: string } | null;
+};
+
+/** One PR in the batched merge status answer, as GraphQL serves it. */
+export type FakeMergeStatusNode = {
+  headRefOid: string;
+  mergeable: string;
+  mergeStateStatus?: string;
+  isDraft: boolean;
+  reviewDecision: string | null;
+  commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
 
 export type FakeGithubUser = { id: number; login: string; type?: "User" | "Bot" };
@@ -273,6 +285,8 @@ export function createFakeGithub() {
     /** Called between the two PR reads of a diff, to simulate a push mid-read. */
     onFilesRead: null as (() => void) | null,
     requests: [] as string[],
+    /** Edits the batched merge status answer before it is served, to add field errors or odd shapes. */
+    editMergeStatusAnswer: null as null | ((body: { data: Record<string, Record<string, FakeMergeStatusNode>>; errors: unknown[] }) => void),
     /** Required checks on every base branch: branch protection's contexts and rulesets' checks. */
     requiredChecks: { protection: [] as string[], rulesets: [] as string[] },
     /** Every `/search/issues` query, and items GitHub adds to every answer (another repository's, say). */
@@ -422,6 +436,16 @@ export function createFakeGithub() {
     return (state.pulls.get(repositoryId) ?? []).find((pr) => pr.headSha === sha);
   }
 
+  /** GraphQL's `statusCheckRollup` of the head's check runs and statuses; null without any. */
+  function checkRollup(pr: FakePullRequest) {
+    const states = [
+      ...(pr.checkRuns ?? []).map((run) => (run.status !== "completed" ? "PENDING" : ["success", "neutral", "skipped"].includes(run.conclusion ?? "") ? "SUCCESS" : "FAILURE")),
+      ...(pr.statuses ?? []).map((status) => (status.state === "pending" ? "PENDING" : status.state === "success" ? "SUCCESS" : "FAILURE")),
+    ];
+    if (!states.length) return null;
+    return { state: states.includes("FAILURE") ? "FAILURE" : states.includes("PENDING") ? "PENDING" : "SUCCESS" };
+  }
+
   function findRepo(owner: string, name: string) {
     return [...state.repositories.values()].find((repo) => repo.owner === owner && repo.name === name);
   }
@@ -538,6 +562,39 @@ export function createFakeGithub() {
     };
     if (path === "/graphql" && method === "POST") {
       const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { id: string; owner: string; name: string; query: string | null } };
+      // The sidebar's batched merge status read: aliased repositories by owner and name, then PRs by number.
+      if (query.includes("mergeStateStatus")) {
+        const data: Record<string, unknown> = {};
+        const errors: unknown[] = [];
+        const vars = variables as unknown as Record<string, string>;
+        for (const segment of query.split(/(?=\br\d+: repository\()/).slice(1)) {
+          const index = /^r(\d+):/.exec(segment)![1];
+          const repo = findRepo(vars[`o${index}`], vars[`n${index}`]);
+          if (!repo) {
+            data[`r${index}`] = null;
+            errors.push({ type: "NOT_FOUND", path: [`r${index}`] });
+            continue;
+          }
+          const pulls: Record<string, unknown> = {};
+          for (const [, number] of segment.matchAll(/pullRequest\(number: (\d+)\)/g)) {
+            const pr = state.pulls.get(repo.id)?.find((candidate) => candidate.number === Number(number));
+            if (!pr) errors.push({ type: "NOT_FOUND", path: [`r${index}`, `p${number}`] });
+            pulls[`p${number}`] = pr
+              ? {
+                  headRefOid: pr.headSha,
+                  mergeable: pr.mergeable === null ? "UNKNOWN" : pr.mergeable === false ? "CONFLICTING" : "MERGEABLE",
+                  mergeStateStatus: (pr.draft ? "draft" : (pr.mergeableState ?? "clean")).toUpperCase(),
+                  isDraft: pr.draft,
+                  reviewDecision: pr.reviewDecision ?? null,
+                  commits: { nodes: [{ commit: { statusCheckRollup: checkRollup(pr) } }] },
+                }
+              : null;
+          }
+          data[`r${index}`] = pulls;
+        }
+        state.editMergeStatusAnswer?.({ data: data as Record<string, Record<string, FakeMergeStatusNode>>, errors });
+        return json(200, errors.length ? { data, errors } : { data });
+      }
       // An Automation's Guide read: the head GitHub has and the review threads.
       if (query.includes("headRefOid")) {
         const pr = [...state.pulls.values()].flat().find((candidate) => `PR_${candidate.id}` === variables.id);
