@@ -5,6 +5,8 @@ import * as os from "node:os";
 import { randomUUID } from "node:crypto";
 import * as TOML from "smol-toml";
 import { CONFIG_DIR_NAME, CONFIG_FILE_NAME } from "../constants.js";
+import { verifyPrivateRecord } from "../../commands/service/paths.js";
+import { ServiceStartupError } from "../../commands/service/errors.js";
 import {
   ConfigFileSchema,
   codexProviderKeyIssue,
@@ -90,9 +92,22 @@ export function withConfigLock<T>(action: (config: ConfigFile) => T): T {
   }
 }
 
+const holdsRegistrations = (config: ConfigFile) => Object.values(config.profiles).some((profile) => profile.project_mode || profile.project_isolation);
+
+/** config.toml for code that runs or opens its registrations; on Windows checked before it is parsed. Spec: docs/specs/cli-windows.md#private-records */
+export function readRegistrationConfig(): ConfigFile {
+  if (process.platform === "win32") {
+    try { verifyPrivateRecord(CONFIG_FILE); } catch (error) { throw new ServiceStartupError((error as Error).message); }
+  }
+  return readConfig();
+}
+
 /** Persist a config mutation under the shared writer lock. */
 export function mutateConfig<T>(mutation: (config: ConfigFile) => T): T {
   return withConfigLock((config) => {
+    // Windows: a rewrite carries every registration into a file that inherits the folder's rules, so the locked copy,
+    // if it holds any, passes its check first. Spec: docs/specs/cli-windows.md#private-records
+    if (process.platform === "win32" && holdsRegistrations(config)) verifyPrivateRecord(CONFIG_FILE);
     const result = mutation(config);
     writeConfigSnapshot(config);
     return result;
@@ -150,7 +165,7 @@ export function getProfileByKey(key: string): Profile | undefined {
 
 /** The end of every Windows refusal. Spec: docs/specs/cli-windows.md#refused-before-side-effects */
 export const windowsUnsupported = (what: string) =>
-  `${what} is unsupported on Windows. There, Convoy runs foreground connections (convoy connect) on this account; use a Linux machine for isolation or managed Docker.`;
+  `${what} is unsupported on Windows. There, Convoy runs every project as this account (convoy connect, or an enrolled environment); use a Linux machine for isolation or managed Docker.`;
 
 /** Windows can't honor a saved sandbox, so it never uses or rewrites one; deleting it stays allowed (OS-2982). */
 export function requireHonoredOnWindows(profile?: Pick<Profile, "isolated">, isolated?: boolean, platform: NodeJS.Platform = process.platform): void {

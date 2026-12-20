@@ -157,8 +157,10 @@ container is one trust domain.
 
 Convoy's own isolation (`--isolated`, isolated mode and managed Docker
 environments) needs Linux or macOS. On native Windows the CLI refuses these
-with an error instead of running unisolated. These options isolate the whole
-machine or account:
+with an error instead of running unisolated. You can still
+[enroll a Windows PC](/docs/cli/project-service#windows) as a personal
+environment, where every project runs as your account. These options isolate
+the whole machine or account:
 
 - **WSL2** — the default answer. A real VM boundary with its own
   kernel, and agent runtimes work better under Linux anyway. Use one

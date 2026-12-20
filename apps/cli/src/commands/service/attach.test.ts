@@ -1,17 +1,19 @@
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { runService } from "./workflow.js";
 import { servicePaths } from "./paths.js";
-import { serviceRequest } from "./client.js";
+import { ServiceClient, serviceRequest } from "./client.js";
+import { listenTestService, testServiceKey, tsxImport } from "../../__tests__/test-helpers.js";
+
+const windows = process.platform === "win32";
 
 it("runs two actual terminal clients and run commands against the service", async () => {
-  const home = mkdtempSync(join(tmpdir(), "cv-attach-"));
+  const home = mkdtempSync(join(realpathSync.native(tmpdir()), "cv-attach-"));
   const calls: Array<{ path: string; args: Array<Record<string, unknown>> }> = [];
   const backend = createServer((request, response) => {
     let body = "";
@@ -34,7 +36,7 @@ it("runs two actual terminal clients and run commands against the service", asyn
   const service = await runService(paths, entries, () => spawn(process.execPath, ["-e", "process.stdin.resume();process.stdin.on('end',()=>process.exit(0));"]), 1000, 100);
   const children: ChildProcessWithoutNullStreams[] = [];
   const launch = (args: string[]) => {
-    const child = spawn(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), fileURLToPath(new URL("../../../bin/convoy.ts", import.meta.url)), ...args], { env: { ...process.env, HOME: home } });
+    const child = spawn(process.execPath, ["--import", tsxImport(), fileURLToPath(new URL("../../../bin/convoy.ts", import.meta.url)), ...args], { env: { ...process.env, HOME: home, USERPROFILE: home } });
     children.push(child); let stdout = "", stderr = "";
     child.stdout.on("data", data => { stdout += data; }); child.stderr.on("data", data => { stderr += data; });
     const done = new Promise<number | null>(resolve => child.once("close", resolve));
@@ -44,7 +46,8 @@ it("runs two actual terminal clients and run commands against the service", asyn
     const a = launch(["attach", "--profile", "a", "--json"]), b = launch(["attach", "--profile", "b", "--json"]);
     await vi.waitFor(() => { expect(a.output()).toContain('"snapshot"'); expect(b.output()).toContain('"snapshot"'); }, { timeout: 30000 });
     expect(a.output()).not.toContain('"profile":"b"');
-    a.child.kill("SIGINT"); expect(await a.done).toBe(0);
+    // Windows can't send a child Ctrl+C; a kill there only proves the service outlives the viewer.
+    a.child.kill("SIGINT"); expect(await a.done).toBe(windows ? null : 0);
     expect((await serviceRequest(paths.socket, { op: "status" })).profiles).toHaveLength(2);
     expect(b.child.exitCode).toBeNull();
     for (const args of [["list"], ["get", "thread-a"], ["history", "thread-a"], ["logs", "thread-a", "--message", "message-a"], ["cancel", "thread-a", "--run", "run-a"]]) {
@@ -55,26 +58,51 @@ it("runs two actual terminal clients and run commands against the service", asyn
     }
     const cancellation = calls.find(call => call.path.endsWith("cancelProcessing"));
     expect(cancellation?.args[0]).toMatchObject({ apiKey: "private-a", threadId: "thread-a", expectedRunId: "run-a" });
-    b.child.kill("SIGINT"); expect(await b.done).toBe(0);
+    b.child.kill("SIGINT"); expect(await b.done).toBe(windows ? null : 0);
   } finally {
     for (const child of children) if (child.exitCode === null) child.kill("SIGKILL");
     await service.close(); await new Promise<void>(resolve => backend.close(() => resolve()));
     rmSync(home, { recursive: true, force: true });
   }
-}, 60000);
+// Each CLI start on the VM takes about 5 s.
+}, windows ? 240000 : 60000);
 
 it("detaches a real attach subprocess when stdout is blocked", async () => {
   const { serviceServer } = await import("./server.js");
-  const home = mkdtempSync(join(tmpdir(), "cv-blocked-")); const paths = servicePaths(home);
-  const control = serviceServer(() => ({ pid: 1, profiles: [] }), async () => ({}), () => {});
-  await new Promise<void>(resolve => control.server.listen(paths.socket, resolve));
-  const child = spawn(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), fileURLToPath(new URL("../../../bin/convoy.ts", import.meta.url)), "attach", "--json"], { env: { ...process.env, HOME: home } });
-  // Deliberately never read child.stdout. The OS pipe eventually fills.
+  const home = mkdtempSync(join(realpathSync.native(tmpdir()), "cv-blocked-")); const { directory } = servicePaths(home); const key = testServiceKey();
+  const control = serviceServer(() => ({ pid: 1, profiles: [] }), async () => ({}), () => {}, key);
+  // The attach CLI finds the service at its usual endpoint.
+  const endpoint = windows ? await listenTestService(control.server, directory, key) : servicePaths(home).socket;
+  if (!windows) await new Promise<void>(resolve => control.server.listen(endpoint, resolve));
+  const child = spawn(process.execPath, ["--import", tsxImport(), fileURLToPath(new URL("../../../bin/convoy.ts", import.meta.url)), "attach", "--json"], { env: { ...process.env, HOME: home, USERPROFILE: home } });
   let stderr = ""; child.stderr.on("data", data => { stderr += data; });
-  const publish = setInterval(() => { for (let i = 0; i < 20; i++) control.publish({ text: "x".repeat(2000) }, "a"); }, 10);
+  let publish: ReturnType<typeof setInterval> | undefined;
   try {
+    // Windows: the viewer's snapshot is read first, so the drop below is of a subscribed viewer, then stdout is never
+    // read again and its pipe fills (CR2 #12). Elsewhere stdout is never read at all. Bounded, and inside the cleanup (CR3 #7).
+    if (windows) {
+      await new Promise<void>((resolve, reject) => {
+        let seen = "";
+        const timer = setTimeout(() => reject(new Error(`No snapshot: ${stderr}`)), 20000);
+        child.once("exit", () => reject(new Error(`Viewer exited: ${stderr}`)));
+        const read = (chunk: Buffer) => { seen += chunk; if (seen.includes('"snapshot"')) { clearTimeout(timer); child.stdout.off("data", read); child.stdout.pause(); resolve(); } };
+        child.stdout.on("data", read);
+      });
+    }
+    publish = setInterval(() => { for (let i = 0; i < 20; i++) control.publish({ text: "x".repeat(2000) }, "a"); }, 10);
+    if (windows) {
+      // Windows writes to a pipe synchronously, so the viewer blocks in its write until killed (OS-2986). The service
+      // must not: once its send buffer passes the limit it drops the viewer, then serves the next client.
+      const connections = () => new Promise<number>(resolve => control.server.getConnections((_, count) => resolve(count)));
+      await vi.waitFor(async () => expect(await connections()).toBe(0), { timeout: 20000 });
+      const other = await ServiceClient.open(endpoint);
+      expect(other.hello?.capabilities).toContain("attach-v1");
+      other.close();
+      expect(child.exitCode).toBeNull();
+      return;
+    }
     await vi.waitFor(() => expect(child.exitCode, stderr).toBe(1), { timeout: 20000 });
     expect(stderr).toMatch(/stdout.*(slow|blocked)|output.*(slow|blocked)/i);
     expect(control.server.listening).toBe(true);
-  } finally { clearInterval(publish); child.kill("SIGKILL"); child.stdout.destroy(); control.dispose(); await new Promise<void>(resolve => control.server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); }
-}, 30000);
+  } finally { if (publish) clearInterval(publish); child.kill("SIGKILL"); child.stdout.destroy(); control.dispose(); await new Promise<void>(resolve => control.server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); }
+}, 60000);

@@ -152,14 +152,29 @@ export function sharedRuntimeEnv(): Record<string, string> {
   return env;
 }
 
+// Profile, app data, system folders, temp, the shell, PATH and PATHEXT: what Windows programs expect to find.
+const WINDOWS_SERVICE_ENV = ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "APPDATA", "LOCALAPPDATA",
+  "ProgramData", "ALLUSERSPROFILE", "PUBLIC", "SystemRoot", "SystemDrive", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+  "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS",
+  "TEMP", "TMP", "ComSpec", "PATH", "PATHEXT", "NoDefaultCurrentDirectoryInExePath"];
+
+/** Windows: the allowlisted variables the service and its workers keep; never the whole environment. Spec: docs/specs/cli-windows.md#service */
+export function serviceEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of WINDOWS_SERVICE_ENV) { const value = process.env[name]; if (value) env[name] = value; }
+  return env;
+}
+
 const WORKER = fileURLToPath(new URL(`./worker.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
 
 /** Shared mode: the service runs the worker itself, with the PATH it was started with. Spec: docs/specs/cli-shared-environments.md#execution */
 export function spawnSharedWorker(entry: ServiceProfile, worker = WORKER, execArgv = process.execArgv) {
   if (!entry.path || entry.config.mode !== "shared") throw new Error("Not a shared registration.");
-  const env: Record<string, string> = sharedRuntimeEnv();
-  for (const name of ["HOME", "PATH", "LANG", "TERM"]) if (process.env[name]) env[name] = process.env[name]!;
-  const child = spawn(process.execPath, [...execArgv, worker], { stdio: ["pipe", "pipe", "pipe"], cwd: "/", env });
+  const windows = process.platform === "win32";
+  const env: Record<string, string> = windows ? { ...serviceEnv(), ...sharedRuntimeEnv() } : sharedRuntimeEnv();
+  if (!windows) for (const name of ["HOME", "PATH", "LANG", "TERM"]) if (process.env[name]) env[name] = process.env[name]!;
+  // Windows: the profile, not the service's private folder, where a stray entry would fail the state check.
+  const child = spawn(process.execPath, [...execArgv, worker], { stdio: ["pipe", "pipe", "pipe"], cwd: windows ? homedir() : "/", env, windowsHide: true });
   child.stdin.on("error", () => {});
   child.stdin.write(`${JSON.stringify({ ...entry.config, paths: [entry.path], projectIdentity: entry.identity })}\n`);
   return child;
@@ -196,7 +211,7 @@ export async function projectShell(identity: string, signal?: AbortSignal, login
     : `Project shell exited with status ${code}.`);
 }
 
-/** Shared mode: `$SHELL` in the project folder, or the runtime's own login in HOME. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
+/** Shared mode: `$SHELL` (Windows: `ComSpec`) in the project folder, or the runtime's own login in HOME. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
 export async function sharedShell(folder: string, signal?: AbortSignal, login?: LoginRuntime): Promise<void> {
   signal?.throwIfAborted();
   if (!login && !existsSync(folder)) throw new Error(`Project folder ${folder} is missing.`);
@@ -205,10 +220,13 @@ export async function sharedShell(folder: string, signal?: AbortSignal, login?: 
   const direct = directArgs ? await (login === "antigravity" ? resolveAgy() : resolveRuntime(login!).catch(() => undefined)) : undefined;
   signal?.throwIfAborted();
   if (directArgs && !direct) throw new Error(`${loginRuntimeLabels[login!]} is not installed on this account. Install it: ${USER_INSTALLS[login!]}.`);
+  // Windows has neither /bin/sh nor /usr/bin/env. Spec: docs/specs/cli-windows.md#projects
+  const windows = process.platform === "win32";
+  if (windows && login && !directArgs) throw new Error(`Signing in to ${loginRuntimeLabels[login]} from Convoy is unsupported on Windows. Run ${LOGIN_COMMANDS[login].replace(/^\S+=\S+ /, "")} yourself on this account.`);
   const code = await terminalExit(direct && directArgs ? spawn(direct.command, [...direct.args, ...directArgs], { cwd: homedir(), stdio: "inherit" }) : login
     // exec /usr/bin/env: the runtime takes the spawned PID, so abort's SIGTERM reaches it, env prefix included.
     ? spawn("/bin/sh", ["-c", `exec /usr/bin/env ${LOGIN_COMMANDS[login]}`], { cwd: homedir(), stdio: "inherit" })
-    : spawn(process.env.SHELL || "/bin/sh", [], { cwd: folder, stdio: "inherit" }), signal);
+    : spawn(windows ? process.env.ComSpec || "cmd.exe" : process.env.SHELL || "/bin/sh", [], { cwd: folder, stdio: "inherit" }), signal);
   // A shell's status is its last command's, so only a login's counts.
   if (login && code !== 0) throw new Error(`Runtime login exited with status ${code}.`);
 }

@@ -3,15 +3,16 @@ import { ConvexError } from "convex/values";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigFile } from "../../lib/config/types.js";
 const mocks = vi.hoisted(() => ({
-  accounts: vi.fn(), runtimes: vi.fn(), sharedShell: vi.fn(), profilePrompt: vi.fn(), projectPrompt: vi.fn(), mutation: vi.fn(), service: vi.fn(), shell: vi.fn(), inspect: vi.fn(), prepare: vi.fn(), request: vi.fn(), check: vi.fn(), query: vi.fn(), close: vi.fn(), client: vi.fn(), httpClient: vi.fn(), probe: vi.fn(),
+  verify: vi.fn(), accounts: vi.fn(), runtimes: vi.fn(), sharedShell: vi.fn(), profilePrompt: vi.fn(), projectPrompt: vi.fn(), mutation: vi.fn(), service: vi.fn(), shell: vi.fn(), inspect: vi.fn(), prepare: vi.fn(), request: vi.fn(), check: vi.fn(), query: vi.fn(), close: vi.fn(), client: vi.fn(), httpClient: vi.fn(), probe: vi.fn(),
   syncInspects: { count: 0 },
+  configPath: `${process.getBuiltinModule("node:os").tmpdir()}/cv-workflow-config-${process.pid}/convoy/config.toml`,
   state: { locked: false, config: { profiles: {} } as ConfigFile, mode: "isolated" as "shared" | "isolated", launcher: true, managedMounts: undefined as string[] | undefined },
 }));
-vi.mock("../environment/resolution.js", () => ({ environmentMode: () => mocks.state.mode, recordEnvironmentMode: () => mocks.state.mode, chooseEnvironmentMode: vi.fn(async () => mocks.state.mode), managedMounts: () => mocks.state.managedMounts }));
+vi.mock("../environment/resolution.js", async (original) => ({ refuseSavedOnWindows: (await original<typeof import("../environment/resolution.js")>()).refuseSavedOnWindows, environmentMode: () => mocks.state.mode, recordEnvironmentMode: () => mocks.state.mode, chooseEnvironmentMode: vi.fn(async () => mocks.state.mode), managedMounts: () => mocks.state.managedMounts }));
 vi.mock("../setup/prompts.js", () => ({
   promptProfileKey: mocks.profilePrompt,
   promptProjectSelect: mocks.projectPrompt,
@@ -23,8 +24,10 @@ vi.mock("../service/client.js", () => ({ serviceRequest: mocks.service, serviceE
 vi.mock("./launcher.js", () => ({ isProjectEnvironment: () => mocks.state.launcher,
   inspectProjectEnvironment: (...args: unknown[]) => { mocks.syncInspects.count++; return mocks.inspect(...args); },
   inspectProjectEnvironmentAsync: async () => mocks.inspect(), prepareProject: mocks.prepare, projectRequest: mocks.request, projectShell: mocks.shell, sharedShell: mocks.sharedShell, checkLauncher: mocks.check, projectAccounts: mocks.accounts, sharedRuntimeStates: mocks.runtimes }));
-vi.mock("../../lib/config/toml.js", () => ({
+vi.mock("../service/paths.js", async (original) => ({ ...await original<typeof import("../service/paths.js")>(), verifyPrivateRecord: mocks.verify }));
+vi.mock("../../lib/config/toml.js", async (original) => ({ requireHonoredOnWindows: (await original<typeof import("../../lib/config/toml.js")>()).requireHonoredOnWindows, windowsUnsupported: (what: string) => `${what} is unsupported on Windows.`, getConfigPath: () => mocks.configPath,
   readConfig: () => mocks.state.config,
+  readRegistrationConfig: () => { if (process.platform === "win32") mocks.verify(mocks.configPath); return mocks.state.config; },
   mutateConfig: (fn: (config: ConfigFile) => unknown) => {
     const next = structuredClone(mocks.state.config);
     mocks.state.locked = true;
@@ -43,8 +46,11 @@ import { projectIdentity } from "./validators.js";
 import { chooseEnvironmentMode } from "../environment/resolution.js";
 import { addProjectGuided, addProject, checkProject, readProjectAccounts, listProjects, loginProject, openProjectShell, removeProject, configureProject, setProjectConcurrency } from "./workflow.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 
 const options = { url: "https://example.convex.cloud", apiKey: "secret", project: "project-a", profileKey: "a", nonInteractive: true };
+// The isolated launcher's /workspace children, managed Docker paths and symlinks: Linux and macOS only. Windows refuses isolation first.
+const ON_WINDOWS = process.platform === "win32";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.service.mockRejectedValue(new ServiceUnavailableError("offline"));
@@ -70,7 +76,7 @@ beforeEach(() => {
 });
 
 describe("local project workflow", () => {
-  it("prepares outside the config lock and rechecks conflicting writes", async () => {
+  it.skipIf(ON_WINDOWS)("prepares outside the config lock and rechecks conflicting writes", async () => {
     mocks.prepare.mockImplementation((request) => {
       expect(mocks.state.locked).toBe(false);
       mocks.state.config.profiles.a = { name: "Other", url: options.url, api_key: "other", project_id: "other", paths: ["/elsewhere"] };
@@ -81,7 +87,7 @@ describe("local project workflow", () => {
     await expect(addProject("a", options)).rejects.toThrow("different registration");
     expect(mocks.state.config.profiles.a.project_id).toBe("other");
   });
-  it("keeps shared identity enabled until its last profile is removed", async () => {
+  it.skipIf(ON_WINDOWS)("keeps shared identity enabled until its last profile is removed", async () => {
     await addProject("a", options);
     mocks.state.config.profiles.alias = structuredClone(mocks.state.config.profiles.a);
     await removeProject("a", true);
@@ -94,7 +100,7 @@ describe("local project workflow", () => {
     await listProjects(true);
     expect(JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])).toEqual([expect.objectContaining({ path: "/workspace/pending", uid: 20001, status: "pending" })]);
   });
-  it("registers and repeats an identical add without changing identity", async () => {
+  it.skipIf(ON_WINDOWS)("registers and repeats an identical add without changing identity", async () => {
     await addProject("a", options);
     const saved = structuredClone(mocks.state.config);
     await addProject("a", options);
@@ -103,7 +109,7 @@ describe("local project workflow", () => {
     expect(saved.profiles.a.project_isolation?.identity).toMatch(/^[a-f0-9]{64}$/);
     expect(mocks.close).toHaveBeenCalledTimes(2);
   });
-  it("retains connection settings when refreshing an existing registration", async () => {
+  it.skipIf(ON_WINDOWS)("retains connection settings when refreshing an existing registration", async () => {
     await addProject("a", options);
     mocks.state.config.profiles.a.concurrency = 7;
     mocks.state.config.profiles.a.isolated = true;
@@ -111,7 +117,7 @@ describe("local project workflow", () => {
     expect(mocks.state.config.profiles.a.concurrency).toBe(7);
     expect(mocks.state.config.profiles.a.isolated).toBe(true);
   });
-  it("keeps configuration unchanged when clone/preparation fails", async () => {
+  it.skipIf(ON_WINDOWS)("keeps configuration unchanged when clone/preparation fails", async () => {
     mocks.prepare.mockImplementation(() => { throw new Error("Clone failed"); });
     await expect(addProject("a", { ...options, clone: "https://example.com/repo.git" })).rejects.toThrow("Clone failed");
     expect(mocks.state.config.profiles).toEqual({});
@@ -129,16 +135,16 @@ describe("local project workflow", () => {
     await expect(addProject("a/../b", options)).rejects.toThrow(/path|folder|traversal/i);
     expect(mocks.prepare).not.toHaveBeenCalled();
   });
-  it("rejects an insecure URL before sending credentials", async () => {
+  it.skipIf(ON_WINDOWS)("rejects an insecure URL before sending credentials", async () => {
     await expect(addProject("a", { ...options, url: "http://example.com" })).rejects.toThrow(/HTTPS/);
     expect(mocks.client).not.toHaveBeenCalled();
   });
-  it("does not overwrite a conflicting profile", async () => {
+  it.skipIf(ON_WINDOWS)("does not overwrite a conflicting profile", async () => {
     mocks.state.config.profiles.a = { name: "Legacy", url: options.url, api_key: "old", project_id: "other", paths: ["/other"] };
     await expect(addProject("a", options)).rejects.toThrow("different registration");
     expect(mocks.prepare).not.toHaveBeenCalled();
   });
-  it("saves and clears a profile's concurrency without a service, never on a remote target (OS-2612)", async () => {
+  it.skipIf(ON_WINDOWS)("saves and clears a profile's concurrency without a service, never on a remote target (OS-2612)", async () => {
     await addProject("a", options);
     expect(await setProjectConcurrency("a", 8, false)).toContain("next connects");
     expect(mocks.state.config.profiles.a.concurrency).toBe(8);
@@ -154,7 +160,7 @@ describe("local project workflow", () => {
     expect(await setProjectConcurrency("a", 8, true)).toContain("reloaded");
     expect(mocks.service).toHaveBeenLastCalledWith("endpoint", { op: "project.configure", profile: "a", concurrency: 8, interrupt: true });
   });
-  it("refuses active removal without losing the profile or default", async () => {
+  it.skipIf(ON_WINDOWS)("refuses active removal without losing the profile or default", async () => {
     await addProject("a", options);
     mocks.state.config.settings = { default_profile: "a" };
     mocks.request.mockImplementationOnce(() => { throw new Error("Project is active"); });
@@ -164,7 +170,7 @@ describe("local project workflow", () => {
     expect(mocks.state.config.profiles).toEqual({});
     expect(mocks.state.config.settings.default_profile).toBeUndefined();
   });
-  it("prints no credentials in local JSON listings", async () => {
+  it.skipIf(ON_WINDOWS)("prints no credentials in local JSON listings", async () => {
     await addProject("a", options);
     vi.mocked(console.log).mockClear();
     await listProjects(true);
@@ -172,26 +178,26 @@ describe("local project workflow", () => {
   });
 });
 
-it("rejects profile keys the service cannot accept before registration", async () => {
+it.skipIf(ON_WINDOWS)("rejects profile keys the service cannot accept before registration", async () => {
   await expect(addProject("a", { ...options, profileKey: "a".repeat(81) })).rejects.toThrow("80");
   expect(mocks.prepare).not.toHaveBeenCalled();
 });
 
 
-it("routes a prepared registration to the service without a local config write", async () => {
+it.skipIf(ON_WINDOWS)("routes a prepared registration to the service without a local config write", async () => {
   mocks.service.mockResolvedValue({ v: 1, id: "id", ok: true, registered: true, applied: true });
   await addProject("a", options);
   expect(mocks.state.config.profiles).toEqual({});
   expect(mocks.service).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ op: "project.add" }));
 });
 
-it("does not replay a service mutation offline after an uncertain outcome", async () => {
+it.skipIf(ON_WINDOWS)("does not replay a service mutation offline after an uncertain outcome", async () => {
   mocks.service.mockRejectedValue(new Error("operation outcome is unknown"));
   await expect(addProject("a", options)).rejects.toThrow("unknown");
   expect(mocks.state.config.profiles).toEqual({});
 });
 
-it("skips lease-taking preparation for repeated live registrations", async () => {
+it.skipIf(ON_WINDOWS)("skips lease-taking preparation for repeated live registrations", async () => {
   await addProject("a", options);
   mocks.prepare.mockClear();
   mocks.service.mockResolvedValue({ v: 1, id: "id", ok: true, registered: true, applied: true });
@@ -199,7 +205,7 @@ it("skips lease-taking preparation for repeated live registrations", async () =>
   expect(mocks.prepare).not.toHaveBeenCalled();
 });
 
-it("rejects oversized registrations before writing a service-incompatible profile", async () => {
+it.skipIf(ON_WINDOWS)("rejects oversized registrations before writing a service-incompatible profile", async () => {
   mocks.query.mockImplementation(async () => mocks.query.mock.calls.length % 2 === 1
     ? [{ _id: "project-a", name: "A".repeat(33000), alias: "A", organizationId: "org", organizationName: "Org" }]
     : { kind: "organization", organizationId: "org", projectIds: ["project-a"] });
@@ -207,7 +213,7 @@ it("rejects oversized registrations before writing a service-incompatible profil
   expect(mocks.state.config.profiles).toEqual({});
 });
 
-it("repeats a live clone registration without reacquiring its execution lease", async () => {
+it.skipIf(ON_WINDOWS)("repeats a live clone registration without reacquiring its execution lease", async () => {
   // A web setup's clone token (OS-2675) goes to the launcher for that clone only, never into config.toml.
   await addProject("a", { ...options, clone: "https://example.com/repo.git", cloneToken: "ghs_secret" });
   expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ clone: "https://example.com/repo.git", token: "ghs_secret" }));
@@ -252,14 +258,14 @@ describe("create and register", () => {
         : { query: mocks.query, mutation: mocks.mutation, close: mocks.close }
     );
   });
-  it("returns the created identity on preparation failure without printing secrets", async () => {
+  it.skipIf(ON_WINDOWS)("returns the created identity on preparation failure without printing secrets", async () => {
     mocks.prepare.mockImplementation(() => { throw new Error("control-secret worker-secret"); });
     const result = await addProjectGuided("a", creation);
     expect(result).toMatchObject({ ok: false, projectId: "new-project", phase: "preparation", retrySafe: true });
     expect(console.log).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain("secret");
   });
-  it("saves a validated key before failed reconciliation and reuses it on retry", async () => {
+  it.skipIf(ON_WINDOWS)("saves a validated key before failed reconciliation and reuses it on retry", async () => {
     mocks.service.mockRejectedValue(new Error("connection lost"));
     const result = await addProjectGuided("a", creation);
     expect(result).toMatchObject({ ok: false, registered: true, phase: "registration", retrySafe: true });
@@ -276,12 +282,12 @@ describe("create and register", () => {
     expect(await addProjectGuided("a", { ...options, apiKey: "control-secret", project: result.projectId })).toMatchObject({ ok: true, applied: true });
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
-  it("blocks blind retry when remote creation has no confirmed result", async () => {
+  it.skipIf(ON_WINDOWS)("blocks blind retry when remote creation has no confirmed result", async () => {
     mocks.mutation.mockRejectedValue(new Error("control-secret"));
     expect(await addProjectGuided("a", creation)).toEqual({ ok: false, registered: false, applied: false, retrySafe: false, phase: "creation" });
     expect(console.log).not.toHaveBeenCalled();
   });
-  it("blocks blind retry when worker key issuance has no confirmed result", async () => {
+  it.skipIf(ON_WINDOWS)("blocks blind retry when worker key issuance has no confirmed result", async () => {
     mocks.mutation.mockImplementation(async ref => {
       if (getFunctionName(ref) === "projects/core:create") return "new-project";
       throw new Error("worker-secret");
@@ -289,7 +295,7 @@ describe("create and register", () => {
     expect(await addProjectGuided("a", creation)).toMatchObject({ ok: false, phase: "key", retrySafe: false, projectId: "new-project" });
     expect(mocks.state.config.profiles).toEqual({});
   });
-  it("passes only the narrowed worker key to the running service", async () => {
+  it.skipIf(ON_WINDOWS)("passes only the narrowed worker key to the running service", async () => {
     mocks.service.mockResolvedValue({ applied: true });
     await addProject("a", creation);
     expect(mocks.service).toHaveBeenCalledWith(
@@ -304,7 +310,7 @@ describe("create and register", () => {
     expect(JSON.stringify(mocks.service.mock.calls)).not.toContain("control-secret");
     expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain("worker-secret");
   });
-  it("retains and reports remote identity after clone failure", async () => {
+  it.skipIf(ON_WINDOWS)("retains and reports remote identity after clone failure", async () => {
     mocks.prepare.mockImplementation(() => {
       throw new Error("Clone failed");
     });
@@ -313,7 +319,7 @@ describe("create and register", () => {
     expect(mocks.state.config.profiles).toEqual({});
     expect(mocks.mutation.mock.calls.length).toBe(1);
   });
-  it.each([true, false])("reuses a saved worker key only when the backend confirms its source link: %s", async (reusable) => {
+  it.skipIf(ON_WINDOWS).each([true, false])("reuses a saved worker key only when the backend confirms its source link: %s", async (reusable) => {
     await addProject("a", creation);
     mocks.mutation.mockClear();
     mocks.query.mockImplementation(async (ref) => {
@@ -331,7 +337,7 @@ describe("create and register", () => {
     expect(mocks.state.config.profiles.a.api_key).toBe("worker-secret");
   });
   // The reuse test above has no environment key; this one checks the id rides along on issue and reuse.
-  it("records the environment key that minted the worker key, and keeps it on reuse (OS-2668)", async () => {
+  it.skipIf(ON_WINDOWS)("records the environment key that minted the worker key, and keeps it on reuse (OS-2668)", async () => {
     mocks.mutation.mockImplementation(async (ref) =>
       getFunctionName(ref) === "projects/core:create" ? "new-project" : { id: "worker-key-id", key: "worker-secret", environmentKeyId: "environment-key-id" }
     );
@@ -355,7 +361,7 @@ describe("create and register", () => {
     await addProject("b", { ...creation, profileKey: "b" }).catch(() => {});
     expect(mocks.syncInspects.count).toBe(0);
   });
-  it("rejects invalid local input before creating a project", async () => {
+  it.skipIf(ON_WINDOWS)("rejects invalid local input before creating a project", async () => {
     await expect(addProject("a", { ...creation, profileKey: "INVALID" })).rejects.toThrow("Invalid profile key");
     expect(mocks.mutation.mock.calls.length).toBe(0);
   });
@@ -366,7 +372,7 @@ describe("create and register", () => {
 });
 
 describe("creation local preflight", () => {
-  it.each(["prompt-key", "selector", "overlap"])("rejects %s before creating remotely", async (scenario) => {
+  it.skipIf(ON_WINDOWS).each(["prompt-key", "selector", "overlap"])("rejects %s before creating remotely", async (scenario) => {
     Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
     mocks.profilePrompt.mockResolvedValue("a");
     mocks.projectPrompt.mockResolvedValue("__create__");
@@ -401,7 +407,7 @@ describe("creation local preflight", () => {
   });
 });
 
-it("rejects an unsuitable source before creating a remote project", async () => {
+it.skipIf(ON_WINDOWS)("rejects an unsuitable source before creating a remote project", async () => {
   mocks.query.mockImplementation(async (ref) => {
     switch (getFunctionName(ref)) {
       case "projects/core:listAccessible":
@@ -434,7 +440,7 @@ it("rejects an unsuitable source before creating a remote project", async () => 
   expect(mocks.prepare).not.toHaveBeenCalled();
 });
 
-it.each(["path", "profile-conflict", "workspace-overlap", "project-unavailable", "key-scope", "clone-mismatch"])("reports a safe specific registration reason: %s", async reason => {
+it.skipIf(ON_WINDOWS).each(["path", "profile-conflict", "workspace-overlap", "project-unavailable", "key-scope", "clone-mismatch"])("reports a safe specific registration reason: %s", async reason => {
   let directory = "a";
   let input: Parameters<typeof addProject>[1] = { ...options };
   if (reason === "path") directory = "nested/child";
@@ -449,7 +455,7 @@ it.each(["path", "profile-conflict", "workspace-overlap", "project-unavailable",
   expect(await addProjectGuided(directory, input)).toMatchObject({ ok: false, reason, retrySafe: true });
 });
 
-it("names the overlapping profile, its folder and the fix (OS-2298)", async () => {
+it.skipIf(ON_WINDOWS)("names the overlapping profile, its folder and the fix (OS-2298)", async () => {
   mocks.state.config.profiles["os-local"] = { name: "Other", url: options.url, api_key: "secret", project_id: "other", paths: ["/workspace/a"] };
   await expect(addProject("a", options)).rejects.toThrow('This folder overlaps /workspace/a, the folder of profile "os-local". Choose another folder, or remove that profile with convoy project remove os-local.');
   mocks.state.config.profiles["os-local"].paths = ["/workspace/b"];
@@ -504,7 +510,7 @@ describe("project login", () => {
 describe("shared Docker project paths (OS-2251)", () => {
   beforeEach(() => { mocks.state.mode = "shared"; mocks.state.managedMounts = ["/Users/me/code"]; });
   // A mount root is refused only when it is or would become a git repo (OS-2521).
-  it.each([["/Users/me/code", /Mount its parent/, "https://github.com/acme/app.git"], ["/home/node/app", /under \/workspace or a mounted folder/, undefined]])("refuses %s before contacting the backend", async (directory, message, clone) => {
+  it.skipIf(ON_WINDOWS).each([["/Users/me/code", /Mount its parent/, "https://github.com/acme/app.git"], ["/home/node/app", /under \/workspace or a mounted folder/, undefined]])("refuses %s before contacting the backend", async (directory, message, clone) => {
     await expect(addProject(directory, { ...options, clone })).rejects.toThrow(message);
     await expect(addProjectGuided(directory, { ...options, clone })).resolves.toMatchObject({ ok: false, reason: "path" });
     expect(mocks.client).not.toHaveBeenCalled();
@@ -541,7 +547,7 @@ describe("shared project shell and login (OS-2248)", () => {
   });
 });
 
-describe("project check", () => {
+describe.skipIf(ON_WINDOWS)("project check", () => {
   const identity = "a".repeat(64);
   beforeEach(() => {
     mocks.state.config = { profiles: { a: { url: "https://example.convex.cloud", api_key: "secret-key", paths: ["/workspace/a"], project_isolation: { identity } } } } as unknown as ConfigFile;
@@ -613,7 +619,7 @@ describe("shared project check (OS-2247)", () => {
   });
 });
 
-it("reads account status only for the confirmed isolated identity", async () => {
+it.skipIf(ON_WINDOWS)("reads account status only for the confirmed isolated identity", async () => {
   await addProject("a", options);
   const identity = mocks.state.config.profiles.a.project_isolation!.identity;
   const result = { codex: { status: "signed-out" }, "claude-code": { status: "unknown" } };
@@ -683,13 +689,67 @@ s.listen(0, "127.0.0.1", () => console.log(s.address().port));`]);
       expect(order).toEqual(["timer", "clone"]);
     } finally { server.kill(); }
   });
-  it("refuses a symlinked path to a folder another project already uses", async () => {
+  it.skipIf(ON_WINDOWS)("refuses a symlinked path to a folder another project already uses", async () => {
     mkdirSync(join(root, "actual"));
     symlinkSync(join(root, "actual"), join(root, "alias"));
     mocks.state.config.profiles.other = { name: "Other", url: options.url, api_key: "k", project_id: "other",
       paths: [realpathSync(join(root, "actual"))], project_mode: "shared", project_organization: "org" };
     await expect(addProject(join(root, "alias"), options)).rejects.toThrow("overlaps");
     await expect(addProject(join(root, "alias", "nested"), options)).rejects.toThrow("overlaps");
+  });
+  // OS-2782: Windows registers shared projects once config.toml passes its check, and its folders match whatever their case.
+  it("registers on Windows after checking config.toml, and refuses a case alias of another profile's folder", async () => {
+    stubPlatform("win32");
+    // A reply queued by an earlier test that failed on Windows must not stand in for the offline service.
+    mocks.service.mockReset().mockRejectedValue(new ServiceUnavailableError("offline"));
+    mkdirSync(join(root, "Demo"));
+    mocks.state.config.profiles.other = { name: "Other", url: options.url, api_key: "k", project_id: "other",
+      paths: [join(root, "Demo")], project_mode: "shared", project_organization: "org" };
+    await expect(addProject(join(root, "demo", "sub"), options)).rejects.toThrow(`overlaps ${join(root, "Demo")}`);
+    await addProject(join(root, "elsewhere"), options);
+    expect(mocks.state.config.profiles.a.paths).toEqual([join(root, "elsewhere")]);
+    expect(mocks.verify).toHaveBeenCalledWith(mocks.configPath);
+    // An unsafe config.toml refuses before the backend, a clone or a folder.
+    mocks.query.mockClear();
+    mocks.verify.mockImplementationOnce(() => { throw new Error("Unsafe service state"); });
+    await expect(addProject(join(root, "cloned"), { ...options, profileKey: "b", clone: "https://example.com/acme/app.git" })).rejects.toThrow("Unsafe service state");
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(existsSync(join(root, "cloned"))).toBe(false);
+    // CR1 #3: shell, login and check read the registration through the same check, before anything runs.
+    mocks.verify.mockImplementation(() => { throw new Error("Unsafe service state"); });
+    await expect(openProjectShell("a")).rejects.toThrow("Unsafe service state");
+    await expect(loginProject("a", "codex", false)).rejects.toThrow("Unsafe service state");
+    await expect(checkProject("a")).rejects.toThrow("Unsafe service state");
+    expect(mocks.sharedShell).not.toHaveBeenCalled();
+    expect(mocks.runtimes).not.toHaveBeenCalled();
+    mocks.verify.mockReset();
+    // CR1 #6: a sandbox Windows can't honor refuses before the backend, not only at service start.
+    mocks.state.config.profiles.a.isolated = true;
+    await expect(addProject(join(root, "elsewhere"), options)).rejects.toThrow("isolated sandbox");
+    expect(mocks.query).not.toHaveBeenCalled();
+    // CR2 #6: and before shell, login, check or account status run anything for it.
+    await expect(openProjectShell("a")).rejects.toThrow("isolated sandbox");
+    await expect(loginProject("a", "codex", false)).rejects.toThrow("isolated sandbox");
+    await expect(checkProject("a")).rejects.toThrow("isolated sandbox");
+    expect(mocks.sharedShell).not.toHaveBeenCalled();
+    expect(mocks.runtimes).not.toHaveBeenCalled();
+    expect(mocks.probe).not.toHaveBeenCalled();
+    // CR2 #1: the first save creates the config folder, then checks it, before the key is written.
+    delete mocks.state.config.profiles.a;
+    const folder = join(mocks.configPath, "..");
+    rmSync(folder, { recursive: true, force: true });
+    let created: boolean | undefined;
+    mocks.verify.mockImplementationOnce(() => {}).mockImplementationOnce(() => { created = existsSync(folder); throw new Error("Unsafe service state: new folder"); });
+    await expect(addProject(join(root, "third"), options)).rejects.toThrow("new folder");
+    expect(created).toBe(true);
+    expect(mocks.state.config.profiles.a).toBeUndefined();
+    mocks.verify.mockReset();
+  });
+  // CR1 #8: a root's trailing separator hid every folder below it.
+  it("treats a folder under a root profile folder as overlapping", async () => {
+    mocks.state.config.profiles.other = { name: "Other", url: options.url, api_key: "k", project_id: "other",
+      paths: [resolve("/")], project_mode: "shared", project_organization: "org" };
+    await expect(addProject(join(root, "demo"), options)).rejects.toThrow(`overlaps ${resolve("/")}`);
   });
   it("refuses an alias of a registered project at a different folder", async () => {
     mocks.state.config.profiles.z = { name: "A", url: options.url, api_key: "secret", project_id: "project-a",

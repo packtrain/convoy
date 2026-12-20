@@ -1,16 +1,52 @@
-import { ServiceCompatibilityError, ServiceUnavailableError, ServiceRejectedError, ServiceTransportError } from "./errors.js";
+import { ServiceCompatibilityError, ServiceEndpointError, ServiceUnavailableError, ServiceRejectedError, ServiceTransportError } from "./errors.js";
 import { randomUUID } from "node:crypto";
-import { connect } from "node:net";
+import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { servicePaths } from "./paths.js";
-import { frameParser } from "./parsers.js";
+import { readPipeEndpoint, servicePaths } from "./paths.js";
+import { frameParser, pipeHandshake } from "./parsers.js";
 import { FRAME_LIMIT, RESPONSE_LIMIT, responseSchema, type ServiceRequest, type ServiceResponse } from "./validators.js";
 
 let transport: (() => Duplex) | undefined;
 export function configureServiceTransport(factory?: () => Duplex) { transport = factory; }
-export function serviceEndpoint(): string | Duplex { return transport ? transport() : servicePaths(undefined, false).socket; }
+/** Unsafe or unreadable state is an endpoint error: retrying won't fix it, and its message names the path. */
+export function serviceEndpoint(): string | Duplex {
+  if (transport) return transport();
+  try { return servicePaths(undefined, false).socket; }
+  catch (error) { throw new ServiceEndpointError(error instanceof Error ? error.message : "Unsafe service state."); }
+}
 
 type Operation = Omit<ServiceRequest, "v" | "id">;
+
+const UNAVAILABLE = "Service unavailable. Run convoy service start -b inside the execution environment.";
+
+/** Windows: the pipe a private endpoint record names, once the service proved it holds the record's key. Spec: docs/specs/cli-windows.md#service-control */
+export async function openPipe(record: string, signal?: AbortSignal): Promise<Socket> {
+  let endpoint;
+  try { endpoint = readPipeEndpoint(record); }
+  catch { throw new ServiceEndpointError(`Unsafe or invalid service endpoint record ${record}. End the service's node process, then start it with convoy service start -b.`); }
+  if (!endpoint) throw new ServiceUnavailableError(UNAVAILABLE);
+  if (signal?.aborted) throw new Error("Service client detached.");
+  const socket = connect(endpoint.pipe);
+  // A busy pipe can hold the connect; an abort or 10 s ends the wait.
+  await new Promise<void>((resolve, reject) => {
+    const settle = (error?: Error) => { clearTimeout(timer); signal?.removeEventListener("abort", aborted); socket.off("connect", connected); socket.off("error", settle); if (error) reject(error); else resolve(); };
+    const connected = () => settle();
+    const aborted = () => settle(Object.assign(new Error("Service client detached."), { code: "ABORTED" }));
+    const timer = setTimeout(() => settle(Object.assign(new Error("Service pipe connect timed out."), { code: "ETIMEDOUT" })), 10000);
+    socket.once("connect", connected); socket.once("error", settle);
+    signal?.addEventListener("abort", aborted, { once: true });
+  }).catch((error: NodeJS.ErrnoException) => {
+    socket.destroy();
+    if (error.code === "ABORTED") throw error;
+    throw ["ENOENT", "ECONNREFUSED", "ETIMEDOUT"].includes(error.code ?? "") ? new ServiceUnavailableError(UNAVAILABLE) : new Error("Cannot reach service control socket. Check permissions.");
+  });
+  // The service sends nothing unasked after its proof, so leftover bytes are not the service.
+  if ((await pipeHandshake(socket, Buffer.from(endpoint.key, "hex"), "client", signal)).length) {
+    socket.destroy();
+    throw new Error("Invalid service response. Check that client and service versions match.");
+  }
+  return socket;
+}
 
 export class ServiceClient {
   private readonly socket: Duplex;
@@ -29,7 +65,7 @@ export class ServiceClient {
     this.connected = typeof socketPath !== "string";
     this.socket.once("connect", () => { this.connected = true; });
     this.socket.on("error", (error: NodeJS.ErrnoException) => this.fail(error instanceof ServiceTransportError ? error : !this.connected && ["ENOENT", "ECONNREFUSED"].includes(error.code ?? "")
-      ? new ServiceUnavailableError("Service unavailable. Run convoy service start -b inside the execution environment.")
+      ? new ServiceUnavailableError(UNAVAILABLE)
       : new Error("Cannot reach service control socket. Check permissions.")));
     this.socket.on("close", () => this.fail(new Error("Service response lost; operation outcome is unknown. Inspect state and request outcome before retrying.")));
     const parse = frameParser(RESPONSE_LIMIT, value => {
@@ -57,7 +93,7 @@ export class ServiceClient {
   }
 
   static async open(socketPath: string | Duplex, signal?: AbortSignal): Promise<ServiceClient> {
-    const client = new ServiceClient(socketPath);
+    const client = new ServiceClient(typeof socketPath === "string" && process.platform === "win32" ? await openPipe(socketPath, signal) : socketPath);
     const abort = () => client.close(new Error("Service client detached."));
     signal?.addEventListener("abort", abort, { once: true });
     void client.closed.then(() => signal?.removeEventListener("abort", abort));

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import type { ConfigFile } from "../types.js";
 const fixture = vi.hoisted(() => ({ config: { profiles: {} } as ConfigFile }));
 vi.mock("../toml.js", () => ({
@@ -10,6 +10,8 @@ vi.mock("../toml.js", () => ({
   withConfigLock: (fn: (c: ConfigFile) => unknown) => fn(fixture.config),
 }));
 import { CredentialStore } from "./store.js";
+// On Windows each write runs two PowerShell checks, about 1.5 s (cli-windows.md#managed-keys); these tests write dozens.
+if (process.platform === "win32") vi.setConfig({ testTimeout: 180_000 });
 import { mutateCredentials, authDescriptor } from "./resolution.js";
 import type { Binding } from "./validators.js";
 import { projectIdentity } from "../../../commands/project/validators.js";
@@ -22,7 +24,7 @@ const environment = {
 let dir: string;
 let store: CredentialStore;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "keys-mutate-"));
+  dir = mkdtempSync(join(homedir(), "keys-mutate-"));
   store = new CredentialStore(dir);
   const profile = {
     name: "A",

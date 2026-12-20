@@ -236,7 +236,9 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
   if (!parsed.success) throw new Error("Invalid managed credential request.");
   request = parsed.data;
   const supports = (capability: string) => environment === "shared" || !!environment.capabilities?.includes(capability);
-  // Config lock precedes credential lock; never hold either while stopping workers.
+  // Config lock precedes credential lock; never hold either while stopping workers. The config lock writes into the
+  // store's folder, so that folder is checked first.
+  store.prepare();
   return withConfigLock((config) =>
     store.mutate((data) => {
       assertCredentialNames(data, config.keys);

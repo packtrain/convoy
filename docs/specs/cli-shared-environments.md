@@ -12,9 +12,10 @@ another project's files and use the same logins. It suits a personal laptop,
 dev box or VM. Isolated mode is for machines where projects must not see each
 other.
 
-Shared mode runs on macOS and Linux. On native Windows, only foreground
-connections run so far, and the service still refuses to start; see
-[CLI on native Windows](cli-windows.md).
+Shared mode runs on macOS, Linux and native Windows. On Windows the service
+starts from CLI 0.260.0 and runs registered projects once
+`config.toml` passes the service state's rules; see
+[CLI on native Windows](cli-windows.md#enrollment).
 
 ## Mode
 
@@ -160,6 +161,13 @@ variable: agy 1.5.14 keeps its state under `HOME/.gemini` and ignores
 with each set (OS-2474). So `GEMINI_HOME` is not passed, and the model
 inventory deletes its session files from `HOME/.gemini/antigravity-cli`.
 
+On Windows (OS-2986) the service and each worker get an allowlist instead:
+the profile, app data, system and temp folders, `ComSpec`, `PATH`, `PATHEXT`
+and the runtime overrides above. The service runs in its private service
+folder and workers in the profile, not `/`. `project shell` opens `ComSpec`,
+and Cursor's and OpenCode's logins refuse there. See
+[cli-windows.md](cli-windows.md#projects).
+
 In shared mode, `PATH` is the one the service was started with: the shell that
 ran `convoy service start`, or the TUI process. The service records it at start
 and passes it to every worker, so runtimes installed through Homebrew, nvm,
@@ -187,6 +195,11 @@ has that inode and content, so a contender that read it earlier never deletes
 the next owner's lock. A claim left by a crashed process is reported with the
 path to delete. A lock file without a readable holder, such
 as the empty `owner.lock` an older CLI left for flock, is stale.
+On Windows (CLI 0.260.0, OS-2986) the lock is instead a file handle that
+shares nothing (libuv's `UV_FS_O_EXLOCK`): the kernel frees it when its
+process ends, so there is no stale takeover, no start time and no reused PID;
+the role goes in `<lock>.holder`. See
+[cli-windows.md](cli-windows.md#locks).
 Leases live at `~/.convoy/service/leases/<identity>.lease`. A second owner
 fails with `project-active` and the same holder text as the launcher. A
 foreground `connect --profile <key>` for a shared registration takes the same
@@ -348,6 +361,91 @@ missing), such as a devcontainer. `service start` refreshes an existing unit as
 it does the LaunchAgent; systemd reads the new file at the next boot or `systemctl
 --user daemon-reload`. Journald keeps the start command's output: `journalctl
 --user -u convoy`.
+
+### Start at login on Windows
+
+On native Windows (CLI 0.260.0, OS-2783) `convoy service enable` adds a
+per-user Run value, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+`Convoy`, so Explorer starts the service after each interactive sign-in, not
+before it and not at boot. A standard account can write it, and it changes
+nothing for another account. The value holds only the quoted path of a
+launcher, `"%USERPROFILE%\.convoy\service\login.exe"`, because a Run value
+holds at most 260 characters and no PATH, and a console program it starts
+opens a console window. Enable refuses a launcher path over that limit.
+
+The launcher is a small GUI-subsystem program that enable compiles with
+Windows PowerShell 5.1 (`Add-Type -OutputType WindowsApplication`; enable
+takes about 6 s on the test VM), the dependency the [Background start](cli-windows.md#background-start)
+helper already has. It reads `login.txt` beside it: the Node path, the
+argument line (the CLI path, `service start`, quoted by
+`windowsCommandLine`), then the enable-time `PATH` and the shared runtime
+variables of the LaunchAgent above, one `NAME=value` per line. It sets those
+over the sign-in environment and starts the program with `CREATE_NO_WINDOW`,
+so `convoy service start` runs in the foreground with no window, as the
+LaunchAgent's does. No credential is saved. Both files sit in the private
+service folder, so the [service state check](cli-windows.md#service-state)
+covers them, and enable runs that check first.
+
+Enable writes in an order that never leaves a broken registration:
+`login.txt` through a uniquely named copy that is renamed into place (a
+failed rename keeps the previous file and removes the copy), the launcher
+compiled under a unique `login.<hex>.exe` and run once with `--check` (it
+exits at once), then renamed to `login.exe`, then the Run value. The
+launcher's path reaches PowerShell as base64, because PowerShell 5.1 reads
+stdin in the console code page and would garble a non-ASCII profile. A
+failure names the cause and undoes nothing: any earlier registration keeps
+its Run value and files, and files this attempt left behind start nothing
+without a Run value. Undoing them could strand a concurrent enable, so the
+next enable or disable settles them. The `--check` run catches an AppLocker or Smart App Control policy
+that blocks programs in the profile; the error says to run `convoy service
+start -b` after signing in instead.
+
+The Run value is read and written by one Windows PowerShell call through
+.NET's `Microsoft.Win32.Registry`, not `reg.exe`: `reg` exits 1 both for a
+missing value and for a denied read, and prints in the console code page, so a
+non-ASCII profile path would not compare. The call takes and returns base64
+UTF-8 JSON. `GetValue` and `DeleteValue` hide some errors, so presence comes
+from `GetValueNames`, which throws, and each change is read back. The script
+catches its own failure and returns the step and message, since PowerShell
+writes a redirected error as CLIXML. A `Convoy` value counts as Convoy's only
+when its unexpanded data is that launcher's quoted path. Enable refuses one
+that starts another program without printing its command, which may hold
+arguments; disable leaves it alone. Enable and disable also delete the
+`Convoy` value under `Explorer\StartupApproved\Run`, the off switch of Task
+Manager → Startup apps and Settings → Apps → Startup, with
+`DeleteValue(name, false)`, so a value already gone is not an error and
+enabling again turns a switched-off entry back on.
+
+Before writing anything, enable runs the start's Windows refusals
+(`windowsServiceMode`: saved isolation, an isolated machine record, records
+that fail their check), since a start at sign-in would meet them unseen.
+Enable starts nothing now, and running it twice registers one entry. A second
+start at sign-in, beside a running service, ends with "Service already
+running" from the service lock. Concurrent `enable` and `disable` runs are
+not serialized; running either again settles the state.
+
+`convoy service disable` deletes Convoy's Run value and its off switch
+first, then checks the service folder without creating it, and only then
+deletes the launcher and `login.txt`, so a folder replaced by a junction is
+refused before anything in it is removed. Each step is a PowerShell call of
+about a second. A running service keeps running.
+Run twice, the second says the service was not set to start at sign-in.
+
+Each `service start` rewrites an existing `login.txt` whose paths or
+environment differ from its own, after the state check, as on macOS. It
+never writes the Run value or compiles the launcher, so a manual start does
+not register sign-in start. If the saved Node path is gone or `login.txt` is
+unreadable, the launcher exits with code 1 and shows nothing, like a
+LaunchAgent that fails; the next manual `service start` or `service enable`
+points it at the current binary.
+
+The native test builds and runs the launcher in a non-ASCII folder without
+the registry. The round trip through the real `HKCU` Run key (a non-ASCII
+folder, a switched-off entry, enable twice, a foreign expandable value)
+runs only with `TEST_WINDOWS_HKCU=1`, on a disposable account; it opens keys
+with `CreateSubKey` and touches only its own values, and checks that a
+sentinel beside them survives. The failure cases run on any host against a
+fake of the registry script.
 
 ## Credentials
 

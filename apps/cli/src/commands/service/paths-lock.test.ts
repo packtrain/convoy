@@ -21,7 +21,8 @@ const { acquireLock } = await import("./paths.js");
 const dirs: string[] = [];
 afterEach(() => { hook.after = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-it("never gives a lock to two owners when contenders race a stale takeover", () => {
+// Windows has no takeover: the kernel frees a dead holder's handle (paths.test.ts, OS-2986).
+it.skipIf(process.platform === "win32")("never gives a lock to two owners when contenders race a stale takeover", () => {
   const dir = mkdtempSync(join(tmpdir(), "cv-lock-race-")); dirs.push(dir);
   const file = join(dir, "owner.lock");
   const dead = spawnSync(process.execPath, ["-e", "0"]).pid;

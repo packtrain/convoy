@@ -1,7 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { claudeSubscriptionSignedIn, sharedRuntimeStates, sharedShell, spawnSharedWorker, watchSharedLogins } from "./launcher.js";
 
 const dirs: string[] = [];
@@ -35,6 +36,27 @@ it("spawns the worker as this account with a trimmed environment, the runtimes' 
   expect(result.cwd).toBe("/");
   expect(result.frame).toEqual({ convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a",
     mode: "shared", paths: ["/code/a"], projectIdentity: "a".repeat(64) });
+});
+
+// OS-2782: the second hop, service to worker; command.test.ts covers the first. Only the allowlist and the overrides pass.
+it("spawns the worker on Windows with the allowlist, the runtime overrides and the profile as its folder", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cv-shared-")); dirs.push(dir);
+  const worker = join(dir, "worker.mjs");
+  writeFileSync(worker, `console.log(JSON.stringify({ env: process.env, cwd: process.cwd() }));`);
+  // stubEnv, not a replaced process.env: a plain-object env leaked into later spawns on Node 24.
+  for (const [name, value] of Object.entries({ USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming", PATHEXT: ".COM;.EXE", ComSpec: "C:\\Windows\\system32\\cmd.exe",
+    CODEX_HOME: "C:\\codex", CONVOY_CLAUDE_EXECUTABLE: "/opt/claude/claude.exe", AWS_BEARER_TOKEN_BEDROCK: "provider-secret", GITHUB_TOKEN: "other-secret", TERM: "xterm", LANG: "C.UTF-8" })) vi.stubEnv(name, value);
+  let output = "";
+  stubPlatform("win32");
+  const child = spawnSharedWorker({ key: "a", identity: "a".repeat(64), path: "C:\\code\\a",
+    config: { convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a", mode: "shared" } }, worker, []);
+  child.stdout!.on("data", (chunk: Buffer) => { output += chunk; });
+  await new Promise(resolve => child.once("close", resolve));
+  const result = JSON.parse(output);
+  expect(result.env).toMatchObject({ USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming", PATHEXT: ".COM;.EXE",
+    ComSpec: "C:\\Windows\\system32\\cmd.exe", CODEX_HOME: "C:\\codex", CONVOY_CLAUDE_EXECUTABLE: resolve("/opt/claude/claude.exe") });
+  for (const name of ["AWS_BEARER_TOKEN_BEDROCK", "GITHUB_TOKEN", "TERM", "LANG"]) expect(result.env).not.toHaveProperty(name);
+  expect(result.cwd).toBe(homedir());
 });
 
 describe("shared runtime states (OS-2247)", () => {

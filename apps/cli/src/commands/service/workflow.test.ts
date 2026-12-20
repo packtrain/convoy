@@ -1,14 +1,26 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { connect, Socket } from "node:net";
 import { runService } from "./workflow.js";
-import { ServiceClient, serviceRequest } from "./client.js";
+import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
 import { ServiceLogs } from "./logs.js";
+import { ServiceStartupError } from "./errors.js";
+import { isRunning } from "../../__tests__/test-helpers.js";
+import { runPowerShell } from "../../agent/sdk/runtime/process-group.js";
+
+// Windows tree kills a test replaces; by default the real one runs.
+const tree = vi.hoisted(() => ({ kill: undefined as undefined | ((pid: number) => Promise<void>) }));
+vi.mock("../../agent/sdk/runtime/process-group.js", async (original) => {
+  const actual = await original<typeof import("../../agent/sdk/runtime/process-group.js")>();
+  return { ...actual, killWindowsTree: (pid: number, at: number) => tree.kill ? tree.kill(pid) : actual.killWindowsTree(pid, at) };
+});
 
 const temporary: string[] = [];
 const services: Awaited<ReturnType<typeof runService>>[] = [];
@@ -20,31 +32,40 @@ function paths() {
   const directory = mkdtempSync(join(tmpdir(), "cv-service-")); temporary.push(directory);
   return { directory, socket: join(directory, "control.sock") };
 }
+// Absolute on this platform, as a saved registration is: C:\srv\work on Windows (OS-2986).
+const WORK = resolve("/srv/work");
 function snapshot() {
   const identity = projectIdentity("https://example.convex.cloud", "org", "project");
   const profile = { name: "A", url: "https://example.convex.cloud", api_key: "secret-token", project_id: "project",
-    paths: ["/srv/work/a"], project_isolation: { identity, organization_id: "org" } };
-  return { config: { profiles: { a: profile } }, environment: { workspace: "/srv/work",
-    registrations: [{ identity, path: "/srv/work/a", uid: 20000, active: false, status: "stopped" as const }] } };
+    paths: [join(WORK, "a")], project_isolation: { identity, organization_id: "org" } };
+  return { config: { profiles: { a: profile } }, environment: { workspace: WORK,
+    registrations: [{ identity, path: join(WORK, "a"), uid: 20000, active: false, status: "stopped" as const }] } };
 }
+/** A raw control connection: on Windows the service's pipe, once its handshake passed. */
+const rawControl = async (path: string): Promise<Socket> => process.platform === "win32" ? openPipe(path)
+  : new Promise((resolve, reject) => { const socket = connect(path, () => resolve(socket)); socket.once("error", reject); });
 async function until(check: () => Promise<boolean>) {
   for (let n = 0; n < 150; n++) { if (await check()) return; await new Promise((r) => setTimeout(r, 20)); }
   throw new Error("Condition timed out");
 }
 
-function sharedProfile(path = "/Users/me/code/a") {
+function sharedProfile(path = resolve("/Users/me/code/a")) {
   return { name: "A", url: "https://example.convex.cloud", api_key: "secret-token", project_id: "project",
     paths: [path], project_mode: "shared" as const, project_organization: "org" };
 }
 describe("shared startup snapshot", () => {
+  // The snapshot's rules on any host; Windows first checks config.toml (paths-windows.test.ts).
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  beforeEach(() => { Object.defineProperty(process, "platform", { value: "linux" }); });
+  afterEach(() => { Object.defineProperty(process, "platform", platform); });
   it("accepts shared registrations without a launcher registry", () => {
     const result = sharedServiceSnapshot({ profiles: { a: sharedProfile() } });
     expect(result).toEqual([expect.objectContaining({ key: "a", identity: projectIdentity("https://example.convex.cloud", "org", "project"),
-      path: "/Users/me/code/a", config: expect.objectContaining({ mode: "shared", apiKey: "secret-token", organizationId: "org", jsonEvents: true }) })]);
+      path: resolve("/Users/me/code/a"), config: expect.objectContaining({ mode: "shared", apiKey: "secret-token", organizationId: "org", jsonEvents: true }) })]);
   });
   it("does not start ordinary profiles", () => {
     const { project_mode: _mode, project_organization: _org, ...ordinary } = sharedProfile();
-    expect(sharedServiceSnapshot({ profiles: { a: ordinary, b: sharedProfile("/Users/me/code/b") } }).map(entry => entry.key)).toEqual(["b"]);
+    expect(sharedServiceSnapshot({ profiles: { a: ordinary, b: sharedProfile(resolve("/Users/me/code/b")) } }).map(entry => entry.key)).toEqual(["b"]);
   });
   it("refuses isolated registrations, and the isolated snapshot refuses shared ones", () => {
     const { config, environment } = snapshot();
@@ -57,8 +78,8 @@ describe("shared startup snapshot", () => {
     }
   });
   it("refuses aliases of one project at different folders in either order", () => {
-    expect(() => sharedServiceSnapshot({ profiles: { a: sharedProfile("/code/different"), z: sharedProfile("/code/original") } })).toThrow("Invalid service registration");
-    expect(() => sharedServiceSnapshot({ profiles: { z: sharedProfile("/code/original"), a: sharedProfile("/code/different") } })).toThrow("Invalid service registration");
+    expect(() => sharedServiceSnapshot({ profiles: { a: sharedProfile(resolve("/code/different")), z: sharedProfile(resolve("/code/original")) } })).toThrow("Invalid service registration");
+    expect(() => sharedServiceSnapshot({ profiles: { z: sharedProfile(resolve("/code/original")), a: sharedProfile(resolve("/code/different")) } })).toThrow("Invalid service registration");
     expect(sharedServiceSnapshot({ profiles: { a: sharedProfile(), b: sharedProfile() } }).map(entry => entry.key)).toEqual(["a"]);
   });
   it("carries each shared registration's credential assignment (OS-2248)", () => {
@@ -69,7 +90,7 @@ describe("shared startup snapshot", () => {
       .toEqual({ mode: "native", claude: { mode: "managed", name: "bedrock-a", entryId: "e", revision: 1 } });
   });
   it("limits shared identities to 128", () => {
-    const profiles = Object.fromEntries(Array.from({ length: 129 }, (_, index) => [`p${index}`, { ...sharedProfile(`/code/${index}`), project_id: `project-${index}` }]));
+    const profiles = Object.fromEntries(Array.from({ length: 129 }, (_, index) => [`p${index}`, { ...sharedProfile(resolve(`/code/${index}`)), project_id: `project-${index}` }]));
     expect(() => sharedServiceSnapshot({ profiles })).toThrow("at most 128");
   });
 });
@@ -275,7 +296,8 @@ it("keeps each runtime's version and login, dropping unknown runtimes and values
   await serviceRequest(p.socket, { op: "stop" });
 });
 
-it("names the runtime's own login for a shared project's notice (OS-2247)", async () => {
+// POSIX paths and a Unix socket; paths-windows.test.ts covers the Windows config check (OS-2782).
+it.skipIf(process.platform === "win32")("names the runtime's own login for a shared project's notice (OS-2247)", async () => {
   const p = paths();
   const service = await runService(p, sharedServiceSnapshot({ profiles: { a: sharedProfile() } }), () => spawn(process.execPath, ["-e", `
     console.log(JSON.stringify({v:1,event:'status',status:'connecting',runtimes:['codex'],loggedOut:['codex']}));
@@ -320,13 +342,55 @@ it.each([0, 1, 3])("classifies exit %s and bounds retries", async (code) => {
   expect(attempts).toBe(code === 1 ? 4 : 1);
 });
 
+// CR1 #4: the default pipe rules let any account open it to read, which takes a connection slot without the key.
+it.runIf(process.platform === "win32")("gives its pipe only this account, SYSTEM and Administrators", async () => {
+  const p = paths(); const service = await runService(p, []); services.push(service);
+  const { pipe } = JSON.parse(readFileSync(p.socket, "utf8")) as { pipe: string };
+  const sddl = await runPowerShell(`$name = [Console]::In.ReadToEnd()
+$open = [System.IO.Pipes.NamedPipeClientStream].GetConstructor([type[]]@([string], [string], [System.IO.Pipes.PipeAccessRights], [System.IO.Pipes.PipeOptions], [System.Security.Principal.TokenImpersonationLevel], [System.IO.HandleInheritability]))
+$client = $open.Invoke(@('.', $name, [System.IO.Pipes.PipeAccessRights]'ReadData, ReadPermissions', [System.IO.Pipes.PipeOptions]::None, [System.Security.Principal.TokenImpersonationLevel]::None, [System.IO.HandleInheritability]::None))
+$client.Connect(5000); $client.GetAccessControl().GetSecurityDescriptorSddlForm('Access'); $client.Dispose()`, pipe.replace("\\\\.\\pipe\\", ""));
+  expect(sddl.trim()).toMatch(/^D:P\(A;;FA;;;SY\)\(A;;FA;;;BA\)\(A;;FA;;;S-1-5-21-[\d-]+\)$/);
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles).toEqual([]);
+});
+
+// CR2 #6: the worker may close while its children live on; only the tree kill's result says they are gone.
+it.runIf(process.platform === "win32")("fails a stop whose tree kill fails or never ends, though the worker closed", async () => {
+  for (const kill of [(pid: number) => { process.kill(pid); return new Promise<void>((_, reject) => setTimeout(() => reject(Object.assign(new Error("left"), { code: 1 })), 300)); },
+    (pid: number) => { process.kill(pid); return new Promise<void>(() => {}); }]) {
+    tree.kill = kill;
+    const p = paths(); const { config, environment } = snapshot();
+    const service = await runService(p, serviceSnapshot(config, environment), () => spawn(process.execPath, ["-e", "process.stdin.resume();setInterval(()=>{},1000)"]), 1000, 150);
+    try {
+      await expect(serviceRequest(p.socket, { op: "stop" })).rejects.toThrow("Worker cleanup could not be confirmed");
+    } finally { tree.kill = undefined; await service.close().catch(() => {}); }
+  }
+}, 60000);
+
+// CR3 #2: a worker that exited while a child still holds its output is waited for, never tree-killed by its old PID.
+it.runIf(process.platform === "win32")("never tree-kills an exited worker whose output a child still holds", async () => {
+  const killed: number[] = [];
+  tree.kill = async pid => { killed.push(pid); };
+  const p = paths(); const { config, environment } = snapshot();
+  // Exits on stdin EOF but never closes, as when a child keeps its output open.
+  const worker = Object.assign(new EventEmitter(), { pid: 424242, exitCode: null as number | null, signalCode: null,
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+  worker.stdin.on("finish", () => { worker.exitCode = 0; worker.emit("exit", 0, null); });
+  const service = await runService(p, serviceSnapshot(config, environment), () => worker as unknown as ChildProcessWithoutNullStreams, 1000, 150);
+  try {
+    await expect(serviceRequest(p.socket, { op: "stop" })).rejects.toThrow("Worker cleanup could not be confirmed");
+    expect(worker.exitCode).toBe(0);
+    expect(killed).not.toContain(424242);
+  } finally { tree.kill = undefined; worker.emit("close", 0, null); await service.close().catch(() => {}); }
+}, 60000);
+
 it("rejects malformed/oversized control and keeps empty service alive after viewer loss", async () => {
   const p = paths(); const service = await runService(p, []); services.push(service);
-  const request = (data: string) => new Promise<string>((resolve) => {
-    const socket = connect(p.socket); let result = "";
-    socket.on("connect", () => socket.write(data));
-    socket.on("data", (chunk) => { result += chunk; }); socket.on("close", () => resolve(result));
-  });
+  const request = async (data: string) => {
+    const socket = await rawControl(p.socket); let result = "";
+    socket.write(data);
+    return new Promise<string>((resolve) => { socket.on("data", (chunk) => { result += chunk; }); socket.on("close", () => resolve(result)); });
+  };
   expect(await request('{"v":2,"id":"x","op":"stop"}\n')).toContain('"ok":false');
   expect(await request("x".repeat(65537))).toBe("");
   expect((await serviceRequest(p.socket, { op: "status" })).profiles).toEqual([]);
@@ -390,22 +454,32 @@ it("does not create log files when reading retained logs offline", () => {
 });
 
 
-it("bounds stop when a child ignores EOF", async () => {
+// Windows has no TERM, and a plain kill leaves the worker's children running, so the forced step there ends the tree (OS-2986).
+it("bounds stop when a child ignores EOF, and on Windows ends its children too", async () => {
+  const windows = process.platform === "win32";
   const p = paths(); const { config, environment } = snapshot();
   let child: ChildProcessWithoutNullStreams | undefined;
+  let grandchild: number | undefined;
   const service = await runService(p, serviceSnapshot(config, environment), () => {
-    child = spawn(process.execPath, ["-e", "process.stdin.resume();setInterval(()=>{},1000)"]);
+    child = spawn(process.execPath, ["-e", `process.stdin.resume();setInterval(()=>{},1000);
+      const g = require("child_process").spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], { stdio: "ignore" }); console.log("grandchild " + g.pid);`]);
+    child.stdout.on("data", (chunk: Buffer) => { grandchild ??= Number(/grandchild (\d+)/.exec(String(chunk))?.[1]) || undefined; });
     return child;
-  }, 1000, 150); services.push(service);
+  // Windows ends the tree at 75% of the deadline, and its helper compiles first, about 2 s.
+  }, 1000, windows ? 12000 : 150); services.push(service);
   try {
+    await until(async () => grandchild !== undefined);
     const outcome = await Promise.race([
       serviceRequest(p.socket, { op: "stop" }).then(() => "stopped"),
-      new Promise((resolve) => setTimeout(() => resolve("unbounded"), 700)),
+      // The tree kill compiles its helper first, about 2 s on the VM.
+      new Promise((resolve) => setTimeout(() => resolve("unbounded"), windows ? 20000 : 700)),
     ]);
     expect(outcome).toBe("stopped");
-    expect(child?.signalCode).not.toBeNull();
-  } finally { child?.kill("SIGKILL"); }
-});
+    expect(child?.signalCode ?? child?.exitCode).not.toBeNull();
+    if (windows) expect(isRunning(grandchild!)).toBe(false);
+  // POSIX leaves the grandchild by design; on Windows it was seen gone, so its PID is never signalled (CR2 #11).
+  } finally { if (child?.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); if (grandchild && !windows) try { process.kill(grandchild, "SIGKILL"); } catch { /* gone */ } }
+}, 40000);
 
 it("finishes shutdown only after the stop response write completes", async () => {
   const p = paths(); const service = await runService(p, []); services.push(service);
@@ -444,11 +518,9 @@ it("reports a kicked worker as blocked without respawning", async () => {
 
 it("preserves a valid request ID in a protocol error", async () => {
   const p = paths(); const service = await runService(p, []); services.push(service);
-  const response = await new Promise<string>((resolve) => {
-    const socket = connect(p.socket); let result = "";
-    socket.on("connect", () => socket.write('{"v":2,"id":"version-test","op":"status"}\n'));
-    socket.on("data", (data) => { result += data; }); socket.on("end", () => resolve(result));
-  });
+  const socket = await rawControl(p.socket); let result = "";
+  socket.write('{"v":2,"id":"version-test","op":"status"}\n');
+  const response = await new Promise<string>((resolve) => { socket.on("data", (data) => { result += data; }); socket.on("end", () => resolve(result)); });
   expect(JSON.parse(response)).toMatchObject({ id: "version-test", ok: false });
 });
 
@@ -456,12 +528,12 @@ it("reconciles additions without restarting siblings and retains workers on inva
   const p = paths(); const { config, environment } = snapshot();
   const a = serviceSnapshot(config, environment)[0];
   const b = { ...a, key: "b", identity: "b".repeat(64), config: { ...a.config, profileKey: "b" } };
-  let desired = [a]; let invalid = false;
+  let desired = [a]; let invalid: boolean | "curated" = false;
   const launches: string[] = [];
   const service = await runService(p, desired, (entry) => {
     launches.push(entry.key);
     return spawn(process.execPath, ["-e", "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]);
-  }, 1000, 35000, { snapshot: () => { if (invalid) throw new Error("secret invalid config"); return desired; } });
+  }, 1000, 35000, { snapshot: () => { if (invalid === "curated") throw new ServiceStartupError(`Unsafe service state: config.toml ${"x".repeat(300)}`); if (invalid) throw new Error("secret invalid config"); return desired; } });
   services.push(service);
   desired = [a, b];
   await serviceRequest(p.socket, { op: "reconcile" });
@@ -470,6 +542,29 @@ it("reconciles additions without restarting siblings and retains workers on inva
   await expect(serviceRequest(p.socket, { op: "reconcile" })).rejects.toThrow("configuration");
   expect((await serviceRequest(p.socket, { op: "status" })).profiles).toHaveLength(2);
   expect(JSON.stringify(await serviceRequest(p.socket, { op: "logs" }))).not.toContain("secret invalid");
+  // OS-2782 CR1 #5: a curated reason, such as an unsafe config.toml on Windows, is logged once.
+  invalid = false; await serviceRequest(p.socket, { op: "reconcile" });
+  invalid = "curated";
+  for (let attempt = 0; attempt < 2; attempt++) await expect(serviceRequest(p.socket, { op: "reconcile" })).rejects.toThrow("configuration");
+  // CR2 #5: a long reason is cut to the protocol's 256 characters, so the log response still parses.
+  const logged = JSON.stringify(await serviceRequest(p.socket, { op: "logs" }));
+  expect(logged.split("Unsafe service state: config.toml").length - 1).toBe(1);
+});
+
+// OS-2782 CR2 #4: keeping the last valid workers on a bad config must not keep one whose enrollment was revoked.
+it("stops a revoked worker even while the configuration is invalid", async () => {
+  const p = paths(); const { config, environment } = snapshot();
+  const a = serviceSnapshot(config, environment)[0];
+  const b = { ...a, key: "b", identity: "b".repeat(64), config: { ...a.config, profileKey: "b", convexUrl: "https://other.convex.cloud" } };
+  // Read only by reconcile, after both workers started.
+  const revokedUrl = "https://other.convex.cloud";
+  const service = await runService(p, [a, b], () => spawn(process.execPath, ["-e", "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]), 1000, 35000,
+    // CR4 #6: a callback that itself fails on the bad config stops nothing, and the other workers are still checked.
+    { snapshot: () => { throw new ServiceStartupError("Unsafe service state: config.toml"); },
+      revoked: entry => { if (entry.key === "a") throw new Error("Cannot read config"); return entry.config.convexUrl === revokedUrl; } });
+  services.push(service);
+  await expect(serviceRequest(p.socket, { op: "reconcile" })).rejects.toThrow("configuration");
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.map(profile => profile.profile)).toEqual(["a"]);
 });
 
 it("refuses live removal without interrupt and stops only the selected identity", async () => {

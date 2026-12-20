@@ -1,6 +1,7 @@
 import { authDescriptor, assertCredentialNames, launchCapabilities, launchPayload } from "../../lib/config/credentials/resolution.js";
 import type { CredentialData } from "../../lib/config/credentials/validators.js";
 import { ServiceStartupError } from "./errors.js";
+import { requireHonoredOnWindows } from "../../lib/config/toml.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolve, dirname, isAbsolute } from "node:path";
 import type { ConfigFile } from "../../lib/config/types.js";
@@ -50,6 +51,8 @@ export function sharedServiceSnapshot(config: ConfigFile, credentials?: Credenti
   const seen = new Map<string, string>();
   return Object.entries(config.profiles).sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, profile]) => {
     if (!profile.project_mode) return [];
+    // Windows can't honor a saved sandbox, so add and reconcile never launch one. Spec: docs/specs/cli-windows.md#enrollment
+    try { requireHonoredOnWindows(profile); } catch (error) { throw new ServiceStartupError((error as Error).message); }
     const organization = profile.project_organization;
     const path = profile.paths[0];
     if (!profileKeySchema.safeParse(key).success || !organization || profile.paths.length !== 1 || !isAbsolute(path) || resolve(path) !== path ||

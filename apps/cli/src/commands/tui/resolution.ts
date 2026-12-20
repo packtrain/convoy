@@ -82,7 +82,8 @@ export function connections(selected?: string, home = homedir()): { targets: Con
     addProject: runnable ? addLocalProject : undefined,
     // An isolated project's folder is private to its account; its worker reports the repos.
     repos: mode === "shared" ? projectRepos : undefined,
-    start: runnable && Boolean(process.getuid?.()) ? () => startService(true, true) : undefined,
+    // Not as root on POSIX; Windows has no getuid.
+    start: runnable && process.getuid?.() !== 0 ? () => startService(true, true) : undefined,
     ...(runnable ? { enroll: (signal?: AbortSignal) => runCli(["environment", "enroll"], signal), enrollCommand: enrollCommand(),
       unenroll: (url: string, signal?: AbortSignal) => runCli(["environment", "unenroll", "--url", url], signal) } : {}),
     mode,

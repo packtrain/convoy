@@ -79,7 +79,9 @@ it("reads versions with a private HOME, since the node user cannot write the ima
   } finally { chmodSync(home, 0o700); rmSync(bin, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
 });
 
-describe("environmentMode", () => {
+// Isolated records and the launcher registry are Linux only; resolution-windows.test.ts covers Windows (OS-2782).
+const ON_WINDOWS = process.platform === "win32";
+describe.skipIf(ON_WINDOWS)("environmentMode", () => {
   const home = () => mkdtempSync(join(tmpdir(), "convoy-mode-"));
   it("uses the record, else isolated with the launcher registry, else shared", () => {
     const dir = home();
@@ -128,7 +130,7 @@ describe("chooseEnvironmentMode", () => {
     expect(readLocalEnvironment(home)).toEqual({ schema: 1, mode: "shared" });
   }));
 
-  it("installs, then saves isolated", () => withHome(async home => {
+  it.skipIf(ON_WINDOWS)("installs, then saves isolated", () => withHome(async home => {
     const fake = setup(home, { ask: vi.fn(async () => "isolated" as const) });
     await expect(chooseEnvironmentMode(undefined, true, fake)).resolves.toBe("isolated");
     expect(fake.log).toHaveBeenCalledWith(expect.stringContaining("✓ bubblewrap installed"));
@@ -136,7 +138,7 @@ describe("chooseEnvironmentMode", () => {
     expect(readLocalEnvironment(home)).toEqual({ schema: 1, mode: "isolated" });
   }));
 
-  it("holds the mode claim from before the sudo prompt until the mode is saved", () => withHome(async home => {
+  it.skipIf(ON_WINDOWS)("holds the mode claim from before the sudo prompt until the mode is saved", () => withHome(async home => {
     const claim = join(home, ".convoy/environment.claim");
     const held: boolean[] = [];
     const fake = setup(home, { install: vi.fn(() => { held.push(existsSync(claim)); return { ok: true, output: "" }; }) });
@@ -169,7 +171,7 @@ describe("chooseEnvironmentMode", () => {
     await expect(applyEnvironmentMode("isolated", fake)).rejects.toThrow("already shared");
   }));
 
-  it("saves isolated when the installer failed after writing the launcher registry, its last write", () => withHome(async home => {
+  it.skipIf(ON_WINDOWS)("saves isolated when the installer failed after writing the launcher registry, its last write", () => withHome(async home => {
     let registry = false;
     const fake = setup(home, { launcher: () => registry, install: vi.fn(() => { registry = true; return { ok: false, output: "Sandbox check could not run." }; }) });
     await expect(chooseEnvironmentMode("isolated", false, fake)).resolves.toBe("isolated");
@@ -177,7 +179,7 @@ describe("chooseEnvironmentMode", () => {
     expect(readLocalEnvironment(home)).toEqual({ schema: 1, mode: "isolated" });
   }));
 
-  it("takes --mode without asking, and defaults to shared without a terminal", () => withHome(async home => {
+  it.skipIf(ON_WINDOWS)("takes --mode without asking, and defaults to shared without a terminal", () => withHome(async home => {
     const fake = setup(home);
     await expect(chooseEnvironmentMode("isolated", true, fake)).resolves.toBe("isolated");
     expect(fake.ask).not.toHaveBeenCalled();
@@ -196,5 +198,14 @@ describe("chooseEnvironmentMode", () => {
     await expect(chooseEnvironmentMode("isolated", true, mac)).rejects.toThrow("Isolated mode needs Linux");
     await expect(chooseEnvironmentMode("isolated", true, setup(home))).rejects.toThrow("already shared");
     expect(mac.install).not.toHaveBeenCalled();
+  }));
+
+  // A record reads as unsafe on Windows (OS-2986).
+  it("on Windows is shared with no record written", () => withHome(async home => {
+    const windows = setup(home, { platform: "win32" });
+    await expect(chooseEnvironmentMode(undefined, true, windows)).resolves.toBe("shared");
+    await expect(chooseEnvironmentMode("isolated", true, windows)).rejects.toThrow("Isolated mode needs Linux");
+    expect(readLocalEnvironment(home)).toBeUndefined();
+    expect(windows.ask).not.toHaveBeenCalled();
   }));
 });

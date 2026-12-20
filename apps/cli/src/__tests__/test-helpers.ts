@@ -1,5 +1,10 @@
 import { onTestFinished } from "vitest";
+import { randomBytes } from "node:crypto";
+import { connect, type Server } from "node:net";
 import { delimiter, join } from "node:path";
+import type { Duplex } from "node:stream";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
 /** PATH with `directory` first; throws unless each fake resolves there, so a broken fake never runs the real command (OS-2982). */
 export function fakeCommandPath(directory: string, names: string[], rest = process.env.PATH ?? ""): string {
@@ -108,4 +113,30 @@ export async function hasScriptShell(): Promise<boolean> {
   if (await findGitBash(process.cwd())) return true;
   if (process.env.VITEST_REQUIRE_GIT_BASH) throw new Error("VITEST_REQUIRE_GIT_BASH is set, but the git on PATH has no Git Bash beside it.");
   return false;
+}
+
+/** A test listener's path: a named pipe on Windows, which cannot listen on a file path, else a socket in `directory`. */
+export function testSocketPath(directory: string): string {
+  return process.platform === "win32" ? `\\\\.\\pipe\\cv-test-${randomBytes(8).toString("hex")}` : join(directory, "s");
+}
+
+/** What a client opens to reach a raw test listener: on Windows a string names a service's endpoint record, so the pipe is connected here. */
+export function testEndpoint(path: string): string | Duplex {
+  return process.platform === "win32" ? connect(path) : path;
+}
+
+/** `--import` value for tsx in a spawned test CLI: a file URL, since Windows reads `C:\…` as a URL scheme. */
+export const tsxImport = (): string => pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+
+/** A test service's key for `serviceServer`: on Windows, where clients must prove it; undefined elsewhere. */
+export const testServiceKey = (): Buffer | undefined => process.platform === "win32" ? randomBytes(32) : undefined;
+
+/** Listens a test `serviceServer` as the service does and returns what clients open: on Windows its pipe's endpoint record. */
+export async function listenTestService(server: Server, directory: string, key?: Buffer): Promise<string> {
+  const pipe = process.platform === "win32" ? `\\\\.\\pipe\\convoy-service-${randomBytes(16).toString("hex")}` : join(directory, "s");
+  await new Promise<void>(resolve => server.listen(pipe, resolve));
+  if (process.platform !== "win32") return pipe;
+  const { writePipeEndpoint } = await import("../commands/service/paths.js");
+  writePipeEndpoint(join(directory, "control.json"), { pipe, key: key!.toString("hex") });
+  return join(directory, "control.json");
 }

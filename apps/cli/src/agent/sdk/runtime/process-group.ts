@@ -1,5 +1,5 @@
 import { promisify } from "util";
-import { execFile } from "child_process";
+import { execFile, execFileSync, spawn } from "child_process";
 import { randomUUID } from "crypto";
 import { writeFileSync } from "fs";
 import { readdir, readFile } from "fs/promises";
@@ -144,20 +144,127 @@ export async function killWindowsTree(pid: number, requestedAt: number): Promise
   await runPowerShell(`Add-Type -TypeDefinition @'\n${WINDOWS_TREE_KILL}\n'@\nexit [ConvoyTree]::Kill(${pid}, ${fileTime(requestedAt)})`);
 }
 
+/** Windows PowerShell 5.1 by absolute path, its arguments for `script`, and an environment without `PSModulePath`. */
+function powerShellCommand(script: string) {
+  const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  // A pwsh 7 parent's module path makes 5.1 load 7's modules, and Get-Acl fails; 5.1 rebuilds its default.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+  const args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+  return { powershell, args, options: { timeout: 30_000, windowsHide: true, env } };
+}
+
 /**
  * Runs a fixed `script` in Windows PowerShell 5.1, found by absolute path, with `input` as its stdin; resolves stdout.
  * Rejects with execFile's error (`code`, `killed`). Data goes on stdin, never into the script.
  */
 export function runPowerShell(script: string, input = ""): Promise<string> {
-  const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  // A pwsh 7 parent's module path makes 5.1 load 7's modules, and Get-Acl fails; 5.1 rebuilds its default.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+  const { powershell, args, options } = powerShellCommand(script);
   return new Promise((resolve, reject) => {
-    const child = execFile(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-      { timeout: 30_000, windowsHide: true, env }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))));
+    const child = execFile(powershell, args, options, (error, stdout) => (error ? reject(error) : resolve(String(stdout))));
     child.stdin?.on("error", () => {});
     child.stdin?.end(input);
   });
+}
+
+/** `runPowerShell` for synchronous callers; throws execFileSync's error. */
+export function runPowerShellSync(script: string, input = ""): string {
+  const { powershell, args, options } = powerShellCommand(script);
+  // Its stderr stays out of the terminal; the caller's error says what failed.
+  return execFileSync(powershell, args, { ...options, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+}
+
+/** Windows argv quoting for CreateProcess, as CommandLineToArgvW reads it back. */
+export function windowsCommandLine(args: string[]): string {
+  return args.map((arg) => (arg && !/[\s"]/.test(arg) ? arg
+    : `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`)).join(" ");
+}
+
+// The child of a terminal's job outlives it only if created with CREATE_BREAKAWAY_FROM_JOB, which libuv never passes.
+// It inherits only NUL, as stdin and stderr, and this PowerShell's stdout as its own. Prints "<pid> <1 if it broke away>".
+// Spec: docs/specs/cli-windows.md#background-start
+const START_OUTSIDE_JOB = String.raw`
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text;
+public static class ConvoyDetach {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct StartupInfo {
+    public int cb; public string reserved, desktop, title; public int x, y, width, height, columns, rows, fill, flags;
+    public short show, reserved2; public IntPtr reserved3, input, output, error; }
+  [StructLayout(LayoutKind.Sequential)] struct StartupInfoEx { public StartupInfo info; public IntPtr attributes; }
+  [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr process, thread; public int pid, tid; }
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessW(string app, StringBuilder command,
+    IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string folder, ref StartupInfoEx info, out ProcessInfo created);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr returned);
+  [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+  [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int which);
+  [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+  // CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, CREATE_NO_WINDOW; breakaway on the first try.
+  const uint FLAGS = 0x200 | 0x400 | 0x80000 | 0x08000000, BREAKAWAY = 0x01000000;
+  public static string Start(string app, string command, string environment, string folder) {
+    // NUL, read and write, shared, opened existing.
+    IntPtr none = CreateFileW("NUL", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero), output = GetStdHandle(-11);
+    if (none == new IntPtr(-1)) throw new Win32Exception();
+    SetHandleInformation(none, 1, 1); SetHandleInformation(output, 1, 1);
+    IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+    IntPtr list = Marshal.AllocHGlobal(size), handles = Marshal.AllocHGlobal(2 * IntPtr.Size), block = Marshal.StringToHGlobalUni(environment);
+    try {
+      if (!InitializeProcThreadAttributeList(list, 1, 0, ref size)) throw new Win32Exception();
+      Marshal.WriteIntPtr(handles, 0, none); Marshal.WriteIntPtr(handles, IntPtr.Size, output);
+      // PROC_THREAD_ATTRIBUTE_HANDLE_LIST: nothing else this PowerShell holds reaches the service.
+      if (!UpdateProcThreadAttribute(list, 0, (IntPtr)0x20002, handles, (IntPtr)(2 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception();
+      StartupInfoEx info = new StartupInfoEx(); info.info.cb = Marshal.SizeOf(info); info.info.flags = 0x100;
+      info.info.input = none; info.info.output = output; info.info.error = none; info.attributes = list;
+      ProcessInfo created; bool away = true;
+      if (!CreateProcessW(app, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true, FLAGS | BREAKAWAY, block, folder, ref info, out created)) {
+        // 5: this job forbids breakaway; the caller says so rather than start quietly inside it.
+        if (Marshal.GetLastWin32Error() != 5) throw new Win32Exception();
+        away = false;
+        if (!CreateProcessW(app, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, true, FLAGS, block, folder, ref info, out created)) throw new Win32Exception();
+      }
+      CloseHandle(created.thread); CloseHandle(created.process);
+      return created.pid + " " + (away ? 1 : 0);
+    } finally { DeleteProcThreadAttributeList(list); Marshal.FreeHGlobal(list); Marshal.FreeHGlobal(handles); Marshal.FreeHGlobal(block); CloseHandle(none); }
+  }
+}`;
+
+/**
+ * Windows: starts `command` outside this terminal's job, so closing an SSH session doesn't end it. `stdout` is the
+ * started process's; `pid` resolves its PID once printed (undefined if never), `started` the helper's success and whether
+ * it broke away. Spec: docs/specs/cli-windows.md#background-start
+ */
+export function spawnOutsideJob(command: string, args: string[], options: { cwd: string; env: Record<string, string> }) {
+  // CreateProcess wants names in case-insensitive ordinal order.
+  const environment = Object.entries(options.env).sort(([a], [b]) => (a.toUpperCase() < b.toUpperCase() ? -1 : a.toUpperCase() > b.toUpperCase() ? 1 : 0))
+    .map(([name, value]) => `${name}=${value}\0`).join("") + "\0";
+  const { powershell, args: shellArgs, options: shell } = powerShellCommand(`$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+$in = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json
+Add-Type -TypeDefinition @'
+${START_OUTSIDE_JOB}
+'@
+[Console]::Error.WriteLine([ConvoyDetach]::Start($in.app, $in.command, $in.environment, $in.folder))`);
+  const helper = spawn(powershell, shellArgs, { env: shell.env, windowsHide: true, timeout: shell.timeout, stdio: ["pipe", "pipe", "pipe"] });
+  helper.stdin.on("error", () => {});
+  helper.stdin.end(Buffer.from(JSON.stringify({ app: command, command: windowsCommandLine([command, ...args]), environment, folder: options.cwd })).toString("base64"));
+  let errors = "";
+  const line = /^(\d+) ([01])\s*$/m;
+  // Not "close": the started process keeps the shared stdout open.
+  const exited = new Promise<number | null>((resolve) => { helper.once("exit", resolve); helper.once("error", () => resolve(null)); });
+  const read = new Promise<void>((resolve) => helper.stderr.once("close", resolve));
+  // The PID counts as soon as it is printed, also if the helper then dies: it names a process to stop.
+  const pid = new Promise<number | undefined>((resolve) => {
+    helper.stderr.on("data", (chunk: Buffer) => { errors += chunk; const match = line.exec(errors); if (match) resolve(Number(match[1])); });
+    void Promise.all([exited, read]).then(() => resolve(undefined));
+  });
+  const started = new Promise<{ pid: number; breakaway: boolean }>((resolve, reject) => {
+    helper.once("error", reject);
+    void Promise.all([exited, read]).then(([code]) => {
+      const match = line.exec(errors);
+      if (code === 0 && match) resolve({ pid: Number(match[1]), breakaway: match[2] === "1" });
+      else reject(new Error("Windows PowerShell could not start the service. Convoy needs Windows PowerShell 5.1 in Full Language mode."));
+    });
+  });
+  return { helper, stdout: helper.stdout, pid, started };
 }
 
 const hasExited = (child: ChildProcess) => (child.exitCode ?? null) !== null || (child.signalCode ?? null) !== null;

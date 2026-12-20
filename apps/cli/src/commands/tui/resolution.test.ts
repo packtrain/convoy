@@ -156,6 +156,18 @@ it("reads a managed Docker record without mode as isolated (OS-2249)", () => {
   saved(root, "recorded", JSON.stringify({ ...legacy, name: "recorded", mode: "shared" }));
   expect(connections(undefined, root).targets.slice(1).map(target => [target.id, target.mode])).toEqual([["legacy", "isolated"], ["recorded", "shared"]]);
 });
+// OS-2782: a Windows Local target registers shared projects, as the CLI does.
+it("offers Start and Add project on a Windows Local target", async () => {
+  const { stubPlatform } = await import("../../__tests__/test-helpers.js");
+  stubPlatform("win32");
+  const root = home(); vi.stubEnv("HOME", root);
+  try {
+    const local = connections(undefined, root).targets[0];
+    expect(local.addProject).toBeDefined();
+    expect(local.addProjectUnavailable).toBeUndefined();
+    expect(local.start).toBeDefined();
+  } finally { vi.unstubAllEnvs(); }
+});
 it("offers Add project, Start, Check, shell, account and credentials on a shared Local target (OS-2248)", () => {
   const root = home(); vi.stubEnv("HOME", root);
   try {

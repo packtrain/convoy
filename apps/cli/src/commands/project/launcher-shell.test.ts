@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: vi.fn(), execFile: vi.fn() }));
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { checkLauncher, projectShell, sharedShell, spawnProjectLauncher } from "./launcher.js";
 it("forwards abort to the local launcher and waits for its close", async () => {
   const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
@@ -52,7 +53,9 @@ it("asks the launcher for a read-only check and says to update an old launcher",
   await expect(checkLauncher("identity")).rejects.toThrow("Rerun install.py");
 });
 
+// POSIX; the Windows shell is below.
 it("opens $SHELL in a shared project's folder with inherited stdio, whatever its exit status (OS-2248)", async () => {
+  stubPlatform("linux");
   const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
   mocks.spawn.mockReturnValue(child);
   vi.stubEnv("SHELL", "/bin/zsh");
@@ -66,6 +69,7 @@ it("opens $SHELL in a shared project's folder with inherited stdio, whatever its
 });
 
 it("runs a shared runtime's own login in HOME with inherited stdio (OS-2248)", async () => {
+  stubPlatform("linux");
   const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
   mocks.spawn.mockReturnValue(child);
   // Codex, Claude Code and agy sign in through their resolved executable (launcher-shared.test.ts); the rest through /bin/sh.
@@ -76,4 +80,22 @@ it("runs a shared runtime's own login in HOME with inherited stdio (OS-2248)", a
   const failed = sharedShell(tmpdir(), undefined, "cursor");
   child.emit("close", 1);
   await expect(failed).rejects.toThrow("Runtime login exited with status 1.");
+});
+
+// OS-2782: Windows has no /bin/sh or /usr/bin/env; the shell is ComSpec, and a login that needs a shell says so.
+it("opens ComSpec on Windows, and refuses a sign-in that runs through a shell without spawning anything", async () => {
+  stubPlatform("win32");
+  const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+  mocks.spawn.mockReset().mockReturnValue(child);
+  vi.stubEnv("SHELL", "/usr/bin/bash"); vi.stubEnv("ComSpec", "C:\\Windows\\system32\\cmd.exe");
+  try {
+    const result = sharedShell(tmpdir());
+    child.emit("close", 0);
+    await result;
+    expect(mocks.spawn.mock.calls.at(-1)).toEqual(["C:\\Windows\\system32\\cmd.exe", [], { cwd: tmpdir(), stdio: "inherit" }]);
+    mocks.spawn.mockClear();
+    await expect(sharedShell(tmpdir(), undefined, "opencode")).rejects.toThrow("Run opencode auth login yourself");
+    await expect(sharedShell(tmpdir(), undefined, "cursor")).rejects.toThrow("Run cursor-agent login yourself");
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); }
 });
