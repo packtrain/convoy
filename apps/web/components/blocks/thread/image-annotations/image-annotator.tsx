@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, MapPin, MousePointer2, PenLine, Square, Trash2, Undo2, X } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Download, MapPin, MousePointer2, PenLine, Square, Trash2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
+import { toast } from "sonner";
 import { Spinner } from "@/components/custom/spinner";
 import {
   AlertDialog,
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useMediaQuery } from "@/hooks/browser/use-media-query";
+import { downloadFile } from "@/lib/tasks/files";
 import { cn } from "@/lib/utils";
 import { AnnotatedImage, CropFrames, NotePopover } from "./annotated-image";
 import {
@@ -71,6 +73,8 @@ const CAPTION_BOTTOM_BAND = 112;
 const TOOLS_BAND = 60;
 /** A one-finger move this far sideways, and mostly sideways, is a swipe to the next image. */
 const SWIPE = 60;
+/** One click of the zoom buttons, or one + or - key. */
+const ZOOM_STEP = 1.5;
 
 /** Touch fingers on the stage: a pinch, or one finger that pans, scrolls or swipes unless it draws or drags a mark. */
 type Gesture = { kind: "pinch"; view: View; now: View; origin: Point; from: [Point, Point] } | { kind: "pan"; start: Point; last: Point; grabbed: boolean };
@@ -175,6 +179,9 @@ function AnnotatorContent({
   const [view, setView] = useState<View>(NO_ZOOM);
   const fingers = useRef(new Map<number, Point>());
   const gesture = useRef<Gesture | null>(null);
+  /** A mouse drag that moves a zoomed image: with Select, or with Space held. */
+  const mousePan = useRef<Point | null>(null);
+  const [space, setSpace] = useState(false);
   const zoomRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Shape | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -238,10 +245,19 @@ function AnnotatorContent({
       remove(selectedId);
       return;
     }
+    if (e.key === " ") {
+      // Not on a focused button either, which Space would click.
+      e.preventDefault();
+      return setSpace(true);
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "+" || e.key === "=") return zoomBy(ZOOM_STEP);
+    if (e.key === "-") return zoomBy(1 / ZOOM_STEP);
+    if (e.key === "0") return setView(NO_ZOOM);
     if (!unsaved && e.key === "ArrowLeft" && onPrev) return onPrev();
     if (!unsaved && e.key === "ArrowRight" && onNext) return onNext();
     const hit = TOOLS.find((t) => t.key.toLowerCase() === e.key.toLowerCase());
-    if (hit && !e.metaKey && !e.ctrlKey && !e.altKey) setTool(hit.tool);
+    if (hit) setTool(hit.tool);
   };
 
   // Any tool can grab an existing shape; a click without movement just selects it.
@@ -260,6 +276,10 @@ function AnnotatorContent({
   };
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     const at = toPoint(e);
+    if (tool === "select" && view.scale > 1 && e.pointerType !== "touch") {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      mousePan.current = { x: e.clientX, y: e.clientY };
+    }
     // Clicking away from an open comment closes it rather than dropping another note.
     if (tool === "select" || (tool === "note" && openNoteId)) return deselect();
     if (tool === "note") {
@@ -325,15 +345,22 @@ function AnnotatorContent({
 
   /** At least 4×, and enough to show a tall image at its natural size. */
   const maxZoom = () => Math.max(MAX_ZOOM, size.width / (zoomRef.current?.offsetWidth || size.width));
-  // ⌘ or Ctrl with the wheel (a trackpad pinch) zooms at the cursor; the plain wheel pans a zoomed image. Not passive, so the page doesn't zoom.
+  /** Zooms by `factor` around `at`, the image's center by default. */
+  const zoomBy = (factor: number, at?: Point) => {
+    const box = stageRef.current!.getBoundingClientRect();
+    const image = zoomRef.current!;
+    const origin = { x: box.left + image.offsetLeft, y: box.top + image.offsetTop };
+    const center = { x: origin.x + image.offsetWidth / 2, y: origin.y + image.offsetHeight / 2 };
+    setView((v) => zoomAt(v, origin, at ?? center, factor, maxZoom()));
+  };
+  // ⌘ or Ctrl with the wheel (a trackpad pinch) zooms at the cursor; the plain wheel pans a zoomed image, sideways with Shift. Not passive, so the page doesn't zoom.
   useEffect(() => {
     const stage = stageRef.current!;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const box = stage.getBoundingClientRect();
-      const origin = { x: box.left + zoomRef.current!.offsetLeft, y: box.top + zoomRef.current!.offsetTop };
-      if (e.ctrlKey || e.metaKey) setView((v) => zoomAt(v, origin, { x: e.clientX, y: e.clientY }, Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100), maxZoom()));
-      else setView((v) => (v.scale > 1 ? { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY } : v));
+      if (e.ctrlKey || e.metaKey) return zoomBy(Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100), { x: e.clientX, y: e.clientY });
+      const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY, 0] : [e.deltaX, e.deltaY];
+      setView((v) => (v.scale > 1 ? { ...v, x: v.x - dx, y: v.y - dy } : v));
     };
     stage.addEventListener("wheel", onWheel, { passive: false });
     return () => stage.removeEventListener("wheel", onWheel);
@@ -345,7 +372,14 @@ function AnnotatorContent({
     return [a!, b!];
   };
   const onTouchDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== "touch") return;
+    if (e.pointerType !== "touch") {
+      if (!space) return;
+      // Space held: the drag only pans, whatever the tool.
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      mousePan.current = { x: e.clientX, y: e.clientY };
+      return;
+    }
     const at = { x: e.clientX, y: e.clientY };
     fingers.current.set(e.pointerId, at);
     const g = gesture.current;
@@ -367,6 +401,13 @@ function AnnotatorContent({
     gesture.current = { kind: "pinch", view: now, now, origin: { x: box.left - now.x, y: box.top - now.y }, from: pair() };
   };
   const onTouchMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const from = mousePan.current;
+    if (from && e.pointerType !== "touch") {
+      e.stopPropagation();
+      mousePan.current = { x: e.clientX, y: e.clientY };
+      setView((v) => (v.scale > 1 ? { ...v, x: v.x + e.clientX - from.x, y: v.y + e.clientY - from.y } : v));
+      return;
+    }
     if (e.pointerType !== "touch" || !fingers.current.has(e.pointerId)) return;
     const at = { x: e.clientX, y: e.clientY };
     fingers.current.set(e.pointerId, at);
@@ -388,6 +429,7 @@ function AnnotatorContent({
     g.last = at;
   };
   const onTouchUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "touch") mousePan.current = null;
     if (e.pointerType !== "touch" || !fingers.current.delete(e.pointerId)) return;
     const g = gesture.current;
     if (g?.kind === "pinch") {
@@ -445,6 +487,20 @@ function AnnotatorContent({
       </Button>
     </>
   );
+  const zoomButton = cn(toolSize, "text-muted-foreground");
+  const zoomControls = (
+    <>
+      <Button type="button" variant="ghost" size="icon" className={zoomButton} aria-label="Zoom out" title="Zoom out (−)" disabled={view.scale <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)}>
+        <ZoomOut className="size-4" />
+      </Button>
+      <button type="button" aria-label="Fit to screen" title="Fit to screen (0)" onClick={() => setView(NO_ZOOM)} className="h-8 w-12 shrink-0 cursor-pointer rounded-md text-xs tabular-nums text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+        {Math.round(view.scale * 100)}%
+      </button>
+      <Button type="button" variant="ghost" size="icon" className={zoomButton} aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoomBy(ZOOM_STEP)}>
+        <ZoomIn className="size-4" />
+      </Button>
+    </>
+  );
   const wholeSwitch = tall ? (
     <label className="flex shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
       <Switch
@@ -463,10 +519,19 @@ function AnnotatorContent({
       {saveLabel}
     </Button>
   );
+  const cornerButton = "z-10 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white";
+  const download = async () => {
+    if (!(await downloadFile(src, fileName))) toast.error(`Download failed: ${fileName}`);
+  };
   const closeButton = (
-    <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className={cn("z-10 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white", !narrow && "absolute top-3 right-3")}>
-      <X className="size-5" strokeWidth={1.75} />
-    </button>
+    <div className={cn("z-10 flex shrink-0 items-center gap-1", !narrow && "absolute top-3 right-3")}>
+      <button type="button" aria-label="Download" title="Download" onClick={() => void download()} className={cornerButton}>
+        <Download className="size-5" strokeWidth={1.75} />
+      </button>
+      <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className={cornerButton}>
+        <X className="size-5" strokeWidth={1.75} />
+      </button>
+    </div>
   );
 
   return (
@@ -475,6 +540,11 @@ function AnnotatorContent({
       aria-describedby={undefined}
       className="fixed inset-0 z-50 bg-black text-white outline-none"
       onKeyDown={onKeyDown}
+      onKeyUp={(e) => {
+        if (e.key !== " " || e.target instanceof HTMLTextAreaElement) return;
+        e.preventDefault();
+        setSpace(false);
+      }}
       {...stopBubbling}
       onClick={onBackdropClick}
       // Escape closes an open comment or drops the selection, then closes the viewer (asking first if marks are unsaved).
@@ -497,7 +567,7 @@ function AnnotatorContent({
       >
         <div
           ref={zoomRef}
-          className={cn("relative origin-top-left", tool !== "select" ? "cursor-crosshair" : "cursor-default")}
+          className={cn("relative origin-top-left", space || (tool === "select" && view.scale > 1) ? "cursor-grab" : tool !== "select" ? "cursor-crosshair" : "cursor-default")}
           style={{
             width: `min(100%, ${size.width}px, calc((100vh - ${TOP_BAND + bottomBand + 16}px) * ${size.width / size.height}))`,
             transform: view === NO_ZOOM ? undefined : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
@@ -530,6 +600,8 @@ function AnnotatorContent({
         ) : (
           <div className={toolbar}>
             {tools}
+            {separator}
+            {zoomControls}
             {separator}
             {wholeSwitch ? (
               <>

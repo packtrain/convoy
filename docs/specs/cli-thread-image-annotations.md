@@ -30,13 +30,16 @@ to them.
   GIFs and SVGs, and every image in a view without a composer, open today's
   `AttachmentLightbox`.
 - The annotator is an overlay with the lightbox's black look. With a mouse it
-  has no swipe or zoom, because they fight drawing; touch gets both
+  has no swipe, because it fights drawing; touch gets it
   ([Touch screens](#touch-screens-os-3124)). The toolbar sits in a band at the top, with
   Save at its end. The bottom band shows "N/M" (when the message has
   more than one such image) and the file name in a card, with the caption
   under them in the same card. The caption shows two lines; a longer one gets
   More, which grows the card upward over the image, and Less. An X in the
-  top-right corner closes the annotator. Clicking or tapping the black backdrop
+  top-right corner closes the annotator. A Download button to its left
+  (OS-3167) saves the image the viewer shows under its file name, without the
+  marks; a failed download shows a toast. Thread images open here instead of
+  the lightbox, so this is the reader's only way to save one. Clicking or tapping the black backdrop
   around the image, toolbar, or file name does the same.
   Save stays dimmed until the marks differ from the last save. Closing with
   unsaved marks asks "Discard changes?" first: Keep editing or Discard.
@@ -48,7 +51,16 @@ to them.
 - Every image fits the overlay whole, a tall one too; you zoom in to read it.
   ⌘ or Ctrl with the mouse wheel, or a trackpad pinch, zooms around the
   cursor, up to 4× or the image's natural size, whichever is more. The plain
-  wheel pans a zoomed image; zooming back out to 1× resets it.
+  wheel pans a zoomed image, and Shift + wheel pans it sideways; zooming back
+  out to 1× resets it.
+- A mouse without a trackpad gets zoom controls too (OS-3167). The toolbar has
+  Zoom out, the zoom level (100% is the fitted image; clicking it fits the
+  image again) and Zoom in, after Undo and Delete. Each click, and each
+  `+`/`=` or `-` key, zooms 1.5× around the image's center; `0` fits it. A
+  narrow screen leaves the buttons out: there, fingers pinch.
+- Dragging pans a zoomed image with Select. With any other tool, hold Space and
+  drag; the drag draws nothing. The cursor shows a grab hand while a drag
+  would pan.
 - Tools, each with a key: Select (V), Note (N), Arrow (A), Rectangle (R),
   Filled rectangle (F), Draw (D). Undo (⌘Z), Delete (⌫).
   - Each tool is an icon button with its key in small type in the bottom-right
@@ -356,6 +368,6 @@ Thin wiring points outside it:
 
 ## Keyboard
 
-The viewer's keys (V, N, A, R, F, D, ⌘Z, ⌫, ← →, Esc) only work while no comment box has
+The viewer's keys (V, N, A, R, F, D, ⌘Z, ⌫, + − 0, Space, ← →, Esc) only work while no comment box has
 focus. They're listed in
 [keyboard-navigation.md](keyboard-navigation.md) and the shortcuts sheet.

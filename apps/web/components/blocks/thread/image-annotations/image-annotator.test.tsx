@@ -3,7 +3,10 @@
  */
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { downloadFile } from "@/lib/tasks/files";
 import { ImageAnnotator } from "./image-annotator";
+
+vi.mock("@/lib/tasks/files", () => ({ downloadFile: vi.fn(async () => true) }));
 
 afterEach(() => {
   cleanup();
@@ -132,7 +135,7 @@ test("an image that fails to load says so instead of spinning", async () => {
 });
 
 // Was "a new arrow far from the other marks scrolls its own new crop into view": a tall image no longer scrolls.
-test("a tall image fits the screen like any other; ⌘ or Ctrl with the wheel zooms it, and the plain wheel then pans", async () => {
+test("a tall image fits the screen like any other; the wheel, the zoom buttons and + - 0 zoom it, and wheel, drag or Space-drag pan it", async () => {
   vi.stubGlobal(
     "Image",
     class {
@@ -145,6 +148,10 @@ test("a tall image fits the screen like any other; ⌘ or Ctrl with the wheel zo
     }
   );
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
+  Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
+  Object.assign(Element.prototype, { setPointerCapture: () => {} });
 
   render(<ImageAnnotator src="blob:tall" fileName="page.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
   await screen.findByRole("button", { name: /Arrow/ });
@@ -158,6 +165,54 @@ test("a tall image fits the screen like any other; ⌘ or Ctrl with the wheel zo
   const before = zoomed.style.transform;
   fireEvent.wheel(zoomed, { deltaY: 40 });
   expect(zoomed.style.transform).not.toBe(before);
+  // A mouse wheel has no sideways axis: Shift turns it into one.
+  fireEvent.wheel(zoomed, { deltaY: 30, shiftKey: true });
+  expect(zoomed.style.transform).toMatch(/^translate\(-30px, -40px\)/);
+
+  // jsdom has no layout, so the image's center sits at 0,0 and zooming there leaves it in place.
+  const dialog = screen.getByRole("dialog");
+  fireEvent.keyDown(dialog, { key: "0" });
+  expect(zoomed.style.transform).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(zoomed.style.transform).toBe("translate(0px, 0px) scale(1.5)");
+  expect(screen.getByRole("button", { name: "Fit to screen" }).textContent).toBe("150%");
+  fireEvent.keyDown(dialog, { key: "=" });
+  expect(zoomed.style.transform).toBe("translate(0px, 0px) scale(2.25)");
+  fireEvent.keyDown(dialog, { key: "-" });
+  fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+  expect(zoomed.style.transform).toBe("");
+  expect(screen.getByRole("button", { name: "Zoom out" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.keyDown(dialog, { key: "+" });
+
+  // With Select, dragging a zoomed image moves it.
+  const svg = zoomed.querySelector("svg")!;
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
+  fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(svg, { clientX: 130, clientY: 80 });
+  fireEvent.pointerUp(svg, { clientX: 130, clientY: 80 });
+  expect(zoomed.style.transform).toBe("translate(30px, -20px) scale(1.5)");
+
+  // With a drawing tool, Space held turns the drag into a pan and draws nothing.
+  fireEvent.click(screen.getByRole("button", { name: "Rectangle" }));
+  fireEvent.keyDown(dialog, { key: " " });
+  fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(svg, { clientX: 90, clientY: 150 });
+  fireEvent.pointerUp(svg, { clientX: 90, clientY: 150 });
+  fireEvent.keyUp(dialog, { key: " " });
+  expect(zoomed.style.transform).toBe("translate(20px, 30px) scale(1.5)");
+  expect(svg.querySelectorAll("g rect")).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Undo" }).hasAttribute("disabled")).toBe(true);
+});
+
+// Closest: "the viewer opens with its tools ready", which has no file module to mock a download through.
+test("Download saves the image the viewer shows, under its file name, without the marks", async () => {
+  stubImage();
+  const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "Owner" }] };
+
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Download" }));
+
+  expect(downloadFile).toHaveBeenCalledWith("blob:shot", "shot.png");
 });
 
 test("a filled rectangle is drawn corner to corner and saved; a note added before it still paints on top", async () => {
