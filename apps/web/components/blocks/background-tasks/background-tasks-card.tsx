@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Activity, Bot, CircleDashed, Network, Terminal, Workflow } from "lucide-react";
+import { useReducedMotion } from "motion/react";
+import { Spinner } from "@/components/custom/spinner";
 import type { CliThreadBackgroundTasks, CliStopConfirmation } from "@/convex/lib/contracts/validators";
 
 function taskPresentation(type: string) {
@@ -19,14 +21,17 @@ function taskPresentation(type: string) {
 }
 
 function JobList({ snapshot, stop }: { snapshot: CliThreadBackgroundTasks; stop?: CliStopConfirmation }) {
+  const reducedMotion = useReducedMotion();
   const stopLabel = stop?.status === "stopping" ? "Stopping…"
     : stop?.status === "unconfirmed" ? "Couldn't confirm stopped" : "Runtime stopped";
   const label = stop ? stopLabel : `${snapshot.totalCount} ${snapshot.totalCount === 1 ? "job" : "jobs"} running`;
   return (
     <section className="overflow-hidden rounded-lg border" aria-label={label}>
       <div className="flex items-center gap-3 p-3">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-          <CircleDashed aria-hidden="true" className={stop && stop.status !== "stopping" ? "size-4.5" : "size-4.5 motion-safe:animate-spin"} />
+        <div aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+          {!reducedMotion && (!stop || stop.status === "stopping")
+            ? <Spinner />
+            : <CircleDashed className="size-4.5" />}
         </div>
         <span className="text-sm font-medium" aria-live="polite">{label}</span>
       </div>

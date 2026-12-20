@@ -533,7 +533,8 @@ arrives. Its heading reads "1 job running" or "N jobs running". Like the file
 changes card, it shows divided rows without a click. Each row shows the job's
 icon, up to three lines of description and the job type. Hovering over the
 description shows the full reported text. Unknown types use a generic icon. Long
-lists scroll within the card. The activity glyph respects reduced motion.
+lists scroll within the card. The header uses the default rectangular snake
+spinner while jobs run or stop. With reduced motion, it shows a static icon.
 The list updates as snapshots arrive and disappears when empty. Results stay
 in the existing conversation cards. This presentation change adds no CLI
 command, job controls or completed-job history.
