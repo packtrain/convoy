@@ -97,6 +97,17 @@ via MCP. Returns `{ listId }`.
 | `defaultViewMode` | `"list"` \| `"board"` \| `null` | No | `null` clears the override so the List inherits the project default view. |
 | `defaultBoardGroupBy` | enum | No | Board grouping when `defaultViewMode` is `board` (defaults to `status`). Ignored otherwise. |
 
+### `list_connectors`
+
+Lists named connections, resource IDs and read operations for `projectId` or
+the configured project. The local reference provider is for test deployments only.
+
+### `run_connector`
+
+Pass `connectionId`, `resourceId` and `operation` from `list_connectors` and
+optionally `projectId`. Ask which account to use if several match. Keep the
+same IDs on a scheduled run. Never send provider credentials.
+
 ### `list_task_labels`
 
 List project labels in board-column order. Returns

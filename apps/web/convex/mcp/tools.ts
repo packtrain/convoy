@@ -19,6 +19,8 @@ import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "./lib/a
 
 export type ToolName =
   | "list_projects"
+  | "list_connectors"
+  | "run_connector"
   | "list_task_types"
   | "list_task_lists"
   | "create_task_list"
@@ -542,6 +544,22 @@ export function getToolDefinitions(
           },
         },
         required: ["listId"],
+      },
+    },
+    {
+      name: "list_connectors",
+      description: "List project connection IDs, permitted resource IDs and read operations. Ask which account to use when ambiguous.",
+      inputSchema: { type: "object", properties: { projectId: projectIdProperty } },
+    },
+    {
+      name: "run_connector",
+      description: "Run a project connector read using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty, connectionId: { type: "string" }, resourceId: { type: "string" }, operation: { type: "string" },
+        },
+        required: ["connectionId", "resourceId", "operation"],
       },
     },
     {

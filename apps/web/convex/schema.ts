@@ -103,7 +103,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { integrationProviderValidator, integrationSetupStatusValidator } from "./lib/contracts/integrations";
+import { credentialKind, integrationProviderValidator, integrationSetupStatusValidator, sealedCredential } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -126,6 +126,22 @@ import {
   notificationSnapshotValidator,
 } from "./lib/contracts/notifications";
 export default defineSchema({
+  connectorConnections: defineTable({
+    owner: v.union(
+      v.object({ kind: v.literal("project"), projectId: v.id("projects") }),
+      v.object({ kind: v.literal("organization"), organizationId: v.id("organizations") }),
+      v.object({ kind: v.literal("personal"), userId: v.id("users") }),
+    ),
+    projectId: v.id("projects"), provider: v.string(), name: v.string(),
+    kind: credentialKind, resources: v.array(v.string()), sealed: sealedCredential,
+  }).index("by_project", ["projectId"]),
+  connectorAudit: defineTable({
+    projectId: v.id("projects"), connectionId: v.id("connectorConnections"),
+    userId: v.id("users"), operation: v.string(), resourceId: v.optional(v.string()),
+    outcome: v.optional(v.union(v.literal("success"), v.literal("denied"), v.literal("credential"), v.literal("unknown"), v.literal("provider"))),
+    added: v.optional(v.array(v.string())), removed: v.optional(v.array(v.string())),
+    attribution: v.optional(attributionValidator),
+  }).index("by_project", ["projectId"]),
   // Users (synced from Clerk)
   users: defineTable({
     // Clerk only. Convex Auth users are matched by id (docs/specs/auth-adapters.md).

@@ -251,6 +251,12 @@ approval_mode = "approve"
 [mcp_servers.convoy.tools.move_tasks_to_list]
 approval_mode = "approve"
 
+[mcp_servers.convoy.tools.list_connectors]
+approval_mode = "approve"
+
+[mcp_servers.convoy.tools.run_connector]
+approval_mode = "approve"
+
 [mcp_servers.convoy.tools.list_project_agents]
 approval_mode = "approve"
 
@@ -397,6 +403,8 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | Tool | Description | Needs projectId |
 |------|-------------|-----------------|
 | `list_projects` | List accessible projects that are not archived | No |
+| `list_connectors` | List granted connections, resources and operations | Yes* |
+| `run_connector` | Run a [connector read](connectors.md) by connectionId, resourceId and operation | Yes* |
 | `list_task_types` | List built-in task types | No |
 | `list_task_lists` | List project Lists for discovery | Yes* |
 | `create_task_list` | Create a project List | Yes* |

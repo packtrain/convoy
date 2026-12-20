@@ -1,5 +1,13 @@
 # Architecture guardrails
 
+## Connector boundary
+
+Hosts import `@convoy/integrations`, never `@convoy/integrations/internal`
+or `../../packages/integrations/index`. Provider code imports only local
+modules, never `@/convex/schema` or `convex/values`, even for types.
+See the [connector recipe](../agents/connectors.md) and
+[ownership decision](../adr/0023-portable-connectors.md).
+
 ## One canonical implementation
 
 - Keep one canonical implementation per behavior; avoid duplicated logic across

@@ -19,7 +19,7 @@ import {
   RecurringTasksSection,
   TemplatesSection,
 } from "@/components/blocks/project/settings/project-settings-sections";
-import { ProjectIntegrationsPage, PullRequestSettingsSection } from "@/components/blocks/integrations";
+import { ConnectorsSection, ProjectIntegrationsPage, PullRequestSettingsSection } from "@/components/blocks/integrations";
 import { ProjectAutomationsSection } from "@/components/blocks/automations";
 import { DangerZoneSection } from "@/components/blocks/project/settings/danger-section";
 import { ProjectUsageDashboard } from "@/components/blocks/project/usage/project-usage-dashboard";
@@ -161,6 +161,9 @@ export function ProjectSettingsPageContent({
     return (
       <PullRequestSettingsSection projectId={projectId} canEdit={canEditProject} publishPullRequestChecks={project?.publishPullRequestChecks ?? true} />
     );
+  }
+  if (section === "connectors") {
+    return projectId && canEditProject ? <ConnectorsSection key={projectId} projectId={projectId} /> : null;
   }
   if (section === "integrations") {
     return <ProjectIntegrationsPage organizationSlug={organizationSlug} projectAlias={projectAlias} />;

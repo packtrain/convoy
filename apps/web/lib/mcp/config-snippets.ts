@@ -6,6 +6,8 @@ export const CODEX_APPROVAL_TOOLS = [
   "list_task_lists",
   "create_task_list",
   "update_task_list",
+  "list_connectors",
+  "run_connector",
   "list_task_labels",
   "create_task_label",
   "update_task_label",

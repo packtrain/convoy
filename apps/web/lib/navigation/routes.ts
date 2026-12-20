@@ -128,6 +128,7 @@ export const PROJECT_SETTINGS_SECTIONS = [
   "automations",
   "pull-requests",
   "integrations",
+  "connectors",
   "import-export",
   "usage",
   "danger",

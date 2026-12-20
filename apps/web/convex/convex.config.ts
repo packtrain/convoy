@@ -13,6 +13,9 @@ const app = defineApp({
   // GitHub App credentials (docs/specs/github-integration.md#deployment-configuration).
   // All optional: deployments without them show the integration as unavailable.
   env: {
+    CONNECTOR_KEYS: v.optional(v.string()),
+    CONNECTOR_ENV: v.optional(v.string()),
+    REFERENCE_CONNECTOR_URL: v.optional(v.string()),
     GITHUB_APP_ID: v.optional(v.string()),
     GITHUB_APP_SLUG: v.optional(v.string()),
     GITHUB_APP_PRIVATE_KEY: v.optional(v.string()),
