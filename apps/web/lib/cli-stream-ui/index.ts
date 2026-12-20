@@ -25,7 +25,7 @@ export { initFromSnapshot, applyDeltaPage } from "./event-store";
 export {
   applyRowsToComposer,
   emptyMessageState,
-  hideUnanchoredTaskGroups,
+  withoutUnanchoredTaskGroups,
   initComposerFromStore,
 } from "./composer";
 export {

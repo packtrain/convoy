@@ -26,7 +26,7 @@ import type { ThreadComposerDocument } from "@/lib/slash-commands/composer";
 import {
   applyDeltaPage,
   applyRowsToComposer,
-  hideUnanchoredTaskGroups,
+  withoutUnanchoredTaskGroups,
   initComposerFromStore,
   deriveLatestContextWindow,
   deriveLatestUsageLimits,
@@ -629,9 +629,18 @@ export function useCliMessages(
   const oldestRow = stream.eventStore.rows[0];
   const headlessMessageId =
     hasOlderChunksInWindow && oldestRow && oldestRow.chunkOrder !== 0 ? oldestRow.messageId : null;
+  const headlessSource = headlessMessageId ? stream.composer.messages.get(headlessMessageId) : undefined;
+  // Filtered once per source state, so another reply's chunk keeps the cut reply's identity (OS-3175).
+  const anchoredHeadless = useMemo(
+    () => headlessSource && withoutUnanchoredTaskGroups(headlessSource),
+    [headlessSource]
+  );
   const renderStateByMessageId = useMemo(
-    () => hideUnanchoredTaskGroups(stream.composer.messages, headlessMessageId),
-    [headlessMessageId, stream.composer.messages]
+    () =>
+      headlessMessageId && anchoredHeadless && anchoredHeadless !== headlessSource
+        ? new Map(stream.composer.messages).set(headlessMessageId, anchoredHeadless)
+        : stream.composer.messages,
+    [anchoredHeadless, headlessMessageId, headlessSource, stream.composer.messages]
   );
   const loadedChunkCount = stream.eventStore.rows.length;
 

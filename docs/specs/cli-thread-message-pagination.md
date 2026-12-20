@@ -89,7 +89,7 @@ This document defines how thread detail loads and reveals older CLI messages.
   - Unanchored means a top-level Claude task group keyed on a `tool_use_id`
     whose tool call has not loaded (no `taskTool`). The Codex agent group and
     groups keyed on a bare `task_id` are never hidden.
-  - The groups are hidden in the view only (`hideUnanchoredTaskGroups`). The
+  - The groups are hidden in the view only (`withoutUnanchoredTaskGroups`). The
     composer keeps them, and loading older chunks rebuilds the message so they
     nest under their accordion. A fully loaded message renders every group, so
     an orphan notice for an agent launched in an earlier message still shows.
@@ -142,6 +142,38 @@ This document defines how thread detail loads and reveals older CLI messages.
     fetch or reveal, but the thread is longer than the window. This label
     renders as a **static marker, not a button** (clicking it could do
     nothing); the hook reports this as `isOlderMessagesCutActionable: false`.
+
+## Streaming Re-render Rule
+
+While a reply streams, a completed reply's `AssistantCliMessage` (memoized)
+must not re-render on a chunk-only update (OS-3175). Every prop it receives
+keeps its identity unless the state it shows changed:
+
+- Transcript handlers are stable. `useThreadDraft` returns a memoized
+  `setDraft`/`clearDraft`; a fresh arrow per render used to give
+  `onPlanDecision` a new identity on every chunk, re-rendering every reply.
+- `submittedAskUserQuestionResponses` comes from `useAskUserQuestionResponses`,
+  keyed by the response texts. `userTextById` is rebuilt on every chunk, so a
+  memo on it handed every reply a new map.
+- A chunk-only update leaves `envelopes` alone: a live run advances its stream
+  head row, not the message (OS-1729). So `getSteeredUserMessage`, which follows
+  `envelopesById`, keeps its identity.
+- The cut oldest message (see above) is filtered once per source state
+  (`withoutUnanchoredTaskGroups`), so another reply's chunk keeps its identity.
+
+These shared-state changes still re-render every mounted reply, and are
+expected to:
+
+- an envelope change (send, status change, steer, attachment metadata change)
+  changes `getSteeredUserMessage`;
+- a plan or question gate opening or closing changes `onPlanDecision`,
+  `pendingProposedPlan` or `submittedAskUserQuestionResponses`;
+- a draft mode, model or effort change changes the send handlers;
+- read-only, branch or handoff availability changes the transcript handlers.
+
+A part inside a reply still gets a new closure per render of that reply
+(`part-renderer-registry`). That cost is the reply's own work. Bounding it
+inside an oversized reply is OS-3182.
 
 ## Known Gaps
 

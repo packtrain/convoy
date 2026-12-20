@@ -3,8 +3,8 @@
  */
 import type { Id } from "@/convex/_generated/dataModel";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { useEffect, type ReactNode } from "react";
 import {
   ThreadDraftProvider,
   useThreadDraft,
@@ -81,6 +81,20 @@ describe("ThreadDraftProvider", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  // A new setDraft per render re-rendered every completed reply on each streamed chunk (OS-3175).
+  test("setDraft and clearDraft keep their identity across renders", () => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ThreadDraftProvider storageKey="convoy.thread-drafts.test">{children}</ThreadDraftProvider>
+    );
+    const { result, rerender } = renderHook(() => useThreadDraft("thread:test"), { wrapper });
+    const { setDraft, clearDraft } = result.current;
+
+    rerender();
+
+    expect(result.current.setDraft).toBe(setDraft);
+    expect(result.current.clearDraft).toBe(clearDraft);
   });
 
   test("does not notify subscribers for no-op draft patches", async () => {

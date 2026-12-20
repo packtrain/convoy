@@ -107,17 +107,10 @@ vi.mock("@/lib/cli-stream-ui", () => ({
     });
     return { messages };
   },
-  // Stand-in: drops every task group of the named message (real rule in composer.test.ts).
-  hideUnanchoredTaskGroups: (
-    messages: Map<string, { parts: Array<{ type: string; text: string }> }>,
-    messageId: string | null
-  ) => {
-    const msg = messageId ? messages.get(messageId) : undefined;
-    if (!messageId || !msg) return messages;
-    const next = new Map(messages);
-    next.set(messageId, { parts: msg.parts.filter((part) => part.type !== "task-notice-group") });
-    return next;
-  },
+  // Stand-in: drops every task group (real rule in composer.test.ts).
+  withoutUnanchoredTaskGroups: (message: { parts: Array<{ type: string; text: string }> }) => ({
+    parts: message.parts.filter((part) => part.type !== "task-notice-group"),
+  }),
   deriveLatestContextWindow: () => null,
   deriveLatestUsageLimits: () => [],
   mergeUsageLimits: (
@@ -638,19 +631,22 @@ describe("useCliMessages", () => {
 
   test("hides task groups of a message whose head is above the loaded window (OS-2285)", async () => {
     const messageId = "message_assistant" as Id<"cliMessages">;
+    const otherId = "message_other" as Id<"cliMessages">;
     const threadId = "thread_1" as Id<"cliThreads">;
-    const row = (chunkOrder: number, event: { kind: "text"; text: string } | { kind: "runtime-notice"; code: string; title: string; message: string }) => ({
-      messageId, threadId, createdAt: chunkOrder + 1, chunkOrder, timestamp: chunkOrder + 1, event,
+    type RowEvent = { kind: "text"; text: string } | { kind: "runtime-notice"; code: string; title: string; message: string };
+    const row = (chunkOrder: number, event: RowEvent, id: Id<"cliMessages"> = messageId, createdAt = chunkOrder + 1) => ({
+      messageId: id, threadId, createdAt, chunkOrder, timestamp: createdAt, event,
     });
     const notice = { kind: "runtime-notice" as const, code: "claude-system-task_progress", title: "n", message: "n" };
-    mockCliQueryRouter({
-      envelopes: [{
-        _id: messageId, threadId, role: "assistant" as const, profileId: "profile_1" as Id<"cliProfiles">,
-        cliType: "claude-code", attachments: [], status: "streaming" as const, chunkCount: 4,
-        hasLegacyContent: false, createdAt: 1, updatedAt: 1,
-      }],
+    const envelope = (id: Id<"cliMessages">, status: "completed" | "streaming", createdAt: number) => ({
+      _id: id, threadId, role: "assistant" as const, profileId: "profile_1" as Id<"cliProfiles">,
+      cliType: "claude-code", attachments: [], status, chunkCount: 4,
+      hasLegacyContent: false, createdAt, updatedAt: createdAt,
+    });
+    const options = {
+      envelopes: [envelope(otherId, "streaming", 10), envelope(messageId, "completed", 1)],
       window: {
-        page: [row(2, { kind: "text", text: "Summary" }), row(3, notice)],
+        page: [row(2, { kind: "text", text: "Summary" }), row(3, notice), row(0, { kind: "text", text: "Working" }, otherId, 10)],
         nextOlderCursor: { createdAt: 3, messageId, chunkOrder: 2 },
         hasMore: true,
       },
@@ -660,12 +656,25 @@ describe("useCliMessages", () => {
         hasMore: false,
       },
       live: { page: [], nextCursor: null, resetRequired: false },
-    });
+    };
+    mockCliQueryRouter(options);
 
-    const { result } = renderHook(() => useCliMessages(threadId));
+    const { result, rerender } = renderHook(() => useCliMessages(threadId));
     const partTypes = () => result.current.renderStateByMessageId.get(messageId)?.parts.map((part) => part.type);
 
     await waitFor(() => expect(partTypes()).toEqual(["text"]));
+    const cutState = result.current.renderStateByMessageId.get(messageId);
+
+    // A chunk for another reply must not hand the cut reply a new state, or it re-renders per chunk (OS-3175).
+    mockCliQueryRouter({
+      ...options,
+      live: { page: [row(1, { kind: "text", text: "More" }, otherId, 11)], nextCursor: null, resetRequired: false },
+    });
+    rerender();
+    await waitFor(() =>
+      expect(result.current.renderStateByMessageId.get(otherId)?.parts.map((part) => ("text" in part ? part.text : ""))).toEqual(["Working", "More"])
+    );
+    expect(result.current.renderStateByMessageId.get(messageId)).toBe(cutState);
 
     await act(async () => {
       result.current.loadOlderChunks();

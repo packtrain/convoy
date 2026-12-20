@@ -267,11 +267,14 @@ export function useThreadDraft(threadKey: string) {
     () => undefined
   );
 
-  return {
-    draft,
-    setDraft: (patch: ThreadDraftPatch) => setDraft(threadKey, patch),
-    clearDraft: () => clearDraft(threadKey),
-  };
+  // Stable, so handlers built on them don't re-render every reply per streamed chunk (OS-3175).
+  const setThreadDraft = useCallback(
+    (patch: ThreadDraftPatch) => setDraft(threadKey, patch),
+    [setDraft, threadKey]
+  );
+  const clearThreadDraft = useCallback(() => clearDraft(threadKey), [clearDraft, threadKey]);
+
+  return { draft, setDraft: setThreadDraft, clearDraft: clearThreadDraft };
 }
 
 export function buildThreadDraftKey(threadId: string): string {

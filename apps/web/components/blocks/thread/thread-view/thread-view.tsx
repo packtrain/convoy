@@ -20,7 +20,7 @@ import type {
   CliRunDiffFile,
   CliRunDiffSummaryPreview,
 } from "@/convex/lib/contracts/validators";
-import { extractLatestAskUserQuestionResponses } from "@/lib/ai-tools/ask-user-question";
+import { useAskUserQuestionResponses } from "@/lib/threads/hooks/use-ask-user-question-responses";
 import { cliTypeSupportsSteering } from "@/lib/cli-runtime-ui/registry";
 import { mergeUsageLimits, toContextWindowUsage, toUsageLimitUsage } from "@/lib/cli-stream-ui";
 import { isPendingCompaction } from "@/lib/cli-stream-ui/runtime-notices";
@@ -424,18 +424,7 @@ export function ThreadView({
   // The copied reply lands in batches; sending before it finishes would leave the live cursor past them.
   const isForkCopying = (chat.forkedFrom?.copiesInFlight ?? 0) > 0;
 
-  const askUserQuestionResponses = useMemo(
-    () =>
-      extractLatestAskUserQuestionResponses(
-        envelopes.map((message) => ({
-          role: message.role,
-          createdAt: message.createdAt,
-          textContent:
-            message.role === "user" ? (userTextById.get(message._id) ?? "") : "",
-        }))
-      ),
-    [envelopes, userTextById]
-  );
+  const askUserQuestionResponses = useAskUserQuestionResponses(envelopes, userTextById);
   const userMessageResponseMap = useMemo(
     () => deriveUserMessageResponseMap(envelopes, userTextById),
     [envelopes, userTextById]
