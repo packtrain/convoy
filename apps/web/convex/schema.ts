@@ -111,6 +111,7 @@ import {
   guideChangesValidator,
   guideStatusValidator,
   guideStepValidator,
+  mergeStatusValidator,
   normalizedPullRequestValidator,
   normalizedIssueValidator,
   trackedTaskValidator,
@@ -1953,6 +1954,8 @@ export default defineSchema({
     issueCountedThroughNumber: v.optional(v.number()),
     issueHistory: v.optional(v.object({ nextPage: v.number(), coveredThrough: v.number(), complete: v.boolean() })),
     issueHistoryRequest: v.optional(v.object({ page: v.number(), requestedAt: v.number() })),
+    // GitHub's rate limit asked the sidebar's merge status reads to wait until then (docs/specs/github-integration.md#merge-status-in-the-sidebar).
+    mergeStatusNotBefore: v.optional(v.number()),
   })
     .index("by_provider_and_host_and_providerRepositoryId_and_organizationId", [
       "provider",
@@ -1965,8 +1968,14 @@ export default defineSchema({
     repositoryId: v.id("integrationRepositories"),
     ...normalizedPullRequestValidator.fields,
     syncedAt: v.number(),
+    // Sidebar merge status (docs/specs/github-integration.md#merge-status-in-the-sidebar): the last read, when a read
+    // was last asked for (a lease against duplicate reads), and when an event last made it stale.
+    mergeStatus: v.optional(mergeStatusValidator),
+    mergeStatusRequestedAt: v.optional(v.number()),
+    mergeStatusStaleAt: v.optional(v.number()),
   })
     .index("by_repositoryId_and_number", ["repositoryId", "number"])
+    .index("by_repositoryId_and_headSha_and_state", ["repositoryId", "headSha", "state"])
     .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"])
     .index("by_repositoryId_and_state_and_providerCreatedAt", ["repositoryId", "state", "providerCreatedAt"])
     .index("by_repositoryId_and_stackId", ["repositoryId", "stack.id"]),

@@ -27,6 +27,37 @@ export const pullRequestStackValidator = v.object({
 });
 export type PullRequestStack = Infer<typeof pullRequestStackValidator>;
 
+/** GitHub's `mergeable`: unknown while it recomputes after a push. */
+export const mergeableValidator = v.union(v.literal("clean"), v.literal("conflicting"), v.literal("unknown"));
+/** GitHub's merge state when the base branch's rules block the merge: unmet requirements, or a branch that must be up to date. */
+export const mergeBlockValidator = v.union(v.literal("blocked"), v.literal("behind"), v.null());
+
+/** The sidebar's merge status, read in batches by `mergeStatuses.fetch` (docs/specs/github-integration.md#merge-status-in-the-sidebar). */
+export const mergeStatusValidator = v.object({
+  /** The stored row's revision when read; another revision makes it superseded. */
+  headSha: v.string(),
+  baseSha: v.string(),
+  /** When the read started, so an event during the read leaves it stale. */
+  checkedAt: v.number(),
+  mergeable: mergeableValidator,
+  mergeBlock: mergeBlockValidator,
+  /** The head commit's check rollup; null without checks. */
+  checks: v.union(v.literal("success"), v.literal("failure"), v.literal("pending"), v.null()),
+  review: v.union(v.literal("approved"), v.literal("changes_requested"), v.literal("review_required"), v.null()),
+  /** GitHub gave no answer for this PR; every signal reads unknown. */
+  failed: v.optional(v.literal(true)),
+  /** GitHub's `isDraft`, which may be ahead of the stored row's `draft`. */
+  draft: v.optional(v.literal(true)),
+  /** Reads in a row that left it unsettled (failed or mergeability unknown), for the retry backoff. */
+  retries: v.optional(v.number()),
+});
+export type MergeStatus = Infer<typeof mergeStatusValidator>;
+
+/** A claimed read holds this long before another viewer may ask again: past GitHub's timeouts for a token and a query. */
+export const MERGE_STATUS_LEASE_MS = 45_000;
+/** Rows one request may ask about; the browser sends its rows in chunks of this. */
+export const MERGE_STATUS_REQUEST_MAX = 100;
+
 /** Normalized PR metadata as fetched from the provider; the stored row adds identity and syncedAt. */
 export const normalizedPullRequestValidator = v.object({
   providerPullRequestId: v.number(),

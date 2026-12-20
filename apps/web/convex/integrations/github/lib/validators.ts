@@ -9,6 +9,9 @@ import {
   normalizedIssueValidator,
   trackedTaskValidator,
   linkedPullRequestValidator,
+  mergeableValidator,
+  mergeBlockValidator,
+  mergeStatusValidator,
   type NormalizedPullRequest,
   pullRequestStackValidator,
   pullRequestStateValidator,
@@ -72,8 +75,10 @@ export const verifiedEventValidator = v.object({
     v.object({ kind: v.literal("accessChanged"), installationId: v.number() }),
     // Any change to issue `number`, or a comment on it: its row is read again.
     v.object({ kind: v.literal("issue"), installationId: v.number(), repositoryId: v.number(), number: v.number() }),
-    // A new review or comment on PR `number`: only its watches care.
-    v.object({ kind: v.literal("comments"), installationId: v.number(), repositoryId: v.number(), number: v.number() }),
+    // A new review or comment on PR `number`: its watches care, and a review can change its merge status.
+    v.object({ kind: v.literal("comments"), installationId: v.number(), repositoryId: v.number(), number: v.number(), reviewed: v.optional(v.literal(true)) }),
+    // A dismissed review on PR `number`: no news for watches, but branch rules may block the merge again.
+    v.object({ kind: v.literal("reviewDismissed"), installationId: v.number(), repositoryId: v.number(), number: v.number() }),
     // A check started or finished, or a status changed, on `headSha`; `numbers` lists the PRs GitHub matched, empty for a fork.
     v.object({
       kind: v.literal("checks"),
@@ -120,8 +125,30 @@ export const pullRequestSummaryValidator = v.object({
   archived: v.boolean(),
   /** GitHub last reported conflicts with the base; unknown until a single-PR refresh. */
   conflicts: v.boolean(),
+  /** The last merge status read for this revision; absent before one, or once the PR moved on. */
+  mergeStatus: v.optional(mergeStatusValidator.omit("headSha", "baseSha", "checkedAt", "retries")),
+  /** When a visible open row asks for its next read (0: now); absent on closed rows. */
+  mergeStatusDueAt: v.optional(v.number()),
 });
 export type PullRequestSummary = Infer<typeof pullRequestSummaryValidator>;
+
+// Merge status timing (docs/specs/github-integration.md#merge-status-in-the-sidebar).
+/** A settled read is read again after this, for changes no webhook reports (the base moving). */
+export const MERGE_STATUS_TTL_MS = 5 * 60_000;
+/** The soonest a row is read again after a stale event, so a burst of check events costs one read. */
+export const MERGE_STATUS_MIN_INTERVAL_MS = 10_000;
+
+/** The row's merge status projection; an unsettled read retries after 10s, doubling up to the TTL. */
+function toMergeStatusSummary(row: Doc<"integrationPullRequests">): Pick<PullRequestSummary, "mergeStatus" | "mergeStatusDueAt"> {
+  const status = row.mergeStatus;
+  if (row.state !== "open") return {};
+  if (!status) return { mergeStatusDueAt: 0 };
+  const { headSha, baseSha, checkedAt, retries, ...signals } = status;
+  const superseded = headSha !== row.headSha || baseSha !== row.baseSha;
+  const stale = superseded || (row.mergeStatusStaleAt ?? 0) > checkedAt;
+  const wait = stale ? MERGE_STATUS_MIN_INTERVAL_MS : retries === undefined ? MERGE_STATUS_TTL_MS : Math.min(10_000 * 2 ** retries, MERGE_STATUS_TTL_MS);
+  return { mergeStatus: superseded ? undefined : signals, mergeStatusDueAt: checkedAt + wait };
+}
 
 export function toPullRequestSummary(row: Doc<"integrationPullRequests">): PullRequestSummary {
   return {
@@ -140,6 +167,7 @@ export function toPullRequestSummary(row: Doc<"integrationPullRequests">): PullR
     stack: row.stack,
     archived: row.archived === true,
     conflicts: row.state === "open" && row.conflicts === true,
+    ...toMergeStatusSummary(row),
   };
 }
 
@@ -418,12 +446,10 @@ export const pullRequestOverviewValidator = v.object({
   headSha: v.string(),
   baseRef: v.string(),
   htmlUrl: v.string(),
-  /** GitHub's `mergeable`: null while it recomputes after a push. */
-  mergeable: v.union(v.literal("clean"), v.literal("conflicting"), v.literal("unknown")),
+  mergeable: mergeableValidator,
   /** Commits the base has that the head lacks; null when GitHub can't compare them. */
   behindBy: v.union(v.number(), v.null()),
-  /** GitHub's `mergeable_state` when the base branch's rules block the merge: unmet requirements, or a branch that must be up to date. */
-  mergeBlock: v.union(v.literal("blocked"), v.literal("behind"), v.null()),
+  mergeBlock: mergeBlockValidator,
   /** GitHub's `rebaseable` is false: the head merges cleanly, but replaying its commits onto the base conflicts. */
   rebaseConflicts: v.boolean(),
   /** The repository's allowed merge methods and whether it deletes merged branches; null when GitHub didn't say. */

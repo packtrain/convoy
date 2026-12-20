@@ -767,7 +767,11 @@ describe("comments and reviews (slice 3)", () => {
 
   test("routes submitted reviews, new review comments, and new comments on a PR", () => {
     const comments = { provider: "github", github: { kind: "comments", installationId: 77, repositoryId: 1, number: 4 } };
-    expect(parseGithubEvent("pull_request_review", { ...base, action: "submitted", pull_request: { number: 4 } })).toEqual(comments);
+    // A review can change the merge status too, so it says so.
+    expect(parseGithubEvent("pull_request_review", { ...base, action: "submitted", pull_request: { number: 4 } })).toEqual({
+      ...comments,
+      github: { ...comments.github, reviewed: true },
+    });
     expect(parseGithubEvent("pull_request_review_comment", { ...base, action: "created", pull_request: { number: 4 } })).toEqual(comments);
     expect(parseGithubEvent("issue_comment", { ...base, action: "created", issue: { number: 4, pull_request: { url: "x" } } })).toEqual(comments);
     // An issue's comment refreshes the issue, not a watch; edits are no news.

@@ -3,7 +3,9 @@
  */
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { appRoute } from "@/lib/navigation";
 import { PullRequestBrowser, type BrowserFilters } from "./pull-request-browser";
@@ -24,10 +26,23 @@ vi.mock("convex/react", () => ({
     paginatedArgs(args);
     return { results, status, loadMore: vi.fn() };
   },
-  useMutation: () => loadHistory,
+  useMutation: (fn: FunctionReference<"mutation">) =>
+    getFunctionName(fn) === getFunctionName(api.integrations.github.mergeStatuses.request) ? requestMergeStatus : loadHistory,
   useAction: () => search,
 }));
+// The tooltip measures its trigger.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
+// The pane shows from md up; tests start on a wide screen.
+let wide = true;
+window.matchMedia = ((query: string) => ({ matches: wide, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+
 const loadHistory = vi.fn(async () => null);
+const requestMergeStatus = vi.fn(async () => null);
 const search = vi.fn();
 
 afterEach(() => {
@@ -38,6 +53,8 @@ afterEach(() => {
   status = "Exhausted";
   connection.repository.history = { started: true, complete: false, loading: false };
   loadHistory.mockClear();
+  requestMergeStatus.mockClear();
+  wide = true;
   search.mockReset();
   setPullRequestCompactLayout.mockClear();
   localStorage.clear();
@@ -144,6 +161,117 @@ describe("PullRequestBrowser", () => {
     expect(bottom).toBe("feat/search");
     // The open PR gets the thread list's active ring.
     expect(row.className).toMatch(/ring-primary\/20/);
+  });
+
+  // docs/specs/github-integration.md → Merge status in the sidebar.
+  const mergeRow = (number: number, extra: Record<string, unknown> = {}) => ({
+    _id: `pr_${number}`,
+    repositoryId: "repo_1",
+    number,
+    title: `PR ${number}`,
+    author: "sam",
+    state: "open",
+    draft: false,
+    labels: [],
+    headRef: `branch-${number}`,
+    baseRef: "main",
+    providerUpdatedAt: Date.now(),
+    archived: false,
+    conflicts: false,
+    mergeStatusDueAt: 0,
+    ...extra,
+  });
+  const clean = { mergeable: "clean", mergeBlock: null, checks: null, review: null };
+
+  // Closest: "rows are laid out like thread cards", whose row has no merge status.
+  test("open rows end the branch line with a merge status icon that hover and focus explain; conflicts show once", async () => {
+    results = [
+      mergeRow(1, { mergeStatus: clean, mergeStatusDueAt: Date.now() + 60_000 }),
+      mergeRow(2, { mergeStatus: { ...clean, mergeable: "conflicting", checks: "failure" }, conflicts: true }),
+      mergeRow(3, { mergeStatus: { ...clean, mergeBlock: "blocked", review: "review_required" } }),
+      mergeRow(4, { mergeStatus: { ...clean, mergeBlock: "blocked", review: "approved" } }),
+      mergeRow(5, { mergeStatus: { ...clean, mergeable: "unknown", checks: "pending" } }),
+      // Changes requested without a branch rule requiring reviews doesn't block, as in the reader.
+      mergeRow(6, { mergeStatus: { ...clean, review: "changes_requested" } }),
+      mergeRow(7, { draft: true, mergeStatus: clean }),
+      mergeRow(8),
+      mergeRow(9, { conflicts: true }),
+      mergeRow(10, { mergeStatus: { ...clean, mergeable: "unknown", failed: true } }),
+      // The stored Conflicts mark stands in while GitHub recomputes; GitHub's draft flag beats a stored row behind it.
+      mergeRow(11, { mergeStatus: { ...clean, mergeable: "unknown", checks: "failure" }, conflicts: true }),
+      mergeRow(12, { mergeStatus: { ...clean, draft: true } }),
+    ];
+    render(<Browser />);
+    const rowOf = (number: number) => screen.getByRole("link", { name: `PR ${number}` }).closest("[data-browser-row]") as HTMLElement;
+    const icon = (number: number) => within(rowOf(number)).getByRole("img");
+    expect(Array.from({ length: 12 }, (_, index) => icon(index + 1).getAttribute("aria-label"))).toEqual([
+      "Ready to merge",
+      "Conflicts with main · Checks failed",
+      "Review required",
+      "Blocked by branch rules",
+      "Checking mergeability · Checks running",
+      "Ready to merge",
+      "Draft: mark it ready for review to merge",
+      "Loading merge status",
+      "Conflicts with main",
+      "Couldn't read the merge status from GitHub",
+      "Conflicts with main · Checks failed",
+      "Draft: mark it ready for review to merge",
+    ]);
+    expect(icon(1).querySelector("svg")!.getAttribute("class")).toMatch(/text-success/);
+    expect(icon(2).querySelector("svg")!.getAttribute("class")).toMatch(/text-destructive/);
+    // At the right end of the branch line.
+    expect(icon(1).parentElement!.lastElementChild).toBe(icon(1));
+    expect(icon(1).parentElement!.textContent).toBe("branch-1");
+
+    fireEvent.focus(icon(2));
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Conflicts with main · Checks failed");
+
+    // Every row due asks in one request; the fresh one waits.
+    expect(requestMergeStatus).toHaveBeenCalledTimes(1);
+    // Open's rows, then Drafts'.
+    expect(requestMergeStatus).toHaveBeenCalledWith({ projectId: "project_1", pullRequestIds: ["pr_2", "pr_3", "pr_4", "pr_5", "pr_6", "pr_8", "pr_9", "pr_10", "pr_11", "pr_12", "pr_7"] });
+  });
+
+  // Closest: the test above, whose rows render once and are asked for once.
+  test("a row still due is asked for again once the lease runs out, and a closed row has no icon", () => {
+    vi.useFakeTimers();
+    try {
+      results = [mergeRow(1)];
+      const { rerender } = render(<Browser />);
+      rerender(<Browser />);
+      expect(requestMergeStatus).toHaveBeenCalledTimes(1);
+      act(() => void vi.advanceTimersByTime(45_000));
+      expect(requestMergeStatus).toHaveBeenCalledTimes(2);
+      // A stored read moves the due time, so a stale row asks again without waiting out the lease.
+      results = [mergeRow(1, { mergeStatus: clean, mergeStatusDueAt: Date.now() - 1 })];
+      rerender(<Browser />);
+      expect(requestMergeStatus).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+    cleanup();
+    results = [mergeRow(1, { state: "merged", mergeStatusDueAt: undefined })];
+    render(<Browser />);
+    expect(within(screen.getByRole("link", { name: "PR 1" }).closest("[data-browser-row]") as HTMLElement).queryByRole("img")).toBeNull();
+  });
+
+  // Closest: the icon test above, which renders on a wide screen with every group open.
+  test("a hidden pane or a collapsed group asks for nothing; opening the group asks once", () => {
+    results = [mergeRow(1), mergeRow(2, { draft: true })];
+    wide = false;
+    const { unmount } = render(<Browser />);
+    expect(requestMergeStatus).not.toHaveBeenCalled();
+    unmount();
+
+    wide = true;
+    localStorage.setItem("github:pr-browser-section:Open", "1");
+    localStorage.setItem("github:pr-browser-section:Drafts", "1");
+    render(<Browser />);
+    expect(requestMergeStatus).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+    expect(requestMergeStatus).toHaveBeenCalledTimes(1);
+    expect(requestMergeStatus).toHaveBeenCalledWith({ projectId: "project_1", pullRequestIds: ["pr_2"] });
   });
 
   test("the filter menu is the thread list's dropdown: checked Sort by and Order radio items", () => {

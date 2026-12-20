@@ -24,7 +24,7 @@ import { markWatchesPushed, pullRequestEvent, issueEvents, refreshLinkedIssues, 
 import { emitEvents } from "../../lib/events";
 import type { AppEvent } from "../../lib/contracts/appEvents";
 import { listWatchesForHead, listWatchesForPullRequest } from "./lib/integrationPullRequestWatchesRepo";
-import { listPullRequestsAfterNumber, upsertPullRequest } from "./lib/integrationPullRequestsRepo";
+import { getPullRequestByNumber, listOpenPullRequestsByHead, listPullRequestsAfterNumber, markMergeStatusStale, upsertPullRequest } from "./lib/integrationPullRequestsRepo";
 import { deleteIssue, listIssuesAfterNumber, upsertIssue } from "./lib/integrationIssuesRepo";
 import {
   syncContextValidator,
@@ -563,7 +563,14 @@ export const fanOutWebhook = internalMutation({
           });
           continue;
         }
+        if (event.kind === "reviewDismissed") {
+          const row = await getPullRequestByNumber(ctx, repository._id, event.number);
+          if (row) await markMergeStatusStale(ctx, [row]);
+          continue;
+        }
         if (event.kind === "checks") {
+          // Every open PR on that head, watched or not, a fork's too (docs/specs/github-integration.md#merge-status-in-the-sidebar).
+          await markMergeStatusStale(ctx, await listOpenPullRequestsByHead(ctx, repository._id, event.headSha));
           // A fork's PR is found by its head alone; GitHub lists no PRs for it.
           const byNumber = await Promise.all(event.numbers.map((number) => listWatchesForPullRequest(ctx, repository._id, number)));
           await scheduleWatchEvaluations(ctx, [...byNumber.flat(), ...(await listWatchesForHead(ctx, repository._id, event.headSha))]);
@@ -580,6 +587,11 @@ export const fanOutWebhook = internalMutation({
             generation: link.generation,
             target: { kind: "pullRequest", number: event.number },
           });
+        }
+        // A PR change or a review can change its merge status; a comment can't.
+        if (event.kind === "pullRequest" || (event.kind === "comments" && event.reviewed)) {
+          const row = await getPullRequestByNumber(ctx, repository._id, event.number);
+          if (row) await markMergeStatusStale(ctx, [row]);
         }
         // A comment only moves the PR's update time, which the reconcile pass picks up, so it schedules no sync.
         const watches = await listWatchesForPullRequest(ctx, repository._id, event.number);

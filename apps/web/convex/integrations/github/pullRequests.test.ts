@@ -1,9 +1,10 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FunctionArgs } from "convex/server";
-import { api } from "../../_generated/api";
+import { api, internal } from "../../_generated/api";
 import type { Doc } from "../../_generated/dataModel";
 import {
+  authorizedSetup,
   connectedProject,
   drain,
   fakeIssue,
@@ -425,6 +426,271 @@ describe("reading the overview", () => {
     await expect(
       asUser.action(api.integrations.github.pullRequests.readOverview, { projectId: other._id, repositoryId, number: 1, baseSha: "base", headSha: "head-1" })
     ).rejects.toThrow(errors.NOT_CONNECTED);
+  });
+});
+
+// docs/specs/github-integration.md → Merge status in the sidebar.
+describe("sidebar merge status", () => {
+  type Setup = Awaited<ReturnType<typeof connectedProject>>;
+  const openRows = async ({ asUser, project }: Pick<Setup, "asUser" | "project">, projectId = project._id) =>
+    (
+      await asUser.query(api.integrations.github.pullRequests.list, {
+        projectId,
+        tab: "open",
+        sort: "created",
+        order: "asc",
+        paginationOpts: { numItems: 100, cursor: null },
+      })
+    ).page;
+  const request = (setup: Pick<Setup, "asUser" | "project">, rows: { _id: Doc<"integrationPullRequests">["_id"] }[], projectId = setup.project._id) =>
+    setup.asUser.mutation(api.integrations.github.mergeStatuses.request, { projectId, pullRequestIds: rows.map((row) => row._id) });
+  const graphqlReads = (github: FakeGithub) => github.state.requests.filter((request) => request === "POST /graphql").length;
+  const statusOf = async (setup: Setup, number: number) => (await openRows(setup)).find((row) => row.number === number)!;
+
+  // Closest: readMergeStatus's test, which reads one PR over REST and can't show batching.
+  test("30 open PRs read in one GraphQL request; a second viewer and a fresh cache read none; an expired one reads again", async () => {
+    const pulls = Array.from({ length: 30 }, (_, index) => fakePullRequest(index + 1));
+    Object.assign(pulls[0], { mergeable: false });
+    Object.assign(pulls[1], { checkRuns: [{ id: 1, name: "ci", status: "completed", conclusion: "failure" }] });
+    Object.assign(pulls[2], { draft: true });
+    Object.assign(pulls[3], { mergeableState: "blocked", reviewDecision: "REVIEW_REQUIRED" });
+    Object.assign(pulls[4], { mergeable: null });
+    Object.assign(pulls[5], { checkRuns: [{ id: 2, name: "ci", status: "in_progress", conclusion: null }] });
+    const setup = await connectedProject(pulls);
+    const { github, t } = setup;
+    const rows = await openRows(setup);
+    expect(rows.every((row) => row.mergeStatusDueAt === 0 && row.mergeStatus === undefined)).toBe(true);
+
+    github.state.requests.length = 0;
+    await request(setup, rows);
+    await request(setup, rows);
+    await drain(t, 3000);
+    expect(graphqlReads(github)).toBe(1);
+    const read = new Map((await openRows(setup)).map((row) => [row.number, { ...row.mergeStatus, conflicts: row.conflicts }]));
+    const clean = { mergeable: "clean", mergeBlock: null, checks: null, review: null, conflicts: false };
+    expect(read.get(1)).toEqual({ ...clean, mergeable: "conflicting", conflicts: true });
+    expect(read.get(2)).toEqual({ ...clean, checks: "failure" });
+    expect(read.get(3)).toEqual({ ...clean, draft: true });
+    expect(read.get(4)).toEqual({ ...clean, mergeBlock: "blocked", review: "review_required" });
+    expect(read.get(5)).toEqual({ ...clean, mergeable: "unknown" });
+    expect(read.get(6)).toEqual({ ...clean, checks: "pending" });
+    expect(read.get(30)).toEqual(clean);
+
+    await request(setup, rows);
+    await drain(t, 3000);
+    expect(graphqlReads(github)).toBe(1);
+
+    // Recomputing mergeability retries after 10s, then 20s; a settled read waits out the 5-minute expiry.
+    const unknown = await statusOf(setup, 5);
+    expect(unknown.mergeStatusDueAt).toBeGreaterThan(Date.now());
+    vi.setSystemTime(unknown.mergeStatusDueAt!);
+    await request(setup, rows);
+    await drain(t, 3000);
+    expect(graphqlReads(github)).toBe(2);
+    expect((await statusOf(setup, 5)).mergeStatusDueAt! - unknown.mergeStatusDueAt!).toBeGreaterThanOrEqual(20_000);
+
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    Object.assign(pull(github, 2), { checkRuns: [{ id: 1, name: "ci", status: "completed", conclusion: "success" }] });
+    await request(setup, rows);
+    await drain(t, 3000);
+    expect(graphqlReads(github)).toBe(3);
+    expect((await statusOf(setup, 2)).mergeStatus?.checks).toBe("success");
+  });
+
+  // Closest: the 30-PR test, whose fixture has one repository.
+  test("repositories of one installation share a request; another installation gets its own", async () => {
+    const setup = await connectedProject([fakePullRequest(1)]);
+    const { github, t, asUser, project } = setup;
+    github.addRepository({ id: 2, name: "repo-2" }, [fakePullRequest(7)]);
+    github.addRepository({ id: 3, name: "repo-3" }, [fakePullRequest(8)]);
+    const setupId = await authorizedSetup(asUser, project._id);
+    const [, thirdLinkId] = await asUser.action(api.integrations.github.setup.saveRepositories, { setupId, providerRepositoryIds: [2, 3], removeRepositoryLinkIds: [] });
+    await drain(t);
+    // Repository 3 moves to installation 88.
+    await t.run(async (run) => {
+      const link = (await run.db.get("integrationRepositoryLinks", thirdLinkId))!;
+      await run.db.patch("integrationRepositoryLinks", thirdLinkId, { github: { ...link.github, installationId: 88 } });
+    });
+    github.state.installations.get(77)!.repositoryIds.delete(3);
+    github.state.installations.set(88, { login: "acme", repositoryIds: new Set([3]), suspended: false });
+
+    github.state.requests.length = 0;
+    await request(setup, await openRows(setup));
+    await drain(t, 3000);
+    expect(graphqlReads(github)).toBe(2);
+    expect(github.state.requests.filter((request) => request.endsWith("/access_tokens")).sort()).toEqual([
+      "POST /app/installations/77/access_tokens",
+      "POST /app/installations/88/access_tokens",
+    ]);
+    expect((await openRows(setup)).map((row) => row.mergeStatus?.mergeable)).toEqual(["clean", "clean", "clean"]);
+  });
+
+  // Closest: the 30-PR test, which only has answers GitHub gave in full.
+  test("a missed push, a PR GitHub no longer answers, and a rate limit read unknown, never green", async () => {
+    const setup = await connectedProject();
+    const { github, t } = setup;
+    const rows = await openRows(setup);
+    pull(github, 1).headSha = "head-1b";
+    github.state.pulls.get(1)!.splice(1, 1);
+    await request(setup, rows);
+    await drain(t, 3000);
+    // The row synced to GitHub's head, so the old revision's answer is no answer.
+    const [first, second] = await openRows(setup);
+    expect(first.mergeStatus).toBeUndefined();
+    expect(second.mergeStatus).toEqual({ mergeable: "unknown", mergeBlock: null, checks: null, review: null, failed: true });
+
+    // A changed revision is read again 10s after the last read.
+    vi.setSystemTime(first.mergeStatusDueAt!);
+    await request(setup, rows);
+    await drain(t, 3000);
+    expect((await statusOf(setup, 1)).mergeStatus).toEqual({ mergeable: "clean", mergeBlock: null, checks: null, review: null });
+
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    github.state.failures.push({ match: /^POST \/graphql$/, status: 403, headers: { "x-ratelimit-remaining": "0" } });
+    await request(setup, rows);
+    await drain(t, 3000);
+    expect((await statusOf(setup, 1)).mergeStatus).toEqual({ mergeable: "unknown", mergeBlock: null, checks: null, review: null, failed: true });
+  });
+
+  // Closest: "a missed push, … never green" reads whole-PR failures; these are field-level gaps in an otherwise good answer.
+  test("a field error, a missing head commit, or an unresolved merge state never reads green; the batch's healthy PRs still do", async () => {
+    const setup = await connectedProject([1, 2, 3, 4, 5, 6, 7, 8].map((number) => fakePullRequest(number)));
+    setup.github.state.editMergeStatusAnswer = ({ data, errors }) => {
+      data.r0.p1.commits.nodes[0].commit.statusCheckRollup = null;
+      errors.push({ type: "FORBIDDEN", path: ["r0", "p1", "commits", "nodes", 0, "commit", "statusCheckRollup"] });
+      data.r0.p2.commits.nodes = [];
+      data.r0.p3.mergeStateStatus = "UNKNOWN";
+      // A non-passing status GitHub's rollup doesn't explain, a state it never sent, and one Convoy doesn't know.
+      data.r0.p5.mergeStateStatus = "UNSTABLE";
+      delete data.r0.p6.mergeStateStatus;
+      data.r0.p7.mergeStateStatus = "SOMETHING_NEW";
+      // A known conflict outlasts GitHub recomputing the branch rules.
+      Object.assign(data.r0.p8, { mergeable: "CONFLICTING", mergeStateStatus: "UNKNOWN" });
+    };
+    await request(setup, await openRows(setup));
+    await drain(setup.t, 3000);
+    expect((await openRows(setup)).map(({ mergeStatus: status }) => (status?.failed ? "failed" : `${status?.mergeable}/${status?.checks}`))).toEqual([
+      "failed",
+      "failed",
+      "unknown/null",
+      "clean/null",
+      "clean/pending",
+      "unknown/null",
+      "unknown/null",
+      "conflicting/null",
+    ]);
+  });
+
+  // Closest: the test above, whose rows' stored draft flags match GitHub's.
+  test("a PR GitHub reports as a draft reads as one before the stored row catches up", async () => {
+    const setup = await connectedProject([fakePullRequest(1)]);
+    pull(setup.github, 1).draft = true;
+    await request(setup, await openRows(setup));
+    await drain(setup.t, 3000);
+    const [row] = await openRows(setup);
+    expect(row.draft).toBe(false);
+    expect(row.mergeStatus?.draft).toBe(true);
+  });
+
+  // Closest: the 30-PR test; 51 rows need a second GraphQL request, which that fixture can't show.
+  test("51 PRs on one installation mint one token and send two GraphQL requests", async () => {
+    const setup = await connectedProject(Array.from({ length: 51 }, (_, index) => fakePullRequest(index + 1)));
+    setup.github.state.requests.length = 0;
+    await request(setup, await openRows(setup));
+    await drain(setup.t, 3000);
+    expect(graphqlReads(setup.github)).toBe(2);
+    expect(setup.github.state.requests.filter((request) => request.endsWith("/access_tokens"))).toHaveLength(1);
+  });
+
+  // Closest: "a missed push, …"; that one has a single missed push, which costs one repair at most anyway.
+  test("missed pushes repair at most 3 rows per repository per read; the rest stay unknown for reconciliation", async () => {
+    const setup = await connectedProject(Array.from({ length: 5 }, (_, index) => fakePullRequest(index + 1)));
+    for (let number = 1; number <= 5; number++) pull(setup.github, number).headSha = `moved-${number}`;
+    setup.github.state.requests.length = 0;
+    await request(setup, await openRows(setup));
+    // Each repair waits for the repository lease in turn.
+    await drain(setup.t, 60_000);
+    expect(graphqlReads(setup.github)).toBe(1);
+    expect(setup.github.state.requests.filter((request) => /^GET \/repositories\/1\/pulls\/\d+$/.test(request))).toHaveLength(3);
+    expect((await openRows(setup)).filter((row) => row.mergeStatus === undefined)).toHaveLength(3);
+  });
+
+  // Closest: "a missed push, …"; this one needs GitHub's wait on the 429, which its rate limit doesn't send.
+  test("a rate limit's Retry-After holds the repository's reads until then: other rows, stale events, and pushes too", async () => {
+    const setup = await connectedProject([fakePullRequest(1), fakePullRequest(2)]);
+    const [first, second] = await openRows(setup);
+    setup.github.state.failures.push({ match: /^POST \/graphql$/, status: 429, headers: { "retry-after": "120" } });
+    await request(setup, [first]);
+    await drain(setup.t, 3000);
+    expect((await openRows(setup))[0].mergeStatus?.failed).toBe(true);
+    pull(setup.github, 1).headSha = "head-1b";
+    await refresh(setup.t, 1);
+    await drain(setup.t, 20_000);
+    setup.github.state.requests.length = 0;
+    await request(setup, await openRows(setup));
+    await drain(setup.t, 3000);
+    expect(graphqlReads(setup.github)).toBe(0);
+    vi.setSystemTime(Date.now() + 120_000);
+    await request(setup, await openRows(setup));
+    await drain(setup.t, 3000);
+    expect(graphqlReads(setup.github)).toBe(1);
+    expect((await openRows(setup)).map((row) => row.mergeStatus?.mergeable)).toEqual(["clean", "clean"]);
+    void second;
+  });
+
+  // Closest: the test above; GraphQL's own rate limit answers 200 with no wait to read, so a default one applies.
+  test("GraphQL's RATE_LIMITED answer waits a minute", async () => {
+    const setup = await connectedProject([fakePullRequest(1)]);
+    setup.github.state.failures.push({ match: /^POST \/graphql$/, status: 200, body: { data: null, errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] } });
+    await request(setup, await openRows(setup));
+    await drain(setup.t, 3000);
+    vi.setSystemTime(Date.now() + 50_000);
+    setup.github.state.requests.length = 0;
+    await request(setup, await openRows(setup));
+    await drain(setup.t, 3000);
+    expect(graphqlReads(setup.github)).toBe(0);
+    vi.setSystemTime(Date.now() + 10_000);
+    await request(setup, await openRows(setup));
+    await drain(setup.t, 3000);
+    expect(graphqlReads(setup.github)).toBe(1);
+  });
+
+  // Closest: "a missed push, …"; these orderings can't be reached through drain, so they call `store` directly.
+  test("an answer for a base or claim the row has moved past is dropped", async () => {
+    const setup = await connectedProject([fakePullRequest(1)]);
+    const { t, repositoryLinkId } = setup;
+    const { generation } = (await t.run((run) => run.db.get("integrationRepositoryLinks", repositoryLinkId)))!;
+    const store = async (claimedAt: number, requestedBase: string) => {
+      const [row] = await openRows(setup);
+      const answer = { headSha: "head-1", mergeable: "clean" as const, mergeBlock: null, checks: null, review: null, draft: false };
+      await t.mutation(internal.integrations.github.mergeStatuses.store, {
+        results: [{ id: row._id, repositoryLinkId, generation, requestedHead: "head-1", requestedBase, answer }],
+        claimedAt,
+      });
+      return (await openRows(setup))[0].mergeStatus;
+    };
+    const first = Date.now();
+    await request(setup, await openRows(setup));
+    // The lease ran out mid-read and a second claim took the row.
+    vi.setSystemTime(first + 46_000);
+    await request(setup, await openRows(setup));
+    expect(await store(first, "base")).toBeUndefined();
+    expect(await store(first + 46_000, "old-base")).toBeUndefined();
+    expect(await store(first + 46_000, "base")).toMatchObject({ mergeable: "clean" });
+    // The first claim's job finds the row taken and reads nothing; only the second claim's job reads.
+    setup.github.state.requests.length = 0;
+    await drain(t, 3000);
+    expect(graphqlReads(setup.github)).toBe(1);
+  });
+
+  // Closest: the reader's "another project cannot read it", which covers the live reads, not this mutation.
+  test("another project's request reads nothing", async () => {
+    const setup = await connectedProject();
+    const other = await setup.ctx.project(setup.org._id, setup.user._id);
+    setup.github.state.requests.length = 0;
+    await request(setup, await openRows(setup), other._id);
+    await drain(setup.t, 3000);
+    expect(graphqlReads(setup.github)).toBe(0);
   });
 });
 

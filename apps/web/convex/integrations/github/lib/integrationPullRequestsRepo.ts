@@ -224,3 +224,32 @@ export async function deletePullRequestsBatch(
   }
   return rows.length;
 }
+
+/** The repository's open PRs with `headSha` as their head, a fork's too. */
+// ponytail: 100 open PRs on one commit; page them if a repository ever has more.
+export async function listOpenPullRequestsByHead(ctx: Ctx, repositoryId: Id<"integrationRepositories">, headSha: string): Promise<Doc<"integrationPullRequests">[]> {
+  return ctx.db
+    .query("integrationPullRequests")
+    .withIndex("by_repositoryId_and_headSha_and_state", (q) => q.eq("repositoryId", repositoryId).eq("headSha", headSha).eq("state", "open"))
+    .take(100);
+}
+
+/**
+ * An event changed what the merge status reads. A row already marked since its last read or claim is not
+ * written again, so a burst writes once, while an event during a claimed read still lands.
+ */
+export async function markMergeStatusStale(ctx: MutationCtx, rows: Doc<"integrationPullRequests">[]): Promise<void> {
+  for (const row of rows) {
+    const since = Math.max(row.mergeStatus?.checkedAt ?? 0, row.mergeStatusRequestedAt ?? 0);
+    if (row.state !== "open" || (row.mergeStatusStaleAt ?? -1) > since) continue;
+    await ctx.db.patch("integrationPullRequests", row._id, { mergeStatusStaleAt: Date.now() });
+  }
+}
+
+export async function patchPullRequestMergeStatus(
+  ctx: MutationCtx,
+  id: Id<"integrationPullRequests">,
+  patch: Pick<Partial<Doc<"integrationPullRequests">>, "mergeStatus" | "mergeStatusRequestedAt" | "conflicts">
+): Promise<void> {
+  await ctx.db.patch("integrationPullRequests", id, patch);
+}

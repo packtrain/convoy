@@ -1,23 +1,25 @@
 "use client";
 
-import { Fragment, useId, type ReactNode } from "react";
-import { CircleX, GitBranch } from "lucide-react";
+import { Fragment, useEffect, useId, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { GitBranch } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ThreadCollapsibleSection } from "@/components/blocks/thread/thread-list-sections";
 import { ThreadsLoadMoreButton } from "@/components/blocks/thread/threads-load-more-button";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
+import { useMediaQuery } from "@/hooks/browser/use-media-query";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { useUserPreferences } from "@/lib/preferences/use-user-preferences";
 import type { RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { BrowserFilterMenu, BrowserPane, BrowserRow, BrowserRowLink, BrowserRowNumber, BrowserRowsSkeleton, SortAndRepositoryItems } from "./browser-pane";
+import { MergeStatusIcon } from "./pull-request-merge-status";
 import { StackBadge } from "./pull-request-stack";
 import { PullRequestStateIcon } from "./pull-request-state-icon";
 import type { PullRequestSummary } from "./types";
 import type { IntegrationStatus } from "./use-integration-status";
-import { coverageNotice, usePullRequestList } from "./use-pull-request-list";
+import { coverageNotice, useMergeStatusRefresh, usePullRequestList } from "./use-pull-request-list";
 import { searchNotices } from "./use-github-search";
 import { usePullRequestSearch, type PullRequestSearchHit } from "./use-pull-request-search";
 
@@ -160,6 +162,10 @@ function OpenPullRequests({ projectId, options, scope, compact, renderRow }: Lis
     { label: "Open", rows: list.results.filter((pr) => !pr.draft) },
     { label: "Drafts", rows: list.results.filter((pr) => pr.draft) },
   ];
+  // Only rows someone can see ask for their merge status: the pane shows from md up, and a collapsed group unmounts.
+  const paneShown = useMediaQuery("(min-width: 48rem)");
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
+  useMergeStatusRefresh(projectId, paneShown ? groups.filter((group) => openGroups.has(group.label)).flatMap((group) => group.rows) : []);
   if (list.status === "LoadingFirstPage") return <RowsSkeleton compact={compact} />;
   return (
     <>
@@ -167,6 +173,7 @@ function OpenPullRequests({ projectId, options, scope, compact, renderRow }: Lis
         .filter((group) => group.rows.length)
         .map((group) => (
           <ThreadCollapsibleSection key={group.label} label={group.label} storageKey={`github:pr-browser-section:${group.label}`} compactLayout={compact}>
+            <GroupShown label={group.label} onChange={setOpenGroups} />
             <div className={compact ? undefined : "px-2"}>{group.rows.map((pr) => renderRow(pr, compact))}</div>
           </ThreadCollapsibleSection>
         ))}
@@ -174,6 +181,15 @@ function OpenPullRequests({ projectId, options, scope, compact, renderRow }: Lis
       {list.results.length ? null : <p className="p-3 text-sm text-muted-foreground">No open pull requests</p>}
     </>
   );
+}
+
+/** Mounted inside a group's section, so the group counts as open only while its rows are. */
+function GroupShown({ label, onChange }: { label: string; onChange: Dispatch<SetStateAction<ReadonlySet<string>>> }) {
+  useEffect(() => {
+    onChange((open) => new Set(open).add(label));
+    return () => onChange((open) => new Set([...open].filter((shown) => shown !== label)));
+  }, [label, onChange]);
+  return null;
 }
 
 /** Mounted only while the section is open, so a collapsed Closed reads and imports nothing. */
@@ -242,8 +258,8 @@ function PullRequestRow({
   const href = hrefFor(pr.repositoryId, pr.number);
   const badges = stored ? (
     <>
-      {stored.conflicts ? <CircleX className="size-3.5 shrink-0 text-destructive" aria-label="Has conflicts" role="img" /> : null}
       <StackBadge pr={stored} projectId={projectId} hrefFor={(layer) => hrefFor(pr.repositoryId, layer)} />
+      {stored.state === "open" ? <MergeStatusIcon pr={stored} /> : null}
     </>
   ) : null;
   if (compact) {

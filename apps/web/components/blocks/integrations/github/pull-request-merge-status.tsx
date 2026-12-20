@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, CircleCheck, CircleDashed, CircleX, Loader2, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Circle, CircleCheck, CircleDashed, CircleX, GitPullRequestDraft, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { RouteTarget } from "@/lib/navigation";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -24,7 +25,9 @@ import {
 import { StackMap } from "./pull-request-stack";
 import type { AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { PullRequestFixButton, usePullRequestThreads } from "./pull-request-threads";
-import type { PullRequestOverview, PullRequestSummary, PullRequestView } from "./types";
+import type { GithubCheck, PullRequestOverview, PullRequestSummary, PullRequestView } from "./types";
+
+type CheckState = GithubCheck["state"];
 
 export type ReviewerState = "approved" | "changes_requested" | "commented" | "requested";
 
@@ -74,11 +77,70 @@ function reviewsRow(overview: PullRequestOverview, author: string) {
   return <StatusRow tone="pending" title="No reviews yet" body="Nobody has reviewed this pull request." />;
 }
 
-/** The header button's tone: conflicts (for the picked method), branch rules, or failing checks block; recomputing or running checks wait. */
+type MergeSignals = Pick<PullRequestOverview, "mergeable" | "mergeBlock"> & { checks: CheckState | null; rebaseBlocked?: boolean };
+
+/** Conflicts (for the picked method), branch rules, or failing checks block; recomputing or running checks wait. Reviews block only through branch rules. */
+export function mergeTone({ mergeable, mergeBlock, checks, rebaseBlocked = false }: MergeSignals): Tone {
+  if (mergeable === "conflicting" || rebaseBlocked || mergeBlock || checks === "failure") return "blocked";
+  return mergeable === "unknown" || checks === "pending" ? "pending" : "ok";
+}
+
+/** The header button's tone, from the Overview. */
 function overallTone(overview: PullRequestOverview, rebaseBlocked: boolean): Tone {
-  const checks = checksRollup(overview.checks).state;
-  if (overview.mergeable === "conflicting" || rebaseBlocked || overview.mergeBlock || checks === "failure") return "blocked";
-  return overview.mergeable === "unknown" || checks === "pending" ? "pending" : "ok";
+  return mergeTone({ ...overview, checks: checksRollup(overview.checks).state, rebaseBlocked });
+}
+
+type ListTone = Tone | "draft" | "unknown";
+const LIST_TONES: Record<ListTone, { icon: typeof CircleCheck; className: string }> = {
+  ...TONES,
+  draft: { icon: GitPullRequestDraft, className: "text-muted-foreground" },
+  unknown: { icon: Circle, className: "text-muted-foreground/50" },
+};
+
+type Review = NonNullable<PullRequestSummary["mergeStatus"]>["review"];
+/** The review behind a branch-rules block, when GitHub names one. */
+const BLOCKED_BY_REVIEW: Record<NonNullable<Review>, string | null> = { approved: null, changes_requested: "Changes requested", review_required: "Review required" };
+
+/** A browser row's merge status and why, from the batched read (docs/specs/github-integration.md#merge-status-in-the-sidebar). */
+export function listMergeStatus({ draft, conflicts, baseRef, mergeStatus }: Pick<PullRequestSummary, "draft" | "conflicts" | "baseRef" | "mergeStatus">): {
+  tone: ListTone;
+  label: string;
+} {
+  if (!mergeStatus || mergeStatus.failed) {
+    if (conflicts) return { tone: "blocked", label: `Conflicts with ${baseRef}` };
+    return { tone: "unknown", label: mergeStatus ? "Couldn't read the merge status from GitHub" : "Loading merge status" };
+  }
+  const { mergeBlock, checks, review } = mergeStatus;
+  // While GitHub recomputes, the stored Conflicts mark stands in; a known answer has already updated it.
+  const mergeable = mergeStatus.mergeable === "unknown" && conflicts ? "conflicting" : mergeStatus.mergeable;
+  const tone = mergeTone({ mergeable, mergeBlock, checks });
+  if (tone === "ok") return draft || mergeStatus.draft ? { tone: "draft", label: "Draft: mark it ready for review to merge" } : { tone, label: "Ready to merge" };
+  const reasons = [
+    mergeable === "conflicting" && `Conflicts with ${baseRef}`,
+    checks === "failure" && "Checks failed",
+    mergeBlock === "behind" && `Out of date with ${baseRef}`,
+    mergeBlock === "blocked" && ((review && BLOCKED_BY_REVIEW[review]) || "Blocked by branch rules"),
+    mergeable === "unknown" && "Checking mergeability",
+    checks === "pending" && "Checks running",
+  ].filter((reason) => reason !== false);
+  return { tone, label: reasons.join(" · ") };
+}
+
+/** The browser row's merge status icon; hover or focus explains it. */
+export function MergeStatusIcon({ pr }: { pr: Pick<PullRequestSummary, "draft" | "conflicts" | "baseRef" | "mergeStatus"> }) {
+  const { tone, label } = listMergeStatus(pr);
+  const { icon: Icon, className } = LIST_TONES[tone];
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {/* Above the row's stretched link, like the stack badge, so it can take hover and focus. */}
+        <span tabIndex={0} role="img" aria-label={label} className="relative z-10 shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <Icon className={cn("size-3.5", className)} />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 /** Subscribes to the PR's threads only while the open popover shows a Fix; the Overview shares the same query. */

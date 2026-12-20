@@ -1,4 +1,4 @@
-import { isTrustedAuthor, type NormalizedIssue, type NormalizedPullRequest, type PullRequestStack } from "../../../lib/contracts/github";
+import { isTrustedAuthor, type MergeStatus, type NormalizedIssue, type NormalizedPullRequest, type PullRequestStack } from "../../../lib/contracts/github";
 import { GithubError } from "./github";
 import {
   ISSUE_EVENT_KINDS,
@@ -370,6 +370,47 @@ export function normalizeMergeability(pr: Record<string, unknown>): Mergeability
     mergeable: pr.mergeable === true ? "clean" : pr.mergeable === false ? "conflicting" : "unknown",
     mergeBlock: pr.mergeable_state === "blocked" || pr.mergeable_state === "behind" ? pr.mergeable_state : null,
     rebaseConflicts: pr.rebaseable === false,
+  };
+}
+
+// GraphQL's enums as the merge status stores them; any other value reads unknown or null.
+const GRAPHQL_MERGEABLE: Record<string, MergeStatus["mergeable"]> = { MERGEABLE: "clean", CONFLICTING: "conflicting" };
+/** Every `mergeStateStatus` GitHub documents, and the block each means; any other state is unsettled. */
+const GRAPHQL_MERGE_BLOCK: Record<string, MergeStatus["mergeBlock"]> = {
+  BEHIND: "behind",
+  BLOCKED: "blocked",
+  CLEAN: null,
+  DIRTY: null,
+  DRAFT: null,
+  HAS_HOOKS: null,
+  UNSTABLE: null,
+};
+const GRAPHQL_CHECKS: Record<string, MergeStatus["checks"]> = { SUCCESS: "success", FAILURE: "failure", ERROR: "failure", PENDING: "pending", EXPECTED: "pending" };
+const GRAPHQL_REVIEW: Record<string, MergeStatus["review"]> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "review_required" };
+
+/** The batched GraphQL read's PR (`mergeStatuses.fetch`): its head and merge signals; null when GitHub answered nothing for it. */
+export function normalizeMergeStatusNode(
+  node: unknown
+): (Pick<MergeStatus, "mergeable" | "mergeBlock" | "checks" | "review"> & { headSha: string; draft: boolean }) | null {
+  if (node === null || node === undefined) return null;
+  const pr = record(node);
+  // Every PR has a head commit; without one the checks can't be known.
+  const [head] = list(record(pr.commits).nodes);
+  const rollup = record(record(head).commit).statusCheckRollup;
+  const state = String(pr.mergeStateStatus);
+  const settled = Object.hasOwn(GRAPHQL_MERGE_BLOCK, state);
+  const mergeable = GRAPHQL_MERGEABLE[String(pr.mergeable)];
+  // An unknown rollup state is still a check that hasn't passed.
+  const checks = rollup ? (GRAPHQL_CHECKS[String(record(rollup).state)] ?? "pending") : null;
+  return {
+    headSha: str(pr.headRefOid),
+    // A known conflict stands; otherwise an unsettled merge state (UNKNOWN, missing, or new) leaves mergeability unknown.
+    mergeable: mergeable === "conflicting" ? mergeable : settled ? (mergeable ?? "unknown") : "unknown",
+    mergeBlock: GRAPHQL_MERGE_BLOCK[state] ?? null,
+    // UNSTABLE is a non-passing commit status; when the rollup doesn't say which, the checks haven't passed.
+    checks: state === "UNSTABLE" && (checks === "success" || checks === null) ? "pending" : checks,
+    draft: pr.isDraft === true,
+    review: GRAPHQL_REVIEW[String(pr.reviewDecision)] ?? null,
   };
 }
 
