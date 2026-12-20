@@ -25,7 +25,10 @@ test("updates inline, hides when empty, and returns for new jobs", () => {
   rerender(<BackgroundTasksCard snapshot={{ ...snapshot, totalCount: 1, tasks: [snapshot.tasks[1]] }} />);
   expect(screen.queryByText("Run integration tests")).toBeNull();
   expect(screen.getByRole("region", { name: "1 job running" })).toBeTruthy();
-  rerender(<BackgroundTasksCard snapshot={{ ...snapshot, sessionId: "process-2" }} />);
+  const command = "apply_patch <<'PATCH'\n*** Begin Patch\n*** Update File: example.ts\n@@\n-old\n+new";
+  rerender(<BackgroundTasksCard snapshot={{ ...snapshot, sessionId: "process-2",
+    tasks: [{ ...snapshot.tasks[0], description: command }, snapshot.tasks[1]] }} />);
+  expect(screen.getByTitle(command, { collapseWhitespace: false }).classList.contains("line-clamp-3")).toBe(true);
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
   rerender(<BackgroundTasksCard snapshot={{ ...snapshot, totalCount: 0, tasks: [] }} />);
   expect(screen.queryByRole("region")).toBeNull();

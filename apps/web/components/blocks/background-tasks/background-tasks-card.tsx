@@ -42,11 +42,12 @@ function JobList({ snapshot, stop }: { snapshot: CliThreadBackgroundTasks; stop?
         <ul className="max-h-64 divide-y overflow-y-auto overscroll-contain border-t" aria-label={stop ? "Last-known background tasks" : "Running background tasks"} tabIndex={0}>
           {snapshot.tasks.map((task) => {
             const { Icon, label: typeLabel } = taskPresentation(task.type);
+            const description = task.description.trim();
             return (
               <li key={task.id} className="flex items-start gap-2 px-3 py-2">
                 <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0 text-sm">
-                  <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{task.description.trim() || typeLabel}</div>
+                  <div className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]" title={description || undefined}>{description || typeLabel}</div>
                   <div className="mt-0.5 text-xs text-muted-foreground">{typeLabel}</div>
                 </div>
               </li>
