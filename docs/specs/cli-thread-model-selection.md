@@ -193,7 +193,9 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
   section renders at the very top
   of the menu when the menu opens downwards, and at the very bottom — below
   the runtime list, above any host-supplied trailing items — when it opens
-  upwards. Each row shows the runtime icon plus the model label
+  upwards. The main dropdown grows from 224px to 320px to fit its rows.
+  Beyond that, the model name truncates, with the full label on hover.
+  The effort, checkmark and star stay visible. Each row shows the runtime icon plus the model label
   with a muted effort suffix for non-default efforts; selecting one applies
   CLI type, model, and effort together and closes the menu. Favorite rows and
   "Last used" rows carry a star toggle (filled when favorited) that adds or
