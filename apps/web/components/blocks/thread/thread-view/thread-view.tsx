@@ -838,10 +838,6 @@ export function ThreadView({
         goal: chat.metadata?.goal,
         onClearGoal: () => void handleClearGoal(),
         onCompact: () => void handleCompact(),
-        stopConfirmation: chat.metadata?.stopConfirmation,
-        backgroundTasks: (chat.cliType === "claude-code" || chat.cliType === "codex") && chat.processingState === "streaming" &&
-          chat.metadata?.backgroundTasks?.messageId === chat.activeAssistantMessageId
-          ? chat.metadata?.backgroundTasks : undefined,
         readOnlyAgent: chat.agent,
         readOnlyWorkspace: { kind: chatWorkspaceKind, branch: chat.branch, repoBranches: chat.repoBranches, changesHref: worktreeChangesHref },
         pullRequests: threadPullRequests({ pullRequest: chat.pullRequest, repoPullRequests: chat.repoPullRequests }),
@@ -895,11 +891,6 @@ export function ThreadView({
       isThreadProcessing,
       contextWindowUsage,
       usageLimits,
-      chat.cliType,
-      chat.processingState,
-      chat.activeAssistantMessageId,
-      chat.metadata?.backgroundTasks,
-      chat.metadata?.stopConfirmation,
       chat.metadata?.goal,
       handleClearGoal,
       handleCompact,
@@ -1001,11 +992,18 @@ export function ThreadView({
     chatHasPendingUserMessages &&
     // A held queue is parked — nothing is coming until the next send.
     !isQueueHeld;
+  const backgroundTasks =
+    (chat.cliType === "claude-code" || chat.cliType === "codex") &&
+    chat.processingState === "streaming" &&
+    chat.metadata?.backgroundTasks?.messageId === chat.activeAssistantMessageId
+      ? chat.metadata?.backgroundTasks : undefined;
   const pendingAssistantLabel = CLI_TYPE_MAP[chat.cliType] ?? "CLI";
 
   return (
     <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
       <ThreadMessageList
+        backgroundTasks={backgroundTasks}
+        stopConfirmation={chat.metadata?.stopConfirmation}
         threadId={chat._id}
         availableClis={activeProfileClis}
         keyUsageLimits={activeProfile?.keyUsageLimits}

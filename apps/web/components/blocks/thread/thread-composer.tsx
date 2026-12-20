@@ -9,8 +9,7 @@ import type { FileUIPart } from "ai";
 import type { JSONContent } from "@tiptap/react";
 import { ChevronDown, FolderGit2, GitBranch, Laptop, Paperclip, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
-import { BackgroundTasksPill } from "@/components/blocks/background-tasks";
-import type { CliThreadBackgroundTasks, CliStopConfirmation, CliThreadGoal, CliThreadRepoBranch } from "@/convex/lib/contracts/validators";
+import type { CliThreadGoal, CliThreadRepoBranch } from "@/convex/lib/contracts/validators";
 import { folderRepos, isWorktreeParent, MAX_MESSAGE_ARTIFACTS, type CliMessageArtifact } from "@/convex/lib/contracts/validators";
 import {
   PromptInput,
@@ -289,8 +288,6 @@ interface ThreadComposerProps {
   onClearGoal?: () => void;
   /** Sends `/compact` ahead of the queue; offered only when the runtime advertises it (OS-2339). */
   onCompact?: () => void;
-  backgroundTasks?: CliThreadBackgroundTasks;
-  stopConfirmation?: CliStopConfirmation;
   containerClassName?: string;
   contentClassName?: string;
   textareaClassName?: string;
@@ -1222,8 +1219,6 @@ function ThreadComposerContent({
   goal,
   onClearGoal,
   onCompact,
-  backgroundTasks,
-  stopConfirmation,
   containerClassName,
   contentClassName,
   textareaClassName,
@@ -1358,7 +1353,7 @@ function ThreadComposerContent({
   const showReadOnlyAgent = Boolean(readOnlyAgent);
   const showTopBarWorkingDirectory = !selectorsProps.hideWorkingDirectory;
   const showMeters =
-    showContextWindowMeter || Boolean(contextWindowUsage) || Boolean(costThreadId) || Boolean(costTaskId) || usageLimits.length > 0 || Boolean(backgroundTasks?.totalCount) || Boolean(stopConfirmation);
+    showContextWindowMeter || Boolean(contextWindowUsage) || Boolean(costThreadId) || Boolean(costTaskId) || usageLimits.length > 0;
   const showTopBar =
     showTopBarWorkingDirectory ||
     showWorkspaceSelectors ||
@@ -1543,7 +1538,6 @@ function ThreadComposerContent({
       {workflowSelector}
       {showMeters ? (
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <BackgroundTasksPill snapshot={backgroundTasks} stopConfirmation={stopConfirmation} />
           <UsageLimitPills usageLimits={usageLimits} />
           {costTaskId || costThreadId ? (
             <CostIndicator taskId={costTaskId ?? undefined} threadId={costThreadId ?? undefined} />

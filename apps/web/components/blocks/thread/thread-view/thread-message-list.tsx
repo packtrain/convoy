@@ -14,6 +14,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import { BackgroundTasksCard } from "@/components/blocks/background-tasks";
 import { EditLastMessage } from "../edit-last-message";
 import { resolveRunModel } from "../run-model";
 import type { ThreadComposer } from "../thread-composer";
@@ -68,6 +69,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import type {
+  CliStopConfirmation,
+  CliThreadBackgroundTasks,
   CliRunDiffFile,
   CliRunDiffSummaryPreview,
 } from "@/convex/lib/contracts/validators";
@@ -325,6 +328,8 @@ function LoadingMessagesPlaceholder() {
 }
 
 interface ThreadMessageListProps {
+  backgroundTasks?: CliThreadBackgroundTasks;
+  stopConfirmation?: CliStopConfirmation;
   /** The thread and its task; replies show the Check results they reported (OS-2291, OS-2293). */
   threadId?: Id<"cliThreads">;
   taskId?: Id<"tasks">;
@@ -446,6 +451,8 @@ interface ThreadMessageListProps {
 }
 
 export const ThreadMessageList = memo(function ThreadMessageList({
+  backgroundTasks,
+  stopConfirmation,
   threadId,
   taskId,
   projectId,
@@ -511,6 +518,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onOpenTaskRef,
   conversationRef,
 }: ThreadMessageListProps) {
+  const jobsMessageId = backgroundTasks?.totalCount ? backgroundTasks.messageId : stopConfirmation?.messageId;
   // Same subscription as each reply's checks card, which Convex shares.
   const taskChecks = useThreadChecks(threadId, taskId);
   const reportedMessageIds = useMemo(
@@ -632,6 +640,9 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           blockedSetupRepoKey && streamedRender
             ? { ...streamedRender, parts: streamedRender.parts.filter((part) => unapprovedWorktreeSetupRepoKey(part) === null) }
             : streamedRender;
+        const jobsCard = jobsMessageId === message._id
+          ? <BackgroundTasksCard snapshot={backgroundTasks} stopConfirmation={stopConfirmation} />
+          : null;
         const hasCheckResults = reportedMessageIds.has(message._id);
         // An attachment- or check-only reply mounts the assistant renderer too, so its files keep one host (OS-2091, OS-2291).
         const hasAssistantContent =
@@ -701,6 +712,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         onBranchIntoTab={onBranchIntoTab}
                         onHandoffToNewThread={onHandoffToNewThread}
                         onHandoffToNewTab={onHandoffToNewTab}
+                        jobsCard={jobsCard}
                         diffSummary={message.diffSummary}
                         onOpenDiffFile={onOpenDiffFile}
                         onRevertRun={onRevertRun}
@@ -753,6 +765,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         textPlacement="inline"
                       />
                     )}
+                    {!hasAssistantContent && jobsCard}
                     {!hasAssistantContent &&
                       !isPending &&
                       !isStreaming &&

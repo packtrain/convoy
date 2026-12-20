@@ -527,18 +527,15 @@ part of automated validation.
 
 ## Live background tasks, OS-1443
 
-The composer shows a compact "N jobs" pill beside the usage and
-context indicators while Claude or Codex has live jobs. Clicking it opens a
-scrollable popover with descriptions and task-type icons. The popover header
-says "Background tasks" without repeating the count. Use "1 job" for a single
-job. The accessible name is "N jobs running", including the visible label. In narrow composers,
-the trigger keeps the activity glyph and count, with the full accessible label.
-Descriptions wrap;
-unknown types use a generic icon. The open list updates as snapshots arrive.
-An empty snapshot hides the pill and closes its popover. Escape closes the
-popover and returns focus to the trigger. The activity glyph respects reduced
-motion. There are no per-task cancellation controls or completed-task history
-in this popover; results remain in the existing conversation cards.
+Claude and Codex show live jobs at the end of the active assistant response,
+before file changes and run stats. The card appears even before the first text
+arrives. Its heading reads "1 job running" or "N jobs running". Like the file
+changes card, it shows divided rows without a click. Each row shows the job's
+icon, wrapping description and type. Unknown types use a generic icon. Long
+lists scroll within the card. The activity glyph respects reduced motion.
+The list updates as snapshots arrive and disappears when empty. Results stay
+in the existing conversation cards. This presentation change adds no CLI
+command, job controls or completed-job history.
 
 ### State and lifecycle
 
@@ -568,8 +565,8 @@ clears the projection through the thread repository's lifecycle write path.
 Completion, failure, stop, and watchdog recovery share those paths. Stop first
 copies the last-known jobs into a separate shutdown confirmation record. Its
 indicator remains available while waiting and after a 15-second timeout.
-Confirmed shutdown disappears five seconds after acknowledgment. The composer
-shows only one jobs/stop pill, with current live jobs taking precedence. See [runtime shutdown confirmation](cli-thread-cancel-processing.md#runtime-shutdown-confirmation-os-2046). Late
+Confirmed shutdown disappears five seconds after acknowledgment. The thread
+shows only one jobs card, with current live jobs taking precedence. See [runtime shutdown confirmation](cli-thread-cancel-processing.md#runtime-shutdown-confirmation-os-2046). Late
 chunks from a previous run cannot repopulate it. A Claude `result` chunk alone
 does not clear it: the runner keeps the process alive for spawned background
 agents and shell jobs. The shell-job wait policy is included in CLI 0.80.1.
@@ -582,7 +579,7 @@ Escaping counts toward that budget. Text truncation preserves surrogate pairs.
 IDs over 512 characters are omitted from the display list. `total_count` retains
 the full valid unique count separately from that list, including omitted entries.
 The normalizer validates that count and applies its own entry/text caps.
-The popover reports how many entries are shown when fewer than the total fit.
+The card reports how many entries are shown when fewer than the total fit.
 No data migration is needed; absent snapshots render nothing.
 
 Metadata comparisons use Convex's canonical JSON encoding so object key order
@@ -591,8 +588,9 @@ rather than mutating it. The UI retains active-message and streaming guards.
 
 ### Module boundary and verification
 
-`components/blocks/background-tasks/index.ts` exports only `BackgroundTasksPill`.
-ThreadView passes current thread state through ThreadComposer to this module.
+`components/blocks/background-tasks/index.ts` exports only `BackgroundTasksCard`.
+ThreadView passes the snapshot and shutdown state to ThreadMessageList, which
+places the card on the matching assistant message.
 Backend entities stay in the shared validators, Claude normalizer, chunk fold,
 and owning thread repository. The UI does not correlate task lifecycle edges
 or reuse the runner's filtered set for deciding whether a turn can end.
@@ -600,7 +598,7 @@ or reuse the runner's filtered set for deciding whether a turn can end.
 Tests cover snapshot replacement and empty sets, malformed and child payloads,
 unknown task types, count and text bounds, init ordering, stream completion,
 failure, claim release/replacement, new-run isolation, query serialization,
-composer mounting, live popover updates, and Escape focus restoration.
+response placement, live updates and shutdown feedback.
 
 ### Codex jobs
 
