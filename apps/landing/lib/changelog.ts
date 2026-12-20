@@ -16,6 +16,43 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-20",
+    title: "Windows PCs run web threads",
+    summary:
+      "Enroll a Windows PC as a personal environment and start threads on it from the web. Its service comes back each time you sign in.",
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "`convoy environment enroll` makes a Windows PC a personal environment. It shows as Online in Settings → Environments.",
+          "`convoy service enable` starts the service each time you sign in to Windows.",
+          "`convoy keys` adds, rotates and removes managed provider keys for the PC's projects.",
+          "Claude and Codex jobs show in a card at the end of the response that started them, instead of in the composer.",
+          "The pull request sidebar shows each open pull request's merge status. Hover the icon to see why.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "The image annotator has a Download button and zoom controls, with `+`, `-` and `0` as shortcuts.",
+          "A full-page artifact's details panel has a Properties header. Drag its left edge to resize it.",
+          "The agent menu widens to fit long favorite model names.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed the desktop app's memory use growing until macOS ran out. New runs now wait when memory is low.",
+          "Fixed Changes failing to load a very large diff. It now shows the diff cut short.",
+          "Fixed threads showing a model switch that never happened.",
+          "Fixed a table column not moving while you drag its border in a task or artifact.",
+          "Fixed the lightbox arrows no longer moving between images after you saved notes.",
+          "Fixed task type icons shrinking in task chips with long names.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-19",
     title: "Compare artifact versions",
     summary:
