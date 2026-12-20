@@ -2092,6 +2092,8 @@ export default defineSchema({
     seenIds: v.optional(v.array(v.string())),
     // Messages in a row with only comments; the tenth ends the watch.
     commentOnlyWakes: v.optional(v.number()),
+    // GitHub's auto-merge was on at the last read, so turning it off is news.
+    autoMerge: v.optional(v.literal(true)),
   })
     .index("by_threadId", ["threadId"])
     .index("by_repositoryId_and_number", ["repositoryId", "number"])

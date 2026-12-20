@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAction, useQuery } from "convex/react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { ArrowLeft, ArrowUpRight, GitPullRequest, RefreshCw, RotateCcw } from "lucide-react";
@@ -133,6 +133,8 @@ export function PullRequestReader({
   const stackLayers = useStackLayers(pr?.stack ? { projectId, repositoryId, stackId: pr.stack.id } : null);
   const layers = stackLayers ?? [];
   const load = () => setRequest((value) => value + 1);
+  /** Counts auto-merge writes, so a merge status re-read that began before one doesn't undo it. */
+  const autoMergeWrites = useRef(0);
   // GitHub's answer to a write patches the held Overview, so it updates without another read.
   const updateOverview = (change: (overview: PullRequestOverview) => PullRequestOverview) =>
     setHeld((previous) =>
@@ -221,14 +223,16 @@ export function PullRequestReader({
     let live = true;
     const next = () => {
       timer = setTimeout(() => {
+        const writes = autoMergeWrites.current;
         readMergeStatus({ projectId, repositoryId, number, baseSha: settlingBase, headSha: settlingHead })
           .then((answer) => {
             if (!live || !answer) return;
-            setHeld((previous) =>
-              previous?.request === request && previous.overview.kind === "loaded"
-                ? { ...previous, overview: { kind: "loaded", overview: { ...previous.overview.overview, ...answer } } }
-                : previous
-            );
+            setHeld((previous) => {
+              if (previous?.request !== request || previous.overview.kind !== "loaded") return previous;
+              // A Merge when ready or Cancel since the read began is newer than its auto-merge.
+              const autoMerge = writes === autoMergeWrites.current ? answer.autoMerge : previous.overview.overview.autoMerge;
+              return { ...previous, overview: { kind: "loaded", overview: { ...previous.overview.overview, ...answer, autoMerge } } };
+            });
             if (unsettled(answer) && ++attempt < MERGE_STATUS_MAX_READS) next();
           })
           // A failed re-read leaves Refresh.
@@ -315,6 +319,10 @@ export function PullRequestReader({
                   : undefined
               }
               onBranchUpdated={() => updateOverview((overview) => ({ ...overview, behindBy: 0, mergeBlock: null, mergeable: "unknown" }))}
+              onAutoMergeChange={(autoMerge) => {
+                autoMergeWrites.current++;
+                updateOverview((overview) => ({ ...overview, autoMerge }));
+              }}
               onRefresh={load}
             />
           ) : null}

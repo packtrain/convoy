@@ -2432,11 +2432,13 @@ while it took others), and `watched`. Rules:
 
 `convoy threads watch-pr` over MCP (OS-2954), for an agent with no shell.
 Requires `threadId`; optional `pullRequest` (a github.com PR URL or
-`owner/repo#number`), attached first when the thread has none. Calls
+`owner/repo#number`), attached first when the thread has none, and
+`autoMerge` (`squash`, `merge`, or `rebase`), which turns on GitHub's
+auto-merge first, as `--auto-merge --method` does. Calls
 `watchPullRequest`, the `watch` action's body, so it returns the command's
 JSON: `pullRequest`, `url`, `alreadyWatching`, `headSha`, `baseRef`,
-`conflicts` (null while GitHub computes it), `failingChecks`, and
-`runningChecks`. The watch's refusals come back as errors. Ownership and
+`conflicts` (null while GitHub computes it), `failingChecks`,
+`runningChecks`, and `autoMerge` (the method, or null while it is off). The watch's refusals come back as errors. Ownership and
 `CLI_THREAD` apply, including API-key scope. Rules:
 `docs/specs/pull-request-watch.md` → Turning a watch on and off.
 

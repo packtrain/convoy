@@ -102,7 +102,9 @@ export async function githubGraphql(token: string, query: string, variables: Rec
   if (error !== undefined) {
     const type = record(error).type;
     const rateLimited = type === "RATE_LIMITED";
-    throw new GithubError(rateLimited ? 403 : (GRAPHQL_ERROR_STATUS[String(type)] ?? 422), `GitHub GraphQL returned ${String(type)}`, rateLimited);
+    const { message } = record(error);
+    const status = rateLimited ? 403 : (GRAPHQL_ERROR_STATUS[String(type)] ?? 422);
+    throw new GithubError(status, `GitHub GraphQL returned ${String(type)}`, rateLimited, null, typeof message === "string" && message ? message : null);
   }
   return body.data;
 }

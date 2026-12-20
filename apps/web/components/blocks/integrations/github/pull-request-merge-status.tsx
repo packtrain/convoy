@@ -9,7 +9,18 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { checksRollup, failingChecksPrompt, GithubCheckList } from "./github-checks";
 import type { GithubCommenting } from "./pull-request-comments";
-import { layersMergedWith, MergeButton, MergeConfirmDialog, mergePlan, stuckLayer, UpdateBranchButton, useMergeMethod } from "./pull-request-merge";
+import {
+  autoMergeLabel,
+  AutoMergeOn,
+  layersMergedWith,
+  MergeButton,
+  MergeConfirmDialog,
+  mergePlan,
+  stuckLayer,
+  UpdateBranchButton,
+  useMergeMethod,
+  useMergeWhenReady,
+} from "./pull-request-merge";
 import { StackMap } from "./pull-request-stack";
 import type { AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { PullRequestFixButton, usePullRequestThreads } from "./pull-request-threads";
@@ -102,6 +113,7 @@ export function MergeStatus({
   commenting,
   fix,
   onBranchUpdated,
+  onAutoMergeChange,
   onRefresh,
 }: {
   overview: PullRequestOverview | null;
@@ -114,6 +126,8 @@ export function MergeStatus({
   /** Fix for failing checks and conflicts (also a branch that can't be rebased); absent when the repository isn't connected here. */
   fix?: { pullRequest: AttachedPullRequest; conflictsPrompt: string; onDraft: (prompt: string) => void };
   onBranchUpdated: () => void;
+  /** Patches the held Overview with GitHub's auto-merge after Merge when ready or Cancel. */
+  onAutoMergeChange: (autoMerge: PullRequestOverview["autoMerge"]) => void;
   /** The header's Refresh from GitHub, kept in reach while the popover covers the New changes prompt. */
   onRefresh: () => void;
 }) {
@@ -125,7 +139,9 @@ export function MergeStatus({
   const stuck = stuckLayer(below);
   const target = overview ? { projectId, repositoryId, pr: current, commenting, overview } : null;
   const plan = target ? mergePlan(target, layers, picked) : null;
-  const rebaseBlocked = plan?.method === "rebase" && overview?.rebaseConflicts === true;
+  const whenReady = useMergeWhenReady(onAutoMergeChange);
+  // While auto-merge is on, its method merges, not the member's pick.
+  const rebaseBlocked = (overview?.autoMerge?.method ?? plan?.method) === "rebase" && overview?.rebaseConflicts === true;
   const tone = overview ? overallTone(overview, rebaseBlocked) : null;
   const Icon = tone ? TONES[tone].icon : Loader2;
   const checksPrompt = overview ? failingChecksPrompt(overview.checks) : null;
@@ -145,10 +161,10 @@ export function MergeStatus({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-1.5" disabled={!overview} title="Merge status">
+        <Button variant="outline" size="sm" className="gap-1.5" disabled={!overview} title={overview?.autoMerge ? autoMergeLabel(overview.autoMerge) : "Merge status"}>
           <Icon className={tone ? TONES[tone].className : "animate-spin"} />
           {/* Icon only in a narrow header (the thread sidebar), so Refresh and Open on GitHub stay in view. */}
-          <span className="@max-lg/pr-header:sr-only">Merge status</span>
+          <span className="@max-lg/pr-header:sr-only">{overview?.autoMerge ? "Auto-merge on" : "Merge status"}</span>
         </Button>
       </PopoverTrigger>
       {overview && rollup && target && plan ? (
@@ -218,16 +234,22 @@ export function MergeStatus({
           ) : (
             <StatusRow tone="ok" title="No conflicts with base branch" body="Merging can be performed automatically." />
           )}
-          <MergeButton
-            plan={plan}
-            overview={overview}
-            onPick={setPicked}
-            onMerge={() => {
-              setOpen(false);
-              if (plan.connect) commenting.connect.prompt();
-              else setConfirming(true);
-            }}
-          />
+          {overview.autoMerge ? (
+            <AutoMergeOn {...target} onChange={onAutoMergeChange} />
+          ) : (
+            <MergeButton
+              plan={plan}
+              overview={overview}
+              pending={whenReady.pending}
+              onPick={setPicked}
+              onMerge={() => {
+                if (plan.whenReady) return whenReady.run(target, plan.method);
+                setOpen(false);
+                if (plan.connect) commenting.connect.prompt();
+                else setConfirming(true);
+              }}
+            />
+          )}
         </PopoverContent>
       ) : null}
       {/* Outside the content, so closing the popover keeps the confirm popup. */}

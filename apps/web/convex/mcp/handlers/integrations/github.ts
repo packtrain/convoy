@@ -34,7 +34,8 @@ export const handleRerunFailedChecks: ToolHandler = async ({ ctx, apiKey, args }
 export const handleWatchPullRequest: ToolHandler = async ({ ctx, apiKey, args }) => {
   const threadId = should.beId<"cliThreads">(args, "threadId");
   const pullRequest = should.beOptionalString(args, "pullRequest")?.trim() || undefined;
-  return watchPullRequest(ctx, { threadId, pullRequest, apiKey });
+  const autoMerge = should.beOptionalEnum(args, "autoMerge", ["merge", "squash", "rebase"] as const);
+  return watchPullRequest(ctx, { threadId, pullRequest, apiKey, autoMerge });
 };
 
 /** `convoy threads unwatch-pr` over MCP. The PR stays attached. */

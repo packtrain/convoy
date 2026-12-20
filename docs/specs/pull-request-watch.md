@@ -35,6 +35,24 @@ GitHub App's webhooks instead.
 - The command prints the PR's state at the start: failing checks, running
   checks, conflicts. A watch reports only what changes after it starts, so
   the agent handles what is already failing before it ends its turn.
+- `convoy threads watch-pr <threadId> [<pullRequest>] --auto-merge
+  [--method squash|merge|rebase]` also turns on GitHub's auto-merge, with
+  squash by default, before the watch starts (OS-3151,
+  [GitHub integration → Merge when ready](github-integration.md#merge-when-ready)).
+  It writes as the caller's Linked GitHub account, at the head the watch
+  read. When GitHub refuses (the repository doesn't allow auto-merge, the PR
+  can be merged now, no write access), the command fails with that reason
+  and no watch starts. Without a Linked GitHub account: "Auto-merge acts as
+  your GitHub account. Connect GitHub in Convoy first." The watch's refusals
+  (a Done thread, 50 watches) are checked before the write. One that races
+  it, caught again when the watch is saved, fails the command with its
+  reason, followed by "Auto-merge is on for #482, so GitHub merges it once
+  its requirements are met. Cancel it…", since GitHub already took it. On a
+  PR already watched it turns auto-merge on and leaves the watch as it is,
+  except that an evaluation under way is replaced: its read may predate
+  auto-merge and would report it off. The output
+  says when auto-merge is on, whoever turned it on. `--method` without
+  `--auto-merge` is refused.
 - `convoy threads unwatch-pr <threadId>` stops the watch. The PR stays
   attached.
 - Watching an already watched PR succeeds and changes nothing.
@@ -59,7 +77,8 @@ GitHub App's webhooks instead.
 - The `convoy` skill tells agents: after opening a PR for the thread's work,
   run `convoy threads watch-pr "$CONVOY_THREAD_ID" <url>` (or
   `watch_pull_request` without a shell) and end the turn.
-  The user can also ask for it ("babysit the PR"). It says how to act on
+  The user can also ask for it ("babysit the PR"). When the user asked to
+  merge once it's green, the agent adds `--auto-merge`. It says how to act on
   each kind of message (merge the base in for a conflict, no force-push
   unless asked), and treats cleanup after a merge as the user's call. Moving
   the task to done, `git worktree remove`, and `convoy threads done` run only
@@ -74,7 +93,7 @@ GitHub App's webhooks instead.
   engine would count that run as part of its step. Watch from a thread
   outside the workflow.
 
-MCP `watch_pull_request(threadId, pullRequest?)` and
+MCP `watch_pull_request(threadId, pullRequest?, autoMerge?)` and
 `unwatch_pull_request(threadId)` do what the two commands do (OS-2954), for
 an agent with MCP and no shell. `watch_pull_request` runs the same code as
 `watch-pr` and returns its JSON: the starting state, `alreadyWatching`, and
@@ -93,6 +112,7 @@ one is reported again.
 | Checks passed | Every required check passed on the current head (every check, when none is required). A required check that hasn't reported yet holds it, and so does any check of that name that hasn't passed: GitHub requires every one, such as a run and a status with one name. Checks that already passed when the watch started are not reported | 2 |
 | Checks finished | Every check has finished on this head, some still fail, and a failure was seen while checks still ran (at the start or in an evaluation). A rerun keeps it owed, and `rerun-checks` makes it owed. Its list carries every failing check, so the same message has no "Checks failed" section. When none fails any more and "Checks passed" isn't sent in its place, it reads "and none fail" (slice 6) | 2 |
 | Conflicts | The branch starts to conflict with its base. Not tied to the head: a push that leaves the conflict is no news, and a conflict that was resolved and comes back is reported again. While GitHub still computes mergeability, the last answer stands | 2 |
+| Auto-merge off | GitHub's auto-merge was on at the last read and is off now, while the PR is still open. Someone canceled it, or GitHub turned it off after a push from an account without write access; REST doesn't say which, so the message names both and tells the agent to ask the user before turning it on again. Auto-merge turned on after the watch started is no news. Turned on and off again within one 45-second debounce, it is missed: the watch reads state, not the `auto_merge_disabled` payload. News like a check's: it resets the comment-only count (OS-3151) | — |
 | Comments and reviews | A collaborator or an App other than the watch's account commented on the PR's conversation or its code, or submitted a review, after the watch's `seenThrough`. A review with no verdict and no text is left out: its review comments are listed | 3 |
 
 The watch's account is the thread owner's Linked GitHub account in the
@@ -353,6 +373,8 @@ every thread list subscribes to.
   (What wakes the agent), and `commentOnlyWakes`, the messages in a row
   that had only comments. All are absent until set, so older rows need no
   migration.
+- `autoMerge` (OS-3151): GitHub's auto-merge was on at the last read, `true`
+  or absent. Watch start and every evaluation set it from the read.
 - Scheduling: `evaluateAt`, `eventDuringRead`, `evaluatedAt`, and from
   slice 2 `readFailures`, the failed reads in a row. A watch has one evaluation at a time.
   `evaluateAt` is set from when it is scheduled until it finishes, and its
