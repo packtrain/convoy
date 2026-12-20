@@ -3,6 +3,7 @@ import { should, throwInvalidParams } from "../lib/should";
 import { resolveTaskIdOrRef } from "../lib/tasks/resolution";
 import { resolveSpawnTarget } from "../lib/threads/resolution";
 import type { ToolHandler } from "./context";
+import { THREAD_SUBSCRIPTION_EVENTS, type ThreadSubscriptionEvent } from "../../lib/contracts/validators";
 
 /**
 * "What is this thread?" for any thread id an agent holds (OS-1162). The answer includes the
@@ -132,6 +133,7 @@ export const handleCreateThread: ToolHandler = async ({ ctx, apiKey, args, getPr
   if (runtimeCommand && !content.startsWith("/")) {
     throwInvalidParams("runtimeCommand requires content starting with '/', e.g. '/security-review'");
   }
+  const subscribe = parseSubscribe(args);
 
   const target = await resolveSpawnTarget(ctx, apiKey, args);
   // A bare ref needs a project, which is why `projectId` is on the schema.
@@ -153,6 +155,8 @@ export const handleCreateThread: ToolHandler = async ({ ctx, apiKey, args, getPr
     ...(runtimeCommand ? { runtimeCommand: true } : {}),
     // An agent's spawn carries on its thread's Automation rounds (docs/specs/automations.md#the-round-limit).
     ...(attributionToken ? { attributionToken } : {}),
+    // The subscriber is the thread that token names, never sourceThreadId (docs/specs/thread-subscriptions.md#subscribing).
+    ...(subscribe ? { subscribe } : {}),
     apiKey,
   };
 
@@ -172,6 +176,26 @@ export const handleCreateThread: ToolHandler = async ({ ctx, apiKey, args, getPr
   }
 
   return thread;
+};
+
+/** Event names for `subscribe` (docs/specs/thread-subscriptions.md); the subscriber is the caller's thread context. */
+function parseSubscribe(args: Record<string, unknown>): ThreadSubscriptionEvent[] | undefined {
+  const events = should.beOptionalStringArray(args, "subscribe");
+  if (events === undefined) return undefined;
+  if (events.length === 0) throwInvalidParams("subscribe must name at least one event");
+  for (const event of events) {
+    if (!(THREAD_SUBSCRIPTION_EVENTS as readonly string[]).includes(event)) {
+      throwInvalidParams(`subscribe events must be ${THREAD_SUBSCRIPTION_EVENTS.join(", ")}`);
+    }
+  }
+  return events as ThreadSubscriptionEvent[];
+}
+
+/** Stop a thread's subscriptions (docs/specs/thread-subscriptions.md). */
+export const handleUnsubscribeThread: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const threadId = should.beId<"cliThreads">(args, "threadId");
+  const unsubscribed = await ctx.runMutation(api.cli.threads.subscriptions.unsubscribe, { threadId, apiKey });
+  return { threadId, unsubscribed };
 };
 
 function beOptionalNonBlank(args: Record<string, unknown>, key: string): string | undefined {
@@ -294,12 +318,14 @@ export const handleMarkThreadDone: ToolHandler = async ({ ctx, apiKey, args }) =
 };
 
 /** Stop an owned thread's run with the Stop button's treatment (OS-2875). */
-export const handleStopThread: ToolHandler = async ({ ctx, apiKey, args }) => {
+export const handleStopThread: ToolHandler = async ({ ctx, apiKey, args, attributionToken }) => {
   const threadId = should.beId<"cliThreads">(args, "threadId");
   const stoppedByThreadId = should.beOptionalId<"cliThreads">(args, "sourceThreadId");
   await ctx.runMutation(api.cli.threads.runControl.cancelProcessing, {
     threadId,
     apiKey,
+    // Names the stopping thread to its subscriptions when sourceThreadId is left out (docs/specs/thread-subscriptions.md).
+    ...(attributionToken ? { attributionToken } : {}),
     ...(stoppedByThreadId ? { stoppedBy: { kind: "thread" as const, threadId: stoppedByThreadId } } : {}),
   });
   return { threadId };

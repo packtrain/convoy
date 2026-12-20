@@ -180,6 +180,7 @@ import type * as cli_threads_lib_threadAgents from "../cli/threads/lib/threadAge
 import type * as cli_threads_lib_validators from "../cli/threads/lib/validators.js";
 import type * as cli_threads_lists from "../cli/threads/lists.js";
 import type * as cli_threads_runControl from "../cli/threads/runControl.js";
+import type * as cli_threads_subscriptions from "../cli/threads/subscriptions.js";
 import type * as cli_threads_summaries from "../cli/threads/summaries.js";
 import type * as cli_worktreeOps from "../cli/worktreeOps.js";
 import type * as cli_worktreeSetups from "../cli/worktreeSetups.js";
@@ -634,6 +635,7 @@ declare const fullApi: ApiFromModules<{
   "cli/threads/lib/validators": typeof cli_threads_lib_validators;
   "cli/threads/lists": typeof cli_threads_lists;
   "cli/threads/runControl": typeof cli_threads_runControl;
+  "cli/threads/subscriptions": typeof cli_threads_subscriptions;
   "cli/threads/summaries": typeof cli_threads_summaries;
   "cli/worktreeOps": typeof cli_worktreeOps;
   "cli/worktreeSetups": typeof cli_worktreeSetups;

@@ -570,8 +570,11 @@ describe("MessageQueue: queued rows", () => {
     ["usageLimit", "Scheduled by Convoy to continue after the usage limit resets", "Usage limit"],
     ["apiError", "Scheduled by Convoy to continue after an API error", "API error"],
     ["automation", "Sent by the automation Review PRs", "Review PRs"],
+    ["threadSubscription", "Sent by Convoy: a thread this one subscribed to changed status", "Subscription"],
   ] as const)("a queued %s message keeps its badge", (kind, title, label) => {
-    const automatedSender = kind === "automation" ? { kind, automationId: "auto_1" as Id<"automations"> } : { kind };
+    const automatedSender = kind === "automation"
+      ? { kind, automationId: "auto_1" as Id<"automations"> }
+      : kind === "threadSubscription" ? { kind, threadId: "thread_child" as Id<"cliThreads"> } : { kind };
     render(
       <MessageQueue
         threadId={threadId}

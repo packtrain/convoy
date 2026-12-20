@@ -4,7 +4,7 @@ import {
   EXTENDED_COLOR_PALETTE,
   TASK_LIST_COLOR_PALETTE,
 } from "@/lib/colors/palette";
-import { getSupportedCliTypes } from "../lib/contracts/validators";
+import { getSupportedCliTypes, THREAD_SUBSCRIPTION_EVENTS } from "../lib/contracts/validators";
 import { MAX_GROUP_CHILDREN } from "@/lib/threads/constants";
 import {
   BOARD_GROUP_BYS,
@@ -91,6 +91,7 @@ export type ToolName =
   | "send_thread_message"
   | "mark_thread_done"
   | "stop_thread"
+  | "unsubscribe_thread"
   | "attach_task_to_thread"
   | "attach_pull_request_to_thread"
   | "attach_issue_to_thread"
@@ -2255,6 +2256,16 @@ export function getToolDefinitions(
               "target profile's project. Its prompt is snapshotted at creation and the binding " +
               "cannot be changed later. Never inherited from sourceThreadId — pass it explicitly.",
           },
+          subscribe: {
+            type: "array",
+            items: { type: "string", enum: [...THREAD_SUBSCRIPTION_EVENTS] },
+            description:
+              "Subscribe your own thread to these status changes of the new thread: finished, failed, stopped; pass all three " +
+              "for every event. Convoy then messages your thread on each of its runs: a finished or failed run with its last " +
+              "reply, a stop with who stopped it (not your own stops). It ends when you call unsubscribe_thread, or after 5 " +
+              "failed runs in a row. Convoy knows your thread from your run's signed context, so this works only from a " +
+              "Convoy thread's run, not from sourceThreadId.",
+          },
           worktree: {
             type: "object",
             description:
@@ -2418,6 +2429,20 @@ export function getToolDefinitions(
               "The stopped run then names your thread instead of reading as the user's stop, and the owner is notified. " +
               "Must be a live thread of yours in the same project.",
           },
+        },
+        required: ["threadId"],
+      },
+    },
+    {
+      name: "unsubscribe_thread",
+      description:
+        "Stop the status messages a create_thread subscribe asked for, as `convoy threads unsubscribe` does. threadId is the " +
+        "thread you subscribed to, not your own. Neither thread stops, and messages already queued stay. Unsubscribing " +
+        "again changes nothing. Returns { threadId, unsubscribed }; unsubscribed is false when there was nothing to stop.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "The subscribed-to thread's ID." },
         },
         required: ["threadId"],
       },

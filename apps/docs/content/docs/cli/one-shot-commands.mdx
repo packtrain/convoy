@@ -98,3 +98,8 @@ the workflow leaves these threads running.
 pass `--cli-model` and `--cli-effort`. `--source` does not carry them over, so a
 reviewer spawned beside your thread can use a different model. The command
 prints the stored model and effort.
+
+Run from an agent's thread, add `--subscribe` to have Convoy message that
+thread when the new one finishes or fails, with its last reply, or is
+stopped. `--subscribe failed,stopped` picks the events. Five failed runs in a
+row end it, and `convoy threads unsubscribe <threadId>` stops it sooner.

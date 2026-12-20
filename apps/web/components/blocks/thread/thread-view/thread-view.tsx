@@ -625,6 +625,15 @@ export function ThreadView({
     [forkThread, onBranchedIntoTab, threadId]
   );
 
+  // A subscription message's badge unsubscribes this thread, not whoever a copied message named (docs/specs/thread-subscriptions.md).
+  const unsubscribe = useMutation(api.cli.threads.subscriptions.unsubscribe);
+  const handleUnsubscribe = useCallback((childThreadId: Id<"cliThreads">) => {
+    unsubscribe({ threadId: childThreadId, subscriberThreadId: threadId }).then(
+      (removed) => toast.success(removed ? "Unsubscribed. Convoy won't message this thread about that one again." : "This thread isn't subscribed to that one."),
+      (error: unknown) => toast.error(getErrorMessage(error, "Could not unsubscribe"))
+    );
+  }, [unsubscribe, threadId]);
+
   // "Send now" on a held queue (OS-1374): release the hold so the queued
   // messages run as-is, without composing a new message.
   const releaseQueueHold = useMutation(api.cli.threads.runControl.releaseQueueHold);
@@ -975,6 +984,7 @@ export function ThreadView({
         onContinueFailedSession: handleContinueFailedSession,
         onRetry: handleRetry,
         onRetryWithoutConfirm: handleRetryNow,
+        onUnsubscribe: handleUnsubscribe,
         onBranchFromHere: canBranch ? handleBranchFromHere : undefined,
         onBranchIntoTab: canBranchIntoTab ? handleBranchIntoTab : undefined,
         // A copying fork's transcript is still arriving, as for Branch.

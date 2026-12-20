@@ -15,6 +15,7 @@ import {
   cliThreadKindValidator,
   cliThreadLastUsedCliValidator,
   cliThreadStreamMetadataValidator,
+  threadSubscriptionEventValidator,
 } from "../../lib/contracts/validators";
 import { workflowLaneTypeValidator } from "../../lib/contracts/workflowDefinition";
 import { automationRoundsValidator } from "../../lib/contracts/automations";
@@ -58,7 +59,7 @@ import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "../../../lib/navigation/routes";
 import { href } from "../../../lib/navigation/target";
-import { createEmptyThreadCore, createThreadCore, forkThreadCore, spawnedAutomationRounds } from "./lib/lifecycle";
+import { createEmptyThreadCore, createThreadCore, forkThreadCore, resolveCallerThread, spawnedAutomationRounds } from "./lib/lifecycle";
 import { attributionTokenArgs } from "../../lib/access/threadContext";
 import { normalizeChatTitle } from "./lib/naming";
 import { assertChecklistInProject } from "../../checks/lib/checklistsRepo";
@@ -74,14 +75,19 @@ export const create = mutation({
   args: {
     ...createThreadArgs,
     ...attributionTokenArgs,
+    /** Subscribe the caller's thread, named by `attributionToken`, to these events (docs/specs/thread-subscriptions.md). */
+    subscribe: v.optional(v.array(threadSubscriptionEventValidator)),
     apiKey: v.optional(v.string()),
   },
   returns: v.id("cliThreads"),
   handler: async (ctx, args) => {
-    const { attributionToken, ...threadArgs } = args;
+    const { attributionToken, subscribe, ...threadArgs } = args;
     const access = await getAuthenticatedAccess(ctx, args.apiKey);
-    const automationRounds = await spawnedAutomationRounds(ctx, access.user._id, attributionToken);
-    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automationRounds });
+    const caller = await resolveCallerThread(ctx, access.user._id, attributionToken);
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, {
+      automationRounds: spawnedAutomationRounds(caller),
+      ...(subscribe ? { subscribe: { events: subscribe, caller } } : {}),
+    });
     return threadId;
   },
 });

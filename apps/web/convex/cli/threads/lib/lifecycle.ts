@@ -4,7 +4,7 @@ import type { MutationCtx } from "../../../_generated/server";
 import { ConvexError, type ObjectType } from "convex/values";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import { requireAuthorizedProject, type AuthenticatedAccess } from "../../../lib/access/permissions";
-import { isWorktreeParent, type CliScriptRequest } from "../../../lib/contracts/validators";
+import { isWorktreeParent, type CliScriptRequest, type ThreadSubscriber, type ThreadSubscriptionEvent } from "../../../lib/contracts/validators";
 import { ensure } from "../../../lib/shared/ensure";
 import { resolveSlashCommandComposerContent } from "../../../lib/slashCommands/composer";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
@@ -48,7 +48,7 @@ import {
 } from "./cliThreadsRepo";
 import { getThreadAgentFiles } from "./cliThreadAgentFilesRepo";
 import type { ThreadAgentFiles } from "../../../lib/contracts/agentFiles";
-import { verifyThreadContext } from "../../../lib/access/threadContext";
+import { isThreadContextEnabled, verifyThreadContext } from "../../../lib/access/threadContext";
 import type { AutomationRounds } from "../../../lib/contracts/automations";
 import { deriveForkTabTitle, deriveTitleFromSeed, normalizeChatTitle, normalizeExecutionBranch } from "./naming";
 import type { createThreadArgs, threadSelectionArgs } from "./validators";
@@ -226,19 +226,41 @@ export async function createEmptyThreadCore(
   return insertCliThread(ctx, { ...insert, title: normalizeChatTitle(args.title), ...lineage, awaitsFirstMessage: true }, Date.now());
 }
 
+/** The caller's own thread, from its run's signed context; null for a person, a bad token, or the MCP endpoint's own. */
+export async function resolveCallerThread(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  attributionToken: string | undefined
+): Promise<Doc<"cliThreads"> | null> {
+  const attribution = await verifyThreadContext(attributionToken, userId);
+  return attribution?.kind === "thread" ? await getThreadById(ctx, attribution.threadId) : null;
+}
+
 /**
  * The rounds an agent's spawn carries on (docs/specs/automations.md#the-round-limit): its run's thread, known by the signed
  * thread context, else the thread it named. A person's create has neither.
  */
-export async function spawnedAutomationRounds(
-  ctx: MutationCtx,
+export function spawnedAutomationRounds(caller: Doc<"cliThreads"> | null, spawner?: Doc<"cliThreads"> | null): AutomationRounds | undefined {
+  return (caller ?? spawner)?.automationRounds;
+}
+
+
+/**
+ * The caller's own thread from its signed context, never a thread id the model typed. Fails closed:
+ * attribution tolerates a bad token, a subscription does not (docs/specs/thread-subscriptions.md#subscribing).
+ */
+async function resolveSubscriber(
   userId: Id<"users">,
-  attributionToken: string | undefined,
-  spawner?: Doc<"cliThreads"> | null
-): Promise<AutomationRounds | undefined> {
-  const attribution = await verifyThreadContext(attributionToken, userId);
-  const thread = attribution?.kind === "thread" ? await getThreadById(ctx, attribution.threadId) : spawner;
-  return thread?.automationRounds;
+  projectId: Id<"projects">,
+  subscribe: { events: ThreadSubscriptionEvent[]; caller: Doc<"cliThreads"> | null }
+): Promise<ThreadSubscriber> {
+  ensure(isThreadContextEnabled()).isTrue(errors.SUBSCRIBE_CONTEXT_DISABLED);
+  ensure(subscribe.events.length).gte(1, errors.SUBSCRIBE_EVENTS_REQUIRED);
+  const subscriber = await ensure(subscribe.caller).notDeleted(errors.SUBSCRIBE_NEEDS_THREAD_CONTEXT);
+  ensure(subscriber.userId).eq(userId, errors.SUBSCRIBE_NEEDS_THREAD_CONTEXT);
+  ensure(subscriber.projectId).eq(projectId, errors.SUBSCRIBE_CROSS_PROJECT);
+  ensure(subscriber.workflowRunId).isNull(errors.SUBSCRIBE_FROM_WORKFLOW_LANE);
+  return { threadId: subscriber._id, events: [...new Set(subscribe.events)] };
 }
 
 /**
@@ -258,6 +280,8 @@ export async function createThreadCore(
   lineage?: {
     parentThreadId?: Id<"cliThreads">;
     spawnedByThreadId?: Id<"cliThreads">;
+    /** Subscribe the caller's thread, from `resolveCallerThread` (docs/specs/thread-subscriptions.md#subscribing). */
+    subscribe?: { events: ThreadSubscriptionEvent[]; caller: Doc<"cliThreads"> | null };
     /**
      * Run + lane a workflow lane thread executes for (OS-1868); the step
      * stamps the initial message, and a parallel lane's one-shot thread
@@ -278,9 +302,11 @@ export async function createThreadCore(
   }
 ): Promise<{ threadId: Id<"cliThreads">; userMessageId: Id<"cliMessages"> }> {
   const { user } = access;
-  const { parentThreadId, spawnedByThreadId, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, automationRounds, recurrence } =
+  const { parentThreadId, spawnedByThreadId, subscribe, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, automationRounds, recurrence } =
     lineage ?? {};
   const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args);
+  // Before any write: a refused subscription creates no thread.
+  const subscribers = subscribe ? [await resolveSubscriber(user._id, profile.projectId, subscribe)] : undefined;
   const guidePullRequest = args.pullRequestGuide
     ? await requireStoredPullRequestAtHead(ctx, profile.projectId, pullRequest, args.pullRequestGuide.headSha, {
         notConnected: errors.GUIDE_NEEDS_CONNECTED_PULL_REQUEST,
@@ -337,6 +363,7 @@ export async function createThreadCore(
       pullRequestGuide: guidePullRequest ? { headSha: guidePullRequest.headSha } : undefined,
       parentThreadId,
       spawnedByThreadId,
+      subscribers,
       workflowRunId,
       workflowLaneId,
       workflowRunStepId: workflowLaneType === "parallel" ? workflowRunStepId : undefined,

@@ -111,6 +111,7 @@ const CONVOY_TOOL_NAMES = {
   send_thread_message: true,
   mark_thread_done: true,
   stop_thread: true,
+  unsubscribe_thread: true,
   attach_task_to_thread: true,
   attach_pull_request_to_thread: true,
   attach_issue_to_thread: true,
