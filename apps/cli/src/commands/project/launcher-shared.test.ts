@@ -43,17 +43,15 @@ it("spawns the worker on Windows with the allowlist, the runtime overrides and t
   const dir = mkdtempSync(join(tmpdir(), "cv-shared-")); dirs.push(dir);
   const worker = join(dir, "worker.mjs");
   writeFileSync(worker, `console.log(JSON.stringify({ env: process.env, cwd: process.cwd() }));`);
-  const previous = { ...process.env };
-  Object.assign(process.env, { USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming", PATHEXT: ".COM;.EXE", ComSpec: "C:\\Windows\\system32\\cmd.exe",
-    CODEX_HOME: "C:\\codex", CONVOY_CLAUDE_EXECUTABLE: "/opt/claude/claude.exe", AWS_BEARER_TOKEN_BEDROCK: "provider-secret", GITHUB_TOKEN: "other-secret", TERM: "xterm", LANG: "C.UTF-8" });
+  // stubEnv, not a replaced process.env: a plain-object env leaked into later spawns on Node 24.
+  for (const [name, value] of Object.entries({ USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming", PATHEXT: ".COM;.EXE", ComSpec: "C:\\Windows\\system32\\cmd.exe",
+    CODEX_HOME: "C:\\codex", CONVOY_CLAUDE_EXECUTABLE: "/opt/claude/claude.exe", AWS_BEARER_TOKEN_BEDROCK: "provider-secret", GITHUB_TOKEN: "other-secret", TERM: "xterm", LANG: "C.UTF-8" })) vi.stubEnv(name, value);
   let output = "";
-  try {
-    stubPlatform("win32");
-    const child = spawnSharedWorker({ key: "a", identity: "a".repeat(64), path: "C:\\code\\a",
-      config: { convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a", mode: "shared" } }, worker, []);
-    child.stdout!.on("data", (chunk: Buffer) => { output += chunk; });
-    await new Promise(resolve => child.once("close", resolve));
-  } finally { process.env = previous; }
+  stubPlatform("win32");
+  const child = spawnSharedWorker({ key: "a", identity: "a".repeat(64), path: "C:\\code\\a",
+    config: { convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a", mode: "shared" } }, worker, []);
+  child.stdout!.on("data", (chunk: Buffer) => { output += chunk; });
+  await new Promise(resolve => child.once("close", resolve));
   const result = JSON.parse(output);
   expect(result.env).toMatchObject({ USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming", PATHEXT: ".COM;.EXE",
     ComSpec: "C:\\Windows\\system32\\cmd.exe", CODEX_HOME: "C:\\codex", CONVOY_CLAUDE_EXECUTABLE: resolve("/opt/claude/claude.exe") });

@@ -245,13 +245,15 @@ describe("private records (OS-2782)", () => {
     const dir = home(), convoy = join(dir, ".convoy"), record = join(convoy, "environment.json");
     updateEnrollment(dir, "shared", enrollment.url, () => enrollment);
     readLocalEnvironment(dir);
-    rmSync(convoy, { recursive: true });
+    // Moved aside, not deleted: ext4 hands a deleted inode straight back, which NTFS file IDs don't.
+    const aside = home();
+    renameSync(convoy, join(aside, "convoy"));
     mkdirSync(convoy); reader.refuse.add(convoy);
     expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to S-1-5-32-545`);
     reader.refuse.clear(); afterFailure();
     updateEnrollment(dir, "shared", enrollment.url, () => enrollment);
     readLocalEnvironment(dir);
-    rmSync(record); writeFileSync(record, JSON.stringify({ schema: 1, mode: "shared", enrollments: [enrollment] })); reader.refuse.add(record);
+    renameSync(record, join(aside, "environment.json")); writeFileSync(record, JSON.stringify({ schema: 1, mode: "shared", enrollments: [enrollment] })); reader.refuse.add(record);
     expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to S-1-5-32-545`);
   });
   // CR1 #5: a reconcile every 2 s must not rerun PowerShell for a record that keeps failing.
