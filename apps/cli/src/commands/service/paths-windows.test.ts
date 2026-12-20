@@ -2,6 +2,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CredentialData } from "../../lib/config/credentials/validators.js";
 
 // The Windows rules on any host: descriptors come from a fake reader, so each PowerShell call is counted (OS-2986).
 const USER = "S-1-5-21-1-2-3-1002";
@@ -25,9 +26,15 @@ vi.mock("node:fs", async (original) => {
   const realpathSync = Object.assign((...args: Parameters<typeof fs.realpathSync>) => fs.realpathSync(...args), {
     native: (path: string) => { if (path === native.fail) throw Object.assign(new Error("UNKNOWN"), { code: "UNKNOWN" }); return fs.realpathSync.native(path); } });
   // OS-2783 CR1 #8: a rename that fails once.
+  // OS-2784 CR1 #1: runs `before` once, before the store's own lookup of `path` (the call without options).
+  const lstatSync = ((path: string, ...rest: unknown[]) => {
+    if (lookup.before && path === lookup.path && !rest.length) { const before = lookup.before; lookup.before = undefined; before(); }
+    return (fs.lstatSync as (...args: unknown[]) => unknown)(path, ...rest);
+  }) as typeof fs.lstatSync;
   const renameSync = ((from: string, to: string) => { if (fault.rename) { fault.rename = false; throw Object.assign(new Error("EBUSY"), { code: "EBUSY" }); } return fs.renameSync(from, to); }) as typeof fs.renameSync;
-  return { ...fs, default: { ...fs, mkdirSync, realpathSync, renameSync }, mkdirSync, realpathSync, renameSync };
+  return { ...fs, default: { ...fs, mkdirSync, realpathSync, renameSync, lstatSync }, mkdirSync, realpathSync, renameSync, lstatSync };
 });
+const lookup = vi.hoisted(() => ({ path: undefined as string | undefined, before: undefined as (() => void) | undefined }));
 const fault = vi.hoisted(() => ({ rename: false }));
 // OS-2783: a fake launcher build and registry script, so their failures run on any host.
 const registry = vi.hoisted(() => ({ on: false, run: new Map<string, string>(), approved: new Set<string>(), denied: false, built: 0 }));
@@ -71,6 +78,9 @@ const { environmentMode } = await import("../environment/resolution.js");
 const { enrollLocal, unenrollLocal } = await import("../environment/enroll.js");
 const { sharedServiceSnapshot } = await import("./resolution.js");
 const { getConfigPath, mutateConfig, readRegistrationConfig } = await import("../../lib/config/toml.js");
+const { CredentialStore } = await import("../../lib/config/credentials/store.js");
+const { ServiceStartupError } = await import("./errors.js");
+const { mutateCredentials } = await import("../../lib/config/credentials/resolution.js");
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 const homes: string[] = [];
@@ -340,6 +350,93 @@ describe("private records (OS-2782)", () => {
       await expect(enrollLocal({ url: "https://example.convex.cloud" })).rejects.toThrow("Cannot read managed credentials");
       expect(login).not.toHaveBeenCalled();
     } finally { rmSync(join(dirname(config), "credentials-v1.json.enabled")); }
+  });
+});
+
+// OS-2784. Closest: "private records (OS-2782)", which covers the other two records that hold keys.
+describe("managed credential store (OS-2784)", () => {
+  const { homedir } = process.getBuiltinModule("node:os");
+  const store = (name: string) => { const directory = join(homedir(), name); return { directory, file: join(directory, "credentials-v1.json"), store: new CredentialStore(directory) }; };
+  const disable = (data: CredentialData) => { data.bindings["a".repeat(64)] = { mode: "disabled" }; };
+  it("writes the store into a checked folder, checks each replacement on its first read, and names a refused one", () => {
+    const { directory, file, store: keys } = store("keys-checked");
+    keys.mutate(disable);
+    expect(checked()).toContain(directory);
+    // CR1 #2: even its own replacement, since the folder's rules may have changed since the process checked them.
+    reader.calls.length = 0;
+    expect(keys.read().generation).toBe(1);
+    expect(checked()).toEqual([file]);
+    keys.mutate(disable);
+    reader.refuse.add(file);
+    // CR1 #3: a startup error, so reconcile and startup log the reason.
+    expect(() => keys.read()).toThrow(ServiceStartupError);
+    expect(() => keys.read()).toThrow(`${file} grants access to S-1-5-32-545`);
+  });
+  // CR1 #1: the file read is the file checked, whether it appears after the lookup or is replaced after the check.
+  it("reads only the store the check passed", () => {
+    const { file, store: keys } = store("keys-bound");
+    const planted = JSON.stringify({ version: 1, generation: 7, entries: {}, bindings: {} });
+    mkdirSync(dirname(file));
+    lookup.path = file; lookup.before = () => writeFileSync(file, planted);
+    expect(() => keys.read()).toThrow("Cannot read managed credentials");
+    keys.mutate(disable);
+    lookup.path = file; lookup.before = () => { renameSync(file, `${file}.old`); writeFileSync(file, planted); };
+    expect(() => keys.read()).toThrow("Cannot read managed credentials");
+  });
+  it("writes no key, lock or marker into a folder another account can open, made by Convoy or not", () => {
+    for (const [name, made] of [["keys-created", false], ["keys-existing", true]] as const) {
+      const { directory, store: keys } = store(name);
+      if (made) mkdirSync(directory);
+      reader.refuse.add(directory);
+      expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to S-1-5-32-545`);
+      expect(readdirSync(directory)).toEqual([]);
+    }
+  });
+  // CR2 #1: a grant added since the process last checked the folder keeps its ID, so the writer reads the rules afresh.
+  it("checks the folder afresh before each write, so a grant added since the last check stops the key", () => {
+    const { directory, file, store: keys } = store("keys-fresh");
+    keys.mutate(disable);
+    keys.read();
+    const saved = readFileSync(file, "utf8");
+    reader.refuse.add(directory);
+    expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to S-1-5-32-545`);
+    expect(readFileSync(file, "utf8")).toBe(saved);
+    expect(readdirSync(directory).sort()).toEqual(["credentials-v1.json", "credentials-v1.json.enabled"]);
+    // CR3 #1: the refusal withdraws the earlier approval, so a read or a launch in this process refuses the same file too.
+    expect(() => new CredentialStore(directory).read()).toThrow(`${directory} grants access to S-1-5-32-545`);
+    // A repaired folder passes the next write's fresh check at once.
+    reader.refuse.clear();
+    keys.mutate(disable);
+    expect(keys.read().generation).toBe(2);
+  });
+  // CR2 #2: `keys` takes the config lock first, so the store's folder is checked before that lock makes anything.
+  it("refuses a linked config folder before the config lock makes anything through it", () => {
+    const dotConfig = dirname(dirname(getConfigPath())), target = home();
+    const aside = `${dotConfig}.aside`;
+    if (existsSync(dotConfig)) renameSync(dotConfig, aside);
+    try {
+      symlinkSync(target, dotConfig, "junction");
+      expect(() => mutateCredentials({ action: "add", name: "work", secret: "sk-x" }, "shared")).toThrow(`${STATE_ERROR_START} ${dotConfig}`);
+      expect(readdirSync(target)).toEqual([]);
+      // CR3 #2: with the store folder already there, the junction above it is refused before any lock or config read.
+      mkdirSync(join(target, "convoy"));
+      writeFileSync(join(target, "convoy", "config.toml"), "not [valid toml");
+      const locks: string[] = [];
+      race.path = `${getConfigPath()}.lock`; race.before = () => locks.push("config");
+      expect(() => mutateCredentials({ action: "add", name: "work", secret: "sk-x" }, "shared")).toThrow(`${STATE_ERROR_START} ${dotConfig}`);
+      expect(locks).toEqual([]);
+      race.before = undefined;
+    } finally {
+      rmSync(dotConfig, { force: true, recursive: false });
+      if (existsSync(aside)) renameSync(aside, dotConfig);
+    }
+  });
+  it("refuses a hard-linked store", () => {
+    const { directory, file, store: keys } = store("keys-linked");
+    keys.mutate(disable);
+    keys.read();
+    linkSync(file, join(directory, "copy"));
+    expect(() => keys.read()).toThrow(`Unsafe file ${file}: it must be a regular file with one link.`);
   });
 });
 

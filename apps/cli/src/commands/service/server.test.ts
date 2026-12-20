@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { serviceServer } from "./server.js";
 import { frameParser, pipeHandshake } from "./parsers.js";
 import { ServiceClient } from "./client.js";
+import { ServiceStartupError } from "./errors.js";
 import type { ServiceResponse } from "./validators.js";
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -222,11 +223,32 @@ it.each([
   "Credential directory must be owner-only (0700)",
   "Cannot read managed credentials. Check schema, ownership and private file permissions.",
   "Cannot inspect project registry. Check launcher setup and registry lock.",
+  // OS-2784: a key still in use.
+  "work is assigned to a project. Unassign it before deleting.",
 ])("passes the credential diagnostic %s through", async message => {
   const { path } = await fixture(vi.fn(async () => { throw new Error(message); }));
   const client = await ServiceClient.open(testEndpoint(path));
   try { await expect(client.request({ op: "reconcile" })).rejects.toThrow(message); }
   finally { client.close(); }
+});
+
+// OS-2784 CR2 #3: the Windows record refusals arrive as startup errors, which are credential-free by type; a phrase
+// inside some other error doesn't make it public.
+it("passes a startup error through and keeps an error that merely contains a known phrase private", async () => {
+  const refusal = "C:\\Users\\me\\.config\\convoy\\credentials-v1.json kept changing while Convoy checked it. Retry once nothing else writes to it.";
+  const failure = vi.fn(async () => { throw new ServiceStartupError(refusal); });
+  const { path } = await fixture(failure);
+  const client = await ServiceClient.open(testEndpoint(path));
+  try {
+    await expect(client.request({ op: "reconcile" })).rejects.toThrow(refusal);
+    failure.mockImplementation(async () => { throw new Error("unexpected sentinel-text is assigned to a project. Unassign it before deleting."); });
+    await expect(client.request({ op: "reconcile" })).rejects.toThrow("Service operation failed");
+    // CR3 #3: a long refusal is cut to the protocol's limit, so the reason arrives and the connection stays usable.
+    const long = `Unsafe service state: C:\\${"x".repeat(300)} grants access to S-1-5-32-545. Only your account, SYSTEM and Administrators may change your profile or open C:\\${"x".repeat(300)}.`;
+    failure.mockImplementation(async () => { throw new ServiceStartupError(long); });
+    await expect(client.request({ op: "reconcile" })).rejects.toThrow(long.slice(0, 200));
+    await expect(client.request({ op: "reconcile" })).rejects.toThrow("Unsafe service state");
+  } finally { client.close(); }
 });
 
 describe("pipe handshake (OS-2986)", () => {

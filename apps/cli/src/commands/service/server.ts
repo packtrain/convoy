@@ -1,7 +1,7 @@
 import { getCliVersion } from "../../lib/version.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type Socket } from "node:net";
-import { ServiceOperationError } from "./errors.js";
+import { ServiceOperationError, ServiceStartupError } from "./errors.js";
 import { frameParser, pipeHandshake } from "./parsers.js";
 import { FRAME_LIMIT, RESPONSE_LIMIT, requestSchema, type ServiceRequest, type ServiceResponse } from "./validators.js";
 
@@ -137,9 +137,12 @@ export function serviceServer(
       async function perform(): Promise<ServiceResponse> {
         try { return { ...base, ...await execute(request) }; }
         catch (error) {
-          const message = error instanceof ServiceOperationError ? error.message : error instanceof Error && /^(Project connection|Invalid configuration|Service is stopping|Missing|No isolated|Registration changed|Managed |Invalid managed|Claude Code needs|Codex needs|Cursor needs|OpenCode needs|Unsafe credential|Credential directory|Cannot read managed|Cannot inspect project registry|Unknown service profile|Selected run|Worker cleanup)/.test(error.message)
-            ? error.message.slice(0, 512) : "Service operation failed. Check selected profile, backend access and current state before retrying.";
-          return { ...base, ok: false, code: "operation_failed", error: message };
+          // Startup errors are credential-free by type, such as a Windows record refusal naming a path and an account (OS-2784).
+          const message = error instanceof ServiceOperationError || error instanceof ServiceStartupError ? error.message : error instanceof Error && /^(Project connection|Invalid configuration|Service is stopping|Missing|No isolated|Registration changed|Managed |Invalid managed|Claude Code needs|Codex needs|Cursor needs|OpenCode needs|Unsafe credential|Credential directory|Cannot read managed|Cannot inspect project registry|Unknown service profile|Selected run|Worker cleanup)/.test(error.message)
+            || error instanceof Error && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79} is assigned to a project\. Unassign it before deleting\.$/.test(error.message)
+            ? error.message : "Service operation failed. Check selected profile, backend access and current state before retrying.";
+          // The protocol carries at most 512 characters; a longer reason would close the client instead.
+          return { ...base, ok: false, code: "operation_failed", error: message.slice(0, 512) };
         }
       }
     }, () => socket.destroy());

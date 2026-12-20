@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 const mocks = vi.hoisted(() => ({ directory: "", launch: vi.fn(), runner: vi.fn(), states: vi.fn(), watch: vi.fn(), subscription: vi.fn(async () => false), mode: "isolated", profile: {} as Record<string, unknown> }));
 vi.mock("../project/launcher.js", () => ({ isProjectEnvironment: () => true, launchProject: mocks.launch, sharedRuntimeStates: mocks.states, watchSharedLogins: mocks.watch,
@@ -10,6 +10,8 @@ vi.mock("../service/paths.js", async (actual) => ({ ...await actual<object>(), l
 vi.mock("../../agent/app/runner.js", () => ({
   createAgentRunner: mocks.runner, ConnectDiagnosticError: class extends Error {}, SessionConflictError: class extends Error {},
 }));
+// CR1 #11: no npm registry call from a mocked connect.
+vi.mock("../../lib/version.js", async (actual) => ({ ...await actual<object>(), checkForNewerVersion: async () => null }));
 vi.mock("../../lib/config/index.js", async (actual) => ({ ...await actual<object>(), getProfileByKey: () => mocks.profile }));
 vi.mock("../../lib/config/toml.js", async original => ({
   ...await original<typeof import("../../lib/config/toml.js")>(),
@@ -22,7 +24,7 @@ import { projectIdentity } from "../project/validators.js";
 const identity = projectIdentity("https://example.convex.cloud", "org", "a");
 const config = { profileKey: "a", convexUrl: "https://example.convex.cloud", apiKey: "convoy-key", projectId: "a", paths: ["/work/a"] };
 beforeEach(() => {
-  mocks.directory = mkdtempSync(join(tmpdir(), "direct-auth-"));
+  mocks.directory = mkdtempSync(join(homedir(), "direct-auth-"));
   mocks.launch.mockReset();
   mocks.mode = "isolated";
   mocks.profile = {
@@ -35,7 +37,9 @@ beforeEach(() => {
   };
 });
 afterEach(() => rmSync(mocks.directory, { recursive: true, force: true }));
-it("permits exec mode after explicit native restoration", async () => {
+// Windows refuses an isolated registration before connecting (cli-windows.md); the shared cases below run there.
+const isolated = it.skipIf(process.platform === "win32");
+isolated("permits exec mode after explicit native restoration", async () => {
   new CredentialStore().mutate((data) => {
     data.bindings[identity] = { mode: "native" };
   });
@@ -43,7 +47,7 @@ it("permits exec mode after explicit native restoration", async () => {
   expect(mocks.launch).toHaveBeenCalledWith(identity, { config: expect.objectContaining({ codexAppServer: false }) });
   expect(mocks.launch.mock.calls[0][1].config).not.toHaveProperty("codexAuth");
 });
-it.each(["disabled", "managed"] as const)("rejects exec-mode bypass for %s auth", async (mode) => {
+isolated.each(["disabled", "managed"] as const)("rejects exec-mode bypass for %s auth", async (mode) => {
   new CredentialStore().mutate((data) => {
     data.entries.work = { id: "entry", current: 1, enabled: true, revisions: [{ revision: 1, secret: "dummy", createdAt: 1 }] };
     data.bindings[identity] = mode === "managed" ? { mode, name: "work" } : { mode };
@@ -51,7 +55,7 @@ it.each(["disabled", "managed"] as const)("rejects exec-mode bypass for %s auth"
   await expect(runConnect({ ...config, codexAppServer: false })).rejects.toThrow("app-server");
   expect(mocks.launch).not.toHaveBeenCalled();
 });
-it("delivers only the assigned key to a direct app-server worker", async () => {
+isolated("delivers only the assigned key to a direct app-server worker", async () => {
   new CredentialStore().mutate((data) => {
     data.entries.work = { id: "entry", current: 1, enabled: true, revisions: [{ revision: 1, secret: "dummy", createdAt: 1 }] };
     data.bindings[identity] = { mode: "managed", name: "work" };
@@ -61,7 +65,7 @@ it("delivers only the assigned key to a direct app-server worker", async () => {
     config: expect.objectContaining({ codexAuth: { mode: "managed", secret: "dummy" } }),
   });
 });
-it("delivers a Claude Code key to a direct worker, exec mode or not (OS-2108)", async () => {
+isolated("delivers a Claude Code key to a direct worker, exec mode or not (OS-2108)", async () => {
   new CredentialStore().mutate((data) => {
     data.entries.work = { id: "entry", current: 1, enabled: true, aws: { provider: "mantle", region: "us-east-1" },
       revisions: [{ revision: 1, secret: "dummy", createdAt: 1 }] };
@@ -71,7 +75,7 @@ it("delivers a Claude Code key to a direct worker, exec mode or not (OS-2108)", 
   expect(mocks.launch.mock.calls[0][1].config).toMatchObject({ claudeAuth: { mode: "mantle", secret: "dummy", region: "us-east-1" } });
   expect(mocks.launch.mock.calls[0][1].config).not.toHaveProperty("codexAuth");
 });
-it("delivers a Cursor key to a direct worker, exec mode or not (OS-2017)", async () => {
+isolated("delivers a Cursor key to a direct worker, exec mode or not (OS-2017)", async () => {
   new CredentialStore().mutate((data) => {
     data.entries.work = { id: "entry", current: 1, enabled: true, provider: "cursor", revisions: [{ revision: 1, secret: "dummy", createdAt: 1 }] };
     data.cursorBindings = { [identity]: { mode: "managed", name: "work" } };
@@ -80,7 +84,7 @@ it("delivers a Cursor key to a direct worker, exec mode or not (OS-2017)", async
   expect(mocks.launch.mock.calls[0][1].config).toMatchObject({ cursorAuth: { mode: "managed", secret: "dummy" } });
   expect(mocks.launch.mock.calls[0][1].config).not.toHaveProperty("codexAuth");
 });
-it("delivers a Gemini key to a direct Antigravity worker (OS-2476)", async () => {
+isolated("delivers a Gemini key to a direct Antigravity worker (OS-2476)", async () => {
   new CredentialStore().mutate((data) => {
     data.entries.work = { id: "entry", current: 1, enabled: true, provider: "gemini", revisions: [{ revision: 1, secret: "dummy", createdAt: 1 }] };
     data.antigravityBindings = { [identity]: { mode: "managed", name: "work" } };
@@ -89,7 +93,7 @@ it("delivers a Gemini key to a direct Antigravity worker (OS-2476)", async () =>
   expect(mocks.launch.mock.calls[0][1].config).toMatchObject({ antigravityAuth: { mode: "managed", secret: "dummy" } });
   expect(mocks.launch.mock.calls[0][1].config).not.toHaveProperty("codexAuth");
 });
-it("delivers OpenCode keys to a direct worker (OS-2018)", async () => {
+isolated("delivers OpenCode keys to a direct worker (OS-2018)", async () => {
   new CredentialStore().mutate((data) => {
     data.entries.work = { id: "entry", current: 1, enabled: true, revisions: [{ revision: 1, secret: "dummy", createdAt: 1 }] };
     data.opencodeBindings = { [identity]: { openai: "work" } };

@@ -2,8 +2,9 @@
 
 OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
 (OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0), 05 (OS-2781, CLI
-0.241.0), 06 (OS-2985, CLI 0.242.0), 07 (OS-2986, CLI 0.254.0) and 08
-(OS-2782, CLI 0.255.0).
+0.241.0), 06 (OS-2985, CLI 0.242.0), 07 (OS-2986, CLI 0.254.0), 08
+(OS-2782, CLI 0.255.0), 09 (OS-2783, CLI 0.256.0) and 10 (OS-2784, CLI
+0.257.0).
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
 that. Later slices extend it.
@@ -20,6 +21,9 @@ that. Later slices extend it.
   [Enrollment](#enrollment). From slice 09 `service enable` starts the
   service at each sign-in; see
   [Start at login on Windows](cli-shared-environments.md#start-at-login-on-windows).
+  From slice 10 the owner adds, assigns, rotates and removes managed provider
+  keys (`convoy keys`) and applies them with `service reload`; see
+  [Managed keys](#managed-keys).
 - Runtimes: Codex installed with npm, on the app-server transport (slice 02)
   and on the exec transport, `convoy connect --codex-exec` (slice 03). Claude
   Code installed with npm or the native installer, on x64 (slice 04).
@@ -935,6 +939,85 @@ on POSIX: one set up from the web saved the environment key, which is now
 deleted, so it fails after its retries; one added by hand with its own key
 resumes. Enrolling again creates a new environment.
 
+### Managed keys
+
+Slice 10. `convoy keys` manages the store, `credentials-v1.json` beside
+`config.toml`, as in any shared environment
+([Credentials](cli-shared-environments.md#credentials)). Keys go in through a
+masked prompt, `--stdin` or `--from-env`. `keys use <name> --runtime <runtime>
+--profile <profile>` binds a registration. `unassign` disables the runtime, and
+only `--native-login` returns it to the account's own login. `rotate`,
+`rollback`, `disable`, `remove` and `status` work too. A running service
+applies a change through `credentials.mutate`. The project's worker picks it
+up after `service reload --profile <profile> --interrupt`. Windows is always
+shared, so `remove` refuses while a binding or an extra Claude Code key names
+the entry, and leases don't count. A running project keeps a removed key until
+it reloads.
+
+The store's POSIX checks (owner uid, mode bits, an `O_DIRECTORY` sync) can't
+pass on Windows. There `CredentialStore` uses the [private
+record](#private-records) rules instead:
+
+- Each write, under the writer lock, and each read where the store or its
+  marker exists, runs `verifyPrivateRecord` on `credentials-v1.json`. The
+  write's check reads every descriptor afresh (`fresh`): a grant added to the
+  folder since the process cached its check keeps the folder's file ID, and
+  the service runs for days. Under the lock no other writer replaces the
+  store mid-check, so concurrent writers don't refuse each other with "kept
+  changing". The empty lock folder may be made before the check; a refusal
+  removes it, and nothing else is written. `keys` takes the config lock first,
+  which writes into the same folder, so `mutateCredentials` checks and makes
+  the folder before taking it (`prepare`): a missing folder as far as it
+  exists, an existing one by its native path, which shows a junction above it
+  without a PowerShell call. Off Windows `prepare` does nothing, and the
+  config lock makes the folder as before.
+- A failed check withdraws what its batch approved earlier, so a read or a
+  launch in the same process refuses the file too, not just the write that
+  found the grant. The next write's fresh check passes once the rules are
+  repaired. That covers HOME and its
+  ancestors, `.config` and `.config\convoy` (private, real folders), and the
+  store (a regular file with one link that passes the private rule). A missing
+  folder is checked as far as it exists, created, and checked again. A
+  junction above it is named, not followed. When neither file exists, the read
+  checks nothing and returns no bindings, so `connect` and `keys list` pay
+  nothing; slice 08 keeps `connect` unchecked for `config.toml` too.
+- One lookup decides. A lookup that fails with anything but "not found" runs
+  the check, so it is never read as "no store"; that covers a junction Windows
+  won't follow or a folder Convoy can't open. The check returns the store's
+  file ID, and the handle the read opens must have that ID. A store that
+  appears after the lookup, or is replaced after the check, is refused with
+  the generic "Cannot read managed credentials" error.
+- A refusal names the path and the account. It is a `ServiceStartupError`
+  outside the read's generic error, since it holds no secret, so startup and
+  reconcile log it, and a request through the service (`credentials.mutate`)
+  returns it: the service passes startup errors through by type, cut to the
+  protocol's 512 characters.
+- The lock folder, the temp file and the `.enabled` marker are created in the
+  checked folder and inherit its rules. The private rule requires the folder
+  to pass a rule to new files, and every entry in it, inherit-only ones too,
+  to name only this account, SYSTEM or Administrators. An existing marker is
+  checked for type and link count; the lock is a folder `mkdir` has just
+  created, so it needs no check.
+- Each replacement is checked on its first read, the writer's own too. With
+  the write's fresh check, a key change costs two PowerShell calls.
+- Atomic replacement, the `mkdir` writer lock, the file `fsync` and redaction
+  work as on POSIX. The folder `fsync` is skipped, as in `toml.ts`, because
+  Windows can't open a folder for it.
+
+A writer that stops before its rename leaves its temp file,
+`credentials-v1.json.<uuid>`, so readers and the next writer use the previous
+store. A first write killed after it made the `.enabled` marker leaves no
+previous store, and reads and writes then fail closed as for a lost store.
+Remove the marker only if no store was ever written: the leftover temp file
+is the first write's, and no backup holds a store. Otherwise restore the store
+from a backup. The temp file holds the whole new store, keys included; delete it. A
+writer killed while it holds its locks leaves `config.toml.lock` (`keys` takes
+it first) and `credentials-v1.json.lock`. The next writer refuses with "Config
+is locked…" or "Managed credentials are locked…" until the owner, having
+checked that no writer runs, removes both, as on POSIX. A rename fails while
+another program holds the store open without delete sharing. The change then
+fails, the previous store stays, and a retry works.
+
 ## Test suite
 
 `src/__tests__/setup.ts` gives every test file a disposable profile: `HOME`,
@@ -942,7 +1025,9 @@ resumes. Enrolling again creates a new environment.
 point into one private folder, removed after the file. `TMP`/`TEMP` matter on
 Windows only, where the temp folder sits inside the profile. `TMPDIR` stays,
 so POSIX socket paths keep their length. On macOS the folder is under `/tmp`
-for the same reason. On Windows, `os.homedir()` also follows a test's `HOME`
+for the same reason, spelled `/private/tmp`: every platform builds it from the
+canonical path, since private-state checks refuse a HOME under a link
+(slice 10). On Windows, `os.homedir()` also follows a test's `HOME`
 stub.
 
 `writeNodeCommand` (`src/__tests__/test-helpers.ts`) writes a fake runtime
@@ -989,6 +1074,10 @@ tests read the Windows one from `/proc/<pid>/winpid`. Git Bash takes about a
 second to print one, so timeouts that must land after it are 1.5 s there.
 The thread processor's teardown retries a folder a stopped setup's kill
 still holds.
+The keys and credential tests keep their stores in the test profile, because a
+Windows store must sit under HOME. Their link cases use junctions and hard
+links, which need no Developer Mode. Their mode-bit cases, the file symlink
+case and isolated direct connects skip on Windows (slice 10).
 
 ## Native CI
 
@@ -1039,7 +1128,10 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    devcontainer folders with POSIX paths, and no slice owns that yet. From
    slice 07, `src/commands/service`, from slice 08 `enrollments.test.ts`
    too, and `workflow-shared.test.ts`, which runs shared registrations through
-   the service. `bridge.test.ts` skips on Windows: the bridge is a Linux
+   the service. From slice 10, `src/lib/config/credentials`,
+   `src/commands/keys` and `connect/credentials.test.ts`. `store.test.ts`'s
+   `icacls` case is the only test that reads a real ACL on the store.
+   `bridge.test.ts` skips on Windows: the bridge is a Linux
    target's end of the SSH transport. On Windows a viewer whose stdout pipe is
    full blocks in its write, since Node writes pipes synchronously there; the
    blocked-viewer test checks that the service drops it and serves the next
@@ -1272,5 +1364,33 @@ with this branch's web app run locally.
 | Sign out and in, disabled | Service unavailable, no `node`; no window flashed |
 | Second account's `HKCU\…\Run` before and after | Unchanged |
 | Source of the one flash after the restart; AppLocker or Smart App Control in enforce mode (the VM's is in evaluation mode) | Not verified |
+
+Slice 10, 2026-12-20, same VM and accounts, over SSH. Packed CLI 0.257.0 in a
+prefix with spaces, Node 24.24.0, Git 2.56.1, Codex 0.177.4 (npm) on
+app-server, Claude Code 2.1.347, not signed in on the account. Backend: the
+shared dev deployment, with this branch's web app run locally, enrolled as the
+agent preview user; project set up from the web at `~/convoy/keys10`. No
+`cli-windows` CI run: the job isn't in `ci.yml`.
+
+| Check | Result |
+|---|---|
+| Keys and credential tests natively, before the slice | 81 of 126 fail: 30 at `symlinkSync` EPERM in `keys/command.test.ts`'s setup, the rest at the POSIX directory check |
+| After review round 3: `src/lib/config/credentials`, `src/commands/keys`, `connect/credentials.test.ts`, `service/paths-windows.test.ts`, `service/server.test.ts` | 198 pass, 12 skipped: isolated direct connects, mode-bit and file-symlink cases. All of `src/commands/service`: 251 pass; `entrypoint.test.ts` timed out once under load and passes alone (62 s) |
+| `environment`, `project`, `tui/resolution`, `connect`, `config/profile` against HEAD | No new failure; 11 fewer (`connect/credentials.test.ts`). The 120 left fail at HEAD too: POSIX paths |
+| `keys add work --provider openai --auth api-key` at the masked prompt over a pty | Stars only; saved and applied through the running service |
+| `keys use work --runtime codex --profile mfp`, `keys status` | "desired 1, applied none, … pending reconnect"; applied 1 after a restart |
+| Web Codex thread on a dummy OpenAI key | OpenAI's 401, key shown as `[redacted]…1111`; no native login used |
+| `keys rotate work`, status, `service reload --profile mfp --interrupt`, status, a run | Desired 2 / applied 1, then applied 2; the run's 401 ends in `2222` |
+| `keys remove work` while bound, through the service | Refused: "work is assigned to a project. Unassign it before deleting." |
+| `keys unassign --runtime codex`, reload, a Codex run | "Codex is disabled for this project. Assign a key or explicitly restore native login." |
+| `keys remove work` once unassigned; `unassign --native-login` | Removed; status shows native only after the explicit choice |
+| `keys add aws --provider bedrock --auth api-key --stdin`, bound to Codex and Claude Code, reload | Web threads in both runtimes answer `win32` |
+| A Users read grant on `.config\convoy`, service stopped: `keys status`, `keys add --stdin`, `service start -b` | Each refuses with "Unsafe service state: … grants access to S-1-5-32-545"; nothing written |
+| The same grant added while the service runs, then `keys add` | Refused with the path and SID by the writer's fresh check; no temp file left |
+| Second account reads the store, the marker, `.config\convoy` and `.config`; creates the lock | `UnauthorizedAccessException`; the lock can't be made |
+| Sentinel keys and a Bedrock token fragment in `.convoy`, `.config\convoy` (store aside), the project, `.codex` and the temp folder | No hit in about 5,100 files |
+| `keys` commands with the service running, final build | `status` 4.3–4.5 s, a change 4.5–7.3 s (two PowerShell checks), `service reload` 3.0–3.2 s, against 2.4 s for `--version` |
+| Final build: add, use, reload, remove while bound, rotate, unassign `--native-login`, remove | As above; rotate shows desired 2, applied 1 until reload |
+| A real OpenAI key; managed Cursor, OpenCode and Antigravity keys | Not verified: no OpenAI key here (the 401s show the managed key was sent), and those runtimes aren't claimed on Windows |
 
 The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.

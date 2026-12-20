@@ -655,6 +655,11 @@ rename. Restore the store and marker together from a protected backup; deleting
 them is not a supported unassignment operation.
 
 
+On native Windows (OS-2784) the store's owner, mode and folder-sync checks give
+way to ACL checks: the folder chain and the store pass the private-record rules,
+and what Convoy creates in the checked folder inherits them. See
+[CLI on native Windows → Managed keys](cli-windows.md#managed-keys).
+
 ## Managed AWS keys for isolated Codex (OS-2107)
 
 The managed store also holds Mantle and Bedrock Runtime entries, so Codex on an

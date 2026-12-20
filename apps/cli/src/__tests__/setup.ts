@@ -13,8 +13,9 @@ for (const key of Object.keys(process.env)) {
 // Windows keeps its temp folder in the profile, so TMP/TEMP move there only; elsewhere tools like
 // Python read them too. macOS gets /tmp for short socket paths.
 process.env.VITEST_REAL_TMPDIR ??= process.platform === "darwin" ? "/tmp" : tmpdir();
-// Windows: the long, on-disk spelling, as Git prints it (CI's TEMP is an 8.3 name).
-const base = process.platform === "win32" ? realpathSync.native(process.env.VITEST_REAL_TMPDIR) : process.env.VITEST_REAL_TMPDIR;
+// The canonical spelling: on Windows the long one, as Git prints it (CI's TEMP is an 8.3 name); on macOS /private/tmp, since
+// private-state checks refuse a HOME under the /tmp link (OS-2784).
+const base = realpathSync.native(process.env.VITEST_REAL_TMPDIR);
 const root = mkdtempSync(join(base, "cv-"));
 const profile = {
   HOME: "h", USERPROFILE: "h", APPDATA: "h/AppData/Roaming", LOCALAPPDATA: "h/AppData/Local",

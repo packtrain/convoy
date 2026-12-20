@@ -182,6 +182,28 @@ the command exit before it changes anything.
 Each `service` command checks the folders with Windows PowerShell 5.1, which
 takes about a second.
 
+From CLI 0.257.0, `convoy keys` manages provider keys for the PC's projects, as
+in any [shared environment](#shared-environments). Bedrock is one example:
+
+```powershell
+convoy keys add aws --provider bedrock --auth api-key --region us-east-1
+convoy keys use aws --runtime codex --profile <profile>
+convoy keys status
+convoy service reload --profile <profile> --interrupt
+```
+
+The key goes in through a masked prompt, `--stdin` or `--from-env`, never as an
+argument. `keys status` shows a change as pending until `service reload` applies
+it. `convoy keys rotate`, `unassign` and `remove` follow the same steps.
+`unassign` turns the runtime off for that project. It goes back to your own
+login only with `--native-login`. `remove` refuses while a project is assigned
+the key, and a running project keeps a removed key until it reloads. An
+assignment picks which key a project uses and who pays for it. It is not a
+secret boundary: every project runs as your account and can read the store. The keys live in
+`%USERPROFILE%\.config\convoy\credentials-v1.json`, which gets the same
+check: if another account can open the folder or the file, `keys` and
+`service start` exit with the path and the account, and nothing is written.
+
 ## Start at login on macOS
 
 ```bash

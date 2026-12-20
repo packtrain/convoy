@@ -27,9 +27,9 @@ function verifyWindows(home: string, targets: Array<[string, Rule]>, directory: 
 /** HOMEs this process checked; each check costs a PowerShell call. */
 const verifiedHomes = new Set<string>();
 // Windows refuses to follow a junction a standard user made, so existsSync misses one, and a path through it fails to lstat.
-const present = (target: string) => { try { return lstatSync(target, { throwIfNoEntry: false }) !== undefined; } catch { return true; } };
+export const present = (target: string) => { try { return lstatSync(target, { throwIfNoEntry: false }) !== undefined; } catch { return true; } };
 /** A real folder at its own native path: a junction reads as a link, and realpath catches one above HOME. Case is spelling only. */
-function realFolder(target: string): void {
+export function realFolder(target: string): void {
   let info, native: string | undefined;
   try { info = lstatSync(target); native = realpathSync.native(target); } catch { /* reported below */ }
   if (!info?.isDirectory() || info.isSymbolicLink() || native?.toLowerCase() !== target.toLowerCase()) {
@@ -96,37 +96,46 @@ const recordFailures = new Map<string, { key: string; error: Error; at: number }
 const identity = (target: string) => { try { return lstatSync(target, { bigint: true }).ino; } catch { return undefined; } };
 
 /**
- * Windows: a record under HOME that holds keys (`environment.json`, `config.toml`) gets the service state's rules: HOME
- * and its ancestors, each folder below HOME private and real, the record regular, singly linked and private. A path is
- * read again when what sits there changes. Spec: docs/specs/cli-windows.md#private-records
+ * Windows: a record under HOME that holds keys (`environment.json`, `config.toml`, `credentials-v1.json`) gets the service
+ * state's rules: HOME and its ancestors, each folder below HOME private and real, the record regular, singly linked and
+ * private. A path is read again when what sits there changes. Returns the record's checked file ID, undefined when absent.
+ * Spec: docs/specs/cli-windows.md#private-records
  */
-export function verifyPrivateRecord(file: string, home = homedir()): void {
+export function verifyPrivateRecord(file: string, home = homedir(), { fresh = false } = {}): bigint | undefined {
   const step = relative(home, dirname(file));
   if (step === ".." || step.startsWith(`..${sep}`) || isAbsolute(step)) throw new Error(`Convoy keeps ${file} under your profile, but it is outside ${home}.`);
   const folders = step ? step.split(sep).map((_, index, parts) => join(home, ...parts.slice(0, index + 1))) : [];
   // What sits on the chain afterwards must be what was checked: something that appeared or was replaced meanwhile is checked again.
-  const chain = () => [...folders, file].map(target => String(identity(target))).join("|");
+  const chain = () => [...folders, file].map(identity);
   for (let attempt = 0; ; attempt++) {
     const before = chain();
-    checkRecord(file, home, folders);
-    if (chain() === before) return;
+    checkRecord(file, home, folders, fresh);
+    const after = chain();
+    // The record's file ID, so a reader can tell the file it opens is this one (OS-2784).
+    if (after.every((id, index) => id === before[index])) return after.at(-1);
     if (attempt === 2) throw new Error(`${file} kept changing while Convoy checked it. Retry once nothing else writes to it.`);
   }
 }
 
-function checkRecord(file: string, home: string, folders: string[]): void {
+/** `fresh` reads every descriptor again, cached or not, as a writer does before a secret goes in. */
+function checkRecord(file: string, home: string, folders: string[], fresh: boolean): void {
   // A folder below a missing one can't exist yet.
   const missing = folders.findIndex(folder => !present(folder));
   const existing = missing < 0 ? folders : folders.slice(0, missing);
   for (const folder of [home, ...existing]) realFolder(folder);
   const targets: Array<[string, Rule]> = [...homeAncestors(home).map((target): [string, Rule] => [target, "ancestor"]), [home, "home"],
     ...existing.map((target): [string, Rule] => [target, "folder"]), ...realFile(file, "Delete the extra link, or recreate the file.") ? [[file, "file"] as [string, Rule]] : []];
-  const pending = targets.map(([target, rule]) => ({ target, rule, id: identity(target) })).filter(({ target, id }) => id === undefined || verifiedRecords.get(target) !== id);
+  const pending = targets.map(([target, rule]) => ({ target, rule, id: identity(target) })).filter(({ target, id }) => fresh || id === undefined || verifiedRecords.get(target) !== id);
   if (!pending.length) return;
   const key = pending.map(({ target, id }) => `${target}:${id}`).join("|"), failed = recordFailures.get(file);
-  if (failed?.key === key && Date.now() - failed.at < 60_000) throw failed.error;
+  if (!fresh && failed?.key === key && Date.now() - failed.at < 60_000) throw failed.error;
   try { verifyWindows(home, pending.map(({ target, rule }) => [target, rule]), dirname(file)); }
-  catch (error) { recordFailures.set(file, { key, error: error as Error, at: Date.now() }); throw error; }
+  catch (error) {
+    // A refusal withdraws what this batch approved before, so no reader keeps using it (OS-2784 CR3 #1).
+    for (const { target } of pending) verifiedRecords.delete(target);
+    recordFailures.set(file, { key, error: error as Error, at: Date.now() });
+    throw error;
+  }
   recordFailures.delete(file);
   for (const { target, id } of pending) if (id !== undefined) verifiedRecords.set(target, id);
 }

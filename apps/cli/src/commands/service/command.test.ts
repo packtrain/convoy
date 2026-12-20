@@ -10,7 +10,7 @@ vi.mock("../../lib/config/toml.js", async (original) => ({ ...await original<typ
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn, spawnSync: mocks.spawnSync, execFile: vi.fn() }));
 vi.mock("../project/launcher.js", async (original) => ({ ...await original<typeof import("../project/launcher.js")>(), isProjectEnvironment: () => true }));
 vi.mock("./client.js", () => ({ serviceEndpoint: () => "/test", serviceRequest: mocks.request, ServiceClient: { open: mocks.open } }));
-vi.mock("./paths.js", () => ({ servicePaths: mocks.paths, verifyPrivateRecord: () => {}, privateFile: () => {},
+vi.mock("./paths.js", () => ({ servicePaths: mocks.paths, verifyPrivateRecord: () => {}, present: () => false, privateFile: () => {},
   LAUNCH_AGENT_LABEL: "build.convoy.service", SYSTEMD_UNIT: "convoy.service", loginJobPath: () => "/home/u/.config/systemd/user/convoy.service",
   writeLoginJob: mocks.writeJob, registerWindowsLogin: mocks.register, unregisterWindowsLogin: mocks.unregister, removeLoginJob: mocks.removeJob, systemdRunning: mocks.systemdRunning, lingering: mocks.lingering }));
 import { serviceCommand, startService } from "./command.js";
