@@ -1609,10 +1609,12 @@ Convoy then messages the thread when checks fail or pass, the branch
 conflicts with its base, a collaborator or review bot comments or reviews,
 or the PR merges or closes. Requires `threadId`. Optional: `pullRequest`, a
 github.com PR URL or `owner/repo#number`, attached first when the thread has
-none.
+none, and `autoMerge` (`squash`, `merge`, or `rebase`), which turns on
+GitHub's auto-merge first, as `--auto-merge` does.
 
 Returns the PR's state when the watch starts: `headSha`, `failingChecks`,
-`runningChecks`, and `conflicts` (null while GitHub still checks). The watch
+`runningChecks`, `conflicts` (null while GitHub still checks), and
+`autoMerge` (the method, or null while it is off). The watch
 reports only what changes after it starts, so fix what already fails before
 ending the turn. Watching again changes nothing and returns
 `alreadyWatching: true`. A merged or closed PR, a repository not connected

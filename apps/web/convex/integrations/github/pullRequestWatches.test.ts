@@ -146,6 +146,9 @@ describe("watch-pr", () => {
     expect(await watchRow()).toMatchObject({ number: 1, failedChecks: ["lint"] });
     // The CLI's refusals come back as the call's error.
     expect((await call("watch_pull_request", { threadId, pullRequest: "acme/repo-1#2" }))?.error?.message).toContain("This thread is attached to acme/repo-1#1.");
+    // Auto-merge acts as the key's user, who has no Linked GitHub account.
+    expect((await call("watch_pull_request", { threadId, autoMerge: "squash" }))?.error?.message).toContain(errors.AUTO_MERGE_ACCOUNT_REQUIRED);
+    expect((await call("watch_pull_request", { threadId, autoMerge: "fast-forward" }))?.error?.message).toContain("autoMerge");
 
     expect((await call("unwatch_pull_request", { threadId }))?.error).toBeUndefined();
     expect(await watchRow()).toBeNull();
@@ -350,7 +353,7 @@ describe("round 1 review regressions", () => {
     await t.mutation(internal.integrations.github.pullRequestWatches.beginEvaluation, token);
     await t.mutation(internal.integrations.github.pullRequestWatches.beginEvaluation, token);
     const target = await t.run(async (run) => (await run.db.query("integrationRepositoryLinks").first())!.generation);
-    const read = (headSha: string) => ({ state: "open" as const, headSha, baseRef: "main", mergeable: "clean" as const, checks: [], authorId: null, comments: [] });
+    const read = (headSha: string) => ({ state: "open" as const, headSha, baseRef: "main", mergeable: "clean" as const, checks: [], authorId: null, comments: [], autoMerge: null });
     await t.mutation(internal.integrations.github.pullRequestWatches.applyEvaluation, { ...token, generation: target, read: read("new-head") });
     await t.mutation(internal.integrations.github.pullRequestWatches.applyEvaluation, { ...token, generation: target, read: read("head-1") });
     expect((await watchRow())?.headSha).toBe("new-head");
@@ -372,7 +375,7 @@ describe("round 1 review regressions", () => {
       { key: "lint", name: "lint", state: "failure" as const, url: null },
       { key: "test", name: "test", state: "pending" as const, url: null },
     ];
-    const read = { state: "open" as const, headSha: "head-1", baseRef: "main", mergeable: "clean" as const, checks, authorId: null, comments: [] };
+    const read = { state: "open" as const, headSha: "head-1", baseRef: "main", mergeable: "clean" as const, checks, authorId: null, comments: [], autoMerge: null };
     await t.mutation(internal.integrations.github.pullRequestWatches.applyEvaluation, { watchId: row._id, evaluateAt, generation, read });
     pull(github, 1).checkRuns = [failing(1, "lint"), failing(2, "test")];
     await drain(t);
@@ -1120,7 +1123,7 @@ describe("watch status (slice 4)", () => {
     await t.mutation(internal.integrations.github.pullRequestWatches.applyEvaluation, {
       ...token,
       generation: target!.generation,
-      read: { state: "open", headSha: "head-1", baseRef: "main", mergeable: "clean", checks: [{ key: "lint", name: "lint", state: "success", url: null }], authorId: null, comments: [] },
+      read: { state: "open", headSha: "head-1", baseRef: "main", mergeable: "clean", checks: [{ key: "lint", name: "lint", state: "success", url: null }], authorId: null, comments: [], autoMerge: null },
     });
     expect((await read())?.statusProjection?.watchTowerStatus).toBe("running");
     await drain(t);
@@ -1278,5 +1281,104 @@ describe("rerun-checks (slice 6)", () => {
     await expect(rerun()).rejects.toThrow("Pull request #1 is already merged.");
     await asUser.action(api.integrations.github.accounts.disconnect, { organizationId: org._id });
     await expect(rerun()).rejects.toThrow(errors.RERUN_ACCOUNT_REQUIRED);
+  });
+});
+
+describe("merge when ready (OS-3151)", () => {
+  const MAYA = { id: 42, login: "maya" };
+
+  /** The watch setup with PR #1 blocked by branch rules and the owner linked as MAYA with write access. */
+  async function setupAutoMerge() {
+    const setup = await setupWatch();
+    await linkGithubAccount(setup.asUser, setup.github, setup.org._id, MAYA);
+    setup.github.state.userPermissions.set(MAYA.id, { pull: true, push: true });
+    pull(setup.github, 1).mergeableState = "blocked";
+    const watchAutoMerge = () =>
+      setup.asUser.action(api.integrations.github.pullRequestWatches.watch, { threadId: setup.threadId, pullRequest: "acme/repo-1#1", autoMerge: "squash" });
+    return { ...setup, watchAutoMerge };
+  }
+
+  test("watch-pr --auto-merge turns auto-merge on as the owner; the watch reports it once when it turns off", async () => {
+    const { watchAutoMerge, watchRow, watchMessages, github, t } = await setupAutoMerge();
+    expect(await watchAutoMerge()).toMatchObject({ alreadyWatching: false, autoMerge: "squash" });
+    expect(pull(github, 1).autoMerge).toEqual({ method: "squash", login: "maya" });
+    expect(await watchRow()).toMatchObject({ autoMerge: true });
+
+    // A push from an account without write access, or someone's Cancel, turns it off.
+    pull(github, 1).autoMerge = null;
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toEqual([expect.stringContaining("- Auto-merge was turned off, so GitHub won't merge this pull request on its own.")]);
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toHaveLength(1);
+  });
+
+  test("auto-merge turned on later, on GitHub, is no news; turning it off then is", async () => {
+    const { watch, watchMessages, github, t } = await setupAutoMerge();
+    expect(await watch("acme/repo-1#1")).toMatchObject({ autoMerge: null });
+    pull(github, 1).autoMerge = { method: "rebase", login: "sam" };
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toEqual([]);
+    expect((await watch()).autoMerge).toBe("rebase");
+    pull(github, 1).autoMerge = null;
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toHaveLength(1);
+  });
+
+  test("a PR with 50 watches is refused before auto-merge is turned on", async () => {
+    const { watchAutoMerge, watch, createThread, github } = await setupAutoMerge();
+    for (let index = 0; index < 50; index++) await watch("acme/repo-1#1", await createThread());
+    await expect(watchAutoMerge()).rejects.toThrow(errors.WATCH_LIMIT);
+    expect(pull(github, 1).autoMerge).toBeUndefined();
+  });
+
+  test("a watch refused after GitHub took auto-merge says auto-merge is on", async () => {
+    const { watchAutoMerge, watchRow, threadId, github, t } = await setupAutoMerge();
+    const fetch = globalThis.fetch;
+    // The thread is marked Done while GitHub turns auto-merge on.
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await fetch(input, init);
+      if (String(init?.body).includes("enablePullRequestAutoMerge")) {
+        await t.run(async (run) => {
+          const thread = (await run.db.get("cliThreads", threadId))!;
+          await run.db.patch("cliThreads", threadId, { statusProjection: { ...thread.statusProjection!, isDone: true } });
+        });
+      }
+      return response;
+    });
+    await expect(watchAutoMerge()).rejects.toThrow(`${errors.WATCH_THREAD_DONE} ${errors.autoMergeLeftOn(1)}`);
+    expect(pull(github, 1).autoMerge).toEqual({ method: "squash", login: "maya" });
+    expect(await watchRow()).toBeNull();
+  });
+
+  test("auto-merge turned on for a watch whose read is under way drops that read's stale answer", async () => {
+    const { watch, watchAutoMerge, watchRow, watchMessages, t } = await setupAutoMerge();
+    await watch("acme/repo-1#1");
+    const row = (await watchRow())!;
+    const evaluateAt = Date.now();
+    await t.run((run) => run.db.patch("integrationPullRequestWatches", row._id, { evaluateAt }));
+    const token = { watchId: row._id, evaluateAt };
+    const target = (await t.mutation(internal.integrations.github.pullRequestWatches.beginEvaluation, token))!;
+    expect(await watchAutoMerge()).toMatchObject({ alreadyWatching: true, autoMerge: "squash" });
+    // The read began before auto-merge was on.
+    const read = { state: "open" as const, headSha: "head-1", baseRef: "main", mergeable: "clean" as const, checks: [], authorId: null, comments: [], autoMerge: null };
+    await t.mutation(internal.integrations.github.pullRequestWatches.applyEvaluation, { ...token, generation: target.generation, read });
+    expect(await watchMessages()).toEqual([]);
+    expect(await watchRow()).toMatchObject({ autoMerge: true });
+  });
+
+  test("a PR that can merge now, a repository without auto-merge, or no Linked GitHub account is refused, and no watch starts", async () => {
+    const { watchAutoMerge, watchRow, github, asUser, org } = await setupAutoMerge();
+    pull(github, 1).mergeableState = "clean";
+    await expect(watchAutoMerge()).rejects.toThrow(errors.autoMergeClean(1));
+    pull(github, 1).mergeableState = "blocked";
+    github.state.mergeSettings.autoMergeAllowed = false;
+    await expect(watchAutoMerge()).rejects.toThrow(errors.AUTO_MERGE_NOT_ALLOWED);
+    await asUser.action(api.integrations.github.accounts.disconnect, { organizationId: org._id });
+    await expect(watchAutoMerge()).rejects.toThrow(errors.AUTO_MERGE_ACCOUNT_REQUIRED);
+    expect(await watchRow()).toBeNull();
   });
 });

@@ -856,6 +856,26 @@ describe("threads write commands", () => {
       expect(console.log).toHaveBeenCalledWith("Convoy reports only what changes from now on: fix what already fails, then end your turn.");
     });
 
+    it("--auto-merge turns on auto-merge with --method, squash by default, and --method alone is refused", async () => {
+      const parse = (argv: string[]) => {
+        Reflect.set(watchPullRequestCommand, "optsWithGlobals", () => ({ project: "WEB" }));
+        return watchPullRequestCommand.parseAsync(argv, { from: "user" });
+      };
+      action.mockResolvedValueOnce({ ...started, autoMerge: "rebase" }).mockResolvedValueOnce({ ...started, autoMerge: "squash" });
+      await parse(["thr_1", "--auto-merge", "--method", "rebase"]);
+      expect(action).toHaveBeenLastCalledWith(api.integrations.github.pullRequestWatches.watch, { threadId: "thr_1", autoMerge: "rebase" });
+      expect(console.log).toHaveBeenCalledWith("Auto-merge is on (rebase): GitHub merges it once its required checks and reviews are in.");
+      await parse(["thr_1", "--auto-merge"]);
+      expect(action).toHaveBeenLastCalledWith(api.integrations.github.pullRequestWatches.watch, { threadId: "thr_1", autoMerge: "squash" });
+      watchPullRequestCommand.exitOverride().configureOutput({ writeErr: () => {} });
+      await expect(parse(["thr_1", "--method", "fast-forward"])).rejects.toThrow("Allowed choices are squash, merge, rebase");
+      await expect(parse(["thr_1", "--method", "merge"])).rejects.toThrow("--method needs --auto-merge");
+      expect(action).toHaveBeenCalledTimes(2);
+      // A clean parse resets the shared command's options for the tests after this one.
+      action.mockResolvedValueOnce(started);
+      await parse(["thr_1"]);
+    });
+
     it("watches the attached PR when none is named", async () => {
       action.mockResolvedValueOnce({ ...started, failingChecks: [], runningChecks: [] });
       await invoke(watchPullRequestCommand, ["thr_1", undefined]);

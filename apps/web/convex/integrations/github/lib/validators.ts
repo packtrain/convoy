@@ -427,7 +427,9 @@ export const pullRequestOverviewValidator = v.object({
   /** GitHub's `rebaseable` is false: the head merges cleanly, but replaying its commits onto the base conflicts. */
   rebaseConflicts: v.boolean(),
   /** The repository's allowed merge methods and whether it deletes merged branches; null when GitHub didn't say. */
-  mergeSettings: v.union(v.object({ methods: v.array(mergeMethodValidator), deleteBranchOnMerge: v.boolean() }), v.null()),
+  mergeSettings: v.union(v.object({ methods: v.array(mergeMethodValidator), deleteBranchOnMerge: v.boolean(), autoMergeAllowed: v.boolean() }), v.null()),
+  /** GitHub's auto-merge request: it merges the PR once branch protection is met. */
+  autoMerge: v.union(v.object({ method: mergeMethodValidator, enabledBy: v.string() }), v.null()),
   commitCount: v.number(),
   commits: v.array(v.object({ sha: v.string(), message: v.string(), author: v.string(), committedAt: v.number(), url: v.string() })),
   checks: v.array(
@@ -501,8 +503,12 @@ export const mergeabilityValidator = v.object({
 });
 export type Mergeability = Infer<typeof mergeabilityValidator>;
 
-/** Mergeability and the head's checks, re-read while either is unsettled. */
-export const mergeReadinessValidator = v.object({ ...mergeabilityValidator.fields, checks: pullRequestOverviewValidator.fields.checks });
+/** Mergeability, the head's checks, and auto-merge, re-read while mergeability or checks are unsettled. */
+export const mergeReadinessValidator = v.object({
+  ...mergeabilityValidator.fields,
+  checks: pullRequestOverviewValidator.fields.checks,
+  autoMerge: pullRequestOverviewValidator.fields.autoMerge,
+});
 export type MergeReadiness = Infer<typeof mergeReadinessValidator>;
 
 /** A Guide in the PR's Guide menu; the steps come from `guides.get`. */

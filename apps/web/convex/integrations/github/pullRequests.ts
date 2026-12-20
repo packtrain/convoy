@@ -18,6 +18,7 @@ import {
   list as asList,
   normalizeDiffFiles,
   normalizeChecks,
+  normalizeAutoMerge,
   normalizeMergeability,
   normalizeOverview,
   normalizePullRequest,
@@ -429,7 +430,7 @@ export const readMergeStatus = action({
     if (str(record(result.pr.head).sha) !== headSha || str(record(result.pr.base).sha) !== baseSha) return null;
     const mergeability = normalizeMergeability(result.pr);
     await repairConflictsMark(ctx, live, args.number, mergeability);
-    return { ...mergeability, checks: result.checks };
+    return { ...mergeability, checks: result.checks, autoMerge: normalizeAutoMerge(result.pr) };
   },
 });
 
@@ -450,7 +451,7 @@ async function compareOrNull(path: string, auth: { token: string }): Promise<unk
 /** GraphQL's PR node: the repository's merge settings (through the PR, so a rename can't matter) and its review threads. GitHub refusing leaves them unknown. */
 async function pullRequestNode(token: string, pullRequestId: string): Promise<unknown> {
   const query = `query($id: ID!) { node(id: $id) { ... on PullRequest {
-    repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge }
+    repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge autoMergeAllowed }
     reviewThreads(first: 100) { nodes { isResolved isOutdated path line originalLine comments(first: 1) { nodes { author { login } body } } } }
   } } }`;
   try {

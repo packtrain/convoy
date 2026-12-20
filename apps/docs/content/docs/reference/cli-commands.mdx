@@ -1373,6 +1373,7 @@ another issue is rejected. It prints the issue's Convoy link. JSON output is
 ```bash
 convoy threads watch-pr "$CONVOY_THREAD_ID" https://github.com/contoso/convoy/pull/482
 convoy threads watch-pr <threadId> --json
+convoy threads watch-pr "$CONVOY_THREAD_ID" <url> --auto-merge --method squash
 ```
 
 Watches the thread's pull request: when a check fails on its head, its checks
@@ -1390,6 +1391,13 @@ the branch conflicts: the watch reports only what changes after it starts.
 Watching again changes nothing. The watch ends when the PR merges or closes,
 the thread is marked Done or deleted, the repository is disconnected, or after
 10 messages in a row with only comments.
+
+`--auto-merge` also turns on GitHub's auto-merge, as your Linked GitHub
+account, so GitHub merges the PR once its required checks and reviews are in.
+`--method` picks `squash` (the default), `merge`, or `rebase`. The command
+fails, and starts no watch, when the repository doesn't allow auto-merge or
+the PR can be merged now. While auto-merge is on, the watch tells the thread
+if it turns off.
 
 ### `convoy threads unwatch-pr <threadId>`
 

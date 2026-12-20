@@ -26,6 +26,8 @@ const listAssignable = vi.fn();
 const updateAssignee = vi.fn();
 const mergePullRequest = vi.fn();
 const updateBranch = vi.fn();
+const enableAutoMerge = vi.fn();
+const disableAutoMerge = vi.fn();
 const submitReview = vi.fn();
 const requestReviewer = vi.fn();
 const beginLink = vi.fn();
@@ -89,6 +91,8 @@ vi.mock("convex/react", () => ({
       [name(api.integrations.github.assignees.clear)]: vi.fn(),
       [name(api.integrations.github.merges.merge)]: mergePullRequest,
       [name(api.integrations.github.merges.updateBranch)]: updateBranch,
+      [name(api.integrations.github.merges.enableAutoMerge)]: enableAutoMerge,
+      [name(api.integrations.github.merges.disableAutoMerge)]: disableAutoMerge,
       [name(api.integrations.github.reviews.submit)]: submitReview,
       [name(api.integrations.github.reviews.requestReviewer)]: requestReviewer,
     })[name(fn)],
@@ -247,7 +251,8 @@ const overview = {
   mergeable: "clean",
   behindBy: 0,
   mergeBlock: null,
-  mergeSettings: { methods: ["merge", "squash", "rebase"], deleteBranchOnMerge: false },
+  mergeSettings: { methods: ["merge", "squash", "rebase"], deleteBranchOnMerge: false, autoMergeAllowed: false },
+  autoMerge: null,
   commitCount: 1,
   commits: [{ sha: "c0ffee1234", message: "Add search box", author: "octocat", committedAt: Date.now(), url: "https://github.com/c" }],
   checks: [
@@ -1474,10 +1479,40 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     expect(screen.queryByRole("dialog", { name: "Squash and merge #7" })).toBeNull();
   });
 
+  test("Merge when ready turns on auto-merge for a PR the branch rules block; while it's on, Merge status names it and Cancel turns it off (OS-3151)", async () => {
+    linkedAs({ login: "maya", githubUserId: 42, status: "active" });
+    readPermission.mockResolvedValue("write");
+    readOverview.mockResolvedValue({ ...overview, mergeBlock: "blocked", mergeSettings: { ...overview.mergeSettings, autoMergeAllowed: true } });
+    enableAutoMerge.mockResolvedValue(null);
+    disableAutoMerge.mockResolvedValue(null);
+    render(connected());
+    await openMergeStatus();
+    await waitFor(() => expect(mergeButton("Merge when ready").disabled).toBe(false));
+    fireEvent.click(mergeButton("Merge when ready"));
+    expect(enableAutoMerge).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7, method: "squash", headSha: "head-1" });
+    expect(await screen.findByText("Auto-merge on (squash) · maya")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Merge when ready" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Auto-merge on/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel auto-merge" }));
+    expect(disableAutoMerge).toHaveBeenCalledWith({ projectId: "project_1", repositoryId: "repo_1", number: 7 });
+    expect(await screen.findByRole("button", { name: "Merge when ready" })).toBeTruthy();
+  });
+
+  test("without the repository's Allow auto-merge, a PR the branch rules block offers no Merge when ready", async () => {
+    linkedAs({ login: "maya", githubUserId: 42, status: "active" });
+    readPermission.mockResolvedValue("write");
+    readOverview.mockResolvedValue({ ...overview, mergeBlock: "blocked" });
+    render(connected());
+    await openMergeStatus();
+    await waitFor(() => expect(mergeButton("Squash and merge").disabled).toBe(true));
+    expect(screen.queryByRole("button", { name: "Merge when ready" })).toBeNull();
+  });
+
   test("the merge menu offers only the repository's allowed methods; rebase has no commit message", async () => {
     linkedAs({ login: "maya", githubUserId: 42, status: "active" });
     readPermission.mockResolvedValue("write");
-    readOverview.mockResolvedValue({ ...overview, mergeSettings: { methods: ["merge", "rebase"], deleteBranchOnMerge: true } });
+    readOverview.mockResolvedValue({ ...overview, mergeSettings: { methods: ["merge", "rebase"], deleteBranchOnMerge: true, autoMergeAllowed: false } });
     mergePullRequest.mockResolvedValue({ status: "merged", branchesKept: [] });
     render(connected());
     await openMergeStatus();
@@ -1539,6 +1574,33 @@ describe("PullRequestReader GitHub comments (OS-2183)", () => {
     fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: /Squash and merge/ }));
     await waitFor(() => expect(mergeButton("Squash and merge").disabled).toBe(false));
     expect(within(popover).getByText("No conflicts with base branch")).toBeTruthy();
+  });
+
+  // Beside the clean-merge case above: branch rules and auto-merge change which blocker wins, so it needs its own Overview.
+  test("Merge when ready respects a rebase conflict; while auto-merge is on, conflicts read for its method (OS-3151)", async () => {
+    linkedAs({ login: "maya", githubUserId: 42, status: "active" });
+    readPermission.mockResolvedValue("write");
+    const blocked = { ...overview, rebaseConflicts: true, mergeBlock: "blocked", mergeSettings: { ...overview.mergeSettings, autoMergeAllowed: true } };
+    readOverview.mockResolvedValue(blocked);
+    window.localStorage.setItem("convoy:github:merge-method:42", "rebase");
+    const { unmount } = render(connected());
+    await openMergeStatus();
+    expect(mergeButton("Rebase and merge").disabled).toBe(true);
+    expect(mergeButton("Rebase and merge").closest("[title]")?.getAttribute("title")).toBe("This branch can't be rebased due to conflicts");
+    fireEvent.pointerDown(mergeButton("Merge method"), { button: 0, pointerType: "mouse" });
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: /Squash and merge/ }));
+    await waitFor(() => expect(mergeButton("Merge when ready").disabled).toBe(false));
+    unmount();
+
+    // Squash auto-merge is on; the remembered rebase doesn't decide the conflicts row.
+    window.localStorage.setItem("convoy:github:merge-method:42", "rebase");
+    readOverview.mockResolvedValue({ ...blocked, autoMerge: { method: "squash", enabledBy: "sam" } });
+    render(connected());
+    await screen.findByText("Nice work");
+    fireEvent.click(screen.getByRole("button", { name: /Auto-merge on/ }));
+    const popover = await screen.findByRole("dialog", { name: "Merge status" });
+    expect(within(popover).getByText("Auto-merge on (squash) · sam")).toBeTruthy();
+    expect(within(popover).queryByText("This branch cannot be rebased due to conflicts")).toBeNull();
   });
 
   test("a branch that can't be rebased gets Fix, which drafts the rebase thread", async () => {

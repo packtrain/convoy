@@ -432,7 +432,9 @@ Delivered in the slice order below:
 - Reviews: inline comments on diff lines, approve, request changes, comment,
   and requesting reviewers.
 - Editing title, description, and labels.
-- Auto-merge, merge queue, and revert (`revertPullRequest`).
+- Merge when ready: GitHub's auto-merge, turned on and canceled from
+  Convoy ([Merge when ready](#merge-when-ready)).
+- Merge queue and revert (`revertPullRequest`).
 - Creating a PR from Convoy.
 
 ## Guides
@@ -2051,6 +2053,63 @@ Slice 8 (OS-2185).
   <branch>` title over the same body. The title is sent only when it differs
   from GitHub's default; a cleared body leaves GitHub's. While merging, Confirm reads Merging… and Cancel and the close
   button hide; GitHub's answer closes it with a toast.
+
+### Merge when ready
+
+OS-3151. GitHub's auto-merge merges a PR on GitHub's servers once branch
+protection is met: the required checks pass and the required approvals are
+in. No agent turn and no CLI host are involved, so a host that went offline or
+a thread marked Done can't hold the merge. GitHub holds the state. The PR
+row stores nothing for it; a watch keeps only whether it was on at its last
+read, to notice it turning off.
+
+- **Reading it.** `readOverview` adds `autoMergeAllowed` to the merge
+  settings (the repository's "Allow auto-merge", in the same GraphQL read) and
+  `autoMerge`, `{ method, enabledBy }` or null, from the PR's REST
+  `auto_merge`. `readMergeStatus`, the reader's re-read while checks run,
+  returns `autoMerge` too, so a Cancel on GitHub shows without Refresh. A
+  re-read that began before a Merge when ready or Cancel in this reader keeps
+  the reader's newer state.
+- **Writing it.** `merges.enableAutoMerge` and `merges.disableAutoMerge` run
+  through `accounts.writeAs`. GitHub has no REST endpoint for them, only
+  GraphQL: `enablePullRequestAutoMerge(pullRequestId, mergeMethod,
+  expectedHeadOid)` with the displayed head, and
+  `disablePullRequestAutoMerge`. Neither resyncs the stored PR, since the row
+  holds no auto-merge state.
+- **Refusals**, each by name from GitHub's GraphQL message:
+  - The repository's "Allow auto-merge" is off: "This repository doesn't
+    allow auto-merge. Turn on "Allow auto-merge" in its settings on GitHub, or
+    merge the pull request once it's ready."
+  - Nothing required is pending (GitHub's "clean status"): "Pull request
+    #482 can be merged now: nothing it needs is pending, so GitHub won't turn
+    on auto-merge. Merge it instead."
+  - Mergeable, but a check that isn't required doesn't pass (GitHub's
+    "unstable status"): "Pull request #482 can be merged now, but a check
+    that isn't required doesn't pass, so GitHub won't turn on auto-merge.
+    Look at the checks before merging it." It gets its own message because
+    "can be merged" is not "every check passed".
+  - Anything else GitHub refuses (a moved head, a method the repository
+    doesn't allow) reads "GitHub could not change auto-merge for this pull
+    request." with GitHub's reason. A 403 or 404 reads as any refused write.
+- **UI.** In the Merge status popover, the merge button reads "Merge when
+  ready" when the only thing in the way is the base branch's rules
+  (`mergeBlock` is `blocked`), the repository allows auto-merge, and the PR is
+  not in a stack. With Rebase and merge picked on a branch that can't be
+  rebased, the button stays disabled for the rebase conflict and the method
+  menu stays open. While auto-merge is on, the conflicts row follows its
+  method, not the member's pick. It keeps the method menu, and a click turns auto-merge on
+  with the picked method, without the confirm popup: GitHub writes its default
+  commit message. While auto-merge is on, the popover ends with "Auto-merge on
+  (squash) · alice" and Cancel in place of the merge button, and the header
+  button reads "Auto-merge on". Cancel needs write access, like Merge. Both
+  writes patch the held Overview with the new state, so neither reads GitHub
+  again.
+- **Agents.** `convoy threads watch-pr --auto-merge` turns it on with the
+  watch
+  ([Pull request watch](pull-request-watch.md#turning-a-watch-on-and-off)),
+  and the watch reports it when it turns off.
+- A stack merges through `merge-async`, which auto-merge doesn't cover. Merge
+  queue stays out of scope (OS-2188).
 
 ### Reviews
 

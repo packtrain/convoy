@@ -354,7 +354,14 @@ function mergeSettings(repository: Record<string, unknown>): PullRequestOverview
   const methods = (["merge", "squash", "rebase"] as const).filter(
     (method) => repository[{ merge: "mergeCommitAllowed", squash: "squashMergeAllowed", rebase: "rebaseMergeAllowed" }[method]] === true
   );
-  return { methods, deleteBranchOnMerge: repository.deleteBranchOnMerge === true };
+  return { methods, deleteBranchOnMerge: repository.deleteBranchOnMerge === true, autoMergeAllowed: repository.autoMergeAllowed === true };
+}
+
+/** A single-PR read's `auto_merge`; a method GitHub adds later reads as a merge commit. */
+export function normalizeAutoMerge(pr: Record<string, unknown>): PullRequestOverview["autoMerge"] {
+  if (typeof pr.auto_merge !== "object" || pr.auto_merge === null) return null;
+  const { merge_method: method, enabled_by: enabledBy } = record(pr.auto_merge);
+  return { method: method === "squash" || method === "rebase" ? method : "merge", enabledBy: login(enabledBy) };
 }
 
 /** A single-PR read's `mergeable`, `mergeable_state`, and `rebaseable`. */
@@ -453,6 +460,7 @@ export function normalizeOverview(appId: string, raw: {
     ...normalizeMergeability(pr),
     behindBy: raw.compare === null ? null : num(record(raw.compare).behind_by),
     mergeSettings: raw.node === null ? null : mergeSettings(record(record(raw.node).repository)),
+    autoMerge: normalizeAutoMerge(pr),
     commitCount: typeof pr.commits === "number" ? pr.commits : list(raw.commits).length,
     commits: list(raw.commits).map((value) => {
       const commit = record(value);

@@ -87,6 +87,8 @@ export type FakePullRequest = {
   mergedBy?: FakeGithubUser;
   closedBy?: FakeGithubUser;
   mergeCommitSha?: string;
+  /** GitHub's auto-merge request, set through GraphQL; REST serves it as `auto_merge`. */
+  autoMerge?: { method: string; login: string } | null;
 };
 
 export type FakeGithubUser = { id: number; login: string; type?: "User" | "Bot" };
@@ -250,7 +252,7 @@ export function createFakeGithub() {
     /** GitHub answers assignee writes with 200 but drops them, as it does without push access. */
     dropAssigneeWrites: false,
     /** The repository settings GraphQL reports for every repository. */
-    mergeSettings: { mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true, deleteBranchOnMerge: false },
+    mergeSettings: { mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true, deleteBranchOnMerge: false, autoMergeAllowed: true },
     /** Every merge GitHub accepted, and the `merge-async` polls it answers "pending" before it settles. */
     merges: [] as { number: number; method: string; title?: string; message?: string; async: boolean }[],
     asyncMergePolls: 0,
@@ -380,6 +382,7 @@ export function createFakeGithub() {
       merge_commit_sha: pr.mergeCommitSha ?? null,
       mergeable: pr.mergeable === undefined ? true : pr.mergeable,
       mergeable_state: pr.mergeableState ?? "clean",
+      auto_merge: pr.autoMerge ? { enabled_by: { login: pr.autoMerge.login }, merge_method: pr.autoMerge.method } : null,
       rebaseable: pr.rebaseable === undefined ? true : pr.rebaseable,
       commits: pr.commits?.length ?? 0,
       requested_reviewers: (pr.requestedReviewers ?? []).map((login) => ({ login })),
@@ -560,7 +563,15 @@ export function createFakeGithub() {
       const role = mutation === "archivePullRequest" || mutation === "unarchivePullRequest" ? "triage" : "write";
       if (!pr) return json(200, { data: null, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a node" }] });
       if (!allowed(role)) return json(200, { data: null, errors: [{ type: "FORBIDDEN", message: "Resource not accessible by user" }] });
-      if (mutation === "convertPullRequestToDraft") pr.draft = true;
+      if (mutation === "enablePullRequestAutoMerge") {
+        const { method, head } = variables as unknown as { method: string; head: string };
+        const refuse = (message: string) => json(200, { data: null, errors: [{ type: "UNPROCESSABLE", message }] });
+        if (!state.mergeSettings.autoMergeAllowed) return refuse("Pull request Auto merge is not allowed for this repository");
+        if (head !== pr.headSha) return refuse("Pull request head ref has changed");
+        if (pr.mergeableState !== "blocked") return refuse(`Pull request Pull request is in ${pr.mergeableState === "unstable" ? "unstable" : "clean"} status`);
+        pr.autoMerge = { method: method.toLowerCase(), login: person!.login };
+      } else if (mutation === "disablePullRequestAutoMerge") pr.autoMerge = null;
+      else if (mutation === "convertPullRequestToDraft") pr.draft = true;
       else if (mutation === "markPullRequestReadyForReview") pr.draft = false;
       else if (mutation === "archivePullRequest") Object.assign(pr, { archived: true, state: "closed" });
       else if (mutation === "unarchivePullRequest") pr.archived = false;
