@@ -18,10 +18,12 @@ export function usePicker() {
 
 export function availableServices({
   count,
+  githubCount,
   reference,
   github,
 }: {
   count: number;
+  githubCount: number;
   reference?: () => void;
   github: () => void;
 }) {
@@ -36,7 +38,7 @@ export function availableServices({
           <Github className="size-5" />
         </span>
       ),
-      count: 0,
+      count: githubCount,
     },
     {
       name: referenceService.name,

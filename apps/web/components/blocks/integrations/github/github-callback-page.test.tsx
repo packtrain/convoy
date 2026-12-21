@@ -44,6 +44,24 @@ describe("GithubCallbackPage", () => {
     expect(completeSetupMock).toHaveBeenCalledWith({ state: "xyz", code: "abc" });
   });
 
+  test("a setup started in Connections returns there with its search, filter and account, and the setup to open", async () => {
+    search = "?code=abc&state=xyz";
+    completeSetupMock.mockResolvedValue({
+      setupId: "setup_1",
+      organizationSlug: "org",
+      projectAlias: "WEB",
+      returnTo: "/o/org/WEB/settings/integrations?connection=github-77&q=acme&filter=Native+viewing+on",
+    });
+    render(<GithubCallbackPage />);
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/org/WEB/settings/integrations" })));
+    expect(Object.fromEntries(new URLSearchParams(replaceMock.mock.calls[0][0].query))).toEqual({
+      connection: "github-77",
+      q: "acme",
+      filter: "Native viewing on",
+      setup: "setup_1",
+    });
+  });
+
   test("Connect GitHub links the account and returns to the page it started on", async () => {
     search = "?code=abc&state=account.payload.sig";
     completeLinkMock.mockResolvedValue({ returnTo: "/o/org/WEB/pull-requests?repo=repo_1&pr=7" });

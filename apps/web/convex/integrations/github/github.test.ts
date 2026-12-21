@@ -53,7 +53,7 @@ describe("connecting a repository", () => {
 
     expect(await listTitles(ctx.asUser(viewer), project._id)).toEqual(["PR 2", "PR 1"]);
     const status = await asUser.query(api.integrations.github.core.get, { projectId: project._id });
-    expect(status?.connections[0]).toMatchObject({ status: "active", accountLogin: "acme" });
+    expect(status?.connections[0]).toMatchObject({ status: "active", accountLogin: "acme", installationId: 77 });
     expect(status?.connections[0]?.repository).toMatchObject({ owner: "acme", name: "repo-1", syncStatus: "synced", importedCount: 2 });
     const setups = await t.run((run) => run.db.query("integrationSetups").take(5));
     expect(setups).toEqual([]);
@@ -107,10 +107,23 @@ describe("connecting a repository", () => {
       errors.SETUP_NOT_FOUND
     );
 
-    await asUser.action(api.integrations.github.setup.completeSetup, { state, code: GOOD_CODE });
+    expect(await asUser.action(api.integrations.github.setup.completeSetup, { state, code: GOOD_CODE })).not.toHaveProperty("returnTo");
     await expect(asUser.action(api.integrations.github.setup.completeSetup, { state, code: GOOD_CODE })).rejects.toThrow(
       errors.SETUP_ALREADY_USED
     );
+  });
+
+  test("a setup returns to the app page it started on, never to another site", async () => {
+    const ctx = createTestContext();
+    const { project, asUser } = await ctx.setupProject();
+    createFakeGithub();
+    const complete = async (returnTo: string) => {
+      const { authorizeUrl } = await asUser.mutation(api.integrations.github.setup.beginSetup, { projectId: project._id, returnTo });
+      const state = new URL(authorizeUrl).searchParams.get("state")!;
+      return (await asUser.action(api.integrations.github.setup.completeSetup, { state, code: GOOD_CODE })).returnTo;
+    };
+    expect(await complete("/o/org/WEB/settings/integrations?connection=github-77&q=acme")).toBe("/o/org/WEB/settings/integrations?connection=github-77&q=acme");
+    expect(await complete("https://evil.example/phish")).toBeUndefined();
   });
 
   test("an expired setup and a rejected GitHub code fail", async () => {
@@ -161,11 +174,22 @@ describe("connecting a repository", () => {
     const setupId = await authorizedSetup(asUser, project._id);
 
     const page = await asUser.action(api.integrations.github.setup.listSetupRepositories, { setupId });
-    expect(page.repositories.map(({ fullName, isAdmin }) => ({ fullName, isAdmin }))).toEqual([
-      { fullName: "acme/repo-1", isAdmin: true },
-      { fullName: "acme/repo-2", isAdmin: false },
+    expect(page.repositories.map(({ fullName, isAdmin, installationId }) => ({ fullName, isAdmin, installationId }))).toEqual([
+      { fullName: "acme/repo-1", isAdmin: true, installationId: 77 },
+      { fullName: "acme/repo-2", isAdmin: false, installationId: 77 },
     ]);
     expect(page.nextCursor).toBeNull();
+    expect(page.installationIds).toEqual([77]);
+    github.addRepository({ id: 9, owner: "labs", installationId: 88 });
+    const scoped = await asUser.action(api.integrations.github.setup.listSetupRepositories, { setupId, installationId: 88 });
+    expect(scoped).toMatchObject({ nextCursor: null, installationIds: [77, 88] });
+    expect(scoped.repositories.map(({ fullName }) => fullName)).toEqual(["labs/repo-9"]);
+    github.state.installations.clear();
+    expect(await asUser.action(api.integrations.github.setup.listSetupRepositories, { setupId, installationId: 88 })).toEqual({
+      repositories: [],
+      nextCursor: null,
+      installationIds: [],
+    });
     await expect(asUser.action(api.integrations.github.setup.saveRepositories, { setupId, providerRepositoryIds: [2], removeRepositoryLinkIds: [] })).rejects.toThrow(
       errors.REPOSITORY_ADMIN_REQUIRED
     );
