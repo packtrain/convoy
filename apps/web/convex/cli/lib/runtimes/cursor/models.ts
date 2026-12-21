@@ -8,8 +8,10 @@ export const CURSOR_MODEL_SLOTS = [
   "default",
   "auto",
   "composer-2.5",
+  "claude-sonnet-5-6",
   "claude-sonnet-5-5",
   "claude-sonnet-5",
+  "claude-opus-5-6",
   "claude-opus-5-5",
   "claude-opus-5",
   "claude-opus-4-8",
@@ -62,6 +64,11 @@ const CURSOR_MODEL_OPTIONS: Record<CursorModelSlot, CursorResolvedModel> = {
     description: "Cursor's fast agentic coding model",
     runModel: "composer-2.5",
   },
+  "claude-sonnet-5-6": {
+    label: "Sonnet 5.6",
+    description: "Anthropic Sonnet 5.6, runtime-default reasoning, up to 1M context",
+    runModel: "claude-sonnet-5-6",
+  },
   "claude-sonnet-5-5": {
     label: "Sonnet 5.5",
     description: "Anthropic Sonnet 5.5, runtime-default reasoning, up to 1M context",
@@ -71,6 +78,11 @@ const CURSOR_MODEL_OPTIONS: Record<CursorModelSlot, CursorResolvedModel> = {
     label: "Sonnet 5",
     description: "Anthropic's balanced model (1M context)",
     runModel: "claude-sonnet-5",
+  },
+  "claude-opus-5-6": {
+    label: "Opus 5.6",
+    description: "Anthropic Opus 5.6, runtime-default reasoning, up to 1M context",
+    runModel: "claude-opus-5-6",
   },
   "claude-opus-5-5": {
     label: "Opus 5.5",

@@ -521,43 +521,47 @@ describe("cli runtime registry", () => {
     ).toBe("us.anthropic.claude-opus-4-7[1m]");
   });
 
-  test.each([
-    ["anthropic", "claude-opus-5-5"],
-    ["bedrock", "us.anthropic.claude-opus-5-5"],
-    ["mantle", "anthropic.claude-opus-5-5"],
-    ["unknown", "claude-opus-5-5"],
-    [undefined, "claude-opus-5-5"],
-  ] as const)("resolves Opus 5.5 for provider %s", (provider, runModel) => {
-    const availableClis = [{ type: "claude-code" as const, version: "2.1.280", provider }];
-    expect(resolveCliRunModel({ cliType: "claude-code", cliModel: "opus-5-5", availableClis })).toBe(runModel);
+  // Each versioned slot runs the provider's exact ID and sits right before `next` in the picker.
+  const versionedClaudeSlots = [
+    { slot: "sonnet-5-6", label: "Sonnet 5.6", id: "claude-sonnet-5-6", next: "sonnet-5-5" },
+    { slot: "sonnet-5-5", label: "Sonnet 5.5", id: "claude-sonnet-5-5", next: "opus-5-6" },
+    { slot: "opus-5-6", label: "Opus 5.6", id: "claude-opus-5-6", next: "opus-5-5" },
+    { slot: "opus-5-5", label: "Opus 5.5", id: "claude-opus-5-5", next: "opus-5" },
+  ] as const;
+  test.each(
+    versionedClaudeSlots.flatMap(({ slot, label, id, next }) =>
+      ([
+        ["anthropic", id],
+        ["bedrock", `us.anthropic.${id}`],
+        ["mantle", `anthropic.${id}`],
+        ["unknown", id],
+        [undefined, id],
+      ] as const).map(([provider, runModel]) => ({ slot, label, next, provider, runModel })),
+    ),
+  )("resolves $label for provider $provider", ({ slot, label, next, provider, runModel }) => {
+    const availableClis = [{ type: "claude-code" as const, version: "2.1.354", provider }];
+    expect(resolveCliRunModel({ cliType: "claude-code", cliModel: slot, availableClis })).toBe(runModel);
     const options = getCliModelOptions({ cliType: "claude-code", availableClis });
-    expect(options.find((option) => option.value === "opus-5-5")).toMatchObject({ label: "Opus 5.5", runModel });
-    expect(options.findIndex((option) => option.value === "opus-5-5")).toBeLessThan(
-      options.findIndex((option) => option.value === "opus-5"),
+    expect(options.find((option) => option.value === slot)).toMatchObject({ label, runModel });
+    expect(options.findIndex((option) => option.value === slot)).toBe(
+      options.findIndex((option) => option.value === next) - 1,
     );
-    expect(normalizeCliModelForStorage({ cliType: "claude-code", cliModel: "opus-5-5" })).toBe("opus-5-5");
+    expect(normalizeCliModelForStorage({ cliType: "claude-code", cliModel: slot })).toBe(slot);
+    expect(getCliModelOption({ cliType: "claude-code", value: runModel })).toMatchObject({ value: slot, label });
+  });
+
+  test("lists Sonnet 5.6 right after the Sonnet aliases", () => {
+    const values = getCliModelOptions({ cliType: "claude-code" }).map((option) => option.value);
+    expect(values.indexOf("sonnet-5-6")).toBe(values.indexOf("sonnet-1m") + 1);
   });
 
   test.each([
-    ["anthropic", "claude-sonnet-5-5"],
-    ["bedrock", "us.anthropic.claude-sonnet-5-5"],
-    ["mantle", "anthropic.claude-sonnet-5-5"],
-    ["unknown", "claude-sonnet-5-5"],
-    [undefined, "claude-sonnet-5-5"],
-  ] as const)("resolves Sonnet 5.5 for provider %s", (provider, runModel) => {
-    const availableClis = [{ type: "claude-code" as const, version: "2.1.284", provider }];
-    expect(resolveCliRunModel({ cliType: "claude-code", cliModel: "sonnet-5-5", availableClis })).toBe(runModel);
-    const options = getCliModelOptions({ cliType: "claude-code", availableClis });
-    expect(options.find((option) => option.value === "sonnet-5-5")).toMatchObject({ label: "Sonnet 5.5", runModel });
-    expect(options.findIndex((option) => option.value === "sonnet-5-5")).toBe(
-      options.findIndex((option) => option.value === "sonnet-1m") + 1,
-    );
-    expect(normalizeCliModelForStorage({ cliType: "claude-code", cliModel: "sonnet-5-5" })).toBe("sonnet-5-5");
-  });
-
-  test("resolves Sonnet 5.5 for Cursor", () => {
-    expect(resolveCliRunModel({ cliType: "cursor", cliModel: "claude-sonnet-5-5" })).toBe("claude-sonnet-5-5");
-    expect(getCliModelOption({ cliType: "cursor", value: "claude-sonnet-5-5" })).toMatchObject({ label: "Sonnet 5.5" });
+    ["claude-sonnet-5-6", "Sonnet 5.6"],
+    ["claude-sonnet-5-5", "Sonnet 5.5"],
+    ["claude-opus-5-6", "Opus 5.6"],
+  ])("resolves %s for Cursor", (model, label) => {
+    expect(resolveCliRunModel({ cliType: "cursor", cliModel: model })).toBe(model);
+    expect(getCliModelOption({ cliType: "cursor", value: model })).toMatchObject({ label });
   });
 
   test.each([
@@ -1251,8 +1255,10 @@ describe("cli runtime registry", () => {
       "default",
       "auto",
       "composer-2.5",
+      "claude-sonnet-5-6",
       "claude-sonnet-5-5",
       "claude-sonnet-5",
+      "claude-opus-5-6",
       "claude-opus-5-5",
       "claude-opus-5",
       "claude-fable-5-2",

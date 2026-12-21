@@ -339,18 +339,18 @@ describe("PromptInputTiptapTextarea", () => {
     // The first search holds the Files section open so the rows don't jump on arrival.
     editor.commands.insertContent("ask @opu");
     expect((await screen.findByText("Searching files…")).closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files");
-    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["Opus planPinned", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
+    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["Opus planPinned", "Claude Opus 5.6Claude Code", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
     fileSearch.files = ["docs/opus-notes.md"];
     fileSearch.isLoading = false;
     editor.commands.insertContent("s");
     await vi.waitFor(() => expect(screen.queryByText("Searching files…")).toBeNull());
     const rows = await screen.findAllByRole("button");
-    expect(rows.map((row) => row.textContent)).toEqual(["Opus planPinned", "opus-notes.mddocs/", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
+    expect(rows.map((row) => row.textContent)).toEqual(["Opus planPinned", "opus-notes.mddocs/", "Claude Opus 5.6Claude Code", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
     expect(document.querySelector("[data-artifact-suggestions]")?.firstElementChild?.textContent).toBe("Artifacts");
     fireEvent.click(rows[2]);
 
-    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("ask @[Claude Opus 5.5](model:claude-code/opus-5-5) "));
-    expect(document.querySelector("[data-model-mention] > span")?.textContent).toBe("Claude Opus 5.5");
+    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("ask @[Claude Opus 5.6](model:claude-code/opus-5-6) "));
+    expect(document.querySelector("[data-model-mention] > span")?.textContent).toBe("Claude Opus 5.6");
   });
 
   // OS-2768: `#` lists the project's open PRs, by number prefix or title.
@@ -596,8 +596,8 @@ describe("PromptInputTiptapTextarea", () => {
 
     fireEvent.keyDown(textbox, { key: "ArrowDown" });
     fireEvent.keyDown(textbox, { key: "Enter" });
-    await vi.waitFor(() => expect(editor.getText()).toContain("Claude Opus 5"));
-    expect(editor.getText()).not.toContain("Claude Opus 5.5");
+    await vi.waitFor(() => expect(editor.getText()).toContain("Claude Opus 5.5"));
+    expect(editor.getText()).not.toContain("Claude Opus 5.6");
   });
 
   // CR round 1. Closest: the test above, whose chosen row stays; here it disappears while artifacts still search.
@@ -637,8 +637,8 @@ describe("PromptInputTiptapTextarea", () => {
     fireEvent.keyDown(textbox, { key: "Enter" });
 
     expect(arrived.select).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(textbox.editor?.getText()).toContain("Claude Opus 5"));
-    expect(textbox.editor?.getText()).not.toContain("Claude Opus 5.5");
+    await vi.waitFor(() => expect(textbox.editor?.getText()).toContain("Claude Opus 5.5"));
+    expect(textbox.editor?.getText()).not.toContain("Claude Opus 5.6");
   });
 
   // Round 3: a choice is a row, not a position. Moving back to the first row is a choice too.
@@ -667,7 +667,7 @@ describe("PromptInputTiptapTextarea", () => {
 
     if (expected === "model") {
       expect(after.select).not.toHaveBeenCalled();
-      await vi.waitFor(() => expect(textbox.editor?.getText()).toContain("Claude Opus 5.5"));
+      await vi.waitFor(() => expect(textbox.editor?.getText()).toContain("Claude Opus 5.6"));
     } else {
       expect(after.select).toHaveBeenCalledWith(expect.objectContaining({ artifactId: expected }));
     }

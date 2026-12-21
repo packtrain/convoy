@@ -38,7 +38,9 @@ This document specifies Claude Code model selection behavior for CLI thread comp
   - `default`
   - `sonnet`
   - `sonnet-1m`
+  - `sonnet-5-6`
   - `sonnet-5-5`
+  - `opus-5-6`
   - `opus-5-5`
   - `opus-5`
   - `fable-5-2`
@@ -57,8 +59,8 @@ This document specifies Claude Code model selection behavior for CLI thread comp
 - Claude submenu items do not render model/provider icons.
 - The `default` submenu item includes an info tooltip clarifying that it uses the default configured in the user's Claude Code CLI.
 - When the selected online Claude runtime reports `provider` metadata, submenu labels should use the server-owned Convoy provider catalog for that provider (for example `Sonnet 5` or `Opus 5.5`).
-- When provider metadata is absent or unknown, submenu labels fall back to generic labels (`Sonnet`, `Sonnet (1M)`, `Sonnet 5.5`, `Opus 5.5`, `Opus 5`, `Fable 5.2`, `Fable 5.1`, `Fable 5`, `Haiku 5.5`).
-- `Fable 5.2`, `Fable 5.1`, `Fable 5`, `Sonnet 5.5`, `Opus 5.5`, `Opus 5`, and `Haiku 5.5` keep their versioned labels even without
+- When provider metadata is absent or unknown, submenu labels fall back to generic labels (`Sonnet`, `Sonnet (1M)`, `Sonnet 5.6`, `Sonnet 5.5`, `Opus 5.6`, `Opus 5.5`, `Opus 5`, `Fable 5.2`, `Fable 5.1`, `Fable 5`, `Haiku 5.5`).
+- `Fable 5.2`, `Fable 5.1`, `Fable 5`, `Sonnet 5.6`, `Sonnet 5.5`, `Opus 5.6`, `Opus 5.5`, `Opus 5`, and `Haiku 5.5` keep their versioned labels even without
   provider metadata; none has a separate 1M option because the 1M context
   window is the model's default and maximum.
 
@@ -323,6 +325,15 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
 - Alias slots track the latest model of their family in the provider catalogs:
   - `sonnet` / `sonnet-1m` -> Claude Sonnet 5 (`claude-sonnet-5`, `claude-sonnet-5[1m]`; Bedrock `us.anthropic.claude-sonnet-5`, `us.anthropic.claude-sonnet-5[1m]`)
   - `opus` / `opus-1m` -> Claude Opus 4.8 (`claude-opus-4-8`, `claude-opus-4-8[1m]`; Bedrock `us.anthropic.claude-opus-4-8`, `us.anthropic.claude-opus-4-8[1m]`)
+- `sonnet-5-6` and `opus-5-6` (OS-3210) resolve to Claude Sonnet 5.6 and
+  Opus 5.6: `claude-sonnet-5-6` and `claude-opus-5-6` for Anthropic,
+  `us.anthropic.claude-sonnet-5-6` and `us.anthropic.claude-opus-5-6` for
+  Bedrock, and the same IDs without `us.` for Mantle. They require Claude
+  Code 2.1.354 or later. Thinking is always on for both, and effort keeps the
+  shared Claude Code levels. There is no separate 1M slot. The 5.5 slots stay
+  selectable and keep their mappings.
+  Sources: [model configuration](https://code.claude.com/docs/en/model-config),
+  [Bedrock model IDs](https://code.claude.com/docs/en/amazon-bedrock).
 - `sonnet-5-5` resolves to Claude Sonnet 5.5: `claude-sonnet-5-5` for
   Anthropic, `us.anthropic.claude-sonnet-5-5` for Bedrock, and
   `anthropic.claude-sonnet-5-5` for Mantle. It requires Claude Code 2.1.284 or
@@ -357,7 +368,7 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
 - Legacy `opus-4-7` and `opus-4-7-1m` slots keep resolving to Claude Opus 4.7:
   - Anthropic: `claude-opus-4-7`, `claude-opus-4-7[1m]`
   - Bedrock: `us.anthropic.claude-opus-4-7`, `us.anthropic.claude-opus-4-7[1m]`
-- When provider metadata is absent or unknown, the CLI falls back to the portable Claude string for alias slots (`sonnet`, `sonnet[1m]`, `opus`, `opus[1m]`, `haiku`) and to the explicit Anthropic-compatible names for versioned slots (`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-4-7`, `claude-opus-4-7[1m]`).
+- When provider metadata is absent or unknown, the CLI falls back to the portable Claude string for alias slots (`sonnet`, `sonnet[1m]`, `opus`, `opus[1m]`, `haiku`) and to the explicit Anthropic-compatible names for versioned slots (`claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-5`, `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-4-7`, `claude-opus-4-7[1m]`).
 
 ## QA Checklist
 
@@ -372,6 +383,7 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
 - `default` sends no explicit model flag.
 - `sonnet-1m` maps to the provider-specific exact Sonnet 5 1M model when the provider is known, otherwise to `sonnet[1m]`.
 - `opus-1m` maps to the provider-specific exact Opus 4.8 1M model when the provider is known, otherwise to `opus[1m]`.
+- `sonnet-5-6` and `opus-5-6` map to the exact provider model and preserve their labels without provider metadata.
 - `sonnet-5-5` maps to the exact provider model and preserves its label without provider metadata.
 - `haiku-5-5` maps to the exact provider model and preserves its label without provider metadata.
 - `opus-5-5` maps to the exact provider model, preserves its label without provider metadata, and remains selected after reload or a workflow launch.
