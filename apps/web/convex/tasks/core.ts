@@ -20,7 +20,7 @@ import {
 } from "../lib/contracts/taskDescription";
 import { deleteSyncedDoc, editSyncedDocMarkdown, readSyncedDoc } from "../lib/collaboration/sync";
 import { exactReplace } from "../lib/shared/strings";
-import {
+import { AGENT,
   getAuthenticatedAccess,
   getAuthenticatedUser,
   getOptionalAuthenticatedAccess,
@@ -119,7 +119,7 @@ export const listTypes = query({
   },
   returns: v.array(taskTypeSummaryValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -153,7 +153,7 @@ export const listByProject = query({
   },
   returns: v.array(taskReturnValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -228,7 +228,7 @@ export const listClosed = query({
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CLOSED_TASKS_LIMIT) {
       throw new ConvexError(`limit must be an integer from 1 to ${MAX_CLOSED_TASKS_LIMIT}`);
     }
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -281,7 +281,7 @@ export const listByParent = query({
   args: { parentId: v.id("tasks"), apiKey: v.optional(v.string()) },
   returns: v.array(taskReturnValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -379,7 +379,7 @@ export const getById = query({
   },
   returns: v.union(taskReturnValidator, v.null()),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) return null;
     const { principal } = auth;
 
@@ -463,7 +463,7 @@ export const getByRefs = query({
   },
   returns: getByRefsResultValidator,
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return allRefsError(args.refs, "Not authenticated");
     }
@@ -560,9 +560,9 @@ export const create = mutation({
   args: createTaskArgs,
   returns: createTaskResultValidator,
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_CREATE);
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     return insertCreatedTask(ctx, { user, project, attribution }, args);
   },
 });
@@ -966,7 +966,7 @@ export const update = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     const task = await ensure(getActiveTaskById(ctx, args.id)).notNull(errors.TASK_NOT_FOUND);
 
@@ -1004,7 +1004,7 @@ export const update = mutation({
         updateArgs,
         resolvedSplit,
         userId: user._id,
-        attribution: await verifyThreadContext(args.attributionToken, user._id),
+        attribution: await verifyThreadContext(args.attributionToken, principal),
       });
       // Only a flagged Recurring task pays the read (docs/specs/recurring-tasks.md#thread).
       if (task.recurrence?.needsAttention && resolvedSplit && resolvedSplit.delegatedToAgentId !== task.delegatedToAgentId) {
@@ -1028,7 +1028,7 @@ export const replaceInDescription = mutation({
   },
   returns: exactReplaceResultValidator,
   handler: async (ctx, args): Promise<ExactReplaceResult> => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     const task = await ensure(getActiveTaskById(ctx, args.id)).notNull(errors.TASK_NOT_FOUND);
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
     ensure(args.oldString).notEq("", errors.OLD_STRING_REQUIRED);
@@ -1046,7 +1046,7 @@ export const replaceInDescription = mutation({
       codec.parse(edit(task.description ? taskDescriptionToMarkdown(task.description) : ""));
     if (failure) return failure;
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await writeTaskDescription(ctx, task, storedTaskDescription(doc), { userId: user._id, attribution });
     return { ok: true };
   },
@@ -1061,7 +1061,7 @@ export const setChecklist = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     const task = await ensure(getActiveTaskById(ctx, args.taskId)).notNull(errors.TASK_NOT_FOUND);
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
 
@@ -1099,11 +1099,11 @@ export const updateExternalLink = mutation({
     externalLinks: v.array(taskExternalLinkValidator),
   }),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     const task = await ensure(getActiveTaskById(ctx, args.taskId)).notNull(errors.TASK_NOT_FOUND);
     await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.TASK_UPDATE);
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     const externalLinks = await applyAndLogExternalLinkOp(ctx, task, args, user._id, attribution);
     return { taskId: task._id, externalLinks };
   },
@@ -1145,7 +1145,7 @@ export const remove = mutation({
   },
   returns: deleteTasksResultValidator,
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     const deletedIds = new Set<Id<"tasks">>();
 
     const task = await getActiveTaskById(ctx, args.id);
@@ -1189,7 +1189,7 @@ export const remove = mutation({
       deletedIds.add(args.id);
     }
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await logTaskActivity.deleted(ctx, { taskId: args.id, userId: user._id, attribution });
     await emitEvent(ctx, {
       type: "task.deleted",

@@ -1,4 +1,4 @@
-export { GitCommandError, runGit, type GitResult } from "./exec.js";
+export { GitCommandError, runGit, spaceGitEnv, type GitResult } from "./exec.js";
 export {
   capturePreRunCheckpoint,
   captureRunBaseline,
@@ -24,6 +24,14 @@ export {
   listWorktrees,
   parseWorktreeList,
   removeWorktree,
+  saveWorktreeChanges,
+  restoreSavedChanges,
+  savedChangesRef,
+  worktreeMatchesSave,
+  dropSavedChanges,
+  type SaveWorktreeResult,
+  type WorktreeSave,
+  type RestoreWorktreeResult,
   type CreateWorktreeInput,
   type CreateWorktreeResult,
   type WorktreeInfo,

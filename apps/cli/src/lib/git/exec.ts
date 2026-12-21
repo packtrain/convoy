@@ -87,3 +87,24 @@ export async function runGit(cwd: string, args: string[], options: RunGitOptions
     );
   });
 }
+
+/**
+ * A team Space's git environment: GitHub's HTTPS credentials come only from `helper` (`convoy git-credential`), which
+ * clears every helper a config file names for github.com first, so none can store a token. Other hosts keep their own
+ * login, and git never prompts. Spec: docs/specs/cli-team-environments.md#git-in-a-space
+ */
+export function spaceGitEnv(helper: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  // After any entries the worker already has, so they stay.
+  const offset = Number.parseInt(env.GIT_CONFIG_COUNT ?? "", 10) || 0;
+  const entries = [
+    ["credential.https://github.com.helper", ""],
+    ["credential.https://github.com.helper", `!'${helper.replace(/'/g, "'\\''")}' git-credential`],
+    // The helper names the repository, so git must send the path.
+    ["credential.https://github.com.useHttpPath", "true"],
+  ];
+  return {
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_COUNT: String(offset + entries.length),
+    ...Object.fromEntries(entries.flatMap(([key, value], index) => [[`GIT_CONFIG_KEY_${offset + index}`, key], [`GIT_CONFIG_VALUE_${offset + index}`, value]])),
+  };
+}

@@ -859,7 +859,7 @@ export function createFakeGithub() {
       if (state.issuesReadOnly && permissions?.issues === "write") return json(422, { message: "The permissions requested are not granted to this installation." });
       const token = `installation-${match[1]}-${tokens.size}`;
       tokens.set(token, permissions ?? {});
-      return json(201, { token });
+      return json(201, { token, expires_at: new Date(Date.now() + 3_600_000).toISOString() });
     }
     // GitHub answers 403 when the installation token lacks the endpoint's permission.
     const required = REQUIRED_PERMISSIONS.find(([pattern]) => pattern.test(path))?.[1];

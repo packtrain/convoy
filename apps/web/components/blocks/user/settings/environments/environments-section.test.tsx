@@ -6,9 +6,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { EnvironmentsSection } from "./index";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
-vi.mock("convex/react", () => ({ useQuery: useQueryMock, useMutation: () => vi.fn() }));
+const mutationMock = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("convex/react", () => ({ useQuery: useQueryMock, useMutation: () => mutationMock }));
 vi.mock("@/convex/_generated/api", () => ({
-  api: { cli: { environments: { listMine: "listMine", rename: "rename", remove: "remove" }, setupRequests: { listProjects: "listProjects" } } },
+  api: { cli: { environments: { listMine: "listMine", rename: "rename", remove: "remove", setWorktreeCleanup: "setWorktreeCleanup" }, setupRequests: { listProjects: "listProjects" } } },
 }));
 
 afterEach(() => {
@@ -50,6 +51,49 @@ test("Cancel drops the rename draft, so reopening shows the saved name (OS-2297)
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   openRename();
   expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Box");
+});
+
+test("Worktree cleanup starts from the saved setting, off on a personal machine, and saves 1 to 30 idle days", async () => {
+  useQueryMock.mockReturnValue([{
+    _id: "e1", name: "Box", hostname: "box", mode: "shared", projectCount: 0, createdAt: 0, worktreeCleanup: { enabled: false, idleDays: 7 },
+    oversizedWorktrees: { count: 1, bytes: 6 * 1024 * 1024 },
+  }]);
+  // The Switch measures itself.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  render(<EnvironmentsSection />);
+  expect(screen.getByText(/1 worktree wasn't cleaned up/)).toBeTruthy();
+  const open = () => {
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for Box" }), { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Worktree cleanup" }));
+  };
+  open();
+  const enabled = screen.getByRole("switch", { name: "Clean up worktrees" });
+  expect(enabled.getAttribute("aria-checked")).toBe("false");
+  // Said before anyone turns it on: these files are gone once the worktree is.
+  expect(screen.getByText(/Ignored files like \.env are lost/)).toBeTruthy();
+  expect((screen.getByLabelText("Idle days before removal") as HTMLInputElement).disabled).toBe(true);
+  // Off stops every rule, not only the idle one, and says so (UXR round 1).
+  expect(screen.getByText(/Keep all worktree folders/)).toBeTruthy();
+  fireEvent.click(enabled);
+  expect(screen.getByText(/24 hours after all threads are done/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Idle days before removal"), { target: { value: "31" } });
+  expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  // The field says why Save is off.
+  const hint = screen.getByText("Enter a whole number from 1 to 30.");
+  expect(screen.getByLabelText("Idle days before removal").getAttribute("aria-describedby")).toBe(hint.id);
+  // Turning it off again needs no valid days: the saved value is kept.
+  fireEvent.click(enabled);
+  expect(screen.getByLabelText("Idle days before removal").getAttribute("aria-invalid")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(mutationMock).toHaveBeenCalledWith({ environmentId: "e1", enabled: false, idleDays: 7 }));
+
+  await vi.waitFor(() => expect(screen.queryByRole("switch")).toBeNull());
+  open();
+  fireEvent.click(screen.getByRole("switch", { name: "Clean up worktrees" }));
+  fireEvent.change(screen.getByLabelText("Idle days before removal"), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(mutationMock).toHaveBeenCalledWith({ environmentId: "e1", enabled: true, idleDays: 3 }));
+  vi.unstubAllGlobals();
 });
 
 test("the empty state offers Add environment, which opens the enroll commands", () => {
@@ -109,4 +153,16 @@ test("Delete offers the machine's unenroll command, with --env filled in for a m
   };
   expect(unenrollCommands("Box")).toEqual([expect.stringMatching(/^npx @useconvoy\/cli environment unenroll --url \S+$/)]);
   expect(unenrollCommands("Dev")).toEqual([expect.stringMatching(/environment unenroll --url \S+ --env dev-box$/)]);
+
+  // The typed confirmation takes focus, and Enter confirms once it matches (UXR round 1).
+  mutationMock.mockClear();
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for Box" }), { button: 0, ctrlKey: false });
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  const field = screen.getByLabelText("Type delete to confirm");
+  expect(document.activeElement).toBe(field);
+  fireEvent.submit(field.closest("form")!);
+  expect(mutationMock).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "delete" } });
+  fireEvent.submit(field.closest("form")!);
+  expect(mutationMock).toHaveBeenCalledWith({ environmentId: "e1" });
 });

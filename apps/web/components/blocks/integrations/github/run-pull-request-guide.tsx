@@ -17,7 +17,7 @@ import { appRoute, useNavigation } from "@/lib/navigation";
 import { isBaseRefSelectionValid } from "@/lib/threads/base-ref-selection";
 import { resolveNewThreadDraftState } from "@/lib/threads/draft-flow";
 import { buildProjectDraftStorageKey, PULL_REQUEST_GUIDE_DRAFT_KEY_PREFIX } from "@/lib/threads/draft-storage";
-import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
+import { useCliProfiles, useOnlineThreadTarget } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembered-new-thread-cli-models";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "@/lib/threads/types";
@@ -64,7 +64,7 @@ export function useGenerateGuide(
   // The project's Guide prompt; null is the built-in instructions.
   const instructions = useQuery(api.integrations.github.guides.getPrompt, projectId ? { projectId } : "skip");
   const permissions = useProjectPermissions(projectId ?? null);
-  const { profiles, isLoading } = useCliProfiles(projectId);
+  const { isLoading, online } = useOnlineThreadTarget(projectId);
   // The popup's draft is per member, so its key waits for the viewer.
   const viewer = useQuery(api.users.core.current);
   const buildPrompt: BuildPrompt | null =
@@ -81,7 +81,7 @@ export function useGenerateGuide(
     });
   const reason = !target || !revision
     ? "Convoy has not synced this pull request yet"
-    : !isLoading && !profiles.some((profile) => profile.isOnline)
+    : !isLoading && !online
       ? "No CLI profile is online"
       : null;
   return {

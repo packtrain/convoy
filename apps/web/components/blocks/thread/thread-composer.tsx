@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps,
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { FileUIPart } from "ai";
 import type { JSONContent } from "@tiptap/react";
-import { ChevronDown, FolderGit2, GitBranch, Laptop, Paperclip, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, Folder, FolderGit2, GitBranch, Laptop, Paperclip, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import type { CliThreadGoal, CliThreadRepoBranch } from "@/convex/lib/contracts/validators";
 import { folderRepos, isWorktreeParent, MAX_MESSAGE_ARTIFACTS, type CliMessageArtifact } from "@/convex/lib/contracts/validators";
@@ -328,7 +328,7 @@ interface ThreadComposerProps {
   readOnlyAgent?: ThreadAgentChipAgent;
   /** Started threads use their execution metadata, even after a profile path disappears. */
   /** `changesHref` turns the environment chip into a link to the worktree's changes view. */
-  readOnlyWorkspace?: { kind: "local" | "worktree"; branch?: string; repoBranches?: CliThreadRepoBranch[]; changesHref?: string };
+  readOnlyWorkspace?: { kind: WorkspaceKind; branch?: string; repoBranches?: CliThreadRepoBranch[]; changesHref?: string };
   /** Existing-thread composers show branch-derived PR info after the workspace controls; one per repo in a multi-repo folder. */
   pullRequests?: ThreadPullRequest[];
   /** The agent's current plan, shown as a progress chip after the PR badge. */
@@ -794,8 +794,20 @@ function ThreadComposerAttachmentTools({
   );
 }
 
+/** `space`: a team Space's own folder, which runs on the machine, never on this computer. */
+type WorkspaceKind = "local" | "worktree" | "space";
+const WORKSPACE_KINDS: Record<WorkspaceKind, { label: string; name: string; icon: typeof Laptop }> = {
+  local: { label: "Work locally", name: "Worktree: Work locally", icon: Laptop },
+  worktree: { label: "Worktree", name: "Worktree: Worktree", icon: FolderGit2 },
+  space: { label: "Folder", name: "Folder", icon: Folder },
+};
+
 // A folder of repos has no one repo to branch from (cli-multi-repo-projects.md#picking-a-repo).
 const FOLDER_WORKTREE_TOOLTIP = "Pick a repo of this folder in the working directory menu to use a worktree.";
+/** A Space's folder that holds repositories can't run a thread (`spaceWorktree`); an empty Space runs in it. */
+function spaceFolderTooltip(machine: string, hasRepos: boolean) {
+  return hasRepos ? `Pick a repository on ${machine} in the working directory menu to start a thread.` : `Runs in your workspace's folder on ${machine}.`;
+}
 const WORKTREE_UNAVAILABLE_TOOLTIP =
   "Worktree options are unavailable because no Git origin was detected for this directory. Add an origin remote, then reconnect the CLI.";
 
@@ -808,8 +820,7 @@ function ThreadComposerWorkspaceSummary({
 }: NonNullable<ThreadComposerProps["readOnlyWorkspace"]> & { tooltip?: string }) {
   const branchLabel = threadBranchLabel({ branch: knownBranch, repoBranches });
   const branch = branchLabel?.branch;
-  const label = kind === "worktree" ? "Worktree" : "Work locally";
-  const EnvironmentIcon = kind === "worktree" ? FolderGit2 : Laptop;
+  const { label, name, icon: EnvironmentIcon } = WORKSPACE_KINDS[kind];
   const chipClassName =
     // px-1 in the narrowest bar: a thread with per-repo PRs needs the room for its meters (UX OS-2523 round 2).
     "flex h-7 min-w-0 max-w-44 shrink items-center gap-1.5 rounded-[min(var(--radius-md),12px)] px-1 text-[0.8rem] leading-4 text-muted-foreground @sm/composer-bar:px-2";
@@ -827,8 +838,8 @@ function ThreadComposerWorkspaceSummary({
     <div
       className={cn(chipClassName, tooltip && "cursor-help")}
       role="img"
-      aria-label={`Worktree: ${label}`}
-      title={tooltip ? undefined : `Worktree: ${label}`}
+      aria-label={name}
+      title={tooltip ? undefined : name}
       tabIndex={tooltip ? 0 : undefined}
     >
       <EnvironmentIcon className="size-3.5 shrink-0 opacity-70" />
@@ -1340,13 +1351,15 @@ function ThreadComposerContent({
       : selectedProfile.appVersion
         ? `Update the Convoy CLI to ${MESSAGE_ARTIFACTS_MIN_CLI_VERSION} to send artifacts.`
         : `Connect a Convoy CLI ${MESSAGE_ARTIFACTS_MIN_CLI_VERSION} or later to send artifacts${isAttachedArtifactsRemovable ? ", or remove them to send now" : ""}.`;
+  const space = selectedProfile?.environment?.scope === "team";
   const workspaceSummary = readOnlyWorkspace ?? (selectedPath ? {
-    kind: selectedPath.kind === "worktree" ? "worktree" as const : "local" as const,
+    kind: selectedPath.kind === "worktree" ? "worktree" as const : space ? "space" as const : "local" as const,
     branch: selectedPath.kind === "worktree" ? selectedPath.branch : undefined,
   } : undefined);
   const showWorkspaceSummary = !showWorkspaceSelectors && !workspaceSelector && Boolean(workspaceSummary);
   const workspaceSummaryTooltip = !onBaseRefChange || selectedPath?.kind === "worktree"
     ? undefined
+    : space && selectedProfile ? spaceFolderTooltip(selectedProfile.environment?.name ?? selectedProfile.name, folderRepos(selectedProfile.paths, selectedPath?.id).length > 0)
     : selectedProfile && folderRepos(selectedProfile.paths, selectedPath?.id).length > 0
       ? FOLDER_WORKTREE_TOOLTIP
       : !selectedPath?.gitRemoteUrl ? WORKTREE_UNAVAILABLE_TOOLTIP : undefined;
@@ -1500,6 +1513,7 @@ function ThreadComposerContent({
           value={selectorsProps.baseRef}
           onChange={onBaseRefChange}
           disabled={controlsDisabled}
+          worktreeOnly={baseRefProfile.environment?.scope === "team"}
         />
       )}
       {showWorkspaceSummary && workspaceSummary ? (

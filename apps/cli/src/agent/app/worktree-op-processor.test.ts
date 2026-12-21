@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runGit } from "../../lib/git/exec.js";
 import { createWorktreeOpProcessor, type PendingWorktreeOp } from "./worktree-op-processor.js";
+import { worktreesBeingRemoved } from "./worktree-setup.js";
 
 // Ops run real git, which takes seconds on Windows; waitFor's default is 1 s.
 const GIT_WAIT = { timeout: 15_000 };
@@ -164,7 +165,7 @@ describe("worktree op processor", () => {
       await vi.waitFor(() => expect(mutation.mock.calls.some(([, args]) => args?.opId === "op_1")).toBe(true), GIT_WAIT);
       const completion = mutation.mock.calls.find(([, args]) => args?.opId === "op_1")?.[1];
       const { refs } = JSON.parse(completion.resultJson as string) as { refs: Record<string, unknown>[] };
-      expect(refs.find((ref) => ref.name === "main")).toEqual({ name: "main", isCurrent: true, remoteOnly: false, ahead: 1, isDefault: true });
+      expect(refs.find((ref) => ref.name === "main")).toEqual({ name: "main", isCurrent: true, remoteOnly: false, ahead: 1, isDefault: true, onOrigin: true });
       expect(refs.find((ref) => ref.name === "feature")).toEqual({ name: "feature", isCurrent: false, remoteOnly: false });
     });
 
@@ -425,5 +426,29 @@ describe("syncRepos (OS-2521)", () => {
     expect(await processor.syncRepos(join(root, "old-app"))).toEqual([]);
     await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(1), GIT_WAIT);
     expect(mutation.mock.calls[0][1]).toMatchObject({ path: join(root, "old-app"), repos: [] });
+  });
+});
+
+// Spec: docs/specs/cli-worktrees.md#automatic-cleanup. The scans above publish repos, not worktrees.
+describe("worktree scans during cleanup", () => {
+  it("never publishes a worktree that cleanup is removing, so no new thread can pick it", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "convoy-scan-cleanup-")));
+    const repo = join(root, "repo");
+    await mkdir(repo);
+    await runGit(repo, ["init", "-q", "-b", "main"]);
+    await runGit(repo, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "initial"]);
+    await runGit(repo, ["worktree", "add", "-q", "-b", "feat/going", join(root, "going")]);
+    await runGit(repo, ["worktree", "add", "-q", "-b", "feat/staying", join(root, "staying")]);
+    const mutation = vi.fn(async (..._args: unknown[]) => null);
+    const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
+    worktreesBeingRemoved.add(join(root, "going"));
+    try {
+      await processor.scanAndSync([repo]);
+      const synced = mutation.mock.calls.find(([fn]) => getFunctionName(fn as never) === "cli/worktrees:sync")?.[1] as { worktrees: { path: string }[] };
+      expect(synced.worktrees.map((worktree) => worktree.path)).toEqual([join(root, "staying")]);
+    } finally {
+      worktreesBeingRemoved.clear();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

@@ -7,12 +7,12 @@ import { resolve, dirname, isAbsolute } from "node:path";
 import type { ConfigFile } from "../../lib/config/types.js";
 import type { ServiceProfile } from "./validators.js";
 import type { Profile } from "../../lib/config/types.js";
-import { projectIdentity, profileKeySchema, type ProjectEnvironment } from "../project/validators.js";
+import { executionIdentityOf, isUnsourcedTeamRegistration, projectIdentity, profileKeySchema, type ProjectEnvironment } from "../project/validators.js";
 
 const displayName = (profile: Profile) => [...profile.name.trim()].slice(0, 50).join("");
 
-/** `withheld`: backend URLs whose enrollment has no accepted heartbeat; their environment-minted registrations stay stopped. */
-export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironment, credentials?: CredentialData, withheld?: (url: string) => boolean): ServiceProfile[] {
+/** `withheld`: an environment-minted registration whose enrollment has no accepted heartbeat, or another key, stays stopped. */
+export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironment, credentials?: CredentialData, withheld?: (url: string, environmentKeyId: string, team: boolean) => boolean): ServiceProfile[] {
   if (credentials) assertCredentialNames(credentials,config.keys);
   const seen = new Set<string>();
   return Object.entries(config.profiles).sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, profile]) => {
@@ -23,10 +23,10 @@ export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironm
     if (!profileKeySchema.safeParse(key).success || !registration || registration.status === "pending" || registration.status === "removed" ||
         profile.paths.length !== 1 || profile.paths[0] !== registration.path ||
         resolve(registration.path) !== registration.path || dirname(registration.path) !== environment.workspace ||
-        projectIdentity(profile.url, isolation.organization_id, profile.project_id) !== isolation.identity || profile.provider_key || profile.codex_provider_key || Buffer.byteLength(JSON.stringify(profile)) > 32768) {
+        projectIdentity(profile.url, isolation.organization_id, profile.project_id, executionIdentityOf(isolation)) !== isolation.identity || profile.provider_key || profile.codex_provider_key || Buffer.byteLength(JSON.stringify(profile)) > 32768) {
       throw new ServiceStartupError("Invalid service registration snapshot. Check project list and re-register mismatched profiles.");
     }
-    if (seen.has(isolation.identity) || (isolation.environment_key_id && withheld?.(profile.url))) return [];
+    if (seen.has(isolation.identity) || isUnsourcedTeamRegistration(isolation) || (isolation.environment_key_id && withheld?.(profile.url, isolation.environment_key_id, isolation.execution_identity !== undefined))) return [];
     if (seen.size >= 128) throw new ServiceStartupError("Service supports at most 128 project identities per environment.");
     seen.add(isolation.identity);
     const auth = credentials ? authDescriptor(credentials,isolation.identity) : undefined;
@@ -34,7 +34,7 @@ export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironm
     if (capabilities.some((capability) => !environment.capabilities?.includes(capability))) throw new ServiceStartupError("Managed credentials require an updated project launcher. Reinstall the launcher before starting.");
     return [{ key, displayName: displayName(profile), identity: isolation.identity, ...(auth ? {auth} : {}), config: {
       convexUrl: profile.url, apiKey: profile.api_key, projectId: profile.project_id,
-      organizationId: isolation.organization_id, profileKey: key,
+      organizationId: isolation.organization_id, profileKey: key, ...(isolation.execution_identity && { executionIdentity: executionIdentityOf(isolation) }),
       concurrency: profile.concurrency, partialStreaming: profile.streaming,
       isolated: profile.isolated, jsonEvents: true,
     } }];

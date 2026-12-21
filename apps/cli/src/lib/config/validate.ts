@@ -1,5 +1,6 @@
 import chalk from "chalk";
 import type { ResolvedConfig, RequiredConfig } from "./types.js";
+import { AGENT_CREDENTIAL_PREFIX } from "../constants.js";
 
 /**
  * Custom error for configuration issues
@@ -32,6 +33,14 @@ export function requireCredentials(
     throw new ConfigError(
       "No API key configured",
       "Run 'convoy setup' to configure a profile"
+    );
+  }
+
+  // A Space's profile without the run's context would read as an empty project (docs/specs/cli-team-environments.md#agent-access-to-convoy).
+  if (config.apiKey === AGENT_CREDENTIAL_PREFIX) {
+    throw new ConfigError(
+      "This team workspace's run has no Convoy context, so convoy can't act for it",
+      "Convoy works here only inside a thread run, on a backend that sets THREAD_CONTEXT_SECRET"
     );
   }
 }

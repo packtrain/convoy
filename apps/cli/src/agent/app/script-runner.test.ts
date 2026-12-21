@@ -89,6 +89,15 @@ describe.skipIf(!hasBash)("script runner (OS-1886)", () => {
     expect(result.scriptResult?.outputTail).toContain("feat/x:has-path\n");
   });
 
+  // Closest is the env test above; the run's context comes from the run options, not the request.
+  it("hands the script its run's thread context, so a Space's git helper and `convoy` work there (OS-2687)", async () => {
+    const execution = createScriptRunner().execute(process.cwd(), 'echo "ctx=${CONVOY_THREAD_CONTEXT:-none}"', {
+      cliType: "claude-code", threadId: "t", threadContext: "signed", scriptRequest: { script: 'echo "ctx=${CONVOY_THREAD_CONTEXT:-none}"', timeoutMs: 10_000 } });
+    let next = await execution.next();
+    while (!next.done) next = await execution.next();
+    expect(next.value.scriptResult?.outputTail).toContain("ctx=signed\n");
+  });
+
   it("runs a script in a folder with spaces and Unicode, with Unicode env and CRLF lines on Windows (OS-2985)", async () => {
     const cwd = realpathSync.native(testTempDir("demo repo ü日 "));
     // Git Bash's `pwd -W` prints C:/a/b; POSIX bash has no -W. CRLF stays Windows-only: POSIX bash keeps its `\r`.

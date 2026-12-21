@@ -69,7 +69,7 @@ export const addThreadToGroup = mutation({
 
     // Container membership does not enroll a manual thread in the workflow.
     const { attributionToken, subscribe, ...threadArgs } = args;
-    const caller = await resolveCallerThread(ctx, user._id, attributionToken);
+    const caller = await resolveCallerThread(ctx, access.principal, attributionToken);
     const { threadId } = await createThreadCore(ctx, access, threadArgs, {
       parentThreadId: containerId,
       spawnedByThreadId: args.spawnedByThreadId,

@@ -102,6 +102,7 @@ import type * as cli_lib_normalize from "../cli/lib/normalize.js";
 import type * as cli_lib_parkedWindDown from "../cli/lib/parkedWindDown.js";
 import type * as cli_lib_paths from "../cli/lib/paths.js";
 import type * as cli_lib_permissions from "../cli/lib/permissions.js";
+import type * as cli_lib_profiles_lifecycle from "../cli/lib/profiles/lifecycle.js";
 import type * as cli_lib_projectWorktreeSetupsRepo from "../cli/lib/projectWorktreeSetupsRepo.js";
 import type * as cli_lib_runtimes_acp_normalizeChunk from "../cli/lib/runtimes/acp/normalizeChunk.js";
 import type * as cli_lib_runtimes_antigravity_costUsage from "../cli/lib/runtimes/antigravity/costUsage.js";
@@ -208,6 +209,7 @@ import type * as integrations_github_checkRuns from "../integrations/github/chec
 import type * as integrations_github_cloneTokens from "../integrations/github/cloneTokens.js";
 import type * as integrations_github_comments from "../integrations/github/comments.js";
 import type * as integrations_github_core from "../integrations/github/core.js";
+import type * as integrations_github_credentials from "../integrations/github/credentials.js";
 import type * as integrations_github_errors from "../integrations/github/errors.js";
 import type * as integrations_github_guides from "../integrations/github/guides.js";
 import type * as integrations_github_httpHandlers from "../integrations/github/httpHandlers.js";
@@ -230,6 +232,7 @@ import type * as integrations_github_lib_integrationSetupsRepo from "../integrat
 import type * as integrations_github_lib_integrationTrackedIssuesRepo from "../integrations/github/lib/integrationTrackedIssuesRepo.js";
 import type * as integrations_github_lib_invariants from "../integrations/github/lib/invariants.js";
 import type * as integrations_github_lib_lifecycle from "../integrations/github/lib/lifecycle.js";
+import type * as integrations_github_lib_naming from "../integrations/github/lib/naming.js";
 import type * as integrations_github_lib_parsers from "../integrations/github/lib/parsers.js";
 import type * as integrations_github_lib_permissions from "../integrations/github/lib/permissions.js";
 import type * as integrations_github_lib_validators from "../integrations/github/lib/validators.js";
@@ -288,6 +291,7 @@ import type * as lib_http_responses from "../lib/http/responses.js";
 import type * as lib_interactionPreview from "../lib/interactionPreview.js";
 import type * as lib_notifications_email from "../lib/notifications/email.js";
 import type * as lib_prechecks from "../lib/prechecks.js";
+import type * as lib_projectGrantsRepo from "../lib/projectGrantsRepo.js";
 import type * as lib_shared_appUrl from "../lib/shared/appUrl.js";
 import type * as lib_shared_ensure from "../lib/shared/ensure.js";
 import type * as lib_shared_join from "../lib/shared/join.js";
@@ -564,6 +568,7 @@ declare const fullApi: ApiFromModules<{
   "cli/lib/parkedWindDown": typeof cli_lib_parkedWindDown;
   "cli/lib/paths": typeof cli_lib_paths;
   "cli/lib/permissions": typeof cli_lib_permissions;
+  "cli/lib/profiles/lifecycle": typeof cli_lib_profiles_lifecycle;
   "cli/lib/projectWorktreeSetupsRepo": typeof cli_lib_projectWorktreeSetupsRepo;
   "cli/lib/runtimes/acp/normalizeChunk": typeof cli_lib_runtimes_acp_normalizeChunk;
   "cli/lib/runtimes/antigravity/costUsage": typeof cli_lib_runtimes_antigravity_costUsage;
@@ -670,6 +675,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/cloneTokens": typeof integrations_github_cloneTokens;
   "integrations/github/comments": typeof integrations_github_comments;
   "integrations/github/core": typeof integrations_github_core;
+  "integrations/github/credentials": typeof integrations_github_credentials;
   "integrations/github/errors": typeof integrations_github_errors;
   "integrations/github/guides": typeof integrations_github_guides;
   "integrations/github/httpHandlers": typeof integrations_github_httpHandlers;
@@ -692,6 +698,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/lib/integrationTrackedIssuesRepo": typeof integrations_github_lib_integrationTrackedIssuesRepo;
   "integrations/github/lib/invariants": typeof integrations_github_lib_invariants;
   "integrations/github/lib/lifecycle": typeof integrations_github_lib_lifecycle;
+  "integrations/github/lib/naming": typeof integrations_github_lib_naming;
   "integrations/github/lib/parsers": typeof integrations_github_lib_parsers;
   "integrations/github/lib/permissions": typeof integrations_github_lib_permissions;
   "integrations/github/lib/validators": typeof integrations_github_lib_validators;
@@ -750,6 +757,7 @@ declare const fullApi: ApiFromModules<{
   "lib/interactionPreview": typeof lib_interactionPreview;
   "lib/notifications/email": typeof lib_notifications_email;
   "lib/prechecks": typeof lib_prechecks;
+  "lib/projectGrantsRepo": typeof lib_projectGrantsRepo;
   "lib/shared/appUrl": typeof lib_shared_appUrl;
   "lib/shared/ensure": typeof lib_shared_ensure;
   "lib/shared/join": typeof lib_shared_join;

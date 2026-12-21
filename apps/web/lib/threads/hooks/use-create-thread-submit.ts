@@ -33,6 +33,7 @@ function missingWorkingDirectoryMessage(profile: CreateThreadProfile | undefined
 interface CreateThreadProfile {
   _id: Id<"cliProfiles">;
   paths: BaseRefPathEntry[];
+  environment?: { scope?: "user" | "team" };
 }
 
 interface CreateThreadDraftState {
@@ -143,11 +144,14 @@ export function useCreateThreadSubmit({
         const projectAgentId = draftState.projectAgentId
           ? projectAgents?.find((agent) => agent._id === draftState.projectAgentId)?._id
           : undefined;
+        const team = selectedProfile.environment?.scope === "team";
         const target = resolveThreadTarget({
-          selection: withTaskBranchFallback(draftState.baseRef, task),
+          // A Space's branch comes from the message with a suffix, so threads on one task don't share one.
+          selection: team ? draftState.baseRef : withTaskBranchFallback(draftState.baseRef, task),
           pathId: draftState.pathId,
           paths: selectedProfile.paths,
           messageSeed: text.length > 0 ? text : (task?.name ?? text),
+          worktreeOnly: team,
         });
 
         const targetPath = selectedProfile.paths.find((path) => path.id === target.pathId);

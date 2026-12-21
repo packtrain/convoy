@@ -5,7 +5,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { EMPTY_PAGE } from "../../lib/shared/pagination";
 import { statusValidator } from "../../lib/contracts/validators";
-import { getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../../lib/access/auth";
+import { AGENT, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../../lib/access/auth";
 import { authorizeProjectAccess } from "../../lib/access/permissions";
 import { ProjectPermission } from "@/lib/authz/permissions";
 import { resolveOptionalProjectTaskList } from "../lib/lists/resolution";
@@ -236,7 +236,7 @@ export const byProject = query({
   },
   returns: taskSearchResponseValidator,
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return EMPTY_PAGE;
     }

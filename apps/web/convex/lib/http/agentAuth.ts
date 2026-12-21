@@ -36,6 +36,7 @@ export async function withAgentAuth<T>(
 
   const authResult = await ctx.runQuery(internal.apiKeys.core.validateByKey, {
     apiKey,
+    bridge: true,
   });
   if (!authResult) {
     return {

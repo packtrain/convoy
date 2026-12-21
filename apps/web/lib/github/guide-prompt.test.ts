@@ -5,7 +5,14 @@ describe("guidePrompt", () => {
   test("names the revision, the checkout, the instructions, and the submit command", () => {
     const prompt = guidePrompt({ pullRequest: { owner: "acme", name: "web", number: 482, ref: "acme/web#482" } as never, baseSha: "b1", headSha: "h2" });
     expect(prompt).toContain("acme/web#482 at commit h2");
-    expect(prompt).toContain("`gh pr checkout 482 --detach`");
+    // Git alone, so a team Space with no `gh` login writes it too (OS-2687).
+    // The base on its own, so a fork's failed head fetch never leaves it missing (CR OS-2687 round 2 #6).
+    expect(prompt).toContain("`git fetch origin b1`");
+    expect(prompt).toContain("`git fetch origin h2`");
+    expect(prompt).toContain("`git fetch origin pull/482/head`");
+    expect(prompt).toContain("`git cat-file -e b1^{commit}`");
+    expect(prompt).toContain("`git cat-file -e h2^{commit}`");
+    expect(prompt).not.toMatch(/`gh /);
     expect(prompt).toContain("`git diff b1...h2`");
     expect(prompt).toContain(DEFAULT_GUIDE_INSTRUCTIONS);
     expect(prompt).toContain('"headSha": "h2"');

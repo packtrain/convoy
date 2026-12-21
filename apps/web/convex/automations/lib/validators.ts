@@ -77,7 +77,8 @@ export const automationRunReturnValidator = v.object({
 });
 export type AutomationRunReturn = Infer<typeof automationRunReturnValidator>;
 
-export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users">, actingUserName: string | undefined): AutomationRunReturn {
+/** `readsSetupError`: a workspace skip's error, which may name the machine's folders, is a project admin's. */
+export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users">, actingUserName: string | undefined, readsSetupError: boolean): AutomationRunReturn {
   return {
     _id: row._id,
     at: row._creationTime,
@@ -86,7 +87,7 @@ export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users"
     outcome: row.outcome,
     ...(row.reason ? { reason: row.reason } : {}),
     ...(row.missing ? { missing: row.missing } : {}),
-    ...(row.error ? { error: row.error } : {}),
+    ...(row.error && (readsSetupError || row.missing !== "workspace") ? { error: row.error } : {}),
     ...(row.exitCode !== undefined ? { exitCode: row.exitCode } : {}),
     ...(row.threadId && row.actingUserId === viewerId ? { threadId: row.threadId } : {}),
     ...(row.taskId ? { taskId: row.taskId } : {}),

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm, writeFile, readFile, realpath, mkdir, cp, rename, symlink } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { runGit } from "./exec.js";
-import { buildDefaultWorktreePath, createWorktree, inspectWorktreeMoveTarget, listWorktrees, parseWorktreeList, removeWorktree, resolveExecutionWorkspace } from "./worktrees.js";
+import { buildDefaultWorktreePath, createWorktree, inspectWorktreeMoveTarget, listWorktrees, parseWorktreeList, removeWorktree, resolveExecutionWorkspace, restoreSavedChanges, saveWorktreeChanges, savedChangesRef, worktreeMatchesSave } from "./worktrees.js";
 import { dedupeBranchRefs } from "../../agent/app/worktree-op-processor.js";
 import { captureRunBaseline, captureRunChanges } from "./checkpoint.js";
 import { resolveWorkspacePath } from "../../commands/setup/prompts.js";
@@ -106,6 +106,18 @@ describe("execution workspace recovery (real git)", () => {
     await runGit(parent, ["worktree", "move", checkout, join(parent, "moved")]);
     await runGit(parent, ["worktree", "add", "-b", "other", checkout]);
     await expect(resolveExecutionWorkspace(checkout, saved)).rejects.toThrow("replaced by another checkout");
+  });
+
+  // The setup above has no remote; this one fetches from a bare one, as a Space's worktree does.
+  it("a worktree from origin fetches with no prompt and the caller's fetch environment (OS-2687)", async () => {
+    const remote = join(parent, "remote.git");
+    await runGit(parent, ["clone", "--bare", parent, remote]);
+    await runGit(parent, ["remote", "add", "origin", remote]);
+    const created = await createWorktree({ parentPath: parent, branch: "fresh", baseRef: "main", startFromOrigin: true, fetchEnv: { CONVOY_THREAD_CONTEXT: "ctx" } });
+    expect(created.baseRef).toBe("origin/main");
+    const fetch = vi.mocked(runGit).mock.calls.find(([, args]) => args[0] === "fetch");
+    expect(fetch?.[2]?.env).toEqual({ GIT_TERMINAL_PROMPT: "0", CONVOY_THREAD_CONTEXT: "ctx" });
+    await rm(dirname(created.path), { recursive: true, force: true });
   });
 
   it("lists only worktrees whose directory exists on this machine", async () => {
@@ -312,6 +324,262 @@ describe("inspectWorktreeMoveTarget (real git)", () => {
   });
 });
 
+// Spec: docs/specs/cli-worktrees.md#automatic-cleanup. Needs an origin, which the recovery tests above don't set up.
+describe("worktree cleanup saves and restores changes (real git)", () => {
+  const git = (cwd: string, args: string[]) => runGit(cwd, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "protocol.file.allow=always", ...args]);
+  const commit = (cwd: string, message: string) => git(cwd, ["commit", "-qam", message]);
+  let root: string;
+  let repo: string;
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), "convoy-cleanup-test-")));
+    repo = join(root, "repo");
+    await mkdir(repo);
+    await runGit(repo, ["init", "-q", "-b", "main"]);
+    await writeFile(join(repo, "a.txt"), "one\n");
+    await writeFile(join(repo, "b.txt"), "gone\n");
+    await runGit(repo, ["add", "."]);
+    await commit(repo, "initial");
+    await runGit(repo, ["clone", "-q", "--bare", repo, join(root, "origin.git")]);
+    await runGit(repo, ["remote", "add", "origin", join(root, "origin.git")]);
+    await runGit(repo, ["fetch", "-q", "origin"]);
+  });
+  afterEach(() => rm(root, { recursive: true, force: true }));
+
+  const save = (path: string, branch: string, maxBytes = 100_000) => saveWorktreeChanges(path, { parentPath: repo, branch, maxBytes });
+  const SAVED = { saved: expect.stringMatching(/^[0-9a-f]{40}$/), tree: expect.stringMatching(/^[0-9a-f]{40}$/) };
+  const CLEAN = { saved: null, tree: expect.stringMatching(/^[0-9a-f]{40}$/) };
+  const savedRef = (branch: string) => runGit(repo, ["rev-parse", "--verify", "--quiet", savedChangesRef(branch)], { allowNonZeroExit: true });
+  const remove = (path: string) => removeWorktree({ parentPath: repo, worktreePath: path, force: true });
+
+  it("keeps the branch and its commits, saves edits, deletions and untracked files in a hidden ref, and restores them without origin", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/work", baseRef: "main" });
+    await writeFile(join(created.path, "a.txt"), "two\n");
+    await commit(created.path, "pushed commit");
+    await runGit(created.path, ["push", "-q", "origin", "feat/work"]);
+    await writeFile(join(created.path, "a.txt"), "three\n");
+    await commit(created.path, "local commit");
+    const head = (await runGit(created.path, ["rev-parse", "HEAD"])).stdout.trim();
+    await writeFile(join(created.path, "a.txt"), "four\n");
+    await rm(join(created.path, "b.txt"));
+    await writeFile(join(created.path, "latin1.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+
+    expect(await save(created.path, "feat/work")).toEqual(SAVED);
+    await remove(created.path);
+    // The PR merged and GitHub deleted the branch: coming back needs no fetch.
+    await runGit(repo, ["push", "-q", "origin", "--delete", "feat/work"]);
+
+    const back = await createWorktree({ parentPath: repo, branch: "feat/work", baseRef: "main", startFromOrigin: true });
+    expect(back).toMatchObject({ path: created.path, reused: false });
+    expect(await restoreSavedChanges(back.path, "feat/work")).toBe("restored");
+    expect((await runGit(back.path, ["rev-parse", "HEAD"])).stdout.trim()).toBe(head);
+    expect(await readFile(join(back.path, "a.txt"), "utf8")).toBe("four\n");
+    expect(existsSync(join(back.path, "b.txt"))).toBe(false);
+    expect(await readFile(join(back.path, "latin1.txt"))).toEqual(Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+    expect((await savedRef("feat/work")).exitCode).not.toBe(0);
+    expect(await restoreSavedChanges(back.path, "feat/work")).toBe("none");
+  });
+
+  it("a clean worktree saves nothing", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/clean", baseRef: "main" });
+    expect(await save(created.path, "feat/clean")).toEqual(CLEAN);
+    expect((await savedRef("feat/clean")).exitCode).not.toBe(0);
+  });
+
+  // Closest is the test above; it never edits while the save runs.
+  it("keeps a worktree that was clean when inspected but changed before its snapshot (CR pre-PR round 1 #2)", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/race", baseRef: "main" });
+    const actual = vi.mocked(runGit).getMockImplementation()!;
+    vi.mocked(runGit).mockImplementation(async (cwd, args, options) => {
+      const result = await actual(cwd, args, options);
+      if (args[0] === "status") await writeFile(join(created.path, "late.txt"), "written after status\n");
+      return result;
+    });
+    try {
+      expect(await save(created.path, "feat/race")).toEqual({ kept: expect.stringContaining("changed") });
+    } finally {
+      vi.mocked(runGit).mockImplementation(actual);
+    }
+    expect(await readFile(join(created.path, "late.txt"), "utf8")).toBe("written after status\n");
+  });
+
+  it("keeps a worktree whose changes it can't save whole", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/keep", baseRef: "main" });
+    const path = created.path;
+    // The checkout moved to another branch since the last scan.
+    await runGit(path, ["checkout", "-q", "-b", "feat/other"]);
+    expect(await save(path, "feat/keep")).toEqual({ kept: expect.stringContaining("branch") });
+    await runGit(path, ["checkout", "-q", "feat/keep"]);
+    // Staged content that differs from the file on disk lives only in the index.
+    await writeFile(join(path, "staged.txt"), "only in the index\n");
+    await runGit(path, ["add", "staged.txt"]);
+    await rm(join(path, "staged.txt"));
+    expect(await save(path, "feat/keep")).toEqual({ kept: expect.stringContaining("staged") });
+    await runGit(path, ["reset", "-q"]);
+    // A nested repository's files are not in the parent's tree.
+    await mkdir(join(path, "nested"));
+    await runGit(join(path, "nested"), ["init", "-q"]);
+    await writeFile(join(path, "nested", "draft.txt"), "draft\n");
+    expect(await save(path, "feat/keep")).toEqual({ kept: expect.stringContaining("nested") });
+    await rm(join(path, "nested"), { recursive: true });
+    // A save whose removal never happened is reused; one that no longer matches the files is never overwritten.
+    await writeFile(join(path, "a.txt"), "first save\n");
+    const first = await save(path, "feat/keep");
+    expect(first).toEqual(SAVED);
+    expect(await save(path, "feat/keep")).toEqual(first);
+    await writeFile(join(path, "a.txt"), "second save\n");
+    expect(await save(path, "feat/keep")).toEqual({ kept: expect.stringContaining("saved earlier") });
+    expect(existsSync(path)).toBe(true);
+  });
+
+  it("keeps a worktree with an initialized submodule, changed or not", async () => {
+    const sub = join(root, "sub");
+    await mkdir(sub);
+    await runGit(sub, ["init", "-q", "-b", "main"]);
+    await writeFile(join(sub, "s.txt"), "s\n");
+    await runGit(sub, ["add", "."]);
+    await commit(sub, "sub");
+    const created = await createWorktree({ parentPath: repo, branch: "feat/sub", baseRef: "main" });
+    await git(created.path, ["submodule", "add", "-q", sub, "sub"]);
+    await git(created.path, ["commit", "-qm", "add submodule"]);
+    // Its repository lives in the worktree's git folder, so removal would take its unpushed commits (CR pre-PR round 1 #4).
+    expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
+    await writeFile(join(created.path, "sub", "s.txt"), "edited\n");
+    expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
+    // Deinit empties the checkout but keeps the repository, with its local commits, in the worktree's git folder (CR pre-PR round 2 #1).
+    await git(join(created.path, "sub"), ["checkout", "-q", "--", "s.txt"]);
+    await git(join(created.path, "sub"), ["commit", "-q", "--allow-empty", "-m", "unpushed"]);
+    await git(join(created.path, "sub"), ["checkout", "-q", "--detach", "HEAD~1"]);
+    await git(created.path, ["submodule", "deinit", "-q", "-f", "sub"]);
+    expect(existsSync(join(created.path, "sub", ".git"))).toBe(false);
+    expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
+  });
+
+  // Closest is the test above; there git keeps the repository in modules/, here it lives in the checkout (CR pre-PR round 3 #1).
+  it("keeps a worktree with a committed gitlink whose repository is in the checkout", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/embedded", baseRef: "main" });
+    const nested = join(created.path, "nested");
+    await mkdir(nested);
+    await runGit(nested, ["init", "-q", "-b", "main"]);
+    await git(nested, ["commit", "-q", "--allow-empty", "-m", "only here"]);
+    await git(created.path, ["add", "nested"]);
+    await git(created.path, ["commit", "-qm", "embed"]);
+    expect(await save(created.path, "feat/embedded")).toEqual({ kept: expect.stringContaining("submodule") });
+  });
+
+  it("measures changes before staging them, and reports the size over the cap", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/big", baseRef: "main" });
+    await writeFile(join(created.path, "big.txt"), "x".repeat(5000));
+    expect(await save(created.path, "feat/big", 1000)).toEqual({ tooLargeBytes: 5000 });
+    const objects = await runGit(repo, ["cat-file", "--batch-all-objects", "--batch-check"]);
+    expect(objects.stdout).not.toContain(" blob 5000");
+  });
+
+  it("restores into a reused worktree only when it is clean at the saved commit, and otherwise keeps the saved ref", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/again", baseRef: "main" });
+    await writeFile(join(created.path, "a.txt"), "saved\n");
+    expect(await save(created.path, "feat/again")).toEqual(SAVED);
+    // Removal never finished: the files are still there, so restoring only drops the ref.
+    expect(await restoreSavedChanges(created.path, "feat/again")).toBe("restored");
+    expect(await readFile(join(created.path, "a.txt"), "utf8")).toBe("saved\n");
+
+    expect(await save(created.path, "feat/again")).toEqual(SAVED);
+    await runGit(created.path, ["checkout", "-q", "--", "a.txt"]);
+    await writeFile(join(created.path, "other.txt"), "someone else\n");
+    expect(await restoreSavedChanges(created.path, "feat/again")).toEqual({ kept: expect.stringContaining("other changes") });
+    await rm(join(created.path, "other.txt"));
+    await writeFile(join(created.path, "b.txt"), "moved\n");
+    await commit(created.path, "the branch moved");
+    expect(await restoreSavedChanges(created.path, "feat/again")).toEqual({ kept: expect.stringContaining("moved") });
+    expect((await savedRef("feat/again")).exitCode).toBe(0);
+  });
+
+  it("keeps a checkout it can't identify as the planned worktree, or one that is locked", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/who", baseRef: "main" });
+    await runGit(repo, ["worktree", "lock", created.path]);
+    expect(await save(created.path, "feat/who")).toEqual({ kept: expect.stringContaining("locked") });
+    await runGit(repo, ["worktree", "unlock", created.path]);
+    // A standalone clone now sits where the worktree was.
+    await remove(created.path);
+    await runGit(root, ["clone", "-q", "-b", "feat/who", repo, created.path]);
+    expect(await save(created.path, "feat/who")).toEqual({ kept: expect.stringContaining("not a worktree") });
+  });
+
+  it("saves a staged file that an ignore rule added later would hide, and keeps hidden tracked edits", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/staged", baseRef: "main" });
+    await writeFile(join(created.path, "secret.txt"), "staged\n");
+    await runGit(created.path, ["add", "secret.txt"]);
+    await writeFile(join(created.path, ".gitignore"), "secret.txt\n");
+    expect(await save(created.path, "feat/staged")).toEqual(SAVED);
+    await remove(created.path);
+    const back = await createWorktree({ parentPath: repo, branch: "feat/staged", baseRef: "main" });
+    expect(await restoreSavedChanges(back.path, "feat/staged")).toBe("restored");
+    expect(await readFile(join(back.path, "secret.txt"), "utf8")).toBe("staged\n");
+    // A second cleanup still finds it: restore put it back in the index.
+    expect(await save(back.path, "feat/staged")).toEqual(SAVED);
+    await remove(back.path);
+    const again = await createWorktree({ parentPath: repo, branch: "feat/staged", baseRef: "main" });
+    expect(await restoreSavedChanges(again.path, "feat/staged")).toBe("restored");
+    expect(await readFile(join(again.path, "secret.txt"), "utf8")).toBe("staged\n");
+
+    const hidden = await createWorktree({ parentPath: repo, branch: "feat/hidden", baseRef: "main" });
+    await runGit(hidden.path, ["update-index", "--assume-unchanged", "a.txt"]);
+    await writeFile(join(hidden.path, "a.txt"), "local only\n");
+    expect(await save(hidden.path, "feat/hidden")).toEqual({ kept: expect.stringContaining("hide") });
+
+    // Restore leaves hidden edits alone as well.
+    await runGit(hidden.path, ["update-index", "--no-assume-unchanged", "a.txt"]);
+    await writeFile(join(hidden.path, "a.txt"), "saved edit\n");
+    expect(await save(hidden.path, "feat/hidden")).toEqual(SAVED);
+    await runGit(hidden.path, ["checkout", "--", "a.txt"]);
+    await runGit(hidden.path, ["update-index", "--skip-worktree", "a.txt"]);
+    await writeFile(join(hidden.path, "a.txt"), "someone's local edit\n");
+    expect(await restoreSavedChanges(hidden.path, "feat/hidden")).toEqual({ kept: expect.stringContaining("hide") });
+    expect(await readFile(join(hidden.path, "a.txt"), "utf8")).toBe("someone's local edit\n");
+    expect((await savedRef("feat/hidden")).exitCode).toBe(0);
+  });
+
+  it("keeps a worktree whose file sizes it can't read, and counts a deleted file as nothing", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/names", baseRef: "main" });
+    await rm(join(created.path, "b.txt"));
+    expect(await save(created.path, "feat/names", 1)).toEqual(SAVED);
+    await runGit(repo, ["update-ref", "-d", savedChangesRef("feat/names")]);
+    // A name that isn't UTF-8 reaches us mangled, so its size can't be read.
+    await writeFile(Buffer.concat([Buffer.from(created.path + "/"), Buffer.from([0x67, 0xe9])]), "y".repeat(100));
+    expect(await save(created.path, "feat/names", 1000)).toEqual({ kept: expect.stringContaining("size") });
+  });
+
+  it("tells whether the checkout still matches what was saved", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/same", baseRef: "main" });
+    await writeFile(join(created.path, "a.txt"), "saved\n");
+    const saved = await save(created.path, "feat/same");
+    if (!("tree" in saved)) throw new Error("not saved");
+    expect(await worktreeMatchesSave(created.path, { parentPath: repo, branch: "feat/same" }, saved)).toBe(true);
+    await writeFile(join(created.path, "late.txt"), "written after the save\n");
+    expect(await worktreeMatchesSave(created.path, { parentPath: repo, branch: "feat/same" }, saved)).toBe(false);
+    await rm(join(created.path, "late.txt"));
+    // A staged version that differs from the file on disk lives only in the index, which removal deletes.
+    await writeFile(join(created.path, "a.txt"), "staged B\n");
+    await runGit(created.path, ["add", "a.txt"]);
+    await writeFile(join(created.path, "a.txt"), "saved\n");
+    expect(await worktreeMatchesSave(created.path, { parentPath: repo, branch: "feat/same" }, saved)).toBe(false);
+    expect(await save(created.path, "feat/same")).toEqual({ kept: expect.stringContaining("staged") });
+    await runGit(created.path, ["reset", "-q"]);
+    await runGit(repo, ["update-ref", "-d", savedChangesRef("feat/same")]);
+    // Another run restored the save from this very checkout.
+    expect(await worktreeMatchesSave(created.path, { parentPath: repo, branch: "feat/same" }, saved)).toBe(false);
+  });
+
+  it("recreates a worktree whose folder vanished while git still listed it, leaving other registrations alone", async () => {
+    const moved = await createWorktree({ parentPath: repo, branch: "feat/moved", baseRef: "main" });
+    await rename(moved.path, join(root, "moved-by-hand"));
+    const created = await createWorktree({ parentPath: repo, branch: "feat/vanished", baseRef: "main" });
+    await rm(created.path, { recursive: true, force: true });
+    expect(await createWorktree({ parentPath: repo, branch: "feat/vanished", baseRef: "main" })).toMatchObject({ path: created.path, reused: false });
+    // A worktree moved by hand (or on an unmounted volume) is still git's to repair.
+    expect((await runGit(repo, ["worktree", "list", "--porcelain"])).stdout).toContain(moved.path);
+  });
+});
+
 describe("parseWorktreeList", () => {
   // Git for Windows prints `C:/…`; a folder name may end in a space.
   const dev = process.platform === "win32" ? "C:/home/dev" : "/home/dev";
@@ -359,9 +627,23 @@ describe("dedupeBranchRefs", () => {
         { name: "origin/feat/b", isCurrent: false, isRemote: true },
       ])
     ).toEqual([
-      { name: "main", isCurrent: true, remoteOnly: false },
+      { name: "main", isCurrent: true, remoteOnly: false, onOrigin: true },
       { name: "feat/a", isCurrent: false, remoteOnly: false },
       { name: "feat/b", isCurrent: false, remoteOnly: true },
+    ]);
+  });
+
+  // A team Space lists only branches origin has, so a local `release` that tracks nothing must still say so (CR OS-2687 round 2 #5).
+  it("marks a local branch origin also has, whatever it tracks", () => {
+    expect(
+      dedupeBranchRefs([
+        { name: "release", isCurrent: false, isRemote: false },
+        { name: "scratch", isCurrent: false, isRemote: false },
+        { name: "origin/release", isCurrent: false, isRemote: true },
+      ])
+    ).toEqual([
+      { name: "release", isCurrent: false, remoteOnly: false, onOrigin: true },
+      { name: "scratch", isCurrent: false, remoteOnly: false },
     ]);
   });
 });

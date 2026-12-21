@@ -1,8 +1,14 @@
-import { loginRuntimeSchema, profileKeySchema, type LoginRuntime, type WorkerLaunchConfig } from "../project/validators.js";
+import { executionIdentitySchema, loginRuntimeSchema, profileKeySchema, type LoginRuntime, type WorkerLaunchConfig } from "../project/validators.js";
 import { ProfileSchema } from "../../lib/config/types.js";
 import { authResultSchema, authDescriptorSchema, credentialMutationSchema, type AuthDescriptor, type CredentialMutation } from "../../lib/config/credentials/validators.js";
 import { environmentModeSchema, type EnvironmentMode } from "../environment/validators.js";
 import { z } from "zod";
+
+/** A team Space's minted worker key (`createWorkerKeyByKey`), checked before the service uses it. */
+export const memberKeySchema = z.object({
+  id: z.string().min(1), key: z.string().min(1), environmentKeyId: z.string().min(1), organizationId: z.string().min(1),
+  projectId: z.string().min(1), executionIdentity: executionIdentitySchema,
+});
 
 export const requestSchema = z.object({
   v: z.literal(1), id: z.string().min(1).max(80),

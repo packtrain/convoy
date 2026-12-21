@@ -6,6 +6,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { GitCommandError, runGit } from "../../lib/git/exec.js";
 import { killProcessGroup } from "../sdk/runtime/process-group.js";
+import { ENV_THREAD_CONTEXT } from "../../lib/constants.js";
 import {
   RunnerExecutionError,
   type CliRuntimeRunner,
@@ -178,6 +179,8 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
         };
       };
 
+      // The run's context: a Space's git credential helper and `convoy` need it (docs/specs/cli-team-environments.md#git-in-a-space).
+      const env = { ...request.env, ...(runOptions.threadContext && { [ENV_THREAD_CONTEXT]: runOptions.threadContext }) };
       const notStarted = () => new RunnerExecutionError("Stopped before the script started");
       if (stopped) throw notStarted();
       // A Stop during a failed lookup still reads as the Stop.
@@ -186,8 +189,8 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
       });
       if (stopped) throw notStarted();
       const spawned = spawnImpl
-        ? { child: spawnImpl(request.script, workingDirectory, request.env) }
-        : spawnScript(bash, request.script, workingDirectory, request.env);
+        ? { child: spawnImpl(request.script, workingDirectory, env) }
+        : spawnScript(bash, request.script, workingDirectory, env);
       const { child } = spawned;
       active = spawned;
       const closeOutput = pump(child.stdout);

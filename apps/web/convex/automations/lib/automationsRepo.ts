@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { AutomationTriggerKind } from "../../lib/contracts/automations";
+import { syncAutomationGrants } from "../../lib/projectGrantsRepo";
 import { MAX_AUTOMATIONS_PER_PROJECT } from "./constants";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -50,14 +51,35 @@ export async function hasActiveAutomationForTrigger(ctx: Ctx, projectId: Id<"pro
   return first !== null;
 }
 
+// Every write that can change what the Automation may do keeps its grants in step (docs/specs/automations.md#run-as-project).
+
 export async function insertAutomation(ctx: MutationCtx, automation: AutomationInsert): Promise<Id<"automations">> {
-  return ctx.db.insert("automations", automation);
+  const automationId = await ctx.db.insert("automations", automation);
+  await syncAutomationGrants(ctx, automationId, automation);
+  return automationId;
 }
 
 export async function patchAutomation(ctx: MutationCtx, automationId: Id<"automations">, patch: AutomationPatch): Promise<void> {
   await ctx.db.patch("automations", automationId, patch);
+  if (patch.paused === undefined && patch.runAs === undefined && patch.actions === undefined) return;
+  // The run limit's pause keeps the grants of threads already started.
+  if (patch.pauseReason === "run_limit" && patch.runAs === undefined && patch.actions === undefined) return;
+  // A pause keeps no grants, so it reads only them: archiving a project pauses 200 large rows in one transaction.
+  const pauseOnly = patch.paused === true && patch.runAs === undefined && patch.actions === undefined;
+  await syncAutomationGrants(ctx, automationId, pauseOnly ? null : await ctx.db.get("automations", automationId));
+}
+
+/**
+ * A pause by hand, from Pause or archiving: a project run the run limit paused loses that reason, and so its grants.
+ * Null when it changes nothing.
+ */
+export function pauseByHand(row: Doc<"automations">): AutomationPatch | null {
+  const revokes = row.runAs === "project" && row.pauseReason === "run_limit";
+  if (row.paused && !revokes) return null;
+  return { paused: true, ...(revokes ? { pauseReason: undefined } : {}) };
 }
 
 export async function deleteAutomation(ctx: MutationCtx, automationId: Id<"automations">): Promise<void> {
   await ctx.db.delete("automations", automationId);
+  await syncAutomationGrants(ctx, automationId, null);
 }

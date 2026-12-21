@@ -145,6 +145,8 @@ describe("agentInstructionsBlock (docs/specs/agent-files.md#composition)", () =>
     expect(agentInstructionsBlock(options, "raw")).toBe(agentInstructionsBlock(options, "tagged"));
     // Empty memory is left out; the instructions still teach a new agent it can write memory.
     expect(agentInstructionsBlock({ ...options, agentPrompt: undefined }, "raw")).toBe(AGENT_FILES_INSTRUCTIONS);
+    // A team Space's credential can't write agent files yet, so its run isn't told to (OS-2686).
+    expect(agentInstructionsBlock({ ...options, agentPrompt: undefined, team: true }, "raw")).toBeUndefined();
   });
 
   it("tags with the snapshotted name, so renaming the agent never changes a running thread's block", () => {

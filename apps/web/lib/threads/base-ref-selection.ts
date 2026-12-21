@@ -2,6 +2,7 @@ import { isWorktreeParent, type CliProfilePathEntry } from "@/convex/lib/contrac
 import { isRecord } from "@/lib/type-guards";
 import {
   deriveTaskWorktreeBranchName,
+  deriveUniqueWorktreeBranchName,
   deriveWorktreeBranchName,
   isValidWorktreeBranchName,
 } from "./worktree-branches";
@@ -117,12 +118,20 @@ export function resolveThreadTarget({
   pathId,
   paths,
   messageSeed,
+  worktreeOnly = false,
 }: {
   selection: BaseRefSelection | undefined;
   pathId: string;
   paths: BaseRefPathEntry[];
   messageSeed: string;
+  /** A team Space: "Work locally" in a repository becomes a new worktree, always from origin (cli-team-environments.md). */
+  worktreeOnly?: boolean;
 }): ResolvedThreadTarget {
+  if (worktreeOnly && selection?.type !== "worktree") {
+    // A Space with no repository runs in its folder, whatever a workflow or agent seeded.
+    if (!paths.find((path) => path.id === pathId)?.gitRemoteUrl) return { pathId };
+    selection = { ...(selection?.type === "branch" ? selection : { type: "branch" }), startFromOrigin: true };
+  }
   if (!selection || selection.type === "current") {
     return { pathId };
   }
@@ -137,7 +146,9 @@ export function resolveThreadTarget({
   }
 
   const override = selection.branch?.trim();
-  const branch = override && isValidWorktreeBranchName(override) ? override : deriveWorktreeBranchName(messageSeed);
+  // A Space's derived branch gets a suffix, so a second thread with the same first line never reuses the first's worktree.
+  const branch = override && isValidWorktreeBranchName(override) ? override
+    : worktreeOnly ? deriveUniqueWorktreeBranchName(messageSeed) : deriveWorktreeBranchName(messageSeed);
 
   return {
     pathId,

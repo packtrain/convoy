@@ -2,7 +2,15 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { DEFAULT_RUNS_PER_HOUR, TRIGGER_CATALOG, conditionsPass, automationTriggerValidator, type AutomationRounds, type AutomationMissing } from "../lib/contracts/automations";
+import {
+  DEFAULT_RUNS_PER_HOUR,
+  TRIGGER_CATALOG,
+  automationRunAsValidator,
+  conditionsPass,
+  automationTriggerValidator,
+  type AutomationRounds,
+  type AutomationMissing,
+} from "../lib/contracts/automations";
 import { enqueuePrecheck } from "../lib/prechecks";
 import { automationIssueReadValidator, needsIssueBody, type AutomationIssueRead } from "../lib/contracts/automations";
 import { awaitIssueRead, getPrecheck, deletePrecheck } from "../cli/lib/cliPrechecksRepo";
@@ -11,10 +19,25 @@ import { emitEvent } from "../lib/events";
 import { getProjectById } from "../projects/lib/projectsRepo";
 import { getCliProfileById } from "../cli/lib/cliProfilesRepo";
 import { getAutomationById, patchAutomation, type AutomationPatch } from "./lib/automationsRepo";
-import { findEventRun, finishAutomationRun, getAutomationRun, insertAutomationRun, type AutomationRunInsert } from "./lib/automationRunsRepo";
+import {
+  countQueuedAutomationRuns,
+  findEventRun,
+  finishAutomationRun,
+  getAutomationRun,
+  deleteAutomationRun,
+  getNewestAutomationRun,
+  insertAutomationRun,
+  listQueuedAutomationRuns,
+  replaceAutomationRun,
+  type AutomationRunInsert,
+} from "./lib/automationRunsRepo";
+import { MAX_AUTOMATION_RUNS } from "./lib/constants";
+import { holdsDesiredGrants, listAutomationGrants } from "../lib/projectGrantsRepo";
 import { automationEventSubjectValidator, type AutomationEventSubject, type AutomationPrecheck } from "./lib/validators";
 import {
+  findProjectSpace,
   findUnavailable,
+  isMemberComposer,
   loadCommitSubject,
   loadIssueSubject,
   loadPullRequestSubject,
@@ -42,6 +65,8 @@ export const run = internalMutation({
     subject: v.optional(automationEventSubjectValidator),
     pullRequestId: v.optional(v.id("integrationPullRequests")),
     linkId: v.optional(v.id("integrationRepositoryLinks")),
+    // Who the event was accepted to run as: a queued or continued project run never becomes a member's (CR OS-2921 round 1 #2).
+    runAs: v.optional(automationRunAsValidator),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -70,15 +95,21 @@ export const run = internalMutation({
         eventId: args.eventId,
         triggerKind: args.triggerKind,
         subject: { kind, id, linkId },
+        runAs: args.runAs ?? automation.runAs,
       });
       return null;
     }
     // A failed issue read already passed every other condition.
     if (!loaded || (loaded.readError === undefined && !conditionsPass(automation.trigger.conditions, loaded.fields))) return null;
     const now = Date.now();
+    // Switched between Me and Project since the event was accepted: it ran as neither, so it is dropped with why.
+    const ranAsNeither = args.runAs !== undefined && args.runAs !== automation.runAs;
     const record = async (result: RunResult, patch: AutomationPatch = {}, precheck?: AutomationPrecheck) => {
-      const run = { automationId: automation._id, projectId: automation.projectId, about: loaded.about, aboutLabel: loaded.aboutLabel, actingUserId: automation.actingUserId, eventId: args.eventId, precheck, ...result };
-      const { runCount, runId } = await insertAutomationRun(ctx, run, automation.runCount ?? 0);
+      // A project run runs as the project's service account, never the member who saved it.
+      const actingUserId = ranAsNeither ? undefined : automation.runAs === "project" ? result.actingUserId : automation.actingUserId;
+      const run = { automationId: automation._id, projectId: automation.projectId, about: loaded.about, aboutLabel: loaded.aboutLabel, eventId: args.eventId, precheck, ...result, actingUserId };
+      const queued = result.outcome === "queued" ? { queued: { eventId: args.eventId, triggerKind: args.triggerKind, subject: compactSubject(subject), runAs: automation.runAs } } : {};
+      const { runCount, runId } = await insertAutomationRun(ctx, { ...run, ...queued }, automation.runCount ?? 0);
       const lastRun = { at: now, outcome: result.outcome, reason: result.reason, missing: result.missing, runId: precheck ? runId : undefined };
       await patchAutomation(ctx, automation._id, { runCount, lastRun, ...patch });
       return runId;
@@ -86,6 +117,10 @@ export const run = internalMutation({
 
     if (loaded.readError !== undefined) {
       await record({ outcome: "skipped", reason: "failed", error: loaded.readError });
+      return null;
+    }
+    if (ranAsNeither) {
+      await record({ outcome: "skipped", reason: "unavailable", missing: "grant" });
       return null;
     }
     // Rule 6, the round limit: at most 3 times in a row on its own work, and 20 Automations behind one thread.
@@ -129,6 +164,78 @@ export const run = internalMutation({
   },
 });
 
+function toLastRun(at: number, result: RunResult): Doc<"automations">["lastRun"] {
+  return { at, outcome: result.outcome, ...(result.reason ? { reason: result.reason } : {}), ...(result.missing ? { missing: result.missing } : {}) };
+}
+
+/**
+ * The project's queued runs, run again from the start now that its Space registered (docs/specs/automations.md#run-as-project).
+ * Each queued row goes, so a second register finds none; the run writes its own row. One queued before this setup was
+ * asked for waited for a Space that is gone, so it is skipped instead.
+ */
+export const dispatchQueued = internalMutation({
+  args: { projectId: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const rows = await listQueuedAutomationRuns(ctx, args.projectId, QUEUED_PAGE);
+    const since = (await getProjectById(ctx, args.projectId))?.serviceSpaceRequestedAt ?? 0;
+    const removed = new Map<Id<"automations">, number>();
+    for (const row of rows) {
+      if (row._creationTime < since) {
+        await settleQueuedAsSkip(ctx, row, WORKSPACE_SKIP);
+        continue;
+      }
+      await deleteAutomationRun(ctx, row._id);
+      removed.set(row.automationId, (removed.get(row.automationId) ?? 0) + 1);
+      if (row.queued) await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: row.automationId, ...row.queued });
+    }
+    for (const [automationId, count] of removed) {
+      const automation = await getAutomationById(ctx, automationId);
+      // The replay writes its own last run; a dropped one leaves none rather than a stale "queued".
+      const lastRun = automation?.lastRun?.outcome === "queued" ? { lastRun: undefined } : {};
+      if (automation) await patchAutomation(ctx, automationId, { runCount: Math.max((automation.runCount ?? count) - count, 0), ...lastRun });
+    }
+    if (rows.length === QUEUED_PAGE) await ctx.scheduler.runAfter(0, internal.automations.runs.dispatchQueued, args);
+    return null;
+  },
+});
+
+/**
+ * The project's Space failed to set up, or was removed: what waited for it by `before` is skipped, saying why
+ * (docs/specs/automations.md#run-as-project). What queued later waits for the next setup.
+ */
+export const skipQueued = internalMutation({
+  args: { projectId: v.id("projects"), error: v.optional(v.string()), before: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const rows = await listQueuedAutomationRuns(ctx, args.projectId, QUEUED_PAGE, args.before);
+    const skip = { ...WORKSPACE_SKIP, ...(args.error !== undefined ? { error: args.error } : {}) };
+    for (const row of rows) await settleQueuedAsSkip(ctx, row, skip);
+    if (rows.length === QUEUED_PAGE) await ctx.scheduler.runAfter(0, internal.automations.runs.skipQueued, args);
+    return null;
+  },
+});
+
+/** Queued rows hold events a page at a time; a review read is redone when the run comes back, so it is not kept. */
+const QUEUED_PAGE = 100;
+
+const WORKSPACE_SKIP = { outcome: "skipped" as const, reason: "unavailable" as const, missing: "workspace" as const };
+
+/** A queued run becomes a skip in place; it is the Automation's last run only while it is still the newest. */
+async function settleQueuedAsSkip(ctx: MutationCtx, row: Doc<"automationRuns">, skip: RunResult) {
+  const { queued: _, ...rest } = row;
+  void _;
+  await replaceAutomationRun(ctx, row._id, { ...rest, ...skip });
+  if ((await getNewestAutomationRun(ctx, row.automationId))?._id === row._id) await patchAutomation(ctx, row.automationId, { lastRun: toLastRun(row._creationTime, skip) });
+}
+
+function compactSubject(subject: AutomationEventSubject): AutomationEventSubject {
+  if (subject.kind !== "pull_request" || subject.reviewThreads === undefined) return subject;
+  const { reviewThreads: _, ...compact } = subject;
+  void _;
+  return compact;
+}
+
 function quotaPatch(window: { startedAt: number; count: number }, result: RunResult, created?: CreatedTask): AutomationPatch {
   return result.threadId || created?.created ? { runWindow: { ...window, count: window.count + 1 } } : {};
 }
@@ -170,7 +277,7 @@ function loadSubject(
   }
 }
 
-type RunResult = Pick<AutomationRunInsert, "outcome" | "reason" | "missing" | "error" | "threadId" | "taskId" | "taskRef" | "exitCode">;
+type RunResult = Pick<AutomationRunInsert, "outcome" | "reason" | "missing" | "error" | "threadId" | "taskId" | "taskRef" | "actingUserId" | "exitCode">;
 
 async function resolveTarget(ctx: MutationCtx, automation: Doc<"automations">, subject: AutomationSubject): Promise<{
   missing?: AutomationMissing;
@@ -179,7 +286,8 @@ async function resolveTarget(ctx: MutationCtx, automation: Doc<"automations">, s
   const missing = await findUnavailable(ctx, automation);
   if (missing) return { missing };
   const action = automation.actions.find((candidate) => candidate.kind !== "create_task");
-  if (!action) return {};
+  if (!action || automation.runAs === "project") return {};
+  if (!isMemberComposer(action.composer)) return { missing: "cli_profile" };
   const profile = await getCliProfileById(ctx, action.composer.profileId);
   const checkout = profile && subject.findCheckout(profile.paths, action.composer);
   if (!checkout) return { missing: subject.missingCheckout };
@@ -275,6 +383,7 @@ async function runActions(
   run: { rounds: AutomationRounds; eventId: Id<"events"> },
   pathId?: string
 ): Promise<{ result: RunResult; created?: CreatedTask }> {
+  if (automation.runAs === "project") return runAsProject(ctx, automation, subject, run);
   let threadId: Id<"cliThreads"> | undefined;
   let created: CreatedTask | null = null;
   for (const action of automation.actions) {
@@ -286,7 +395,9 @@ async function runActions(
       } else {
         if (action.kind === "generate_pr_guide" && !subject.describeGuide) return { result: { outcome: "skipped", reason: "failed", error: "This event has no pull request to guide" } };
         const guide = action.kind === "generate_pr_guide" ? await subject.describeGuide?.(action.guidePrompt) : undefined;
-        threadId = await startAutomationThread(ctx, automation, action, { pathId: pathId!, thread: await subject.describeThread(created), ...(guide ? { guide } : {}), ...run });
+        if (!isMemberComposer(action.composer)) throw new Error("Missing member profile");
+        const as = { userId: automation.actingUserId, profileId: action.composer.profileId };
+        threadId = await startAutomationThread(ctx, automation, action, { as, pathId: pathId!, thread: await subject.describeThread(created), ...(guide ? { guide } : {}), ...run });
       }
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
@@ -296,4 +407,45 @@ async function runActions(
     }
   }
   return { result: { outcome: "ran", ...(threadId ? { threadId } : {}), ...(created ? { taskId: created.taskId, taskRef: created.refId } : {}) }, ...(created ? { created } : {}) };
+}
+
+/**
+ * A Run as Project run (docs/specs/automations.md#run-as-project): the project's Space and its grants, never a member.
+ * A Space still setting up queues the run; a failed or gone one, or missing grants, skip it.
+ */
+async function runAsProject(
+  ctx: MutationCtx,
+  automation: Doc<"automations">,
+  subject: AutomationSubject,
+  run: { rounds: AutomationRounds; eventId: Id<"events"> }
+): Promise<{ result: RunResult }> {
+  const project = await getProjectById(ctx, automation.projectId);
+  const space = project ? await findProjectSpace(ctx, project) : null;
+  const skip = (missing: "workspace" | "grant" | "checkout", error?: string) => ({ result: { outcome: "skipped" as const, reason: "unavailable" as const, missing, ...(error ? { error } : {}) } });
+  if (!space || space.state === "none" || space.state === "failed") return skip("workspace", space?.state === "failed" ? space.error : undefined);
+  if (!holdsDesiredGrants(automation, await listAutomationGrants(ctx, automation._id))) return skip("grant");
+  // One rule holds at most the history's cap of waiting events, so its history and deletion stay bounded (CR round 2 #8).
+  const queue = async () =>
+    (await countQueuedAutomationRuns(ctx, automation._id, MAX_AUTOMATION_RUNS)) >= MAX_AUTOMATION_RUNS
+      ? skip("workspace", `${MAX_AUTOMATION_RUNS} events already wait for the project's workspace`)
+      : { result: { outcome: "queued" as const, actingUserId: space.account._id } };
+  if (space.state !== "ready") return queue();
+  const as = { userId: space.account._id, profileId: space.profile._id };
+  let threadId: Id<"cliThreads"> | undefined;
+  for (const action of automation.actions) {
+    if (action.kind !== "generate_pr_guide" || !subject.describeGuide) return { result: { outcome: "skipped", reason: "failed", error: "This event has no pull request to guide", actingUserId: as.userId } };
+    // The Space's own clone of the pull request's repository; a project run always gets a new worktree.
+    const checkout = subject.findCheckout(space.profile.paths, { pathId: "", workspace: "worktree" });
+    // A multi-repository Space reports its clones just after it registers; until it first has, the event waits.
+    if (!checkout && !space.profile.reposReportedAt) return queue();
+    if (!checkout) return { result: { ...skip("checkout").result, actingUserId: as.userId } };
+    try {
+      const guide = await subject.describeGuide(action.guidePrompt);
+      threadId = await startAutomationThread(ctx, automation, action, { as, pathId: checkout.id, thread: await subject.describeThread(null), guide, ...run });
+    } catch (error) {
+      if (!(error instanceof ConvexError)) throw error;
+      return { result: { outcome: "skipped", reason: "failed", error: String(error.data), actingUserId: as.userId } };
+    }
+  }
+  return { result: { outcome: "ran", actingUserId: as.userId, ...(threadId ? { threadId } : {}) } };
 }

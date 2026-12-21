@@ -16,10 +16,11 @@ import type { DetectedCli } from "../runtimes/contracts.js";
 import { createMessageHandler, type MessageHandler } from "./thread-processor.js";
 import { createInteractionRouter } from "./interaction-router.js";
 import { createWorktreeOpProcessor } from "./worktree-op-processor.js";
+import { startWorktreeCleanup } from "./worktree-cleanup.js";
 import { createPrecheckProcessor } from "./precheck-op-processor.js";
 import { getGitRemoteUrl } from "../../lib/git/index.js";
 import { buildMcpUrl, resolveConvexSiteUrl, toConvexSiteUrl } from "../../lib/url.js";
-import type { ConvoyMcpServer } from "../../lib/constants.js";
+import { AGENT_CREDENTIAL_PREFIX, type ConvoyMcpServer } from "../../lib/constants.js";
 import { getCliVersion } from "../../lib/version.js";
 import { satisfiesVersionRange } from "../sdk/versioning/provider-version.js";
 import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, type ConnectFailureReason } from "../../lib/connect-events.js";
@@ -60,6 +61,10 @@ export interface AgentRunnerOptions {
   codexAppServer?: boolean;
   /** Runtimes the shared service found logged out, registered as `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
   signedOutClis?: LoginRuntime[];
+  /** A team environment's member workspace: organization keys only, and MCP configs checked before each run. */
+  team?: boolean;
+  /** The project's service account's Space (docs/specs/automations.md#run-as-project). */
+  projectRun?: boolean;
 }
 
 export interface AgentRunner {
@@ -189,11 +194,13 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
   /** The project's MCP endpoint as `convoy init` builds it; by project id when the lookup fails, which loses only the link format hints. */
   async function resolveConvoyMcp(): Promise<ConvoyMcpServer> {
-    const fallback = { url: `${httpBaseUrl}/api/mcp?project=${encodeURIComponent(projectId)}`, apiKey };
+    // A Space's runs get the agent credential, never the worker key (docs/specs/cli-team-environments.md#agent-access-to-convoy).
+    const mcpKey = options.team ? AGENT_CREDENTIAL_PREFIX : apiKey;
+    const fallback = { url: `${httpBaseUrl}/api/mcp?project=${encodeURIComponent(projectId)}`, apiKey: mcpKey };
     try {
       const projects = await client!.query(api.projects.core.listAccessible, {});
       const project = projects.find((candidate: { _id: string }) => candidate._id === projectId);
-      return project ? { url: buildMcpUrl(httpBaseUrl, project.organizationSlug, project.alias), apiKey } : fallback;
+      return project ? { url: buildMcpUrl(httpBaseUrl, project.organizationSlug, project.alias), apiKey: mcpKey } : fallback;
     } catch (error) {
       console.log(chalk.dim(`[MCP] Project lookup failed (${error instanceof Error ? error.message : String(error)}); using the project id`));
       return fallback;
@@ -511,6 +518,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           opencodeAuth: options.opencodeAuth,
           sandbox,
           convoyMcp,
+          team: options.team,
         }),
       client!,
       sessionId!,
@@ -519,14 +527,27 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         interactionRouter,
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
+        team: options.team,
+        projectRun: options.projectRun,
       }
     );
 
     const unsubscribe = subscribeToPendingChats();
+    // Idle worktree cleanup; the backend says whether this environment has it on (docs/specs/cli-worktrees.md#automatic-cleanup).
+    const handler = messageHandler;
+    const stopCleanup = paths[0]
+      ? startWorktreeCleanup({
+          client: client!,
+          sessionId: sessionId!,
+          runExclusive: (threadIds, fn) => handler.runExclusive(threadIds, fn),
+          syncWorktrees: worktreeOps.scanAndSync,
+        }, paths)
+      : () => undefined;
     let cleanup: Promise<void> | undefined;
     return () => {
       if (cleanup) return cleanup;
       cleanup = prechecks.stop();
+      stopCleanup();
       unsubscribe();
       unsubscribeInteractions();
       unsubscribeWorktreeOps();

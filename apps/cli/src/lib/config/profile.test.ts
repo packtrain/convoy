@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
-import { resolveConfigFromProfileCommand, resolveProfile } from "./profile.js";
+import { resolveConfigFromProfile, resolveConfigFromProfileCommand, resolveProfile } from "./profile.js";
+import { convoyMcpHeaders } from "../constants.js";
+import { requireCredentials } from "./validate.js";
 const profiles = vi.hoisted(() => new Map<string, { url: string; api_key: string; paths: string[]; project_id?: string }>());
 vi.mock("./toml.js", () => ({
   getProfileByKey: (key: string) => profiles.get(key),
@@ -35,6 +37,28 @@ describe("devcontainer profile resolution", () => {
   it("reports a missing explicit profile without switching backends", () => {
     vi.stubEnv("CONVOY_PROFILE", "missing");
     expect(() => resolveProfile("/workspace")).toThrow('Convoy profile "missing" was not found');
+  });
+});
+
+// Closest is the devcontainer resolution above; none of its profiles is a team Space's.
+describe("a team Space's agent credential (OS-2686)", () => {
+  it("appends the run's thread context to the Space's key-less profile; a personal profile sends its key as is", () => {
+    profiles.set("space", { url: "https://example.convex.cloud", api_key: "sk_agent_", paths: ["/srv/space"] });
+    profiles.set("laptop", { url: "https://example.convex.cloud", api_key: "sk_user_mine", paths: ["/Users/alex/app"] });
+    vi.stubEnv("CONVOY_HOST_WORKSPACE", "");
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "body.sig");
+    expect(resolveConfigFromProfile("/srv/space").apiKey).toBe("sk_agent_body.sig");
+    expect(resolveConfigFromProfile("/Users/alex/app").apiKey).toBe("sk_user_mine");
+    // No context, or a blank one: refused, rather than reading as an empty project (CR round 3 #2).
+    for (const context of ["", "  "]) {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", context);
+      const config = resolveConfigFromProfile("/srv/space");
+      expect(() => requireCredentials(config)).toThrow("has no Convoy context");
+    }
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "body.sig");
+    // The supplied MCP server sends the same credential, so the worker key never reaches a run's config.
+    expect(convoyMcpHeaders({ url: "https://x/api/mcp", apiKey: "sk_agent_" }, "body.sig")).toEqual({ Authorization: "Bearer sk_agent_body.sig", "X-Convoy-Thread-Context": "body.sig" });
+    expect(convoyMcpHeaders({ url: "https://x/api/mcp", apiKey: "sk_user_mine" }, "body.sig").Authorization).toBe("Bearer sk_user_mine");
   });
 });
 

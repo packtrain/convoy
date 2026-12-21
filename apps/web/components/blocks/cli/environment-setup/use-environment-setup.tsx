@@ -37,6 +37,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
   const offered = useQuery(api.cli.setupRequests.listOffered, projectId ? { projectId } : "skip");
   const remove = useMutation(api.cli.setupRequests.remove);
   const create = useMutation(api.cli.setupRequests.create);
+  const createTeam = useMutation(api.cli.setupRequests.createTeam);
   const [editing, setEditing] = useState<OfferedEnvironment | null>(null);
   // Outlives `editing`: the dialog restores focus after onClose has cleared it.
   const returnFocus = useRef<(() => HTMLElement | null | undefined) | undefined>(undefined);
@@ -55,6 +56,15 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
     environments,
     isLoading: projectId !== undefined && offered === undefined,
     startSetup: (environment, target) => {
+      // A team environment's workspace needs no choices: first use and Retry start it at once (cli-team-environments.md).
+      if (environment.scope === "team") {
+        if (!projectId) return;
+        createTeam({ environmentId: environment._id, projectId }).then(
+          () => setAwaiting({ environmentId: environment._id, seenPending: false }),
+          (error: unknown) => showConvexErrorToast(error, "Failed to start your workspace"),
+        );
+        return;
+      }
       returnFocus.current = target;
       setEditing(environment);
     },
@@ -75,7 +85,8 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
             label: "Undo",
             onClick: () => {
               toast.dismiss(toastId);
-              create({ environmentId: environment._id, projectId, folder: request.folder, profileKey: request.profileKey, ...(request.cloneUrl && { cloneUrl: request.cloneUrl }) }).then(
+              (environment.scope === "team" ? createTeam({ environmentId: environment._id, projectId })
+                : create({ environmentId: environment._id, projectId, folder: request.folder, profileKey: request.profileKey, ...(request.cloneUrl && { cloneUrl: request.cloneUrl }) })).then(
                 () => { if (wasAwaiting) setAwaiting({ environmentId: environment._id, seenPending: false }); },
                 (error: unknown) => showConvexErrorToast(error, "Failed to set up"),
               );
@@ -103,5 +114,17 @@ export function setupStatus(environment: OfferedEnvironment): { text: string; fa
   const request = environment.request;
   if (!request) return null;
   if (request.status === "failed") return { text: request.error ?? "Setup failed", failed: true };
-  return { text: environment.isOnline ? "Setting up…" : `Waiting for ${environment.name}`, failed: false };
+  return { text: environment.isOnline ? ROW_LABELS[environment.scope].pending : `Waiting for ${environment.name}`, failed: false };
+}
+
+/** A team environment's row: the member sees one entry and a workspace that prepares itself, never a setup step. */
+const ROW_LABELS: Record<OfferedEnvironment["scope"], { action: string; pending: string; badge?: string }> = {
+  user: { action: "Set up", pending: "Setting up…" },
+  team: { action: "Use", pending: "Preparing your workspace…", badge: "Team" },
+};
+
+/** The row's badge (the mode, or Team) and first action. */
+export function rowLabels(environment: OfferedEnvironment): { badge: string; action: string } {
+  const labels = ROW_LABELS[environment.scope];
+  return { badge: labels.badge ?? environment.mode, action: labels.action };
 }

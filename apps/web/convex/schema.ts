@@ -51,6 +51,8 @@ import {
   cliLoginRequestStatusValidator,
   apiKeyKindValidator,
   environmentModeValidator,
+  environmentWorktreeCleanupValidator,
+  oversizedWorktreeValidator,
   setupRequestStatusValidator,
   setupSourceValidator,
   threadSortByValidator,
@@ -99,6 +101,10 @@ import {
   automationRoundsValidator,
   automationRunAsValidator,
   automationRunOutcomeValidator,
+  automationQueuedEventValidator,
+  projectGrantActionValidator,
+  projectGrantIntegrationValidator,
+  projectGrantResourceValidator,
   automationRunWindowValidator,
   automationSkipReasonValidator,
   automationTriggerValidator,
@@ -125,6 +131,24 @@ import {
   notificationChannelValidator,
   notificationSnapshotValidator,
 } from "./lib/contracts/notifications";
+/** Fields both environment scopes share. */
+const environmentFields = {
+  name: v.string(),
+  hostname: v.optional(v.string()),
+  mode: environmentModeValidator,
+  // Changes only on the first accepted heartbeat and the offline sweep, like `cliSessions.isOnline`.
+  isOnline: v.optional(v.boolean()),
+  // Last heartbeat, stamped by the offline sweep.
+  lastSeenAt: v.optional(v.number()),
+  // The service process holding the environment; a different live one is a conflict.
+  serviceInstanceId: v.optional(v.string()),
+  // Idle worktree cleanup (docs/specs/cli-worktrees.md#automatic-cleanup); absent is the scope's default.
+  worktreeCleanup: v.optional(environmentWorktreeCleanupValidator),
+  createdAt: v.number(),
+  isDeleted: v.boolean(),
+  deletedAt: v.optional(v.number()),
+};
+
 export default defineSchema({
   connectorConnections: defineTable({
     owner: v.union(
@@ -156,11 +180,14 @@ export default defineSchema({
     setupProjectId: v.optional(v.id("projects")),
     // The setup's linked thread; cleared with setupProjectId (docs/specs/onboarding.md#first-thread).
     setupThreadId: v.optional(v.id("cliThreads")),
+    // The project's service account: no login, no membership (docs/specs/automations.md#run-as-project).
+    serviceProjectId: v.optional(v.id("projects")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_token", ["tokenIdentifier"])
-    .index("by_email", ["email"]),
+    .index("by_email", ["email"])
+    .index("by_serviceProjectId", ["serviceProjectId"]),
 
   // Convex Auth sign-up code while email verification is off. Written and deleted inside
   // one sign-up transaction; see docs/specs/auth-adapters.md#email-verification.
@@ -350,6 +377,10 @@ export default defineSchema({
     lastOpenedAt: v.optional(v.number()),
     // Runs per hour for each Automation; absent means 100 (docs/specs/automations.md#the-run-limit).
     automations: v.optional(v.object({ runsPerHour: v.number() })),
+    // The team environment project runs use, picked on the first Run as Project save (docs/specs/automations.md#run-as-project).
+    serviceEnvironmentId: v.optional(v.id("environments")),
+    // When the current setup of its Space was asked for: a queued run from before it is skipped, never replayed.
+    serviceSpaceRequestedAt: v.optional(v.number()),
     isArchived: v.boolean(),
     createdBy: v.id("users"),
     createdAt: v.number(),
@@ -942,9 +973,22 @@ export default defineSchema({
     taskRef: v.optional(v.string()),
     // Who it ran as, so the runs list links a thread only for its owner without reading the thread.
     actingUserId: v.optional(v.id("users")),
+    // A `queued` run's event, run again when the project's Space registers (docs/specs/automations.md#run-as-project).
+    queued: v.optional(automationQueuedEventValidator),
   })
     .index("by_automationId", ["automationId"])
-    .index("by_automationId_and_eventId", ["automationId", "eventId"]),
+    .index("by_automationId_and_eventId", ["automationId", "eventId"])
+    .index("by_automationId_and_outcome", ["automationId", "outcome"])
+    .index("by_projectId_and_outcome", ["projectId", "outcome"]),
+
+  // What one project-run Automation's runs may do (docs/specs/automations.md#run-as-project). Written with the Automation.
+  projectGrants: defineTable({
+    projectId: v.id("projects"),
+    automationId: v.id("automations"),
+    integration: projectGrantIntegrationValidator,
+    resource: projectGrantResourceValidator,
+    action: projectGrantActionValidator,
+  }).index("by_automationId", ["automationId"]),
 
   // Per-recipient notifications (OS-1354) — the hub every delivery channel consumes.
   // Written by the bus fan-out handler; `snapshot` is frozen render data so the inbox needs
@@ -1061,7 +1105,7 @@ export default defineSchema({
 
   // API Keys for MCP Server access
   apiKeys: defineTable({
-    userId: v.id("users"), // User who owns this key
+    userId: v.optional(v.id("users")), // User who owns this key; none for a team environment's key
     name: v.string(), // Display name (e.g., "Claude Code")
     keyHash: v.string(), // SHA-256 hash of the full key
     keyPrefix: v.string(), // First 16 chars for display (sk_user_abc...)
@@ -1079,27 +1123,35 @@ export default defineSchema({
     .index("by_kind_and_expiresAt", ["kind", "expiresAt"]) // Expiry sweep
     .index("by_sourceKeyId", ["sourceKeyId"]), // Worker cleanup on source deletion
 
-  // Enrolled environments: a machine as its own principal (docs/specs/cli-user-environments.md).
-  environments: defineTable({
-    userId: v.id("users"),
-    scope: v.literal("user"),
-    name: v.string(),
-    hostname: v.optional(v.string()),
-    mode: environmentModeValidator,
-    apiKeyId: v.id("apiKeys"),
-    // Changes only on the first accepted heartbeat and the offline sweep, like `cliSessions.isOnline`.
-    isOnline: v.optional(v.boolean()),
-    // Last heartbeat, stamped by the offline sweep.
-    lastSeenAt: v.optional(v.number()),
-    // The service process holding the environment; a different live one is a conflict.
-    serviceInstanceId: v.optional(v.string()),
-    availability: v.literal("all"),
-    createdAt: v.number(),
-    isDeleted: v.boolean(),
-    deletedAt: v.optional(v.number()),
-  })
+  // Enrolled environments: a machine as its own principal. A user environment belongs to one person
+  // (docs/specs/cli-user-environments.md); a team one to an organization (docs/specs/cli-team-environments.md).
+  environments: defineTable(
+    v.union(
+      v.object({
+        scope: v.literal("user"),
+        userId: v.id("users"),
+        apiKeyId: v.id("apiKeys"),
+        availability: v.literal("all"),
+        ...environmentFields,
+      }),
+      v.object({
+        scope: v.literal("team"),
+        organizationId: v.id("organizations"),
+        // Projects allowed to use it; exactly one until OS-2690.
+        projectIds: v.array(v.id("projects")),
+        // Allowed projects a project admin connected; members see it there (OS-2685).
+        connectedProjectIds: v.optional(v.array(v.id("projects"))),
+        // The admin who added it: display only, never an execution identity.
+        createdBy: v.id("users"),
+        // Absent until the machine enrolls with its token.
+        apiKeyId: v.optional(v.id("apiKeys")),
+        ...environmentFields,
+      })
+    )
+  )
     .index("by_apiKeyId", ["apiKeyId"])
-    .index("by_userId_and_isDeleted", ["userId", "isDeleted"]),
+    .index("by_userId_and_isDeleted", ["userId", "isDeleted"])
+    .index("by_organizationId_and_isDeleted", ["organizationId", "isDeleted"]),
 
   // The service's 30 s environment heartbeat, one row per online environment. Only the
   // conflict check and the offline sweep read it, as with `cliSessionHeartbeats` (OS-2549).
@@ -1119,12 +1171,18 @@ export default defineSchema({
     profileKey: v.string(),
     folder: v.optional(v.string()), // absent in isolated mode: the key names the folder
     source: setupSourceValidator,
-    cloneUrl: v.optional(v.string()), // set when source is "clone"
+    // Set when a user environment's source is "clone"; a team request's "clone" has none: the project's linked repositories (OS-2687).
+    cloneUrl: v.optional(v.string()),
+    // Team environment: the worker key minted for this request; cancel and failure revoke it (OS-2685).
+    workerKeyId: v.optional(v.id("apiKeys")),
+    // `project`: the project's service account's Space (docs/specs/cli-team-environments.md#the-projects-service-account).
+    executionKind: v.optional(v.literal("project")),
     status: setupRequestStatusValidator,
     error: v.optional(v.string()),
   })
     .index("by_environmentId_and_status", ["environmentId", "status"])
-    .index("by_environmentId_and_projectId", ["environmentId", "projectId"])
+    // A team environment has one request per member and project.
+    .index("by_environmentId_and_projectId_and_userId", ["environmentId", "projectId", "userId"])
     .index("by_userId_and_projectId", ["userId", "projectId"]),
 
   // CLI Profiles (persistent connection identity - one per user per project per profileKey)
@@ -1154,10 +1212,14 @@ export default defineSchema({
     // composers can offer runtime/model options while the CLI is offline.
     // A live session's availableClis always wins over this snapshot.
     lastKnownClis: v.optional(v.array(availableCliValidator)),
+    // A project Space: when it first reported its repositories, so a missing clone stops waiting (docs/specs/automations.md#run-as-project).
+    reposReportedAt: v.optional(v.number()),
     // Usage limits runs hit on this connection's keys; a reconnect clears them (OS-2974).
     keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
     // Set when the profile registered on an environment key (cli-user-environments.md).
     environmentId: v.optional(v.id("environments")),
+    // Worktrees cleanup left in place because their changes are too large to save; shown to admins as a count and size.
+    oversizedWorktrees: v.optional(v.array(oversizedWorktreeValidator)),
     isDeleted: v.boolean(),
     deletedAt: v.optional(v.number()),
     deletedBy: v.optional(v.id("users")),
@@ -1505,7 +1567,9 @@ export default defineSchema({
     // unset `sharedAt` sorts before every number, so the range excludes
     // unshared rows — then `.order("desc")` for most recently shared first.
     .index("by_user_project_deleted_sharedAt", ["userId", "projectId", "isDeleted", "sharedAt"])
-    .index("by_claimedBySessionId", ["claimedBySessionId"]),
+    .index("by_claimedBySessionId", ["claimedBySessionId"])
+    // Worktree cleanup: the threads in one checkout (docs/specs/cli-worktrees.md#automatic-cleanup).
+    .index("by_profileId_and_pathId_and_isDeleted", ["profileId", "pathId", "isDeleted"]),
 
   // CLI Messages (individual messages in threads)
   cliMessages: defineTable({
@@ -1822,12 +1886,13 @@ export default defineSchema({
   // alike. The plaintext key is never stored — `poll` mints it, returns it, and deletes the row.
   cliLoginRequests: defineTable({
     challengeId: v.string(), // public random id carried by the approve link
-    userCode: v.string(), // short human code (e.g. "WDJB-MJHT") for /device
+    userCode: v.optional(v.string()), // short human code (e.g. "WDJB-MJHT") for /device; none on a team token
     verifierHash: v.string(), // SHA-256 hex of the CLI-held verifier
     status: cliLoginRequestStatusValidator,
     hostname: v.optional(v.string()), // shown on the approve page
-    // Enrollment: the poll creates an environment instead of a login key.
-    purpose: v.optional(v.literal("environment")),
+    // Enrollment: the poll creates an environment instead of a login key. A team one is created
+    // approved by the admin's form and binds `environmentId` (cli-team-environments.md).
+    purpose: v.optional(v.union(v.literal("environment"), v.literal("team-environment"))),
     mode: v.optional(environmentModeValidator),
     // The CLI's current enrollment, re-enrolled when live and the approver's.
     environmentId: v.optional(v.string()),
@@ -1836,7 +1901,10 @@ export default defineSchema({
     expiresAt: v.number(),
   })
     .index("by_challengeId", ["challengeId"])
-    .index("by_userCode", ["userCode"]),
+    .index("by_userCode", ["userCode"])
+    // The /start cap counts browser requests only; a team environment keeps one live token.
+    .index("by_purpose_and_expiresAt", ["purpose", "expiresAt"])
+    .index("by_purpose_and_environmentId", ["purpose", "environmentId"]),
 
   // Per-user failed /device code lookups (fail-closed brute-force guard on
   // the short userCode; one row per user, window resets after the TTL).

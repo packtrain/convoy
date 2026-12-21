@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { sameStoredValue } from "../../lib/shared/patch";
 import { getBasename } from "./paths";
 import { toRepoKey } from "./normalize";
-import { isConfiguredPath, isInsideRelativePath, isWorktreeParent, type CliWorktreeLastCommit } from "../../lib/contracts/validators";
+import { isConfiguredPath, isInsideRelativePath, isWorktreeParent, type CliWorktreeLastCommit, type OversizedWorktree } from "../../lib/contracts/validators";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -87,6 +87,15 @@ export async function listActiveProfilesByUserAndProject(
     )
     .order("desc")
     .collect();
+}
+
+/** A user's deleted profiles in a project, newest first, at most `limit`. */
+export async function listRecentDeletedProfilesByUserAndProject(ctx: Ctx, userId: Id<"users">, projectId: Id<"projects">, limit: number): Promise<Doc<"cliProfiles">[]> {
+  return ctx.db
+    .query("cliProfiles")
+    .withIndex("by_user_project_and_isDeleted_and_createdAt", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("isDeleted", true))
+    .order("desc")
+    .take(limit);
 }
 
 /** Active profiles owned by a user, ordered by newest `createdAt` first. */
@@ -209,8 +218,18 @@ export async function setProfileName(ctx: MutationCtx, profileId: Id<"cliProfile
 }
 
 /** Replace a profile's path entries. */
+/** A project Space reported its repositories (docs/specs/automations.md#run-as-project); only the first report writes. */
+export async function markProfileReposReported(ctx: MutationCtx, profile: Doc<"cliProfiles">): Promise<void> {
+  if (profile.reposReportedAt === undefined) await ctx.db.patch("cliProfiles", profile._id, { reposReportedAt: Date.now() });
+}
+
 export async function setProfilePaths(ctx: MutationCtx, profileId: Id<"cliProfiles">, paths: ProfilePathEntry[]): Promise<void> {
   await ctx.db.patch("cliProfiles", profileId, { paths });
+}
+
+/** The worktrees cleanup left because their changes are too large to save; absent when none. */
+export async function setOversizedWorktrees(ctx: MutationCtx, profileId: Id<"cliProfiles">, worktrees: OversizedWorktree[]): Promise<void> {
+  await ctx.db.patch("cliProfiles", profileId, { oversizedWorktrees: worktrees.length > 0 ? worktrees : undefined });
 }
 
 /**

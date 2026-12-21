@@ -2,7 +2,7 @@ import { v, type Infer } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
 import { getViewableThreadAccess } from "../cli/lib/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
@@ -149,7 +149,7 @@ export const list = query({
   args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
   returns: v.array(checklistValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW))) {
       return [];
     }
@@ -358,7 +358,7 @@ export const getForTask = query({
   args: { taskId: v.id("tasks"), apiKey: v.optional(v.string()) },
   returns: v.union(taskChecksValidator, v.null()),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     return auth ? loadTaskChecks(ctx, auth, args.taskId) : null;
   },
 });

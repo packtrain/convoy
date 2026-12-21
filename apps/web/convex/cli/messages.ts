@@ -10,7 +10,7 @@ import { deletePendingContinuationsForThread } from "./lib/cliScheduledMessagesR
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import { findWorktreeSetupApproval, findWorktreeSetupForWorkspace } from "./lib/projectWorktreeSetupsRepo";
-import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
+import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import {
   assertStoredAttachmentSize,
   attachmentStorageIds,
@@ -34,6 +34,7 @@ import {
   requireThreadSender,
   requireAccessibleCliTask,
   requireMessageArtifacts,
+  requireSessionOfKey,
 } from "./lib/permissions";
 import { cancelStreamWatchdog } from "./lib/messages/streamWatchdog";
 import { clampPageSize, EMPTY_PAGE } from "../lib/shared/pagination";
@@ -1435,9 +1436,9 @@ async function readThreadForResume(
   ctx: QueryCtx,
   args: { threadId: Id<"cliThreads">; apiKey?: string }
 ): Promise<Doc<"cliThreads"> | null> {
-  const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+  const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
   if (!auth) return null;
-  const chat = await getAccessibleThread(ctx, auth.user._id, args.threadId);
+  const chat = await getAccessibleThread(ctx, auth.principal, args.threadId);
   if (!chat) return null;
   const hasAccess = await hasProjectAccess(ctx, auth.principal, chat.projectId, ProjectPermission.CLI_THREAD);
   return hasAccess ? chat : null;
@@ -1488,13 +1489,13 @@ export const listUnprocessedUserMessages = query({
   },
   returns: v.array(cliMessageItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return [];
     }
-    const { user, principal } = auth;
+    const { principal } = auth;
 
-    const chat = await getAccessibleThread(ctx, user._id, args.threadId);
+    const chat = await getAccessibleThread(ctx, auth.principal, args.threadId);
     if (!chat) {
       return [];
     }
@@ -1860,13 +1861,13 @@ export const listSteerRequestedUserMessages = query({
   },
   returns: v.array(cliMessageItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     if (!auth) {
       return [];
     }
-    const { user, principal } = auth;
+    const { principal } = auth;
 
-    const chat = await getAccessibleThread(ctx, user._id, args.threadId);
+    const chat = await getAccessibleThread(ctx, auth.principal, args.threadId);
     if (!chat) {
       return [];
     }
@@ -1918,11 +1919,11 @@ export const consumeSteeredMessages = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     ensure(args.userMessageIds.length).gte(1, errors.RUN_REQUIRES_USER_MESSAGE);
 
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     ensure(chat.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
     await assertThreadClaimedBySession(ctx, chat, args.sessionId);
@@ -2034,11 +2035,15 @@ async function resolveWorktreeSetupForRun(
   projectId: Id<"projects">,
   userId: Id<"users">,
   workspace: CliExecutionWorkspace,
+  session: Doc<"cliSessions">,
 ): Promise<Infer<typeof worktreeSetupForRunValidator> | undefined> {
   if (workspace.worktree?.status !== "pending") return undefined;
   const found = await findWorktreeSetupForWorkspace(ctx, projectId, workspace);
   if (!found) return undefined;
   const { repoKey, setup } = found;
+  // Approval guards a member's own machine; a team environment's Space runs the script as is (cli-team-environments.md#threads-run-in-worktrees).
+  const environment = session.environmentId ? await getEnvironmentById(ctx, session.environmentId) : null;
+  if (environment?.scope === "team") return { status: "approved", repoKey, script: setup.script, revision: setup.revision };
   const approval = await findWorktreeSetupApproval(ctx, userId, setup._id);
   return approval?.revision === setup.revision
     ? { status: "approved", repoKey, script: setup.script, revision: setup.revision }
@@ -2075,6 +2080,8 @@ async function mintThreadContext(
     ...(environment ? { environment: { environmentId: environment._id, name: environment.name } } : {}),
     userId: run.userId,
     issuedAt: run.now,
+    // Binds a Space's context to its worker key (cli-team-environments.md#agent-access-to-convoy).
+    ...(environment?.scope === "team" ? { workerKeyId: session.apiKeyId } : {}),
   });
 }
 
@@ -2097,7 +2104,7 @@ type StartRunResponseArgs = {
 };
 
 async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseArgs) {
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     ensure(args.userMessageIds.length).gte(1, errors.RUN_REQUIRES_USER_MESSAGE);
 
@@ -2226,7 +2233,7 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
         pathId: workspace.pathId, path: workspace.path, worktree: undefined, previousWorkingDirectory: chat.path, legacyCheckpointsUnsafe: true,
       });
     }
-    const worktreeSetup = await resolveWorktreeSetupForRun(ctx, chat.projectId, principal.userId, workspace);
+    const worktreeSetup = await resolveWorktreeSetupForRun(ctx, chat.projectId, principal.userId, workspace, session);
     const threadContext = await mintThreadContext(ctx, {
       chat, session, userId: principal.userId, messageId: assistantMessageId,
       model: resolvedCliModel ?? latestMessage?.cliModel, effort: resolvedCliEffort ?? latestMessage?.cliEffort, now,
@@ -2276,7 +2283,8 @@ type AppendRunContentArgs = {
 };
 
 async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentArgs) {
-    const { user } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    await requireSessionOfKey(ctx, principal, args.sessionId);
 
     // Verify message is claimed by this session
     const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
@@ -2437,9 +2445,10 @@ export const complete = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Verify message is claimed by this session
+    await requireSessionOfKey(ctx, principal, args.sessionId);
     const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
     const chat = await ensure(getThreadById(ctx, message.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     assertThreadOwnedByUser(chat, user._id);
@@ -2693,9 +2702,10 @@ export const fail = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Verify message is claimed by this session
+    await requireSessionOfKey(ctx, principal, args.sessionId);
     const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
     const chat = await ensure(getThreadById(ctx, message.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     assertThreadOwnedByUser(chat, user._id);

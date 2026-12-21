@@ -331,6 +331,62 @@ describe("connect command concurrency", () => {
     expect(warn.mock.calls.flat().join(" ")).toMatch(/double quote/);
   });
 
+  // Closest is the test above; its bridge entry is the CLI itself.
+  it("an isolated worker's agent gets the CLI entry it names, not the worker's own (CR round 2 #1)", async () => {
+    if (process.platform === "win32") return;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));
+    const worker = path.join(dir, "worker.mjs");
+    const cli = path.join(dir, "convoy.mjs");
+    fs.writeFileSync(worker, "console.log('worker');\n");
+    fs.writeFileSync(cli, "console.log(JSON.stringify(process.argv.slice(2)));\n");
+    const [beforeArgv, beforePath] = [process.argv[1], process.env.PATH];
+    process.argv[1] = worker;
+    process.env.PATH = "/usr/bin:/bin";
+    let output = "";
+    createAgentRunnerMock.mockImplementationOnce(async () => {
+      try { output = execFileSync("convoy", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (error) { output = String(error); }
+      return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
+    });
+    try {
+      await runConnect({ convexUrl: "https://example.convex.cloud", apiKey: "sk_test", projectId: "proj_test", paths: ["/tmp/repo"], cliEntry: cli });
+    } finally {
+      process.argv[1] = beforeArgv;
+      process.env.PATH = beforePath;
+    }
+
+    expect(output.trim()).toBe(JSON.stringify(["--version"]));
+  });
+
+  // Closest is the test above, which a team worker extends with git's environment.
+  it("a team worker's runs get git credentials from `convoy git-credential`, and a personal worker's don't (OS-2687)", async () => {
+    if (process.platform === "win32") return;
+    const before = { ...process.env };
+    // Git config the bridge inherits stays first; the helper entries follow it (CR round 2 #7).
+    for (const inherited of [0, 1]) {
+      const seen: string[] = [];
+      createAgentRunnerMock.mockImplementation(async () => {
+        const helper = process.env[`GIT_CONFIG_VALUE_${inherited + 1}`];
+        seen.push(`${process.env.GIT_CONFIG_COUNT} ${process.env.GIT_CONFIG_VALUE_0} ${process.env.GIT_TERMINAL_PROMPT} ${helper}`);
+        return { run: vi.fn().mockResolvedValue(undefined), stop: vi.fn().mockResolvedValue(undefined) };
+      });
+      try {
+        for (const team of [false, true]) {
+          for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
+          if (inherited) Object.assign(process.env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.autocrlf", GIT_CONFIG_VALUE_0: "false" });
+          await runConnect({ convexUrl: "https://example.convex.cloud", apiKey: "sk_test", projectId: "proj_test", paths: ["/tmp/repo"], team });
+        }
+      } finally {
+        createAgentRunnerMock.mockReset();
+        for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+        Object.assign(process.env, before);
+      }
+      const kept = inherited ? "1 false" : "undefined undefined";
+      expect(seen[0]).toBe(`${kept} undefined undefined`);
+      // With nothing inherited, slot 0 is the empty value that resets github.com's helpers.
+      expect(seen[1]).toMatch(new RegExp(`^${inherited + 3} ${inherited ? "false" : ""} 0 !'.*convoy-bin-[^/]+/convoy' git-credential$`));
+    }
+  });
+
   it("the agent's `convoy` finds a source bridge's tsconfig from any folder", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convoy-entry-"));
     const entry = path.join(dir, "convoy.mjs");

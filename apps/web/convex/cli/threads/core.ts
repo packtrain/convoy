@@ -83,7 +83,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const { attributionToken, subscribe, ...threadArgs } = args;
     const access = await getAuthenticatedAccess(ctx, args.apiKey);
-    const caller = await resolveCallerThread(ctx, access.user._id, attributionToken);
+    const caller = await resolveCallerThread(ctx, access.principal, attributionToken);
     const { threadId } = await createThreadCore(ctx, access, threadArgs, {
       automationRounds: spawnedAutomationRounds(caller),
       ...(subscribe ? { subscribe: { events: subscribe, caller } } : {}),
@@ -165,10 +165,11 @@ export const createForAutomation = internalMutation({
   returns: v.id("cliThreads"),
   handler: async (ctx, args) => {
     const { userId, automationId, background, automationRounds, ...threadArgs } = args;
-    // The run checked the Acting user before it got here.
+    // The run checked the Acting user, or the project run's grants, before it got here.
     const user = await getUserById(ctx, userId);
     if (!user) throw new Error(`Acting user ${userId} not found`);
-    const access = { user, principal: { userId: user._id, apiKeyScope: null } };
+    const service = user.serviceProjectId !== undefined ? { serviceProjectId: user.serviceProjectId } : {};
+    const access = { user, principal: { userId: user._id, apiKeyScope: null, ...service } };
     const { threadId } = await createThreadCore(ctx, access, threadArgs, { automation: { automationId, background }, automationRounds });
     return threadId;
   },

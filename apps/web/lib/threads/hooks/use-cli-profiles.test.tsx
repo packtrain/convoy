@@ -6,11 +6,12 @@ import { renderHook } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { useCliProfiles } from "./use-cli-profiles";
+import { useCliProfiles, useOnlineThreadTarget } from "./use-cli-profiles";
 
 const queryState = vi.hoisted(() => ({
   profiles: undefined as unknown,
   catalogs: undefined as unknown,
+  offered: undefined as unknown,
   calls: [] as Array<{ name: string; args: unknown }>,
 }));
 
@@ -22,6 +23,7 @@ vi.mock("convex/react", () => ({
     if (args === "skip") {
       return undefined;
     }
+    if (name.endsWith("listOffered")) return queryState.offered;
     return name.endsWith("listRuntimeCatalogs") ? queryState.catalogs : queryState.profiles;
   },
 }));
@@ -119,5 +121,23 @@ describe("useCliProfiles", () => {
     renderHook(() => useCliProfiles(undefined, { withModelCatalogs: true }));
 
     expect(queryState.calls.every((call) => call.args === "skip")).toBe(true);
+  });
+});
+
+describe("useOnlineThreadTarget (OS-2685)", () => {
+  const projectId = "project_1" as Id<"projects">;
+  test("an online profile is enough, and the offered list is read only while none is online", () => {
+    queryState.calls = [];
+    queryState.profiles = [{ ...makeProfile("p1"), isOnline: true }];
+    expect(renderHook(() => useOnlineThreadTarget(projectId)).result.current).toEqual({ isLoading: false, online: true });
+    expect(queryState.calls.filter((call) => call.name.endsWith("listOffered")).every((call) => call.args === "skip")).toBe(true);
+  });
+  test("with no profile online, an online team environment counts; without a project nothing loads", () => {
+    queryState.profiles = [makeProfile("p1")];
+    queryState.offered = { projectName: "A", projectAlias: "A", environments: [{ scope: "team", isOnline: true }] };
+    expect(renderHook(() => useOnlineThreadTarget(projectId)).result.current).toEqual({ isLoading: false, online: true });
+    queryState.offered = { projectName: "A", projectAlias: "A", environments: [{ scope: "user", isOnline: true }] };
+    expect(renderHook(() => useOnlineThreadTarget(projectId)).result.current).toEqual({ isLoading: false, online: false });
+    expect(renderHook(() => useOnlineThreadTarget(undefined)).result.current).toEqual({ isLoading: false, online: false });
   });
 });

@@ -49,4 +49,11 @@ describe("useThreadProfileClis", () => {
     expect(result.activeProfile).toBeUndefined();
     expect(result.activeProfileClis).toEqual([{ ...CLIS[0], models: MODELS }]);
   });
+
+  // A started thread's summary on a team Space's folder reads "Folder"; `profiles.get` has no environment (CR UX fixes #4).
+  test("names a team Space's machine from the project's profile list", () => {
+    const space = { ...PROFILE, environment: { name: "Build box", mode: "isolated", scope: "team" } };
+    expect(setup({ profile: PROFILE, projectProfiles: [space] }).spaceMachine).toBe("Build box");
+    expect(setup({ profile: PROFILE, projectProfiles: [PROFILE] }).spaceMachine).toBeUndefined();
+  });
 });

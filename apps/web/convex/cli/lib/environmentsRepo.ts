@@ -2,8 +2,19 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { EnvironmentMode } from "../../lib/contracts/validators";
 import { getApiKeyById } from "../../apiKeys/lib/apiKeysRepo";
+import { listActiveProfilesByUser } from "./cliProfilesRepo";
+import { listSetupRequestsByUser } from "./setupRequestsRepo";
 
 type Ctx = QueryCtx | MutationCtx;
+
+export type UserEnvironment = Extract<Doc<"environments">, { scope: "user" }>;
+export type TeamEnvironment = Extract<Doc<"environments">, { scope: "team" }>;
+
+/** A team environment members of this project may run threads on: allowed by the organization and connected by the project (OS-2685). */
+export function isConnectedTeamEnvironment(environment: Doc<"environments"> | null, projectId: Id<"projects">): environment is TeamEnvironment {
+  return environment?.scope === "team" && !environment.isDeleted && environment.apiKeyId !== undefined &&
+    environment.projectIds.includes(projectId) && (environment.connectedProjectIds ?? []).includes(projectId);
+}
 
 /** An unbounded profile/session fan-out is capped by the 128-worker limit; this leaves headroom. */
 const MAX_ENVIRONMENT_FANOUT = 512;
@@ -31,11 +42,20 @@ export async function findEnvironmentOfWorkerKey(ctx: Ctx, apiKeyId: Id<"apiKeys
   return key?.kind === "project-worker" && key.sourceKeyId ? findEnvironmentByApiKeyId(ctx, key.sourceKeyId) : null;
 }
 
-export async function listActiveEnvironmentsByUser(ctx: Ctx, userId: Id<"users">): Promise<Doc<"environments">[]> {
-  return ctx.db
+export async function listActiveEnvironmentsByUser(ctx: Ctx, userId: Id<"users">): Promise<UserEnvironment[]> {
+  const environments = await ctx.db
     .query("environments")
     .withIndex("by_userId_and_isDeleted", (q) => q.eq("userId", userId).eq("isDeleted", false))
     .take(MAX_ENVIRONMENT_FANOUT);
+  return environments.filter((environment) => environment.scope === "user");
+}
+
+export async function listActiveEnvironmentsByOrganization(ctx: Ctx, organizationId: Id<"organizations">): Promise<TeamEnvironment[]> {
+  const environments = await ctx.db
+    .query("environments")
+    .withIndex("by_organizationId_and_isDeleted", (q) => q.eq("organizationId", organizationId).eq("isDeleted", false))
+    .take(MAX_ENVIRONMENT_FANOUT);
+  return environments.filter((environment) => environment.scope === "team");
 }
 
 export async function listActiveProfilesByEnvironment(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"cliProfiles">[]> {
@@ -65,10 +85,24 @@ export async function insertEnvironment(
   });
 }
 
+/** A team environment, before its machine enrolls: no key yet, always isolated. */
+export async function insertTeamEnvironment(
+  ctx: MutationCtx,
+  props: { organizationId: Id<"organizations">; projectIds: Id<"projects">[]; createdBy: Id<"users">; name: string }
+): Promise<Id<"environments">> {
+  return ctx.db.insert("environments", {
+    ...props,
+    scope: "team",
+    mode: "isolated",
+    createdAt: Date.now(),
+    isDeleted: false,
+  });
+}
+
 export async function patchEnvironment(
   ctx: MutationCtx,
   environmentId: Id<"environments">,
-  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId">>
+  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId" | "worktreeCleanup">> | Partial<Pick<TeamEnvironment, "connectedProjectIds">>
 ): Promise<void> {
   await ctx.db.patch("environments", environmentId, patch);
 }
@@ -114,4 +148,18 @@ export async function sweepOfflineEnvironments(ctx: MutationCtx, before: number,
       await ctx.db.patch("environments", heartbeat.environmentId, { isOnline: false, lastSeenAt: heartbeat.lastHeartbeatAt });
     }
   }
+}
+
+/**
+ * Projects where `userId` has a Space or a setup request on one of the organization's team environments: what
+ * `removeMemberSpaces` (`cli/lib/profiles/lifecycle.ts`) removes, so the two must read the same sources.
+ */
+export async function listProjectsWithMemberSpaces(ctx: Ctx, userId: Id<"users">, organizationId: Id<"organizations">): Promise<Id<"projects">[]> {
+  const rows = [...(await listActiveProfilesByUser(ctx, userId)), ...(await listSetupRequestsByUser(ctx, userId))];
+  const teamEnvironments = new Set<Id<"environments">>();
+  for (const environmentId of new Set(rows.flatMap((row) => (row.environmentId ? [row.environmentId] : [])))) {
+    const environment = await getEnvironmentById(ctx, environmentId);
+    if (environment?.scope === "team" && !environment.isDeleted && environment.organizationId === organizationId) teamEnvironments.add(environmentId);
+  }
+  return [...new Set(rows.filter((row) => row.environmentId && teamEnvironments.has(row.environmentId)).map((row) => row.projectId))];
 }

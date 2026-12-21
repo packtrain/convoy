@@ -3,6 +3,7 @@ import { createTestContext, setupFakeTimers } from "../../convex-testing";
 import { buildPathEntry } from "../../convex-testing/builders";
 import { api } from "../_generated/api";
 import { enqueuePrecheck } from "../lib/prechecks";
+import { hashApiKey } from "../lib/access/apiKeys";
 
 const { validate, finish } = vi.hoisted(() => ({ validate: vi.fn(), finish: vi.fn() }));
 vi.mock("../tasks/recurrences/core", () => ({ validateRecurrencePrecheck: validate, finishRecurrencePrecheck: finish }));
@@ -47,6 +48,15 @@ describe("threadless prechecks (worktreeOps.complete has no source or claim dead
     const list = { profileId: profile._id, apiKey: key.key };
     expect(await t.query(api.cli.prechecks.listPending, list)).toEqual([{ _id: args.opId }]);
     expect(await ctx.asUser(await ctx.user()).query(api.cli.prechecks.listPending, { profileId: profile._id })).toEqual([]);
+    await t.run(async ({ db }) => {
+      const project = (await db.get("projects", profile.projectId))!;
+      const sourceKeyId = await db.insert("apiKeys", { name: "Team", kind: "environment", keyHash: await hashApiKey("machine"), keyPrefix: "machine", createdAt: Date.now() });
+      await db.insert("apiKeys", {
+        name: "Worker", kind: "project-worker", userId: profile.userId, sourceKeyId, keyHash: await hashApiKey("worker"), keyPrefix: "worker", createdAt: Date.now(),
+        scope: { kind: "organization", organizationId: project.organizationId, projectIds: [project._id] },
+      });
+    });
+    expect(await t.query(api.cli.prechecks.listPending, { ...list, apiKey: "worker" })).toEqual([]);
     const other = await ctx.cliSession(profile._id, key.id, { appVersion: "0.258.0" });
     expect(await t.mutation(api.cli.prechecks.claim, args)).toEqual(payload);
     expect(await t.mutation(api.cli.prechecks.claim, args)).toBeNull();

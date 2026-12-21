@@ -42,6 +42,8 @@ export const threadContextPayloadValidator = v.object({
   ...threadAttributionValidator.fields,
   userId: v.id("users"),
   issuedAt: v.number(),
+  // A team Space's run: only this worker key may present it (cli-team-environments.md#agent-access-to-convoy).
+  workerKeyId: v.optional(v.id("apiKeys")),
 });
 
 /** What the MCP endpoint signs for a request with no CLI thread context. */

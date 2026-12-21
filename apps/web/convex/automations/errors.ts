@@ -21,6 +21,11 @@ export const errors = {
   AUTOMATION_AGENT_NOT_FOUND: "Project agent not found",
   AUTOMATION_PROMPT_REQUIRED: "Write a prompt for the thread",
   AUTOMATION_GUIDE_PROMPT_REQUIRED: "Write a Guide prompt, or leave it out to use the project's",
+  AUTOMATION_PROJECT_RUN_ADMIN: "Only a project admin can run an automation as the project, or change one that does",
+  AUTOMATION_PROJECT_RUN_GUIDE_ONLY: "Run as Project runs only the Generate a PR Guide action for now",
+  AUTOMATION_PROJECT_RUN_PROFILE: "A project run uses the project's workspace: leave out the CLI profile and path",
+  AUTOMATION_PROJECT_RUN_NO_ENVIRONMENT:
+    "Run as Project needs a team environment connected to this project. A project admin connects one in Settings → Environments.",
   automationPromptTooLong: (max: number) => `The prompt must be at most ${max.toLocaleString("en-US")} characters`,
   automationNameTooLong: (max: number) => `Automation name must be at most ${max} characters`,
   automationLimitReached: (max: number) => `A project can have up to ${max} automations`,

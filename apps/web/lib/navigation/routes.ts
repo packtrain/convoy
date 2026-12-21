@@ -73,6 +73,7 @@ export const ORGANIZATION_SETTINGS_SECTIONS = [
   "prompts",
   "agents",
   "skills",
+  "environments",
 ] as const;
 
 export type OrganizationSettingsSection =
@@ -85,6 +86,7 @@ export const ORGANIZATION_SETTINGS_SECTION_LABELS = {
   prompts: "Prompts",
   agents: "Agents",
   skills: "Skills",
+  environments: "Environments",
 } satisfies Record<OrganizationSettingsSection, string>;
 
 /** Shown under the page title by the settings shell. */
@@ -95,6 +97,7 @@ export const ORGANIZATION_SETTINGS_SECTION_DESCRIPTIONS = {
   prompts: "Reusable slash-command prompts available in every project.",
   agents: "Agent templates you can copy into any project in this organization.",
   skills: "Skill templates to install into projects. Agents only see installed skills.",
+  environments: "Machines the organization owns, where the team's agents run when laptops are offline.",
 } satisfies Record<OrganizationSettingsSection, string>;
 
 const ORGANIZATION_SETTINGS_SECTION_SET = new Set<string>(
@@ -122,6 +125,7 @@ export const PROJECT_SETTINGS_SECTIONS = [
   "labels",
   "checks",
   "worktrees",
+  "environments",
   "customization",
   "templates",
   "recurring",

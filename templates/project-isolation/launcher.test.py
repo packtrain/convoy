@@ -222,7 +222,7 @@ class LauncherPolicyTests(unittest.TestCase):
         request = {"identity": self.identity, "path": str(target), "clone": "https://example.com/wrong.git"}
         with patch.object(launcher, "private_directory", side_effect=lambda p, *a, **k: Path(p).mkdir(exist_ok=True)), \
                 patch.object(launcher, "write_identity_files"), patch.object(launcher, "run_bounded", side_effect=self.fake_sandbox(clone_fails=True)) as run:
-            with self.assertRaisesRegex(ValueError, "git clone failed. Check the URL"):
+            with self.assertRaisesRegex(ValueError, "git clone failed for https://example.com/wrong.git. Check the URL"):
                 launcher.add(self.config, {}, request)
             # Root deletes nothing itself: the project's UID empties its folders, root removes them once empty.
             self.assertEqual(run.call_args.args[2][0], "/usr/bin/find")
@@ -314,6 +314,44 @@ class LauncherPolicyTests(unittest.TestCase):
                 launcher.add(self.config, {}, {**request, "token": bad})
         with self.assertRaisesRegex(ValueError, "Invalid clone token"):
             launcher.add(self.config, {}, {"identity": self.identity, "path": str(target), "token": token})
+
+    def test_a_team_setup_clones_one_repository_at_the_root_and_several_into_subfolders(self):
+        # OS-2687, clone-repositories-v1: each clone gets its own repository's token.
+        target = self.root / "a"
+        one = [{"url": "https://github.com/acme/app.git", "folder": ".", "token": "ghs_one"}]
+        two = [{"url": "https://github.com/acme/app.git", "folder": "app", "token": "ghs_app"},
+               {"url": "https://github.com/acme/api.git", "folder": "api", "token": "ghs_api"}]
+        for repositories, targets in [(one, [str(target)]), (two, [str(target / "app"), str(target / "api")])]:
+            with self.subTest(count=len(repositories)), \
+                    patch.object(launcher, "private_directory", side_effect=lambda p, *a, **k: Path(p).mkdir(exist_ok=True)), \
+                    patch.object(launcher, "write_identity_files"), patch.object(launcher, "run_bounded") as run:
+                entry = launcher.add(self.config, {}, {"identity": self.identity, "path": str(target), "repositories": repositories})
+                clones = [call for call in run.call_args_list if call.args[2][0] == "/usr/bin/git"]
+                self.assertEqual([call.args[2][-2:] for call in clones], [[item["url"], path] for item, path in zip(repositories, targets)])
+                self.assertEqual([call.kwargs["credentials"] for call in clones], [("github.com", item["token"]) for item in repositories])
+                self.assertTrue(entry["ready"])
+                self.assertNotIn("ghs_", Path(self.root / "registry.json").read_text())
+                # Set up again (an admin removed the Space): the clones it has stay, whatever is linked now.
+                again = launcher.add(self.config, launcher.read_registry(self.config), {"identity": self.identity, "path": str(target), "repositories": one})
+                self.assertTrue(again["ready"])
+                launcher.save_registry(self.config, {})
+                target.rmdir()
+                Path(str(target) + "-worktrees").rmdir()
+                (self.root / self.identity).rmdir()
+        # Clones that would outlast the tokens' hour stop before the next one starts, and nothing is kept.
+        clock = iter([0, 0, launcher.CLONE_TOKEN_SECONDS])
+        with patch.object(launcher.time, "monotonic", side_effect=lambda: next(clock)), \
+                patch.object(launcher, "private_directory", side_effect=lambda p, *a, **k: Path(p).mkdir(exist_ok=True)), \
+                patch.object(launcher, "write_identity_files"), patch.object(launcher, "run_bounded", side_effect=self.fake_sandbox()) as run:
+            with self.assertRaisesRegex(ValueError, "longer than 50 minutes"):
+                launcher.add(self.config, {}, {"identity": self.identity, "path": str(target), "repositories": two})
+        self.assertEqual([call.args[2][0] for call in run.call_args_list].count("/usr/bin/git"), 1)
+        self.assertEqual(launcher.read_registry(self.config), {})
+        for bad in [[], [5], [{**one[0], "folder": "app"}], [{**two[0], "folder": "."}, two[1]], [two[0], {**two[1], "folder": "app"}],
+                    [two[0], {**two[1], "folder": "../x"}], [two[0], {**two[1], "folder": ".hidden"}], [{**one[0], "token": "a b"}],
+                    [{**one[0], "url": "https://x:y@github.com/acme/app.git"}], [{**one[0], "extra": 1}]]:
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Invalid repositories"):
+                launcher.add(self.config, {}, {"identity": self.identity, "path": str(target), "repositories": bad})
 
     def test_clone_token_is_read_from_a_file_and_offered_only_to_the_clones_host(self):
         entry = {"identity": self.identity, "uid": 20001, "path": str(self.root / "a")}

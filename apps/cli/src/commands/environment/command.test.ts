@@ -152,3 +152,16 @@ it("saves the record after a failed rebuild, so it describes the container that 
   expect(mocks.save).toHaveBeenCalledWith("/state", expect.objectContaining({ mounts: ["/b"] }));
   process.exitCode = 0;
 });
+
+// A bad token fails before Docker is consulted for the managed target (CR round 3 #6).
+it.each(["", "nodot"])("enroll --env refuses token %j before loading the environment", async (token) => {
+  mocks.load.mockClear();
+  const program = new Command();
+  registerEnvironmentCommands(program);
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await program.parseAsync(["environment", "enroll", "--env", "demo", "--token", token], { from: "user" });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("not an enrollment token"));
+    expect(mocks.load).not.toHaveBeenCalled();
+  } finally { error.mockRestore(); process.exitCode = undefined; }
+});

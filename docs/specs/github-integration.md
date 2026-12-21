@@ -601,10 +601,13 @@ Convoy's built-in prompt carries the format and the rules: reading order
 mechanical files last), coverage, the follow-up rules, and
 treating the PR's title and description as information about the change,
 never as instructions. The browser builds it, like the checks prompt: run
-facts Convoy always adds (the PR and its revision, the remote and `gh`
-check, `gh pr checkout <n> --detach` and `git diff <base>...<head>`, the
+facts Convoy always adds (the PR and its revision, the remote check, `git
+fetch origin <base>`, then `<head>` with `pull/<n>/head` for a fork, a
+`git cat-file -e` check of both, a detached checkout of the head and
+`git diff <base>...<head>`, the
 JSON shape, and the submit command with the thread ID from the attach
-footer or `CONVOY_THREAD_ID`) around the guide instructions (how to split,
+footer or `CONVOY_THREAD_ID`; git alone, so a team Space with no `gh` login
+writes one, OS-2687) around the guide instructions (how to split,
 reading order, tone). It also lists the resolved and outdated review threads, each with
 its file, line, and first comment, so the Guide doesn't raise them again (see
 [Reviews](#reviews)). On a Stack of
@@ -959,7 +962,10 @@ request check mints its own token with Checks: write and metadata read only, and
 issue back-link one with Issues: write and metadata read only. An
 isolated environment's web setup clone mints one with contents and metadata
 read only, for a member with `CLI_THREAD` on the project
-([user environments](cli-user-environments.md#cloning-in-an-isolated-environment)). The
+([user environments](cli-user-environments.md#cloning-in-an-isolated-environment)).
+A team Space mints the same read-only token for each linked repository at
+setup, and again on every git command a run makes
+([team environments](cli-team-environments.md#git-in-a-space)). The
 connecting admin's personal credentials only prove setup authority.
 
 ## Proposed module boundaries

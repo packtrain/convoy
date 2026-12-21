@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { EXTENDED_COLOR_PALETTE } from "@/lib/colors/palette";
@@ -50,7 +50,8 @@ export const list = query({
   args: { projectId: v.id("projects"), listRef: v.optional(v.string()), apiKey: v.optional(v.string()) },
   returns: v.array(taskSectionValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    // A Space's agent reads them to move a task into one (cli-team-environments.md#agent-access-to-convoy).
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) return [];
     const access = await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW);
     if (!access) return [];

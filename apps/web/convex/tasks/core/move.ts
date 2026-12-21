@@ -2,7 +2,7 @@ import { mutation } from "../../_generated/server";
 import type { Id, Doc } from "../../_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { LexoRank } from "lexorank";
-import { getAuthenticatedAccess } from "../../lib/access/auth";
+import { AGENT, getAuthenticatedAccess } from "../../lib/access/auth";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
 import { ProjectPermission } from "@/lib/authz/permissions";
 import { parsePersistedTaskListKey } from "../../lib/contracts/taskListKeys";
@@ -36,7 +36,7 @@ export const toParent = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     const task = await ensure(getActiveTaskById(ctx, args.id)).notNull(
       errors.TASK_NOT_FOUND
@@ -96,7 +96,7 @@ export const toParent = mutation({
       await logTaskActivity.parentChanged(ctx, {
         taskId: args.id,
         userId: user._id,
-        attribution: await verifyThreadContext(args.attributionToken, user._id),
+        attribution: await verifyThreadContext(args.attributionToken, principal),
         oldParent,
         newParent,
       });
@@ -122,7 +122,7 @@ export const toPosition = mutation({
   },
   returns: moveToPositionResultValidator,
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     const anchorId = args.afterTaskId ?? args.beforeTaskId;
     const toSection = args.sectionId !== undefined;
     ensure(toSection || args.parentId !== undefined || args.afterTaskId !== undefined || args.beforeTaskId !== undefined).isTrue(
@@ -181,7 +181,7 @@ export const toPosition = mutation({
     const plan = await planGroupInsert(ctx, { projectId, parentId, listKey }, { side, anchor: anchor ?? sectionEdge }, taskIds);
 
     const movedById = new Map(tasks.map((task) => [task._id, task]));
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     for (const { id, rank } of plan) {
       const task = movedById.get(id);
       if (!task) {
@@ -222,7 +222,7 @@ export const toList = mutation({
   },
   returns: moveToListResultValidator,
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (args.rootIds.length === 0) {
       throw new ConvexError(errors.AT_LEAST_ONE_TASK_REQUIRED);
     }
@@ -258,7 +258,7 @@ export const toList = mutation({
       throw new ConvexError(errors.LIST_NOT_FOUND);
     }
     const movingToSystemList = isResolvedSystemTaskList(listFilter);
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
 
     const subtrees = await Promise.all(
       validRootTasks.map(async (root) => [root, ...(await getDescendants(ctx, root._id))])

@@ -49,6 +49,17 @@ export function threadAttributionArgs(): { attributionToken?: string } {
   return attributionToken ? { attributionToken } : {};
 }
 
+/**
+ * What a team Space's agent holds instead of the worker key: a key that is this prefix plus the run's thread context.
+ * The backend reads the same prefix. Spec: docs/specs/cli-team-environments.md#agent-access-to-convoy
+ */
+export const AGENT_CREDENTIAL_PREFIX = "sk_agent_";
+
+/** The key for a call: a Space's agent credential gets the run's context appended. */
+export function withAgentContext(apiKey: string, threadContext: string | undefined): string {
+  return apiKey === AGENT_CREDENTIAL_PREFIX ? `${apiKey}${threadContext ?? ""}` : apiKey;
+}
+
 /** Carries the run's CLI thread context on Convoy MCP calls; the backend reads the same name. */
 export const HEADER_THREAD_CONTEXT = "X-Convoy-Thread-Context";
 /** opencode's stand-in for the header: a tool argument the MCP endpoint strips (docs/specs/agent-attribution.md). */
@@ -64,7 +75,7 @@ export interface ConvoyMcpServer {
 
 /** Its request headers: the API key, and the run's CLI thread context when attribution is on. */
 export function convoyMcpHeaders(server: ConvoyMcpServer, threadContext: string | undefined): Record<string, string> {
-  return { Authorization: `Bearer ${server.apiKey}`, ...(threadContext && { [HEADER_THREAD_CONTEXT]: threadContext }) };
+  return { Authorization: `Bearer ${withAgentContext(server.apiKey, threadContext)}`, ...(threadContext && { [HEADER_THREAD_CONTEXT]: threadContext }) };
 }
 /** Set on each worker so a process sweep only reaches what that worker started (OS-2678). */
 export const ENV_WORKER_ID = "CONVOY_WORKER_ID";

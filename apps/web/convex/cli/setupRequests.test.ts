@@ -75,7 +75,7 @@ describe("cli/setupRequests", () => {
 
     expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([]);
     expect(await asUser.query(api.cli.profiles.listByProject, { projectId: project._id })).toEqual([
-      expect.objectContaining({ profileKey: "os", environmentId, environment: { name: "devbox", mode: "isolated" } }),
+      expect.objectContaining({ profileKey: "os", environmentId, environment: { name: "devbox", mode: "isolated", scope: "user" } }),
     ]);
     // A taken key is also a taken folder: the next project's default moves on.
     const org = await ctx.organization(user._id, { slug: "acme" });
@@ -260,7 +260,7 @@ describe("cli/setupRequests round 1 fixes", () => {
 
     expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments.map((e) => e._id)).toEqual([devbox.environmentId]);
     expect(await asUser.query(api.cli.profiles.listByProject, { projectId: project._id })).toEqual([
-      expect.objectContaining({ profileKey: "os", environment: { name: "Laptop", mode: "shared" } }),
+      expect.objectContaining({ profileKey: "os", environment: { name: "Laptop", mode: "shared", scope: "user" } }),
     ]);
   });
 

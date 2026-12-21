@@ -7,6 +7,7 @@ const DEV_SETTINGS_ALL_DISABLED: DevSettingsSnapshot = {
   extraProjectSettings: false,
   taskListShowRank: false,
   showUnfinishedItems: false,
+  teamEnvironments: false,
   toolCallDebug: false,
   connectionsPreview: false,
 };
@@ -33,5 +34,13 @@ describe("getOrganizationSettingsNavItems", () => {
     for (const id of FUTURE_IDS) {
       expect(items.find((item) => item.id === id)?.disabled).toBe(true);
     }
+  });
+
+  test("shows Environments only with the Team environments setting", () => {
+    const hidden = getOrganizationSettingsNavItems("acme", "general", DEV_SETTINGS_ALL_DISABLED);
+    expect(hidden.map((item) => item.id)).not.toContain("environments");
+
+    const shown = getOrganizationSettingsNavItems("acme", "environments", { ...DEV_SETTINGS_ALL_DISABLED, teamEnvironments: true });
+    expect(shown.find((item) => item.id === "environments")).toMatchObject({ href: { pathname: "/o/acme/settings/environments" }, isActive: true });
   });
 });

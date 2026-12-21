@@ -24,8 +24,9 @@ export type KeyRuntime = z.infer<typeof keyRuntimeSchema>;
 export const MANAGED_RUNTIME_LABELS: Record<KeyRuntime, string> = { codex: "Codex", "claude-code": "Claude Code", cursor: "Cursor", antigravity: "Antigravity", opencode: "OpenCode" };
 const revision = z.object({ revision: z.number().int().positive(), secret: secretSchema.optional(), createdAt: z.number().nonnegative() }).strict();
 const keyless = { message: "An instance-role entry has one revision and no secret; any other entry has a secret in every revision." };
+const managedBindingSchema = z.object({ mode: z.literal("managed"), name: keyNameSchema }).strict();
 export const bindingSchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("managed"), name: keyNameSchema }).strict(),
+  managedBindingSchema,
   z.object({ mode: z.literal("disabled") }).strict(),
   z.object({ mode: z.literal("native") }).strict(),
 ]);
@@ -58,6 +59,12 @@ export const credentialStoreSchema = z
     cursorBindings: z.record(z.string().regex(/^[a-f0-9]{64}$/), bindingSchema).optional(),
     /** Antigravity bindings (OS-2476). */
     antigravityBindings: z.record(z.string().regex(/^[a-f0-9]{64}$/), bindingSchema).optional(),
+    /** A team environment's default key per runtime, copied onto each member workspace (cli-team-environments.md). */
+    teamBindings: z.object(Object.fromEntries(managedRuntimeSchema.options.map((runtime) => [runtime, managedBindingSchema.optional()])) as
+      Record<ManagedRuntime, z.ZodOptional<typeof managedBindingSchema>>).strict().optional(),
+    /** Workspaces per runtime whose binding is a copy of the team default, which follows it; any other binding is explicit. */
+    teamCopies: z.object(Object.fromEntries(managedRuntimeSchema.options.map((runtime) => [runtime, z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(128).optional()])) as
+      Record<ManagedRuntime, z.ZodOptional<z.ZodArray<z.ZodString>>>).strict().optional(),
     /** OpenCode key name per provider slot (OS-2018); `{}` disables OpenCode, absent = native login. */
     opencodeBindings: z.record(z.string().regex(/^[a-f0-9]{64}$/), z.object({
       openai: keyNameSchema.optional(), anthropic: keyNameSchema.optional(), "amazon-bedrock": keyNameSchema.optional(),
@@ -160,6 +167,9 @@ export const credentialMutationSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("bind"), profile: z.string().min(1).max(80), runtime: keyRuntimeSchema.optional(), binding: bindingSchema,
   }).strict(),
+  /** A team environment's default key for one runtime, or with `remove` none; applies to every member workspace (OS-2685). */
+  z.object({ action: z.literal("team-bind"), runtime: managedRuntimeSchema, name: keyNameSchema.optional(), remove: z.literal(true).optional() }).strict()
+    .refine((r) => !r.name !== !r.remove, { message: "Name a key, or remove the default." }),
   /** Offers, or with `remove` withdraws, one more Claude Code key per message (OS-2835). */
   z.object({ action: z.literal("extra"), profile: z.string().min(1).max(80), name: keyNameSchema, remove: z.literal(true).optional() }).strict(),
 ]);

@@ -38,6 +38,8 @@ export interface PrepareWorktreeInput {
   /** Stop, claim loss and CLI shutdown; latched, so an abort before the spawn still counts. */
   signal: AbortSignal;
   threadId: string;
+  /** The run's context, for a Space's git credential helper in the script (OS-2687). */
+  threadContext?: string;
   cliType: string;
   runner: CliRuntimeRunner;
   emit: (chunk: ContentChunk) => void;
@@ -46,23 +48,33 @@ export interface PrepareWorktreeInput {
 // ponytail: per-process lock; two CLI processes on one machine can still race on the same branch.
 const preparing = new Map<string, Promise<unknown>>();
 
+/** Paths worktree cleanup is removing: scans don't publish them, so no new thread can pick one meanwhile. */
+export const worktreesBeingRemoved = new Set<string>();
+
+/**
+ * Runs `fn` after every earlier creation or cleanup of this branch's worktree has settled. Worktree cleanup
+ * holds it while it saves and removes one (docs/specs/cli-worktrees.md#automatic-cleanup).
+ */
+export function withBranchQueue<T>(parentPath: string, branch: string, fn: () => Promise<T>): Promise<T> {
+  const key = `${parentPath}\n${branch}`;
+  const current = (preparing.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
+  preparing.set(key, current);
+  // Release the lock when the work settles, not when a stopped caller leaves the race in `prepareWorktree`.
+  current
+    .finally(() => {
+      if (preparing.get(key) === current) preparing.delete(key);
+    })
+    .catch(() => undefined);
+  return current;
+}
+
 /**
  * Creates (or reuses) the worktree and runs its setup script once. Calls for the
  * same parent and branch queue, so Workflow Lanes sharing one worktree run it once.
  * Throws when aborted or when the script fails; then the marker stays `pending`.
  */
 export async function prepareWorktree(input: PrepareWorktreeInput): Promise<CreateWorktreeResult> {
-  const key = `${input.parentPath}\n${input.branch}`;
-  const previous = preparing.get(key) ?? Promise.resolve();
-  const current = previous.catch(() => undefined).then(() => prepareUnlocked(input));
-  preparing.set(key, current);
-  // Release the lock when the work settles, not when a stopped caller leaves the race below.
-  current
-    .finally(() => {
-      if (preparing.get(key) === current) preparing.delete(key);
-    })
-    .catch(() => undefined);
-  return Promise.race([current, abortion(input.signal)]);
+  return Promise.race([withBranchQueue(input.parentPath, input.branch, () => prepareUnlocked(input)), abortion(input.signal)]);
 }
 
 function abortion(signal: AbortSignal): Promise<never> {
@@ -110,6 +122,7 @@ async function prepareUnlocked(input: PrepareWorktreeInput): Promise<CreateWorkt
     const execution = input.runner.execute(created.path, setup.script, {
       cliType: input.cliType,
       threadId: input.threadId,
+      threadContext: input.threadContext,
       scriptRequest: { script: setup.script, timeoutMs: WORKTREE_SETUP_TIMEOUT_MS, env },
     });
     let next = await execution.next();

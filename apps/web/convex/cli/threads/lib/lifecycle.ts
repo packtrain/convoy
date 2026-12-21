@@ -4,7 +4,7 @@ import type { MutationCtx } from "../../../_generated/server";
 import { ConvexError, type ObjectType } from "convex/values";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import { requireAuthorizedProject, type AuthenticatedAccess } from "../../../lib/access/permissions";
-import { isWorktreeParent, type CliScriptRequest, type ThreadSubscriber, type ThreadSubscriptionEvent } from "../../../lib/contracts/validators";
+import { isWorktreeParent, spaceWorktree, type CliScriptRequest, type ThreadSubscriber, type ThreadSubscriptionEvent } from "../../../lib/contracts/validators";
 import { ensure } from "../../../lib/shared/ensure";
 import { resolveSlashCommandComposerContent } from "../../../lib/slashCommands/composer";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
@@ -25,6 +25,7 @@ import { insertAttachmentRef } from "../../lib/cliMessageAttachmentRefsRepo";
 import { requireThreadOwnership } from "../../lib/permissions";
 import { canForkReply, cliTypeSupportsFirstMessageRuntimeCommand, cliTypeSupportsFork } from "../../lib/runtimes/registry";
 import { getCliProfileById } from "../../lib/cliProfilesRepo";
+import { getEnvironmentById } from "../../lib/environmentsRepo";
 import {
   getMessageById,
   insertCliMessage,
@@ -48,7 +49,7 @@ import {
 } from "./cliThreadsRepo";
 import { getThreadAgentFiles } from "./cliThreadAgentFilesRepo";
 import type { ThreadAgentFiles } from "../../../lib/contracts/agentFiles";
-import { isThreadContextEnabled, verifyThreadContext } from "../../../lib/access/threadContext";
+import { isThreadContextEnabled, verifyThreadContext, type AttributionCaller } from "../../../lib/access/threadContext";
 import type { AutomationRounds } from "../../../lib/contracts/automations";
 import { deriveForkTabTitle, deriveTitleFromSeed, normalizeChatTitle, normalizeExecutionBranch } from "./naming";
 import type { createThreadArgs, threadSelectionArgs } from "./validators";
@@ -62,7 +63,9 @@ import type { createThreadArgs, threadSelectionArgs } from "./validators";
 async function resolveThreadSelection(
   ctx: MutationCtx,
   access: { user: Doc<"users">; principal: AuthenticatedAccess },
-  args: ObjectType<typeof threadSelectionArgs>
+  args: ObjectType<typeof threadSelectionArgs>,
+  /** What a Space's derived branch is named after; defaults to the title. */
+  branchSeed = args.title ?? ""
 ): Promise<{
   profile: Doc<"cliProfiles">;
   task: Doc<"tasks"> | null;
@@ -92,6 +95,12 @@ async function resolveThreadSelection(
 
   await requireAuthorizedProject(ctx, principal, profile.projectId, ProjectPermission.CLI_THREAD);
 
+  const team = profile.environmentId ? (await getEnvironmentById(ctx, profile.environmentId))?.scope === "team" : false;
+  // A Space's thread runs in a new worktree from origin, never on its checkout (cli-team-environments.md#threads-run-in-worktrees).
+  const resolvedWorktree = team && pathEntry.kind !== "worktree" ? spaceWorktree(profile.paths, pathEntry, args.worktree, branchSeed) : args.worktree;
+  ensure(resolvedWorktree).notEq(null, errors.TEAM_THREAD_NEEDS_WORKTREE);
+  const newWorktree = resolvedWorktree ?? undefined;
+
   // Bind the Project agent (OS-1138) and snapshot its prompt; an agent without a
   // prompt is still bindable (attribution only).
   let agentPromptSnapshot: string | undefined;
@@ -111,9 +120,9 @@ async function resolveThreadSelection(
   const pullRequestChecks = args.pullRequestChecks
     ? await requirePullRequestChecksHead(ctx, profile.projectId, pullRequest, args.pullRequestChecks.headSha)
     : undefined;
-  const parent = args.worktree ? pathEntry : profile.paths.find((path) => path.id === pathEntry.parentPathId);
-  const worktree = args.worktree
-    ? { ...args.worktree, status: "pending" as const }
+  const parent = newWorktree ? pathEntry : profile.paths.find((path) => path.id === pathEntry.parentPathId);
+  const worktree = newWorktree
+    ? { ...newWorktree, status: "pending" as const }
     : pathEntry.kind === "worktree" && parent && pathEntry.branch
       ? { parentPathId: parent.id, branch: pathEntry.branch, status: "created" as const }
       : undefined;
@@ -137,7 +146,7 @@ async function resolveThreadSelection(
       projectAgentId: args.projectAgentId,
       agentPromptSnapshot,
       agentFilesSnapshot,
-      executionBranch: !args.worktree && pathEntry.kind !== "worktree" ? normalizeExecutionBranch(args.initialBranch) : undefined,
+      executionBranch: !newWorktree && pathEntry.kind !== "worktree" ? normalizeExecutionBranch(args.initialBranch) : undefined,
       worktree: worktree ? { ...worktree, parentPath: parent?.path, parentGitRemoteUrl: parent?.gitRemoteUrl } : undefined,
       // The creating selection, denormalized as the thread's last-used one (OS-1454).
       lastUsedCliSelection: normalizeMessageSelection({
@@ -229,10 +238,10 @@ export async function createEmptyThreadCore(
 /** The caller's own thread, from its run's signed context; null for a person, a bad token, or the MCP endpoint's own. */
 export async function resolveCallerThread(
   ctx: MutationCtx,
-  userId: Id<"users">,
+  caller: AttributionCaller,
   attributionToken: string | undefined
 ): Promise<Doc<"cliThreads"> | null> {
-  const attribution = await verifyThreadContext(attributionToken, userId);
+  const attribution = await verifyThreadContext(attributionToken, caller);
   return attribution?.kind === "thread" ? await getThreadById(ctx, attribution.threadId) : null;
 }
 
@@ -304,7 +313,7 @@ export async function createThreadCore(
   const { user } = access;
   const { parentThreadId, spawnedByThreadId, subscribe, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, automationRounds, recurrence } =
     lineage ?? {};
-  const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args);
+  const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args, args.title ?? args.content);
   // Before any write: a refused subscription creates no thread.
   const subscribers = subscribe ? [await resolveSubscriber(user._id, profile.projectId, subscribe)] : undefined;
   const guidePullRequest = args.pullRequestGuide

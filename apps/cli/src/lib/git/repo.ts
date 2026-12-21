@@ -124,36 +124,38 @@ const MAX_BRANCH_REFS = 500;
 
 /**
  * Local branches plus `origin/*` remote branches, most recently committed
- * first, capped at {@link MAX_BRANCH_REFS}. `origin/HEAD` is excluded.
+ * first, each capped at {@link MAX_BRANCH_REFS} on its own so local branches never
+ * crowd origin's out. `origin/HEAD` is excluded.
  */
 export async function listBranchRefs(dir: string): Promise<BranchRef[]> {
-  const result = await runGit(dir, [
+  const scans = await Promise.all(["refs/heads", "refs/remotes/origin"].map((prefix) => runGit(dir, [
     "for-each-ref",
-    "--format=%(HEAD)%09%(refname:short)%09%(upstream:short)%09%(upstream:track,nobracket)",
+    "--format=%(committerdate:unix)%09%(HEAD)%09%(refname:short)%09%(upstream:short)%09%(upstream:track,nobracket)",
     "--sort=-committerdate",
     `--count=${MAX_BRANCH_REFS}`,
-    "refs/heads",
-    "refs/remotes/origin",
-  ]);
+    prefix,
+  ])));
 
-  const refs: BranchRef[] = [];
-  for (const line of result.stdout.split("\n")) {
+  const refs: Array<BranchRef & { committedAt: number }> = [];
+  for (const line of scans.map((scan) => scan.stdout).join("\n").split("\n")) {
     if (!line.trim()) {
       continue;
     }
-    const [headMarker, name, upstream, track] = line.split("\t");
+    const [committedAt, headMarker, name, upstream, track] = line.split("\t");
     if (!name || name === "origin/HEAD" || name === "origin") {
       continue;
     }
     const ahead = upstream === `origin/${name}` ? Number(/ahead (\d+)/.exec(track ?? "")?.[1] ?? 0) : undefined;
     refs.push({
+      committedAt: Number(committedAt),
       name,
       isCurrent: headMarker === "*",
       isRemote: name.startsWith("origin/"),
       ...(ahead !== undefined ? { ahead } : {}),
     });
   }
-  return refs;
+  // Stable, so a local branch stays ahead of its origin copy at the same commit.
+  return refs.sort((a, b) => b.committedAt - a.committedAt).map(({ committedAt: _, ...ref }) => ref);
 }
 
 export interface DiscoveredRepo {

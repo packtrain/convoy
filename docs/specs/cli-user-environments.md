@@ -10,8 +10,9 @@ project.
 The environment's mode, shared or isolated, works as in
 [shared environments](cli-shared-environments.md). This spec covers what sits
 above it: the environment as a principal, where it is offered, first-use setup,
-and settings. Organization and project environments, and on-demand sandboxes,
-are out of scope. The `scope` field and the set-up request leave room for them.
+and settings. Organization-owned environments are
+[team environments](cli-team-environments.md); project environments and
+on-demand sandboxes are out of scope.
 
 Prototype: `/playground/user-environments`. Terms: [CONTEXT.md](../../CONTEXT.md).
 
@@ -529,7 +530,7 @@ the user's environments across all organizations.
 
 Each row shows name, mode, online or last seen, how many projects are set up,
 and how many setups failed, in red. The hostname shows only when it differs from
-the name. The mode badge explains the mode on hover. Rename and Delete are in the row menu. Add environment, above the
+the name. The mode badge explains the mode on hover. Rename, Worktree cleanup and Delete are in the row menu. Worktree cleanup is off on a user's own environment until they turn it on ([automatic cleanup](cli-worktrees.md#automatic-cleanup)); a row whose worktrees were too large to clean up says how many and how large. Add environment, above the
 list or in the empty state, opens a dialog with
 `npx @useconvoy/cli environment enroll --url <this backend>` for this machine
 and the same with `--env <name>` for a managed environment.

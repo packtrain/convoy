@@ -27,6 +27,8 @@ import { getUserById } from "../users/lib/usersRepo";
 import { deleteApiKey } from "../apiKeys/lib/apiKeysRepo";
 import { getEnvironmentById, insertEnvironment, normalizeEnvironmentId, patchEnvironment } from "./lib/environmentsRepo";
 import type { Doc, Id } from "../_generated/dataModel";
+import { hasOrgPermission } from "../lib/access/permissions";
+import { OrgPermission } from "../../lib/authz/permissions";
 
 const VERIFIER_HASH_PATTERN = /^[0-9a-f]{64}$/;
 const MAX_HOSTNAME_LENGTH = 100;
@@ -63,9 +65,8 @@ export const start = internalMutation({
     // unexpired rows count — expired ones are already dead weight awaiting
     // their janitor.
     const now = Date.now();
-    const liveRequests = await takeLiveLoginRequests(ctx, MAX_LIVE_LOGIN_REQUESTS + 1);
-    const pendingCount = liveRequests.filter((request) => request.expiresAt > now).length;
-    ensure(pendingCount).lt(MAX_LIVE_LOGIN_REQUESTS, errors.LOGIN_REQUESTS_BUSY);
+    const liveRequests = await takeLiveLoginRequests(ctx, MAX_LIVE_LOGIN_REQUESTS + 1, now);
+    ensure(liveRequests.length).lt(MAX_LIVE_LOGIN_REQUESTS, errors.LOGIN_REQUESTS_BUSY);
 
     const hostname = args.hostname?.trim().slice(0, MAX_HOSTNAME_LENGTH) || undefined;
 
@@ -111,7 +112,7 @@ export const getByChallenge = query({
       hostname: v.optional(v.string()),
       status: cliLoginRequestStatusValidator,
       expiresAt: v.number(),
-      purpose: v.optional(v.literal("environment")),
+      purpose: v.optional(v.union(v.literal("environment"), v.literal("team-environment"))),
     })
   ),
   handler: async (ctx, args) => {
@@ -203,13 +204,19 @@ export const poll = internalMutation({
   args: {
     challengeId: v.string(),
     verifier: v.string(),
+    // Sent by `enroll --token`, which only a team token's request answers. A team environment refuses a shared machine.
+    purpose: v.optional(v.literal("team-environment")),
+    mode: v.optional(environmentModeValidator),
+    hostname: v.optional(v.string()),
   },
   returns: v.union(
     v.object({ status: v.literal("pending") }),
     v.object({
       status: v.literal("approved"),
       apiKey: v.string(),
-      email: v.string(),
+      // Absent for a team environment: no person approved at the machine.
+      email: v.optional(v.string()),
+      scope: v.optional(v.literal("team")),
       environmentId: v.optional(v.id("environments")),
       environmentName: v.optional(v.string()),
     }),
@@ -224,9 +231,19 @@ export const poll = internalMutation({
     const verifierHash = await hashApiKey(args.verifier);
     if (verifierHash !== request.verifierHash) return { status: "not_found" as const };
 
+    // A personal approval passed off as a team token, or the reverse, answers nothing (CR round 1 #1).
+    if ((args.purpose === "team-environment") !== (request.purpose === "team-environment")) return { status: "not_found" as const };
     if (request.expiresAt <= Date.now()) return { status: "expired" as const };
     if (request.status === "pending") return { status: "pending" as const };
     if (request.status === "denied") return { status: "denied" as const };
+
+    if (request.purpose === "team-environment") {
+      // Throws before the token is used, so the admin's command still works on an isolated machine.
+      ensure(args.mode).eq("isolated", errors.TEAM_ENVIRONMENT_NEEDS_ISOLATED);
+      const enrolled = await enrollTeamEnvironment(ctx, request, args.hostname?.trim().slice(0, MAX_HOSTNAME_LENGTH) || undefined);
+      await deleteLoginRequestIfExists(ctx, request._id);
+      return enrolled ? { status: "approved" as const, scope: "team" as const, ...enrolled } : { status: "not_found" as const };
+    }
 
     const approvedByUserId = await ensure(request.approvedByUserId).notNull(errors.LOGIN_REQUEST_NOT_FOUND);
     const user = await ensure(getUserById(ctx, approvedByUserId)).notNull(errors.LOGIN_REQUEST_NOT_FOUND);
@@ -258,8 +275,10 @@ export const poll = internalMutation({
  */
 async function enrollEnvironment(ctx: MutationCtx, request: Doc<"cliLoginRequests">, userId: Id<"users">) {
   const currentId = request.environmentId ? normalizeEnvironmentId(ctx, request.environmentId) : null;
-  const current = currentId ? await getEnvironmentById(ctx, currentId) : null;
-  const name = current && !current.isDeleted && current.userId === userId ? current.name : request.hostname ?? "Environment";
+  const found = currentId ? await getEnvironmentById(ctx, currentId) : null;
+  // The id comes from the CLI: only the approver's own live user environment is re-enrolled.
+  const current = found && !found.isDeleted && found.scope === "user" && found.userId === userId ? found : null;
+  const name = current ? current.name : request.hostname ?? "Environment";
   const { id: apiKeyId, key } = await mintApiKey(ctx, userId, {
     name: `Environment (${name})`.slice(0, MAX_HOSTNAME_LENGTH),
     expiresAt: undefined,
@@ -267,7 +286,7 @@ async function enrollEnvironment(ctx: MutationCtx, request: Doc<"cliLoginRequest
     kind: "environment",
   });
 
-  if (current && !current.isDeleted && current.userId === userId) {
+  if (current) {
     await deleteApiKey(ctx, current.apiKeyId);
     await ctx.scheduler.runAfter(0, internal.apiKeys.core.deleteWorkersOfSource, { sourceKeyId: current.apiKeyId });
     await patchEnvironment(ctx, current._id, { apiKeyId, hostname: request.hostname, serviceInstanceId: undefined });
@@ -282,4 +301,23 @@ async function enrollEnvironment(ctx: MutationCtx, request: Doc<"cliLoginRequest
     apiKeyId,
   });
   return { apiKey: key, environmentId, environmentName: name };
+}
+
+/**
+ * Give a team environment its key, once. Not when it is deleted, already enrolled, or its admin
+ * can no longer manage environments. Spec: docs/specs/cli-team-environments.md#enrolling-the-machine
+ */
+async function enrollTeamEnvironment(ctx: MutationCtx, request: Doc<"cliLoginRequests">, hostname: string | undefined) {
+  const environmentId = request.environmentId ? normalizeEnvironmentId(ctx, request.environmentId) : null;
+  const environment = environmentId ? await getEnvironmentById(ctx, environmentId) : null;
+  if (!environment || environment.isDeleted || environment.scope !== "team" || environment.apiKeyId) return null;
+  if (!request.approvedByUserId || !(await hasOrgPermission(ctx, request.approvedByUserId, environment.organizationId, OrgPermission.ENVIRONMENTS_MANAGE))) return null;
+  const { id: apiKeyId, key } = await mintApiKey(ctx, undefined, {
+    name: `Environment (${environment.name})`.slice(0, MAX_HOSTNAME_LENGTH),
+    expiresAt: undefined,
+    scope: undefined,
+    kind: "environment",
+  });
+  await patchEnvironment(ctx, environment._id, { apiKeyId, hostname });
+  return { apiKey: key, environmentId: environment._id, environmentName: environment.name };
 }

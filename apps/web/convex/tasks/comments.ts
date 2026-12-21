@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
-import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
@@ -66,7 +66,7 @@ async function createCommentCore(
     attachments?: CreateCommentAttachmentInput[];
   }
 ) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+  const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
   for (const attachment of args.attachments ?? []) {
     ensure(isSafeFileName(attachment.fileName)).isTrue(errors.ATTACHMENT_FILE_NAME_INVALID);
   }
@@ -75,7 +75,7 @@ async function createCommentCore(
 
   await requireAuthorizedProject(ctx, principal, task.projectId, ProjectPermission.COMMENT_CREATE);
 
-  const attribution = await verifyThreadContext(args.attributionToken, user._id);
+  const attribution = await verifyThreadContext(args.attributionToken, principal);
   const commentId = await insertTaskComment(ctx, { taskId: args.taskId, content: args.content, attribution }, user._id);
 
   for (const attachment of args.attachments ?? []) {
@@ -122,7 +122,7 @@ export const listByTask = query({
   },
   returns: taskCommentListResponseValidator,
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return EMPTY_PAGE;
     }
@@ -280,7 +280,7 @@ export const deletePendingUploadedAttachment = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
 
     const task = await ensure(getTaskById(ctx, args.taskId)).notDeleted(errors.TASK_NOT_FOUND);
 

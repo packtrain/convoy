@@ -11,6 +11,7 @@ const toHref = (target: RouteTarget | string) =>
   typeof target === "string" ? target : href(target);
 
 const DEV_SETTINGS_ALL_DISABLED = {
+  teamEnvironments: false,
   connectionsPreview: false,
   toolCallDebug: false,
   extraProjectSettings: false,

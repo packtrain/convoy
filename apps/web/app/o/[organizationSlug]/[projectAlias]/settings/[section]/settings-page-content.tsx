@@ -13,6 +13,7 @@ import { ListsSection } from "@/components/blocks/project/settings/lists-section
 import { LabelsSection } from "@/components/blocks/project/settings/labels-section";
 import { ChecksSettingsSection } from "@/components/blocks/checks";
 import { WorktreeSetupsSettingsSection } from "@/components/blocks/worktree-setups";
+import { ProjectEnvironmentsSection } from "@/components/blocks/project/settings/environments";
 import {
   CustomizationSection,
   ImportExportSection,
@@ -142,6 +143,16 @@ export function ProjectSettingsPageContent({
 
   if (section === "worktrees") {
     return <WorktreeSetupsSettingsSection projectId={projectId} canEdit={canEditProject} />;
+  }
+
+  if (section === "environments") {
+    return (
+      <ProjectEnvironmentsSection
+        projectId={projectId}
+        organizationId={organizationId}
+        organizationSlug={organizationSlug}
+      />
+    );
   }
 
   if (section === "customization") {

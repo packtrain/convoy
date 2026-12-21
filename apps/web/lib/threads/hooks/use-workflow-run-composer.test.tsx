@@ -74,11 +74,13 @@ function setup({
   definition = buildDefinition(),
   initialDraft,
   profileId = "profile-1",
+  profiles = [{ _id: "profile-1" as Id<"cliProfiles">, paths: [{ id: "path-1", path: "/repo", label: "repo" }] }],
   options,
 }: {
   definition?: WorkflowDefinition;
   initialDraft?: Partial<ThreadComposerDraft>;
   profileId?: string;
+  profiles?: Parameters<typeof useWorkflowRunComposer>[0]["profiles"];
   options?: Partial<Parameters<typeof useWorkflowRunComposer>[0]>;
 } = {}) {
   useQueryMock.mockImplementation((_query: unknown, args: unknown) =>
@@ -90,10 +92,6 @@ function setup({
   const setDraft = vi.fn((patch: ThreadDraftPatch) => {
     draft = { text: "", ...draft, ...patch } as ThreadComposerDraft;
   });
-  const profiles = [
-    { _id: "profile-1" as Id<"cliProfiles">, paths: [{ id: "path-1", path: "/repo", label: "repo" }] },
-  ];
-
   const { result, rerender } = renderHook(() =>
     useWorkflowRunComposer({
       organizationSlug: "acme",
@@ -290,6 +288,28 @@ describe("useWorkflowRunComposer", () => {
     const args = startRunMock.mock.calls.at(-1)?.[0] as { worktree?: { branch: string } };
     expect(args.worktree?.branch).toMatch(/^feat\/plan-it-carefully-/);
     expect(args.worktree?.branch).not.toContain("release-train");
+  });
+
+  // Extends the test above: on a personal profile the attached task names the branch; a Space ignores it (CR OS-2687 round 2 #1).
+  test("two runs on one task in a team Space get their own branches, both from origin", async () => {
+    const profiles = [{
+      _id: "profile-1" as Id<"cliProfiles">,
+      paths: [{ id: "path-1", path: "/repo", label: "repo", gitRemoteUrl: "https://github.com/acme/app.git" }],
+      environment: { scope: "team" as const },
+    }];
+    const attachedTask = { _id: "task-1" as Id<"tasks">, refId: "OS-2687", name: "Fix login", taskType: { key: "feature" } } as never;
+    const { result, select } = setup({ definition: buildDefinition({ runInNewWorktree: true }), profiles, options: { attachedTask } });
+    const branches: string[] = [];
+    for (let run = 0; run < 2; run++) {
+      await select();
+      await act(async () => {
+        await result.current.maybeStartRun(submitMessage(PROMPT_TEXT));
+      });
+      const args = startRunMock.mock.calls.at(-1)?.[0] as { worktree?: { branch: string; startFromOrigin?: boolean } };
+      expect(args.worktree?.startFromOrigin).toBe(true);
+      branches.push(args.worktree?.branch ?? "");
+    }
+    expect(branches[0]).not.toBe(branches[1]);
   });
 
   test("a rejected start keeps the draft and rethrows so the composer does not clear", async () => {

@@ -123,6 +123,8 @@ a separate private store. They are not legacy `config.toml` tokens:
 | `keys unassign --runtime codex\|claude-code\|cursor\|antigravity\|opencode --profile <key>` | Disable managed use for that runtime (for OpenCode, both keys); add `--native-login` to explicitly restore private native login |
 | `keys use <name> --extra --profile <key>` | Offer one more managed key for Claude Code per message, beside the project's own; at most 16 |
 | `keys unassign <name> --extra --profile <key>` | Withdraw that extra key |
+| `keys use <name> --team [--runtime <runtime>]` | On a team environment's machine, the key every member's workspace runs on (default Claude Code). A workspace without one refuses runs |
+| `keys unassign --team [--runtime <runtime>]` | Remove that default from the machine and its member workspaces |
 | `keys status` | Desired/applied revisions and observed request results; `--json` for structured output |
 | `keys rotate <name>` | Replace and enable the key; masked prompt or `--from-env` / `--stdin` |
 | `keys rollback <name> --revision <number>` | Select a retained revision; does not re-enable a disabled key |
@@ -171,8 +173,8 @@ current execution environment. A manually configured VM uses the latter route.
 | Command | Options and behavior |
 | --- | --- |
 | `run` | Create/reuse a container, start its service and attach; `--env <name>` defaults to `default` |
-| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes |
-| `environment unenroll` | Delete this machine's environment from the backend and drop its enrollment; stops the service when nothing else is registered. `--url <url>` picks the backend when enrolled on more than one; `--env <name>` unenrolls a managed environment from the host |
+| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes. `--token <token>` enrolls an isolated machine as a team environment with the one-time command from Organization settings → Environments, with no browser step |
+| `environment unenroll` | Delete this machine's environment from the backend and drop its enrollment; stops the service when nothing else is registered. `--url <url>` picks the backend when enrolled on more than one; `--env <name>` unenrolls a managed environment from the host; `--id <environmentId>` refuses unless the enrollment is that environment |
 | `environment status` | Inspect container/service state and versions |
 | `environment stop` | Stop the service and container, retaining data volumes |
 | `environment restart` | Restart the service; `--interrupt` permits stopping active connections/work |
@@ -354,6 +356,7 @@ both steps.
 | `automations delete <automationId>` | Delete an Automation. The threads it started stay |
 | `automations runs <automationId>` | List an Automation's recent runs, newest first, and why a skipped one was skipped |
 | `automations limit [<runsPerHour>]` | Print the project's Runs per hour, or set it |
+| `automations workspace [--retry]` | Show the project's workspace, where Automations that run as the project run |
 | `lists list` | List project Lists (Backlog and friends) |
 | `lists create` | Create a project List |
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
@@ -774,6 +777,12 @@ convoy automations create --name "Triage bugs" --on issue-labeled --do task \
 convoy automations create --name "Guide PRs" --on pr-opened --do guide \
   --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
   [--prompt <text> | --prompt-file <path>]
+
+convoy automations create --name "Guide PRs" --on pr-opened --do guide \
+  --run-as project [--cli-type <type>] [--cli-model <model>] \
+  [--prompt <text> | --prompt-file <path>]
+
+convoy automations workspace [--retry]
 ```
 
 - `--do guide` writes a Guide for the pull request, as Generate guide on its
@@ -786,6 +795,17 @@ convoy automations create --name "Guide PRs" --on pr-opened --do guide \
   pull request. A commit that already has a Guide, ready or being written,
   gets no second one. The prompt lists the resolved and outdated review
   threads started by the repository's people.
+- `--run-as project` runs a Guide as the project instead of as you, in the
+  project's workspace on a team environment connected to the project. It
+  takes `--do guide` only and refuses `--profile-id`, `--path-id`,
+  `--workspace`, `--agent`, and `--foreground`. `--cli-type` defaults to
+  `claude-code`. It needs project admin rights. Events that arrive while the
+  workspace is still setting up wait as `queued` runs. On `update`,
+  `--run-as member` switches back and needs `--profile-id` and `--path-id`;
+  leaving the flag out keeps the stored choice.
+- `convoy automations workspace` prints the project's workspace and its
+  environment: ready, setting up, waiting for the machine, or failed with the
+  error. `--retry` sets up a failed one again.
 
 - `--do task` creates a task in the `--list` you name, by ref or name, with
   an optional `--task-type` and `--label`. A pull request's task is named

@@ -159,9 +159,11 @@ export async function mintRepositoryToken(config: GithubAppConfig, installationI
   return mintToken(config, installationId, providerRepositoryIds, READ_PERMISSIONS);
 }
 
-/** A token that can only read one repository's code, for an isolated environment's clone (OS-2675). */
-export async function mintCloneToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number) {
-  return mintToken(config, installationId, [providerRepositoryId], { contents: "read", metadata: "read" });
+/** A token that can only read one repository's code, for an isolated clone (OS-2675) and a Space's git (OS-2687), with its expiry. */
+export async function mintCloneToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number): Promise<{ token: string; expiresAt?: number }> {
+  const response = await mintTokenResponse(config, installationId, [providerRepositoryId], { contents: "read", metadata: "read" });
+  const expiresAt = typeof response.expires_at === "string" ? Date.parse(response.expires_at) : NaN;
+  return { token: str(response.token), ...(Number.isFinite(expiresAt) && { expiresAt }) };
 }
 
 /** A token that can only publish check runs on one repository (Pull request checks, OS-2401). */
@@ -174,15 +176,18 @@ export async function mintIssueWriteToken(config: GithubAppConfig, installationI
   return mintToken(config, installationId, [providerRepositoryId], { issues: "write", metadata: "read" });
 }
 
-async function mintToken(config: GithubAppConfig, installationId: number, repositoryIds: number[], permissions: Record<string, string>) {
-  const response = record(
+async function mintTokenResponse(config: GithubAppConfig, installationId: number, repositoryIds: number[], permissions: Record<string, string>) {
+  return record(
     await githubFetch(
       `/app/installations/${installationId}/access_tokens`,
       { appJwt: await createAppJwt(config) },
       { method: "POST", body: { repository_ids: repositoryIds, permissions } }
     )
   );
-  return str(response.token);
+}
+
+async function mintToken(config: GithubAppConfig, installationId: number, repositoryIds: number[], permissions: Record<string, string>) {
+  return str((await mintTokenResponse(config, installationId, repositoryIds, permissions)).token);
 }
 
 export function requireConfig(): GithubAppConfig {

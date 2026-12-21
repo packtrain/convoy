@@ -206,7 +206,7 @@ export function ThreadView({
     attachments: draft?.attachments,
     save: (attachments) => setDraft({ attachments }),
   });
-  const { activeProfile, activeProfileClis } = useThreadProfileClis({
+  const { activeProfile, activeProfileClis, spaceMachine } = useThreadProfileClis({
     projectId: chat.projectId,
     profileId: chat.profileId,
     readOnly,
@@ -722,7 +722,7 @@ export function ThreadView({
     return own?.id === chatPathId ? own.label : undefined;
   }, [activeProfile?.paths, chatPathId]);
   const chatWorkspaceKind = chat.worktree || activeProfile?.paths.some((path) => path.id === chatPathId && path.kind === "worktree")
-    ? "worktree" : "local";
+    ? "worktree" : spaceMachine ? "space" : "local";
   // The same changes view its Connected CLIs row opens; only while the profile still lists the worktree.
   const worktreeChangesHref = chatProfileId && chatPathId && activeProfile?.paths.some((path) => path.id === chatPathId && path.kind === "worktree")
     ? href(appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, { profileId: String(chatProfileId), pathId: chatPathId, view: "changes" }))

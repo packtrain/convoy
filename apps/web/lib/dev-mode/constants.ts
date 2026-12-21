@@ -26,6 +26,12 @@ export const DEV_SETTINGS = {
       "Show disabled placeholder menu items, tabs and settings sections for features that are not built yet.",
     storageKey: "convoy.dev-setting.show-unfinished-items",
   },
+  teamEnvironments: {
+    label: "Team environments",
+    description:
+      "Show Environments in Organization and Project settings, where admins add and connect machines the whole team's agents run on.",
+    storageKey: "convoy.dev-setting.team-environments",
+  },
   toolCallDebug: {
     label: "Threads: Tool call debug",
     description: "Show a button on tool call rows that copies the raw tool call JSON.",

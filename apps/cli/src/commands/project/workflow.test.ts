@@ -109,6 +109,16 @@ describe("local project workflow", () => {
     expect(saved.profiles.a.project_isolation?.identity).toMatch(/^[a-f0-9]{64}$/);
     expect(mocks.close).toHaveBeenCalledTimes(2);
   });
+  it.skipIf(ON_WINDOWS)("registers a team workspace under its member's identity, with the machine key that minted its worker key (OS-2685)", async () => {
+    const alice = { kind: "member" as const, userId: "alice" };
+    await addProject("os", { ...options, profileKey: "os", team: { identity: alice, environmentKeyId: "machine-key-id" } });
+    expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ identity: projectIdentity(options.url, "org", "project-a", alice), path: "/workspace/os" }));
+    expect(mocks.state.config.profiles.os.project_isolation).toEqual({
+      identity: projectIdentity(options.url, "org", "project-a", alice), organization_id: "org",
+      execution_identity: { kind: "member", user_id: "alice" }, environment_key_id: "machine-key-id",
+    });
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
   it.skipIf(ON_WINDOWS)("retains connection settings when refreshing an existing registration", async () => {
     await addProject("a", options);
     mocks.state.config.profiles.a.concurrency = 7;
@@ -221,6 +231,13 @@ it.skipIf(ON_WINDOWS)("repeats a live clone registration without reacquiring its
   mocks.prepare.mockClear();
   await addProject("a", { ...options, clone: "https://example.com/repo.git" });
   expect(mocks.prepare).not.toHaveBeenCalled();
+  // A team workspace's clones (OS-2687) go the same way, each with its own token.
+  const repositories = [{ url: "https://github.com/acme/app.git", folder: "app", token: "ghs_app" }, { url: "https://github.com/acme/api.git", folder: "api", token: "ghs_api" }];
+  mocks.state.config.profiles = {};
+  mocks.inspect.mockReturnValue({ workspace: "/workspace", registrations: [] });
+  await addProject("a", { ...options, repositories });
+  expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ repositories }));
+  expect(JSON.stringify(mocks.state.config)).not.toContain("ghs_");
 });
 
 

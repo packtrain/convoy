@@ -145,6 +145,11 @@ A tool's write records who made it besides the member
 - `get_task`, `list_artifact_comments` and `get_artifact` label an
   agent's comment author "GPT-5.5 for Sam"; the other reads leave attribution
   out.
+- A team Space's agent authenticates with `sk_agent_<thread context>`, which
+  works only while that turn runs; the worker key itself gets 401. It sees only
+  the task, artifact, Guide and PR watch tools, without `recurrence`, and a team
+  context in another key's `tools/call` fails the call
+  ([team environments](cli-team-environments.md#agent-access-to-convoy)).
 
 ### Permission Enforcement
 

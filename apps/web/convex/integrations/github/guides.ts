@@ -3,10 +3,10 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { getAuthenticatedAccess } from "../../lib/access/auth";
-import { hasAuthorizedProjectPermission, requireAuthorizedProject } from "../../lib/access/permissions";
+import { AGENT, AGENT_OR_PROJECT_RUN, getAuthenticatedAccess, isAgentRunThread } from "../../lib/access/auth";
+import { hasAuthorizedProjectPermission, isProjectRunThread, requireAuthorizedProject, requireProjectRunGrant } from "../../lib/access/permissions";
 import { GUIDE_PROMPT_MAX, guideChangesValidator, guideStepValidator, parseAttachedPullRequest, pullRequestStateValidator, type SettledReviewThread } from "../../lib/contracts/github";
-import { automationPullRequestSubjectValidator, automationTriggerValidator, pullRequestPassesStoredFields } from "../../lib/contracts/automations";
+import { automationPullRequestSubjectValidator, automationRunAsValidator, automationTriggerValidator, pullRequestPassesStoredFields } from "../../lib/contracts/automations";
 import { getAutomationById } from "../../automations/lib/automationsRepo";
 import { ensure } from "../../lib/shared/ensure";
 import { getUsersByIds } from "../../users/lib/usersRepo";
@@ -90,7 +90,7 @@ export const read = query({
   returns: v.union(v.null(), readResultValidator),
   handler: async (ctx, args) => {
     const name = await ensure(parseAttachedPullRequest(args.pullRequest)).notNull(errors.PULL_REQUEST_URL_INVALID);
-    const access = await authorizeIntegrationProject(ctx, args.projectId, ProjectPermission.PROJECT_VIEW, args.apiKey);
+    const access = await authorizeIntegrationProject(ctx, args.projectId, ProjectPermission.PROJECT_VIEW, args.apiKey, AGENT);
     const linked = access ? await findLinkedRepository(ctx, await listActiveRepositoryLinksForProject(ctx, args.projectId), name) : null;
     if (!access || !linked) {
       return null;
@@ -164,13 +164,14 @@ const submitContextValidator = v.object({
   baseSteps: v.union(v.null(), v.array(guideStepValidator)),
 });
 
-/** The Guide that the caller's thread `threadId` was started to write. */
-async function requireGuideRun(ctx: QueryCtx, threadId: Id<"cliThreads">, apiKey: string | undefined) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+/** The Guide that the caller's thread `threadId` was started to write. `submit`: a project run may, under its grant. */
+async function requireGuideRun(ctx: QueryCtx, threadId: Id<"cliThreads">, apiKey: string | undefined, submit = false) {
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey, submit ? AGENT_OR_PROJECT_RUN : AGENT);
   const thread = await getThreadById(ctx, threadId);
-  if (!thread || thread.isDeleted || thread.userId !== user._id || !thread.pullRequestGuide) {
+  if (!thread || thread.isDeleted || thread.userId !== user._id || !thread.pullRequestGuide || !isAgentRunThread(principal, threadId)) {
     throw new ConvexError(errors.GUIDE_NOT_FOR_THREAD);
   }
+  if (principal.serviceProjectId) await requireProjectRunGrant(ctx, thread, { kind: "guide_submit" });
   const guide = await ensure(getGuideByThreadId(ctx, thread._id)).notNull(errors.GUIDE_NOT_FOUND);
   const access = await requireAuthorizedProject(ctx, principal, guide.projectId, ProjectPermission.CLI_THREAD);
   return { user, access, thread, guide };
@@ -202,7 +203,7 @@ export const getSubmitContext = internalQuery({
   args: { threadId: v.id("cliThreads"), apiKey: v.optional(v.string()) },
   returns: submitContextValidator,
   handler: async (ctx, args) => {
-    const { thread, guide } = await requireGuideRun(ctx, args.threadId, args.apiKey);
+    const { thread, guide } = await requireGuideRun(ctx, args.threadId, args.apiKey, true);
     ensure(guide.status !== "ready").isTrue(errors.GUIDE_ALREADY_SUBMITTED);
     const link = await findRepositoryLinkForProjectAndRepository(ctx, guide.projectId, guide.repositoryId);
     const repository = await getRepositoryById(ctx, guide.repositoryId);
@@ -223,11 +224,16 @@ export const getSubmitContext = internalQuery({
   },
 });
 
-/** The Guide, still `threadId`'s run: a Retry meanwhile hands it to another thread, whose run this submit must not overwrite. */
-async function requireGuideOfRun(ctx: MutationCtx, guideId: Id<"integrationPullRequestGuides">, threadId: Id<"cliThreads">) {
+/**
+ * The Guide, still `threadId`'s run: a Retry meanwhile hands it to another thread, whose run this submit must not
+ * overwrite. A project run's credential, live turn and grant are checked again at the write, since the GitHub read came between.
+ */
+async function requireGuideOfRun(ctx: MutationCtx, guideId: Id<"integrationPullRequestGuides">, threadId: Id<"cliThreads">, apiKey: string | undefined) {
   const guide = await ensure(getGuideById(ctx, guideId)).notNull(errors.GUIDE_NOT_FOUND);
   ensure(guide.threadId).eq(threadId, errors.GUIDE_NOT_FOR_THREAD);
   ensure(guide.status !== "ready").isTrue(errors.GUIDE_ALREADY_SUBMITTED);
+  const thread = await ensure(getThreadById(ctx, threadId)).notNull(errors.GUIDE_NOT_FOR_THREAD);
+  if (await isProjectRunThread(ctx, thread)) await requireGuideRun(ctx, threadId, apiKey, true);
   return guide;
 }
 
@@ -240,10 +246,11 @@ export const complete = internalMutation({
     generation: v.number(),
     steps: v.array(guideStepValidator),
     followUp: v.optional(v.object({ removedStepTitles: v.array(v.string()), changes: guideChangesValidator })),
+    apiKey: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const guide = await requireGuideOfRun(ctx, args.guideId, args.threadId);
+    const guide = await requireGuideOfRun(ctx, args.guideId, args.threadId, args.apiKey);
     const link = await getRepositoryLinkById(ctx, args.repositoryLinkId);
     if (link?.status !== "active" || link.generation !== args.generation) {
       throw new ConvexError(errors.NOT_CONNECTED);
@@ -255,10 +262,10 @@ export const complete = internalMutation({
 
 /** The agent could not write the Guide; `reason` replaces any earlier one. */
 export const fail = internalMutation({
-  args: { guideId: v.id("integrationPullRequestGuides"), threadId: v.id("cliThreads"), reason: v.string() },
+  args: { guideId: v.id("integrationPullRequestGuides"), threadId: v.id("cliThreads"), reason: v.string(), apiKey: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const guide = await requireGuideOfRun(ctx, args.guideId, args.threadId);
+    const guide = await requireGuideOfRun(ctx, args.guideId, args.threadId, args.apiKey);
     await failGuide(ctx, guide._id, args.reason);
     return null;
   },
@@ -335,7 +342,7 @@ export async function submitGuide(ctx: ActionCtx, args: ObjectType<typeof submit
   }
   const run: Infer<typeof submitContextValidator> = await ctx.runQuery(internal.integrations.github.guides.getSubmitContext, { threadId: args.threadId, apiKey: args.apiKey });
   if (reason !== undefined) {
-    await ctx.runMutation(internal.integrations.github.guides.fail, { guideId: run.guideId, threadId: run.threadId, reason });
+    await ctx.runMutation(internal.integrations.github.guides.fail, { guideId: run.guideId, threadId: run.threadId, reason, apiKey: args.apiKey });
     return { status: "accepted" as const, guideId: run.guideId };
   }
   if (args.headSha === undefined || args.steps === undefined) {
@@ -359,6 +366,7 @@ export async function submitGuide(ctx: ActionCtx, args: ObjectType<typeof submit
     generation: run.generation,
     steps: result.steps,
     followUp: result.followUp,
+    apiKey: args.apiKey,
   });
   return { status: "accepted" as const, guideId: run.guideId };
 }
@@ -414,6 +422,8 @@ export const readReviewThreadsForAutomation = internalAction({
     triggerKind: automationTriggerValidator.fields.kind,
     subject: automationPullRequestSubjectValidator,
     attempt: v.optional(v.number()),
+    // Who the event was accepted to run as, handed back to the run (docs/specs/automations.md#run-as-project).
+    runAs: v.optional(automationRunAsValidator),
   },
   returns: v.null(),
   handler: async (ctx, { attempt = 1, ...run }) => {

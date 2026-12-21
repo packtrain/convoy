@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { worktreesBeingRemoved } from "./worktree-setup.js";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
@@ -41,6 +42,8 @@ export interface WorktreeOpRef {
   ahead?: number;
   /** The branch a new worktree without a base starts from. */
   isDefault?: boolean;
+  /** A local branch `origin/<name>` also exists for; a team Space lists only those and remote-only ones. */
+  onOrigin?: true;
 }
 
 export interface WorktreeOpProcessor {
@@ -58,6 +61,7 @@ export interface WorktreeOpProcessor {
  */
 export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | null): WorktreeOpRef[] {
   const localNames = new Set(refs.filter((ref) => !ref.isRemote).map((ref) => ref.name));
+  const originNames = new Set(refs.filter((ref) => ref.isRemote).map((ref) => ref.name.slice("origin/".length)));
   const seen = new Set<string>();
   const deduped: WorktreeOpRef[] = [];
 
@@ -73,6 +77,7 @@ export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | nul
       remoteOnly: ref.isRemote,
       ...(ref.ahead !== undefined ? { ahead: ref.ahead } : {}),
       ...(name === defaultBranch ? { isDefault: true } : {}),
+      ...(!ref.isRemote && originNames.has(name) ? { onOrigin: true as const } : {}),
     });
   }
 
@@ -113,7 +118,10 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
       scannedParentPaths: successful.map((scan) => scan.parentPath),
       worktrees: await mapLimited(
         successful.flatMap((scan) =>
-          scan.worktrees.filter((wt) => !wt.isMain && wt.branch !== null).map((wt) => ({ parentPath: scan.parentPath, wt }))
+          scan.worktrees
+            // A worktree cleanup is removing stays off the profile, even when this scan started before it.
+            .filter((wt) => !wt.isMain && wt.branch !== null && !worktreesBeingRemoved.has(wt.path))
+            .map((wt) => ({ parentPath: scan.parentPath, wt }))
         ),
         async ({ parentPath, wt }) => ({
           parentPath,

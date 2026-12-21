@@ -1,7 +1,13 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRunnerForCliType,
   getAgentPromptDelivery,
+  hasOrganizationKey,
+  findConvoyKeyInMcpConfigs,
+  convoyKeyMessage,
   getChunkStreamPolicy,
   normalizeCliRuntimeModel,
   prepareRunExecution,
@@ -34,6 +40,139 @@ describe("sandbox support (OS-1242)", () => {
       });
       await expect(execution.next()).rejects.toThrow(/does not support OS sandboxing/);
     }
+  });
+});
+
+describe("team workspaces (OS-2685)", () => {
+  it("refuse a run without an organization key, so a sign-in in the workspace is never used", async () => {
+    const refused = createRunnerForCliType("claude-code", { team: true })!.execute("/w", "prompt", { threadId: "t", cliType: "claude-code" });
+    await expect(refused.next()).rejects.toThrow("Team environments run on an organization key. Assign one with convoy keys use.");
+    const disabled = createRunnerForCliType("codex", { team: true, codexAuth: { mode: "native" } })!.execute("/w", "prompt", { threadId: "t", cliType: "codex" });
+    await expect(disabled.next()).rejects.toThrow("organization key");
+    // An AWS key bound to Codex counts, keyed or on the instance role (CR round 1 #10).
+    expect(hasOrganizationKey("codex", { codexAuth: { mode: "bedrock", secret: "s", region: "us-east-1" } })).toBe(true);
+    expect(hasOrganizationKey("codex", { codexAuth: { mode: "mantle", region: "us-east-1", auth: "iam" } })).toBe(true);
+    expect(hasOrganizationKey("codex", { codexAuth: { mode: "disabled" } })).toBe(false);
+    // A managed key runs as usual; outside a team workspace nothing changes.
+    expect(createRunnerForCliType("claude-code", { team: true, claudeAuth: { mode: "anthropic", secret: "sk-ant-api-x" } })).toHaveProperty("steer");
+    expect(createRunnerForCliType("claude-code", { team: true })).not.toHaveProperty("steer");
+  });
+});
+
+// Closest is the organization-key test above; it refuses before any file is read.
+describe("a team workspace's MCP configs (OS-2686)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const write = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  const tree = () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-scan-"));
+    const home = path.join(root, "home");
+    const worktree = path.join(root, "space", "worktrees", "t1");
+    fs.mkdirSync(worktree, { recursive: true });
+    fs.mkdirSync(home);
+    return { root, home, worktree };
+  };
+
+  it("finds a Convoy key under any entry name in the run's folder, the folders above it and HOME, and never names the key", async () => {
+    const { root, home, worktree } = tree();
+    // Other servers and a folder with no MCP config pass.
+    write(path.join(worktree, ".mcp.json"), JSON.stringify({ mcpServers: { github: { command: "gh", env: { TOKEN: "${GH}" } },
+      // Ordinary values that merely contain the prefix (CR round 3 #1).
+      tools: { command: "ask_user_question", args: ["--sort=task_user_id", "sk_user_short"] } } }));
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toBeNull();
+
+    write(path.join(worktree, ".mcp.json"), JSON.stringify({ mcpServers: { "my-tools": { headers: { Authorization: "Bearer sk_user_personal123AAAAAAAAAAAAAAAAAAAAA" } } } }));
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: path.join(worktree, ".mcp.json"), entry: "mcpServers.my-tools" });
+    fs.rmSync(path.join(worktree, ".mcp.json"));
+
+    // A JSON escape still decodes to the key (CR round 1 #4).
+    write(path.join(root, "space", ".cursor", "mcp.json"), '{"mcpServers":{"convoy-dev":{"headers":{"Authorization":"Bearer \\u0073k_user_devAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}');
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toMatchObject({ entry: "mcpServers.convoy-dev" });
+    fs.rmSync(path.join(root, "space", ".cursor"), { recursive: true });
+
+    // OpenCode's .opencode folders, in the project and in HOME (CR round 1 #3).
+    for (const file of [path.join(root, "space", ".opencode", "opencode.json"), path.join(home, ".opencode", "opencode.jsonc"), path.join(home, ".config", "opencode", "config.json")]) {
+      write(file, JSON.stringify({ mcp: { renamed: { headers: { Authorization: "Bearer sk_user_ocAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } } } }));
+      expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file, entry: "mcp.renamed" });
+      fs.rmSync(file);
+    }
+
+    // JSONC: a key only in a comment passes, a real entry is named through comments and trailing commas (CR round 2 #3).
+    const jsonc = path.join(home, ".config", "opencode", "opencode.jsonc");
+    // A CR-only line comment, and a quoted ",]" kept as is (CR round 3 #3).
+    write(jsonc, '{ // e.g. "sk_user_EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE"\r "mcp": { "reports,]": { "url": "sk_user_QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ" } } }');
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: jsonc, entry: "mcp.reports,]" });
+    write(jsonc, '{ /* e.g. "Bearer sk_user_exampleAAAAAAAAAAAAAAAAAAAAAAAAA" */ "mcp": {}, // "sk_user_exampleAAAAAAAAAAAAAAAAAAAAAAAAA"\n}');
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toBeNull();
+    write(jsonc, '{ // mine\n "mcp": { "x": { "url": "https://a//b", "headers": { "Authorization": "Bearer sk_user_cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", }, }, }, }');
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: jsonc, entry: "mcp.x" });
+    // A file that doesn't parse at all falls back to its text, with no entry named.
+    write(jsonc, '{ "mcp": { "x": "Bearer sk_user_cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" ');
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: jsonc });
+    fs.rmSync(jsonc);
+
+    // Claude reads its user config from CLAUDE_CONFIG_DIR, as the launcher sets it in a Space (CR pre-PR round 1 #3).
+    write(path.join(home, ".claude", ".claude.json"), JSON.stringify({ mcpServers: { convoy: { headers: { Authorization: "Bearer sk_user_claudeAAAAAAAAAAAAAAAAAAAAAAAAAA" } } } }));
+    expect(await findConvoyKeyInMcpConfigs(worktree, home, path.join(home, ".claude"))).toEqual({ file: path.join(home, ".claude", ".claude.json"), entry: "mcpServers.convoy" });
+    fs.rmSync(path.join(home, ".claude"), { recursive: true });
+
+    write(path.join(home, ".codex", "config.toml"), '[mcp_servers.renamed]\nurl = "https://x/api/mcp"\nhttp_headers = { Authorization = "Bearer sk_user_codexAAAAAAAAAAAAAAAAAAAAAAAAAAA" }\n');
+    const found = await findConvoyKeyInMcpConfigs(worktree, home);
+    expect(found).toEqual({ file: path.join(home, ".codex", "config.toml"), entry: "mcp_servers.renamed" });
+    expect(convoyKeyMessage(found!)).toContain("mcp_servers.renamed");
+    expect(convoyKeyMessage(found!)).not.toContain("sk_user_codexAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    // An entry named after a key prints no key either (CR round 1 #13).
+    expect(convoyKeyMessage({ file: "/f", entry: "mcpServers.sk_user_leakAAAAAAAAAAAAAAAAAAAAAAAAAAAA" })).not.toContain("sk_user_leakAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  });
+
+  // The machine's own CLAUDE_CONFIG_DIR never reaches a scan given a home (CR pre-PR round 2 #3).
+  it("scans only the given folders, whatever CLAUDE_CONFIG_DIR the test machine has", async () => {
+    const { root, home, worktree } = tree();
+    write(path.join(root, "real", ".claude.json"), JSON.stringify({ mcpServers: { convoy: { url: "sk_user_realAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } } }));
+    vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(root, "real"));
+    try {
+      expect(await findConvoyKeyInMcpConfigs(worktree, home)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Closest is the JSONC case above; it parses a few bytes, so a quadratic pass never shows (CR pre-PR round 2 #4).
+  it("reads a large JSONC config in linear time", async () => {
+    const { home, worktree } = tree();
+    const jsonc = path.join(home, ".config", "opencode", "opencode.jsonc");
+    write(jsonc, `// comment\n{ "mcp": { "x": { "url": "sk_user_cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } }, "big": [${'{ "a": 1 }, '.repeat(250_000)}] }`);
+    const started = performance.now();
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: jsonc, entry: "mcp.x" });
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
+  it("refuses a config it can't read, and walks from the folder's real path (CR round 1 #4)", async () => {
+    const { root, home, worktree } = tree();
+    fs.mkdirSync(path.join(worktree, ".mcp.json"));
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: path.join(worktree, ".mcp.json"), unreadable: "EISDIR" });
+    fs.rmdirSync(path.join(worktree, ".mcp.json"));
+    const real = path.join(root, "elsewhere", "repo");
+    fs.mkdirSync(real, { recursive: true });
+    write(path.join(root, "elsewhere", ".mcp.json"), JSON.stringify({ mcpServers: { c: { url: "sk_user_xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } } }));
+    fs.symlinkSync(real, path.join(worktree, "link"));
+    expect(await findConvoyKeyInMcpConfigs(path.join(worktree, "link"), home)).toMatchObject({ file: path.join(root, "elsewhere", ".mcp.json") });
+  });
+
+  it("a Stop during the scan never starts the runtime (CR round 2 #2)", async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-stop-"));
+    vi.stubEnv("HOME", folder);
+    const runner = createRunnerForCliType("claude-code", { team: true, claudeAuth: { mode: "anthropic", secret: "sk-ant-api-x" } })!;
+    const pending = runner.execute(folder, "prompt", { threadId: "t", cliType: "claude-code" }).next();
+    runner.abort();
+    await expect(pending).rejects.toThrow("aborted before the agent started");
+  });
+
+  it("fails the run before the runtime starts", async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-run-"));
+    vi.stubEnv("HOME", folder);
+    write(path.join(folder, "opencode.json"), JSON.stringify({ mcp: { convoy: { headers: { Authorization: "Bearer sk_user_personalAAAAAAAAAAAAAAAAAAAAAAAA" } } } }));
+    const runner = createRunnerForCliType("claude-code", { team: true, claudeAuth: { mode: "anthropic", secret: "sk-ant-api-x" } })!;
+    await expect(runner.execute(folder, "prompt", { threadId: "t", cliType: "claude-code" }).next()).rejects.toThrow(/opencode\.json \(mcp\.convoy\) holds a Convoy API key/);
   });
 });
 

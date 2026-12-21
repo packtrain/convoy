@@ -3,7 +3,13 @@ import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { ProjectPermission } from "@/lib/authz/permissions";
-import { hasProjectAccess } from "../../lib/access/permissions";
+import { hasProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } from "../../lib/access/permissions";
+import type { StoredComposer } from "../../lib/contracts/storedComposer";
+import { getEnvironmentById, isConnectedTeamEnvironment, listActiveEnvironmentsByOrganization } from "../../cli/lib/environmentsRepo";
+import { listActiveProfilesByUserAndProject } from "../../cli/lib/cliProfilesRepo";
+import { findSetupRequest } from "../../cli/lib/setupRequestsRepo";
+import { setProjectServiceEnvironment } from "../../projects/lib/projectsRepo";
+import { ensureProjectServiceAccount, getProjectServiceAccount } from "../../users/lib/usersRepo";
 import { ensure } from "../../lib/shared/ensure";
 import {
   ACTION_CATALOG,
@@ -31,6 +37,7 @@ import {
   type AutomationTriggerKind,
   type CreateTaskAction,
   type ThreadAction,
+  PROJECT_RUN_GRANTS,
 } from "../../lib/contracts/automations";
 import { GUIDE_PROMPT_MAX, attachedIssueUrl, attachedPullRequestUrl, toAttachedPullRequest } from "../../lib/contracts/github";
 import type { Status } from "@/lib/tasks/status";
@@ -162,6 +169,8 @@ export async function requireOwnThreadAction<A extends ThreadAction>(
   target: { userId: Id<"users">; projectId: Id<"projects"> }
 ): Promise<A> {
   const { composer } = action;
+  // Only a project run has no profile of its own.
+  if (!isMemberComposer(composer)) throw new ConvexError(errors.AUTOMATION_PROFILE_NOT_OWNED);
   const { problem, worktreeParent } = await getThreadTarget(ctx, { actingUserId: target.userId, projectId: target.projectId, thread: composer });
   ensure(problem !== "profile").isTrue(errors.AUTOMATION_PROFILE_NOT_OWNED);
   ensure(problem !== "path").isTrue(errors.AUTOMATION_PATH_NOT_FOUND);
@@ -208,8 +217,9 @@ export async function listActiveListKeys(ctx: QueryCtx, projectId: Id<"projects"
   return new Set([BACKLOG_SYSTEM_LIST.listKey, ...lists.map((list) => createPersistedTaskListKey(list._id).toLowerCase())]);
 }
 
-/** Rule 8: what keeps the Acting user from performing the Actions, null when nothing does. */
+/** Rule 8: what keeps the Acting user from performing the Actions, null when nothing does. A project run checks its Space instead. */
 export async function findUnavailable(ctx: QueryCtx | MutationCtx, automation: Doc<"automations">): Promise<AutomationMissing | null> {
+  if (automation.runAs === "project") return null;
   if (!(await hasProjectAccess(ctx, automation.actingUserId, automation.projectId, ProjectPermission.CLI_THREAD))) return "acting_user";
   for (const action of automation.actions) {
     if (action.kind === "create_task") {
@@ -218,7 +228,7 @@ export async function findUnavailable(ctx: QueryCtx | MutationCtx, automation: D
       continue;
     }
     // The stored path may be gone: the checkout match picks the path, so only the profile is checked here.
-    if ((await getThreadTarget(ctx, { ...automation, thread: action.composer })).problem === "profile") return "cli_profile";
+    if (!isMemberComposer(action.composer) || (await getThreadTarget(ctx, { ...automation, thread: action.composer })).problem === "profile") return "cli_profile";
     if (action.kind === "start_thread" && action.projectAgentId) {
       const agent = await getProjectAgentById(ctx, action.projectAgentId);
       if (!agent || agent.isDeleted) return "agent";
@@ -285,7 +295,7 @@ export type AutomationSubject = {
   /** The rounds of the thread that caused the event; none when a person did or no thread is found. */
   readRounds: () => Promise<AutomationRounds | undefined>;
   /** The checkout on the Acting user's profile the thread runs in, or null for none, which skips as `missingCheckout`. */
-  findCheckout: (paths: readonly ProfilePathEntry[], stored: ThreadAction["composer"]) => ProfilePathEntry | null;
+  findCheckout: (paths: readonly ProfilePathEntry[], stored: { pathId: string; workspace?: "local" | "worktree" }) => ProfilePathEntry | null;
   missingCheckout: Extract<AutomationMissing, "checkout" | "path">;
   /** After Create a task, the thread is the new task's too. */
   describeThread: (created: CreatedTask | null) => Promise<AutomationThreadSpec>;
@@ -672,13 +682,15 @@ export async function startAutomationThread(
   ctx: MutationCtx,
   automation: Doc<"automations">,
   action: ThreadAction,
-  run: { pathId: string; thread: AutomationThreadSpec; rounds: AutomationRounds; eventId: Id<"events">; guide?: AutomationGuideSpec }
+  run: { as: { userId: Id<"users">; profileId: Id<"cliProfiles"> }; pathId: string; thread: AutomationThreadSpec; rounds: AutomationRounds; eventId: Id<"events">; guide?: AutomationGuideSpec }
 ): Promise<Id<"cliThreads">> {
   const { pathId, thread, guide } = run;
   const { composer } = action;
-  const prompt = composer.prompt.displayContent.trim();
+  const member = isMemberComposer(composer) ? composer : null;
+  const prompt = member?.prompt.displayContent.trim() ?? "";
+  // A project run always gets a new worktree: its Space is a team environment's.
   const worktree =
-    composer.workspace === "worktree"
+    (member ? member.workspace === "worktree" : true)
       ? {
           parentPathId: pathId,
           branch: automationBranchName(automation, thread.branchParts, run.eventId),
@@ -687,11 +699,11 @@ export async function startAutomationThread(
         }
       : undefined;
   return ctx.runMutation(internal.cli.threads.core.createForAutomation, {
-    userId: automation.actingUserId,
+    userId: run.as.userId,
     automationId: automation._id,
     background: action.kind === "start_thread" ? action.background : true,
     automationRounds: run.rounds,
-    profileId: composer.profileId,
+    profileId: run.as.profileId,
     pathId,
     cliType: composer.cliType ?? DEFAULT_FALLBACK_CLI_TYPE,
     cliMode: composer.mode,
@@ -703,6 +715,69 @@ export async function startAutomationThread(
     title: thread.title,
     ...(guide
       ? { content: guide.prompt, pullRequestGuide: { headSha: guide.headSha, ...(guide.instructions ? { guidePrompt: guide.instructions } : {}) } }
-      : { content: prompt ? `${prompt}\n\n${thread.details}` : thread.details, composerDocument: composer.prompt.composerDocument }),
+      : { content: prompt ? `${prompt}\n\n${thread.details}` : thread.details, composerDocument: member?.prompt.composerDocument }),
   });
+}
+
+/** A thread Action's composer with a member's profile; a project run's has only its runtime. */
+export function isMemberComposer(composer: ThreadAction["composer"]): composer is StoredComposer {
+  return "profileId" in composer;
+}
+
+/**
+ * A Run as Project save (docs/specs/automations.md#run-as-project): `PROJECT_UPDATE`, only Actions with grants, and a
+ * runtime-only composer. Keeps the project's environment, creates its service account, and asks for its Space.
+ */
+export async function requireProjectRun(
+  ctx: MutationCtx,
+  principal: AuthenticatedAccess,
+  projectId: Id<"projects">,
+  actions: AutomationAction[]
+): Promise<AutomationAction[]> {
+  const { project } = await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.PROJECT_UPDATE, { convexErrorMessage: errors.AUTOMATION_PROJECT_RUN_ADMIN });
+  const checked = actions.map((action) => {
+    if (action.kind !== "generate_pr_guide" || PROJECT_RUN_GRANTS[action.kind] === null) throw new ConvexError(errors.AUTOMATION_PROJECT_RUN_GUIDE_ONLY);
+    if (isMemberComposer(action.composer)) throw new ConvexError(errors.AUTOMATION_PROJECT_RUN_PROFILE);
+    const { cliType, cliModel, cliEffort, mode } = action.composer;
+    const composer = { cliType: cliType ?? DEFAULT_FALLBACK_CLI_TYPE, ...(cliModel ? { cliModel } : {}), ...(cliEffort ? { cliEffort } : {}), ...(mode ? { mode } : {}) };
+    return { ...action, composer, ...(action.guidePrompt !== undefined ? { guidePrompt: action.guidePrompt.trim() } : {}) };
+  });
+  await requestProjectSpaceFor(ctx, project);
+  return checked;
+}
+
+/** Keeps the project's environment, creates its service account, and asks for its Space there: on save and on Retry. */
+export async function requestProjectSpaceFor(ctx: MutationCtx, project: Doc<"projects">): Promise<void> {
+  const environment = await pickServiceEnvironment(ctx, project);
+  if (!environment) throw new ConvexError(errors.AUTOMATION_PROJECT_RUN_NO_ENVIRONMENT);
+  if (project.serviceEnvironmentId !== environment._id) await setProjectServiceEnvironment(ctx, project._id, environment._id);
+  const account = await ensureProjectServiceAccount(ctx, project._id);
+  await ctx.runMutation(internal.cli.setupRequests.requestProjectSpace, { projectId: project._id, environmentId: environment._id, userId: account._id });
+}
+
+/** The stored environment while it is live and connected, else the oldest connected one, else null. */
+async function pickServiceEnvironment(ctx: QueryCtx, project: Doc<"projects">): Promise<Doc<"environments"> | null> {
+  const stored = project.serviceEnvironmentId ? await getEnvironmentById(ctx, project.serviceEnvironmentId) : null;
+  if (isConnectedTeamEnvironment(stored, project._id)) return stored;
+  const connected = (await listActiveEnvironmentsByOrganization(ctx, project.organizationId)).filter((environment) => isConnectedTeamEnvironment(environment, project._id));
+  return connected.sort((a, b) => a._creationTime - b._creationTime)[0] ?? null;
+}
+
+/** The project's Space as runs and the page see it (docs/specs/automations.md#run-as-project). */
+export type ProjectSpace =
+  | { state: "ready"; environment: Doc<"environments">; account: Doc<"users">; profile: Doc<"cliProfiles"> }
+  | { state: "setting_up" | "waiting" | "failed"; environment: Doc<"environments">; account: Doc<"users">; error?: string }
+  | { state: "none"; environment: Doc<"environments"> | null };
+
+export async function findProjectSpace(ctx: QueryCtx, project: Doc<"projects">): Promise<ProjectSpace> {
+  const stored = project.serviceEnvironmentId ? await getEnvironmentById(ctx, project.serviceEnvironmentId) : null;
+  const environment = isConnectedTeamEnvironment(stored, project._id) ? stored : null;
+  const account = environment ? await getProjectServiceAccount(ctx, project._id) : null;
+  if (!environment || !account) return { state: "none", environment };
+  const profile = (await listActiveProfilesByUserAndProject(ctx, account._id, project._id)).find((row) => row.environmentId === environment._id);
+  if (profile) return { state: "ready", environment, account, profile };
+  const request = await findSetupRequest(ctx, environment._id, project._id, account._id);
+  if (!request) return { state: "none", environment };
+  if (request.status === "failed") return { state: "failed", environment, account, ...(request.error ? { error: request.error } : {}) };
+  return { state: environment.isOnline ? "setting_up" : "waiting", environment, account };
 }

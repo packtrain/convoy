@@ -19,6 +19,7 @@ vi.mock("@/lib/navigation", async (importActual) => ({
 }));
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: () => ({ profiles: [{ _id: "profile_1", isOnline: true, paths: [] }], isLoading: false, hasProfiles: true }),
+  useOnlineThreadTarget: () => ({ isLoading: false, online: true }),
 }));
 // The composer is tested on its own; this checks what the popup hands it.
 vi.mock("@/components/blocks/tasks/task-thread-composer", () => ({

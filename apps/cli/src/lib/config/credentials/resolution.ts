@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readConfig, withConfigLock } from "../toml.js";
-import { projectIdentity, registrationIdentity, type ProjectEnvironment } from "../../../commands/project/validators.js";
+import { executionIdentityOf, projectIdentity, registrationIdentity, type ProjectEnvironment } from "../../../commands/project/validators.js";
 import type { Profile } from "../types.js";
 import { CredentialStore } from "./store.js";
 import { NATIVE_CLAUDE_KEY, claudeAuthEnv, isKeyName } from "../provider-keys.js";
@@ -21,6 +21,7 @@ import {
   type Binding,
   type ManagedRuntime,
   MANAGED_RUNTIME_LABELS,
+  managedRuntimeSchema,
 } from "./validators.js";
 
 type Entry = CredentialData["entries"][string];
@@ -221,10 +222,59 @@ function bindIdentity(profile: Profile | undefined, environment: ProjectEnvironm
     registration.status === "removed" ||
     profile.paths.length !== 1 ||
     profile.paths[0] !== registration.path ||
-    projectIdentity(profile.url, isolated.organization_id, profile.project_id) !== isolated.identity
+    projectIdentity(profile.url, isolated.organization_id, profile.project_id, executionIdentityOf(isolated)) !== isolated.identity
   )
     throw new Error("Managed credentials require a registered isolated profile.");
   return isolated.identity;
+}
+
+/** Point `identities`' copies at the team default of `runtime`, or drop them with none; a binding not copied stays. */
+function setTeamCopies(data: CredentialData, runtime: ManagedRuntime, identities: string[]): void {
+  if (!identities.length && !data.teamCopies?.[runtime]) return;
+  const { field } = RUNTIME_BINDINGS[runtime];
+  const binding = data.teamBindings?.[runtime];
+  const rest = Object.fromEntries(Object.entries(data[field] ?? {}).filter(([identity]) => !identities.includes(identity)));
+  data[field] = binding ? { ...rest, ...Object.fromEntries(identities.map((identity) => [identity, binding])) } : rest;
+  const { [runtime]: _previous, ...others } = data.teamCopies ?? {};
+  data.teamCopies = binding && identities.length ? { ...others, [runtime]: identities } : others;
+}
+
+/** Workspaces of `runtime` that follow its team default: its copies, plus `candidates` that have no binding. */
+function teamCopiesOf(data: CredentialData, runtime: ManagedRuntime, candidates: string[]): string[] {
+  const bindings = data[RUNTIME_BINDINGS[runtime].field] ?? {};
+  // A copy whose binding went with its workspace stays gone.
+  const copies = (data.teamCopies?.[runtime] ?? []).filter((identity) => bindings[identity] || candidates.includes(identity));
+  const unbound = data.teamBindings?.[runtime] ? candidates.filter((identity) => !bindings[identity]) : [];
+  return [...new Set([...copies, ...unbound])];
+}
+
+/**
+ * A team workspace starts on the team's default keys (cli-team-environments.md#model-credential), and a retry drops one
+ * withdrawn since; an explicit choice on it stays. With none it has no key and refuses runs. Writes nothing when nothing changes.
+ */
+export function applyTeamBindings(identity: string, store = new CredentialStore()): void {
+  const apply = (data: CredentialData) => {
+    for (const runtime of managedRuntimeSchema.options) setTeamCopies(data, runtime, teamCopiesOf(data, runtime, [identity]));
+  };
+  const current = store.read();
+  const next = structuredClone(current);
+  apply(next);
+  if (JSON.stringify(next) !== JSON.stringify(current)) store.mutate(apply);
+}
+
+/** Withdraw the team default's copies from a workspace that never registered; an explicit choice on it stays. */
+export function dropTeamBindings(identity: string, store = new CredentialStore()): void {
+  if (!managedRuntimeSchema.options.some((runtime) => store.read().teamCopies?.[runtime]?.includes(identity))) return;
+  store.mutate((data) => {
+    for (const runtime of managedRuntimeSchema.options) {
+      const copies = data.teamCopies?.[runtime];
+      if (!copies?.includes(identity)) continue;
+      const { field } = RUNTIME_BINDINGS[runtime];
+      const { [identity]: _copy, ...rest } = data[field] ?? {};
+      data[field] = rest;
+      data.teamCopies = { ...data.teamCopies, [runtime]: copies.filter((copy) => copy !== identity) };
+    }
+  });
 }
 
 /**
@@ -268,6 +318,27 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
         assertBindable(runtime, bound, supports);
         const { field } = RUNTIME_BINDINGS[runtime];
         data[field] = { ...data[field], [identity]: request.binding };
+        // An explicit choice stops following the team default.
+        const copies = data.teamCopies?.[runtime];
+        if (copies?.includes(identity)) data.teamCopies = { ...data.teamCopies, [runtime]: copies.filter((copy) => copy !== identity) };
+        return;
+      }
+      if (request.action === "team-bind") {
+        if (environment === "shared") throw new Error("Team keys apply to team environments, which are isolated.");
+        // Every team workspace without a binding of this runtime follows the default too, registered or not.
+        const team = Object.values(config.profiles).flatMap((profile) => profile.project_isolation?.execution_identity ? [profile.project_isolation.identity] : []);
+        if (!request.name) {
+          const copies = teamCopiesOf(data, request.runtime, team);
+          const { [request.runtime]: _previous, ...others } = data.teamBindings ?? {};
+          data.teamBindings = others;
+          setTeamCopies(data, request.runtime, copies);
+          return;
+        }
+        const bound = Object.hasOwn(data.entries, request.name) ? data.entries[request.name] : undefined;
+        if (!bound?.enabled) throw new Error("Managed credential is missing or disabled. Rotate it to enable a replacement.");
+        assertBindable(request.runtime, bound, supports);
+        data.teamBindings = { ...data.teamBindings, [request.runtime]: { mode: "managed" as const, name: request.name } };
+        setTeamCopies(data, request.runtime, teamCopiesOf(data, request.runtime, team));
         return;
       }
       if (request.action === "extra") {
@@ -321,7 +392,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
       }
       if (request.action === "remove") {
         const bindings = Object.values(RUNTIME_BINDINGS).flatMap(({ field }) => Object.values(data[field] ?? {}));
-        if (bindings.some((b) => b.mode === "managed" && b.name === name) ||
+        if (bindings.some((b) => b.mode === "managed" && b.name === name) || Object.values(data.teamBindings ?? {}).some((b) => b?.name === name) ||
           Object.values(data.claudeKeys ?? {}).some((names) => names.includes(name)) ||
           Object.values(data.opencodeBindings ?? {}).some((slots) => Object.values(slots).includes(name)))
           throw new Error(`${name} is assigned to a project. Unassign it before deleting.`);

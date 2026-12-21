@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -19,13 +19,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { ActionButton } from "@/components/custom/action-button";
 import { CommandBlock } from "@/components/blocks/thread/no-profiles-state";
 import { showConvexErrorToast } from "@/lib/errors";
+import { cn } from "@/lib/utils";
+import { WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS, WORKTREE_CLEANUP_DISK_FREE_PERCENT, WORKTREE_CLEANUP_MAX_IDLE_DAYS, WORKTREE_CLEANUP_PROJECT_CAP } from "@/convex/cli/lib/constants";
 
-const DELETE_CONFIRMATION = "delete";
-
-type EnvironmentRef = { _id: Id<"environments">; name: string; hostname?: string };
+/** `team`: unenroll is offered only once its machine connected, and names the environment so it removes no other. */
+type EnvironmentRef = { _id: Id<"environments">; name: string; hostname?: string; team?: { connected: boolean } };
 
 /** An `environment` subcommand with this backend's URL filled in. */
 function environmentCommand(subcommand: "enroll" | "unenroll") {
@@ -114,26 +116,110 @@ export function RenameEnvironmentDialog({ environment, onClose }: { environment:
   );
 }
 
-/** Delete, unlocked by typing "delete", as Revert all does. */
+type CleanupTarget = { _id: Id<"environments">; name: string; worktreeCleanup: { enabled: boolean; idleDays: number } };
+
+/** Idle worktree cleanup for one environment. Spec: docs/specs/cli-worktrees.md#automatic-cleanup */
+export function WorktreeCleanupDialog({ environment, onClose }: { environment: CleanupTarget | null; onClose: () => void }) {
+  const save = useMutation(api.cli.environments.setWorktreeCleanup);
+  const [enabled, setEnabled] = useState(false);
+  const [days, setDays] = useState("7");
+  const [saving, setSaving] = useState(false);
+  const [openedFor, setOpenedFor] = useState<Id<"environments"> | null>(null);
+  if (environment && openedFor !== environment._id) {
+    setOpenedFor(environment._id);
+    setEnabled(environment.worktreeCleanup.enabled);
+    setDays(String(environment.worktreeCleanup.idleDays));
+  }
+  const close = () => {
+    setOpenedFor(null);
+    onClose();
+  };
+  const typedDays = Number(days);
+  // Days matter only while cleanup is on; turning it off keeps the saved value.
+  const valid = !enabled || (Number.isInteger(typedDays) && typedDays >= 1 && typedDays <= WORKTREE_CLEANUP_MAX_IDLE_DAYS);
+  const idleDays = enabled ? typedDays : (environment?.worktreeCleanup.idleDays ?? WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!environment || saving || !valid) return;
+    setSaving(true);
+    try {
+      await save({ environmentId: environment._id, enabled, idleDays });
+      toast.success("Worktree cleanup saved");
+      close();
+    } catch (error) {
+      showConvexErrorToast(error, "Failed to save worktree cleanup");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={environment !== null} onOpenChange={(open) => { if (!open) close(); }}>
+      <DialogContent>
+        <form onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>Worktree cleanup on {environment?.name}</DialogTitle>
+            <DialogDescription>
+              Cleanup removes unused worktree folders. Convoy keeps the branch and restores uncommitted changes on your next message. Ignored files like .env are lost.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="worktree-cleanup-enabled">Clean up worktrees</Label>
+                <Switch id="worktree-cleanup-enabled" checked={enabled} onCheckedChange={setEnabled} aria-describedby="worktree-cleanup-enabled-hint" />
+              </div>
+              <p id="worktree-cleanup-enabled-hint" className="mt-1.5 text-xs text-muted-foreground">
+                {enabled
+                  ? `Remove folders 24 hours after all threads are done or after the idle period below. Cleanup can start after one idle hour if disk space falls below ${WORKTREE_CLEANUP_DISK_FREE_PERCENT}% or a project has more than ${WORKTREE_CLEANUP_PROJECT_CAP} worktrees.`
+                  : "Keep all worktree folders, even when disk space runs low."}
+              </p>
+            </div>
+            <div>
+              <Label htmlFor="worktree-cleanup-days">Idle days before removal</Label>
+              <Input
+                id="worktree-cleanup-days" type="number" inputMode="numeric" min={1} max={WORKTREE_CLEANUP_MAX_IDLE_DAYS} step={1} value={days}
+                onChange={(event) => setDays(event.target.value)} className="mt-2 w-24" disabled={!enabled} aria-invalid={!valid}
+                aria-describedby="worktree-cleanup-days-hint"
+              />
+              <p id="worktree-cleanup-days-hint" className={cn("mt-1.5 text-xs", valid ? "text-muted-foreground" : "text-destructive")}>
+                {valid ? `From 1 to ${WORKTREE_CLEANUP_MAX_IDLE_DAYS} days without a run.` : `Enter a whole number from 1 to ${WORKTREE_CLEANUP_MAX_IDLE_DAYS}.`}
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+            <ActionButton busy={saving} disabled={!valid}>Save</ActionButton>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function DeleteEnvironmentDialog({ environment, onClose }: { environment: EnvironmentRef | null; onClose: () => void }) {
   const remove = useMutation(api.cli.environments.remove);
   const [typed, setTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const confirmed = typed.trim().toLowerCase() === DELETE_CONFIRMATION;
+  const action = environment?.team ? "Deregister" : "Delete";
+  const confirmation = action.toLowerCase();
+  const confirmed = typed.trim().toLowerCase() === confirmation;
+  const field = useRef<HTMLInputElement>(null);
   const managed = managedName(environment?.hostname);
   const close = () => {
     setTyped("");
     onClose();
   };
   const confirm = async () => {
-    if (!environment) return;
+    if (!environment || !confirmed || deleting) return;
     setDeleting(true);
     try {
       await remove({ environmentId: environment._id });
-      toast.success(`${environment.name} deleted`);
+      toast.success(`${environment.name} ${environment.team ? "deregistered" : "deleted"}`);
       close();
     } catch (error) {
-      showConvexErrorToast(error, "Failed to delete environment");
+      showConvexErrorToast(error, `Failed to ${confirmation} environment`);
     } finally {
       setDeleting(false);
     }
@@ -141,26 +227,30 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
 
   return (
     <AlertDialog open={environment !== null} onOpenChange={(open) => !open && close()}>
-      <AlertDialogContent>
+      {/* The field, not Cancel, takes focus, so typing confirms right away (UXR round 1). */}
+      <AlertDialogContent onOpenAutoFocus={(event) => { event.preventDefault(); field.current?.focus(); }}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {environment?.name}?</AlertDialogTitle>
+          <AlertDialogTitle>{action} {environment?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            Running turns stop. Files on the machine stay.
+            {environment?.team?.connected === false ? "Any unused enrollment command will stop working." : "Active runs stop. Files stay on the machine."}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <label className="flex flex-col gap-2 text-sm">
-          <span>
-            Type <span className="font-mono font-medium">{DELETE_CONFIRMATION}</span> to confirm.
-          </span>
-          <Input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label="Type delete to confirm" autoComplete="off" autoFocus />
-        </label>
-        <div className="min-w-0 text-sm">
-          <p>
-            {managed ? "Or run this on the host. " : "Or run this on the machine. "}
-            It also removes the enrollment there, and stops the service if nothing else uses it.
-          </p>
-          <CommandBlock command={`${environmentCommand("unenroll")}${managed ? ` --env ${managed}` : ""}`} />
-        </div>
+        <form onSubmit={(event) => { event.preventDefault(); void confirm(); }}>
+          <label className="flex flex-col gap-2 text-sm">
+            <span>
+              Type <span className="font-mono font-medium">{confirmation}</span> to confirm.
+            </span>
+            <Input ref={field} value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={`Type ${confirmation} to confirm`} autoComplete="off" />
+          </label>
+        </form>
+        {environment?.team?.connected !== false && (
+          <div className="min-w-0 text-sm">
+            <p>
+              Or run this on the {managed ? "host" : "machine"} to also remove the local enrollment and stop the service if unused.
+            </p>
+            <CommandBlock command={`${environmentCommand("unenroll")}${managed ? ` --env ${managed}` : ""}${environment?.team ? ` --id ${environment._id}` : ""}`} />
+          </div>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel onClick={close}>Cancel</AlertDialogCancel>
           <AlertDialogAction
@@ -171,7 +261,7 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
               void confirm();
             }}
           >
-            Delete environment
+            {action} environment
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import { getAuthenticatedAccess } from "../../lib/access/auth";
+import { AGENT, getAuthenticatedAccess } from "../../lib/access/auth";
 import {
   authorizeProjectAccess,
   getPrincipalUserId,
@@ -26,8 +26,8 @@ export async function requireArtifactAccess(
   permission: ProjectPermission,
   apiKey?: string
 ) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
-  return { user, ...(await requireArtifactAccessAs(ctx, principal, artifactId, permission)) };
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey, AGENT);
+  return { user, principal, ...(await requireArtifactAccessAs(ctx, principal, artifactId, permission)) };
 }
 
 /** `requireArtifactAccess` for a principal already resolved, so a batch signs in once. */

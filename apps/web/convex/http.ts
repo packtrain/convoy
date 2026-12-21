@@ -84,16 +84,18 @@ async function handleMcpPost(ctx: ActionCtx, request: Request): Promise<Response
     const isToolCall = typeof body === "object" && body !== null && "method" in body && body.method === "tools/call";
     // Taken out even when the header is set, so no tool ever sees it.
     const argument = isToolCall ? takeThreadContextArgument(body) : undefined;
-    const attributionToken = isToolCall
+    // A Space's agent's credential is its run's context (cli-team-environments.md#agent-access-to-convoy).
+    const attributionToken = auth.agentThreadContext ?? (isToolCall
       ? await resolveMcpAttributionToken([request.headers.get(THREAD_CONTEXT_HEADER), argument], auth.userId)
-      : undefined;
-    const response = await handleMcpRequest(ctx, apiKey, body, request.url, attributionToken);
+      : undefined);
+    const response = await handleMcpRequest(ctx, apiKey, body, request.url, attributionToken, auth.agentThreadContext !== undefined);
 
     // Record API key usage; skip the mutation while the stamp is fresh (OS-2626)
     if (isLastUsedAtStale(auth, API_KEY_USAGE_MIN_INTERVAL_MS)) {
       try {
-        await ctx.runMutation(internal.apiKeys.core.recordUsageByKeyIfStale, {
-          apiKey,
+        // By id: a Space's agent credential has no stored hash, its worker key does.
+        await ctx.runMutation(internal.apiKeys.core.recordUsageIfStale, {
+          apiKeyId: auth.apiKeyId,
           minIntervalMs: API_KEY_USAGE_MIN_INTERVAL_MS,
         });
       } catch (e) {
@@ -312,6 +314,7 @@ http.route({
     const success = await ctx.runMutation(internal.cli.sessions.disconnect, {
       sessionId: body.sessionId as Id<"cliSessions">,
       userId: auth.userId,
+      apiKeyId: auth.apiKeyId,
     });
 
     if (!success) {

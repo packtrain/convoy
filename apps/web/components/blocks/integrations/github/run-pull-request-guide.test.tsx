@@ -52,6 +52,7 @@ vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
     isLoading: false,
     hasProfiles: true,
   }),
+  useOnlineThreadTarget: () => ({ isLoading: false, online: true }),
 }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,

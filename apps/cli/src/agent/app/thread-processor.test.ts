@@ -23,7 +23,7 @@ import type {
 import { RunnerExecutionError } from "../runtimes/contracts.js";
 import { runGit } from "../../lib/git/exec.js";
 import { captureRunBaseline, captureRunChanges, getCurrentBranch, readRepoBranches } from "../../lib/git/index.js";
-import { inspectWorktreeMoveTarget, resolveExecutionWorkspace } from "../../lib/git/worktrees.js";
+import { createWorktree, inspectWorktreeMoveTarget, resolveExecutionWorkspace, saveWorktreeChanges } from "../../lib/git/worktrees.js";
 import type { ConvoyClient } from "../../lib/config/convex-client.js";
 import { lookupRepoPullRequests } from "../../lib/pull-requests.js";
 import { killThreadProcesses } from "../sdk/runtime/process-group.js";
@@ -541,6 +541,81 @@ describe("message-handler", () => {
     }
   });
 
+  // Spec: docs/specs/cli-worktrees.md#automatic-cleanup. The test above has no saved changes to restore.
+  it("brings a cleaned-up worktree back on its kept branch, restores the saved changes, and says why", async () => {
+    const root = mkdtempSync(join(tmpdir(), "convoy-restore-workspace-"));
+    attachmentCacheDirs.push(root);
+    const parent = join(root, "repo");
+    mkdirSync(parent);
+    await runGit(parent, ["init", "-b", "main"]);
+    await runGit(parent, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
+    const removed = (await createWorktree({ parentPath: parent, branch: "feat/back" })).path;
+    writeFileSync(join(removed, "saved.txt"), "kept\n");
+    expect(await saveWorktreeChanges(removed, { parentPath: parent, branch: "feat/back", maxBytes: 1000 })).toMatchObject({ saved: expect.any(String) });
+    await runGit(parent, ["worktree", "remove", "--force", removed]);
+
+    const chat = makePendingChat({ workingDirectory: parent, worktree: {
+      parentPathId: "parent", parentPath: parent, branch: "feat/back", status: "pending",
+      restore: { reason: "idle", idleDays: 7, removedAt: 1 },
+    } as PendingChat["worktree"] });
+    let workspace = { pathId: chat.pathId, path: parent, worktree: chat.worktree };
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const mutate = mockMutation.getMockImplementation()!;
+    mockMutation.mockImplementation(async (fn, args) => {
+      // A notice that fails to send must not fail the worktree's creation, which would skip its setup on Retry.
+      if (getFunctionName(fn) === "cli/messages:appendRunContent" && JSON.stringify(args.chunks).includes("worktree-restored")) throw new Error("offline");
+      const result = await Reflect.apply(mutate, undefined, [fn, args]);
+      if (getFunctionName(fn) === "cli/messages:startRunResponse") return { ...result, workspace };
+      if (getFunctionName(fn) === "cli/worktrees:resolveCreated") {
+        workspace = { ...workspace, path: args.path, worktree: { ...chat.worktree!, status: "created" } };
+      }
+      return result;
+    });
+    const query = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation((fn, args) => {
+      if (getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace") return workspace;
+      return Reflect.apply(query, undefined, [fn, args]);
+    });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(chat);
+    try {
+      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
+      expect(mockRunner.execute).toHaveBeenCalledWith(removed, expect.any(String), expect.anything());
+      expect(readFileSync(join(removed, "saved.txt"), "utf8")).toBe("kept\n");
+      const calls = mockMutation.mock.calls.map(([fn, args]) => ({ name: getFunctionName(fn), args }));
+      expect(calls.find((call) => call.name === "cli/worktrees:resolveCreated")?.args).toEqual({
+        threadId: chat._id, sessionId, path: removed, branch: "feat/back",
+      });
+      const notices = calls.filter((call) => call.name === "cli/messages:appendRunContent").flatMap((call) => call.args.chunks)
+        .filter((chunk: ContentChunk) => chunk.type === "convoy_notice").map((chunk: ContentChunk) => JSON.parse(chunk.data));
+      expect(notices).toContainEqual(expect.objectContaining({
+        code: "worktree-restored", message: "Worktree removed after 7 idle days. Changes saved and restored. Ignored files, such as .env, weren't kept.",
+      }));
+      // Said before resolution drops `restore`, so a failure in between can't lose it.
+      const noticeAt = calls.findIndex((call) => call.name === "cli/messages:appendRunContent" && JSON.stringify(call.args.chunks).includes("worktree-restored"));
+      expect(noticeAt).toBeLessThan(calls.findIndex((call) => call.name === "cli/worktrees:resolveCreated"));
+    } finally {
+      await handler.shutdown();
+    }
+  });
+
+  it("holds a thread for worktree cleanup: a second hold is refused, and its pickup waits until cleanup ends", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    const chat = makePendingChat();
+    let release!: () => void;
+    const held = handler.runExclusive([chat._id as string], () => new Promise<string>((resolve) => { release = () => resolve("done"); }));
+    expect(await handler.runExclusive([chat._id as string], async () => "again")).toBeNull();
+    handler.enqueueChat(chat);
+    // Deferred, not queued: nothing is waiting to run until the hold ends.
+    expect(handler.isProcessing()).toBe(false);
+    release();
+    expect(await held).toBe("done");
+    await vi.waitFor(() => expect(mockRunner.execute).toHaveBeenCalled());
+    await vi.waitFor(() => expect(handler.isProcessing()).toBe(false));
+    await handler.shutdown();
+  });
+
   describe("worktree setup scripts (OS-2572)", () => {
     const BRANCH = "feat/setup";
 
@@ -842,6 +917,23 @@ describe("message-handler", () => {
       const [run] = vi.mocked(mockRunner.execute).mock.calls;
       expect(run[1]).toContain(`You are working in repo, inside the project folder ${TEST_ROOT}, which contains git repositories: old-app, repo. You can read and edit all of them.`);
       expect(run[2].additionalDirectories).toEqual([TEST_ROOT]);
+      expect(syncRepos).toHaveBeenCalledWith(TEST_ROOT);
+    } finally {
+      await handler.shutdown();
+    }
+  });
+
+  // Closest is the test above; a project run is granted its pull request's repository alone (docs/specs/automations.md#run-as-project).
+  it("gives a project run neither its project folder nor its other repositories, though it still reports them", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const syncRepos = vi.fn(async () => ["old-app", "repo"]);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos, team: true, projectRun: true });
+    handler.enqueueChat(makePendingChat({ projectFolder: TEST_ROOT }));
+    try {
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
+      const [run] = vi.mocked(mockRunner.execute).mock.calls;
+      expect(run[1]).not.toContain("git repositories");
+      expect(run[2].additionalDirectories).toBeUndefined();
       expect(syncRepos).toHaveBeenCalledWith(TEST_ROOT);
     } finally {
       await handler.shutdown();

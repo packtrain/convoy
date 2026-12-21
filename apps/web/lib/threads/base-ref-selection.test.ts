@@ -118,6 +118,22 @@ describe("resolveThreadTarget", () => {
     expect(derived.worktree?.startFromOrigin).toBeUndefined();
   });
 
+  // The tests above are a personal profile's; a team Space has no "Work locally" in a repository.
+  it("a team Space starts every thread in a new worktree from origin, unless the folder has no repository (OS-2687)", () => {
+    const team = { ...base, worktreeOnly: true };
+    for (const selection of [undefined, { type: "current" } as const, { type: "branch", baseRef: "main", startFromOrigin: false } as const]) {
+      expect(resolveThreadTarget({ ...team, selection }).worktree).toMatchObject({ parentPathId: "repo-1", branch: expect.stringMatching(/^feat\/fix-login-[a-z0-9]{5}$/), startFromOrigin: true });
+    }
+    // Two threads with one first line never share a branch, so neither reuses the other's worktree; a typed name stays.
+    expect(resolveThreadTarget({ ...team, selection: undefined }).worktree?.branch).not.toBe(resolveThreadTarget({ ...team, selection: undefined }).worktree?.branch);
+    expect(resolveThreadTarget({ ...team, selection: { type: "branch", startFromOrigin: false, branch: "feat/mine" } }).worktree?.branch).toBe("feat/mine");
+    expect(resolveThreadTarget({ ...team, selection: { type: "worktree", pathId: "wt-1" } })).toEqual({ pathId: "wt-1" });
+    const empty: BaseRefPathEntry[] = [{ id: "space", path: "/srv/os-1", label: "os-1" }];
+    for (const selection of [undefined, { type: "branch", startFromOrigin: false } as const]) {
+      expect(resolveThreadTarget({ selection, pathId: "space", paths: empty, messageSeed: "x", worktreeOnly: true })).toEqual({ pathId: "space" });
+    }
+  });
+
   it("branches from a repo of a folder, never from the folder itself (OS-2647)", () => {
     const folderPaths: BaseRefPathEntry[] = [
       { id: "acme", path: "/code/acme", label: "acme" },

@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query, type MutationCtx } from "../_generated/server";
-import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasAuthorizedProjectPermission } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
@@ -72,7 +72,7 @@ export const listByArtifact = query({
   },
   returns: v.array(artifactCommentListItemValidator),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
       return [];
     }
@@ -134,7 +134,7 @@ export const create = mutation({
   },
   returns: v.id("artifactComments"),
   handler: async (ctx, args) => {
-    const { user, artifact } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.COMMENT_CREATE, args.apiKey);
+    const { user, principal, artifact } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.COMMENT_CREATE, args.apiKey);
     ensure(artifact.contentType).eq("markdown", errors.ARTIFACT_COMMENT_MARKDOWN_ONLY);
 
     const content = args.content.trim();
@@ -156,7 +156,7 @@ export const create = mutation({
       ensure(anchor.text.trim().length).gte(1, errors.ARTIFACT_COMMENT_ANCHOR_REQUIRED);
     }
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     const commentId = await insertArtifactComment(
       ctx,
       { artifactId: args.artifactId, projectId: artifact.projectId, taskId: artifact.taskId, content, anchor, attribution },
@@ -183,12 +183,12 @@ export const reply = mutation({
     const parent = await ensure(getArtifactCommentById(ctx, args.parentId)).notNull(taskErrors.COMMENT_NOT_FOUND);
     ensure(parent.parentId).isNull(errors.ARTIFACT_COMMENT_REPLY_TO_REPLY);
 
-    const { user, artifact } = await requireArtifactAccess(ctx, parent.artifactId, ProjectPermission.COMMENT_CREATE, args.apiKey);
+    const { user, principal, artifact } = await requireArtifactAccess(ctx, parent.artifactId, ProjectPermission.COMMENT_CREATE, args.apiKey);
 
     const content = args.content.trim();
     ensure(content.length).gte(1, errors.ARTIFACT_COMMENT_CONTENT_REQUIRED);
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     const commentId = await insertArtifactComment(
       ctx,
       { artifactId: parent.artifactId, projectId: artifact.projectId, taskId: artifact.taskId, content, parentId: args.parentId, attribution },
@@ -278,7 +278,7 @@ export const setStatus = mutation({
   handler: async (ctx, args) => {
     ensure(args.commentIds.length).between(1, MAX_STATUS_BATCH, errors.ARTIFACT_COMMENT_STATUS_BATCH_SIZE);
 
-    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     const authorizedArtifacts = new Set<string>();
     for (const commentId of args.commentIds) {
       const comment = await ensure(getArtifactCommentById(ctx, commentId)).notNull(taskErrors.COMMENT_NOT_FOUND);

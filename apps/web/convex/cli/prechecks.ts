@@ -12,7 +12,7 @@ import { finishRecurrencePrecheck, validateRecurrencePrecheck } from "../tasks/r
 import { claimPrecheck, deletePrecheck, getPrecheck, listPendingPrechecks } from "./lib/cliPrechecksRepo";
 import { getCliProfileById } from "./lib/cliProfilesRepo";
 import { getSessionById, isSessionLive, listOnlineSessionsByProfile } from "./lib/cliSessionsRepo";
-import { findValidAgentKey } from "./lib/permissions";
+import { findValidAgentKey, isProfileOfKey } from "./lib/permissions";
 import type { PrecheckResult } from "./lib/validators";
 
 const supportsPrechecks = (session: Doc<"cliSessions">) => isCliVersionAtLeast(session.appVersion, "0.258.0");
@@ -20,7 +20,8 @@ const supportsPrechecks = (session: Doc<"cliSessions">) => isCliVersionAtLeast(s
 async function access(ctx: QueryCtx, apiKey?: string) {
   if (apiKey !== undefined) {
     const key = await findValidAgentKey(ctx, apiKey);
-    return key && { userId: key.userId, apiKeyScope: normalizeApiKeyScope(key), keyId: key._id };
+    if (!key?.userId) return null;
+    return { userId: key.userId, apiKeyScope: normalizeApiKeyScope(key), keyId: key._id, teamWorker: key.teamWorker };
   }
   const auth = await getOptionalAuthenticatedAccess(ctx);
   return auth && { ...auth.principal, keyId: undefined };
@@ -31,7 +32,7 @@ export const listPending = query({
   returns: v.array(v.object({ _id: v.id("cliPrechecks") })),
   handler: async (ctx, args) => {
     const principal = await access(ctx, args.apiKey);
-    if (!principal) return [];
+    if (!principal || !await isProfileOfKey(ctx, principal, args.profileId)) return [];
     const profile = await getCliProfileById(ctx, args.profileId);
     if (!profile || profile.isDeleted || profile.userId !== principal.userId ||
       !await hasProjectAccess(ctx, principal, profile.projectId, ProjectPermission.CLI_THREAD)) return [];
@@ -84,7 +85,7 @@ async function eligible(
     await expireOp(ctx, op);
     return null;
   }
-  if (!await hasProjectAccess(ctx, principal, op.projectId, ProjectPermission.CLI_THREAD)) return null;
+  if (!await isProfileOfKey(ctx, principal, op.profileId) || !await hasProjectAccess(ctx, principal, op.projectId, ProjectPermission.CLI_THREAD)) return null;
   const profile = await getCliProfileById(ctx, op.profileId);
   if (!profile || profile.isDeleted || profile.userId !== op.userId || profile.projectId !== op.projectId ||
     profile.paths.find((entry) => entry.id === op.pathId)?.path !== op.path) {

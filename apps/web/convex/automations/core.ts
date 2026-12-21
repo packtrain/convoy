@@ -18,8 +18,10 @@ import {
   MAX_RUNS_PER_HOUR,
   TRIGGER_CATALOG,
   automationActionValidator,
+  automationRunAsValidator,
   automationTriggerValidator,
   type AutomationAction,
+  type AutomationRunAs,
   type AutomationTrigger,
 } from "../lib/contracts/automations";
 import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/projectAgentAutomation";
@@ -28,7 +30,19 @@ import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/
 import { errors } from "./errors";
 import { ACTIVE_LISTS_READ, MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
-import { findListUse, listActiveListKeys, requireOwnThreadAction, requireStoredSize, requireTaskAction, requireValidRule, swapDefaultPrompts } from "./lib/lifecycle";
+import {
+  findListUse,
+  findProjectSpace,
+  isMemberComposer,
+  listActiveListKeys,
+  requireOwnThreadAction,
+  requestProjectSpaceFor,
+  requireProjectRun,
+  requireStoredSize,
+  requireTaskAction,
+  requireValidRule,
+  swapDefaultPrompts,
+} from "./lib/lifecycle";
 import { findRepositoryCheckout, getCliProfileById } from "../cli/lib/cliProfilesRepo";
 import { getRepositoryById } from "../integrations/github/lib/integrationRepositoriesRepo";
 import { listActiveTaskLists } from "../tasks/lib/taskListsRepo";
@@ -52,6 +66,7 @@ import {
   listAutomationsByProject,
   normalizeAutomationId,
   patchAutomation,
+  pauseByHand,
   takeAutomationsByProject,
   type AutomationInsert,
   type AutomationPatch,
@@ -71,7 +86,8 @@ async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"au
   return rows.map((row) =>
     toAutomation(row, {
       actingUser: people.get(row.actingUserId) ?? { name: "Unknown" },
-      canManage: canUpdateProject || row.actingUserId === viewerId,
+      // A project run is a project admin's to change (docs/specs/automations.md#run-as-project).
+      canManage: canUpdateProject || (row.runAs === "member" && row.actingUserId === viewerId),
       goneList: findListUse(row, (listKey) => !activeLists.has(listKey)),
     })
   );
@@ -185,12 +201,15 @@ export const runs = query({
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
     const automationId = normalizeAutomationId(ctx, args.automationId);
     const row = auth && automationId ? await getAutomationById(ctx, automationId) : null;
-    if (!auth || !row || !(await authorizeProjectAccess(ctx, auth.principal, row.projectId, ProjectPermission.PROJECT_VIEW))) return EMPTY_PAGE;
+    const access = auth && row ? await authorizeProjectAccess(ctx, auth.principal, row.projectId, ProjectPermission.PROJECT_VIEW) : null;
+    if (!auth || !row || !access) return EMPTY_PAGE;
+    // A setup error may name the machine's folders, so only those who may retry read it (docs/specs/automations.md#run-as-project).
+    const readsSetupError = hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
     const page = await paginateAutomationRuns(ctx, row._id, args.paginationOpts);
     // Each run names the member it ran as, who may no longer be the Acting user.
     const ids = [...new Set(page.page.flatMap((run) => (run.actingUserId ? [run.actingUserId] : [])))];
     const names = new Map((await getUsersByIds(ctx, ids)).flatMap((user) => (user ? [[user._id, user.name ?? user.email ?? "Unknown"] as const] : [])));
-    return { ...page, page: page.page.map((run) => toAutomationRun(run, auth.user._id, run.actingUserId ? names.get(run.actingUserId) : undefined)) };
+    return { ...page, page: page.page.map((run) => toAutomationRun(run, auth.user._id, run.actingUserId ? names.get(run.actingUserId) : undefined, readsSetupError)) };
   },
 });
 
@@ -310,16 +329,21 @@ function withDefaultPrompts(actions: AutomationAction[], kind: AutomationTrigger
   );
 }
 
-/** Saving the Trigger or Actions needs `CLI_THREAD` and the caller's own profile, and makes them the Acting user. */
+/**
+ * Saving the Trigger or Actions needs `CLI_THREAD` and the caller's own profile, and makes them the Acting user. A project
+ * run needs `PROJECT_UPDATE` instead of a profile (docs/specs/automations.md#run-as-project).
+ */
 async function requireRule(
   ctx: MutationCtx,
   principal: AuthenticatedAccess,
   projectId: Id<"projects">,
   trigger: AutomationTrigger,
-  actions: AutomationAction[]
+  actions: AutomationAction[],
+  runAs: AutomationRunAs
 ): Promise<{ trigger: AutomationTrigger; actions: AutomationAction[] }> {
   await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.CLI_THREAD);
   const validTrigger = requireValidRule(trigger, actions);
+  if (runAs === "project") return { trigger: validTrigger, actions: await requireProjectRun(ctx, principal, projectId, actions) };
   // Create a task runs as the saver too, so it needs their `TASK_CREATE`.
   if (actions.some((action) => action.kind === "create_task")) await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_CREATE);
   const checked = async (action: AutomationAction): Promise<AutomationAction> => {
@@ -373,13 +397,15 @@ export const create = mutation({
     name: v.string(),
     trigger: automationTriggerValidator,
     actions: v.array(automationActionValidator),
+    runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
     apiKey: v.optional(v.string()),
   },
   returns: v.id("automations"),
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, withDefaultPrompts(args.actions, args.trigger.kind));
+    const runAs = args.runAs ?? "member";
+    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, withDefaultPrompts(args.actions, args.trigger.kind), runAs);
     const existing = await listAutomationsByProject(ctx, args.projectId);
     ensure(existing.length).lt(MAX_AUTOMATIONS_PER_PROJECT, errors.automationLimitReached(MAX_AUTOMATIONS_PER_PROJECT));
     const automation: AutomationInsert = {
@@ -387,7 +413,7 @@ export const create = mutation({
       name: normalizeAutomationName(args.name),
       paused: false,
       actingUserId: principal.userId,
-      runAs: "member",
+      runAs,
       trigger,
       actions,
     };
@@ -397,14 +423,15 @@ export const create = mutation({
   },
 });
 
-/** The Automation the caller may manage: its Acting user, or `PROJECT_UPDATE`. */
+/** The Automation the caller may manage: its Acting user, or `PROJECT_UPDATE`. A project run needs `PROJECT_UPDATE`. */
 async function requireManaged(ctx: MutationCtx, principal: AuthenticatedAccess, automationId: Id<"automations">): Promise<Doc<"automations">> {
   const row = await ensure(getAutomationById(ctx, automationId)).notNull(errors.AUTOMATION_NOT_FOUND);
   const access = await requireAuthorizedProject(ctx, principal, row.projectId, ProjectPermission.PROJECT_VIEW, {
     convexErrorMessage: errors.AUTOMATION_NOT_FOUND,
   });
-  const manages = row.actingUserId === principal.userId || hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
-  ensure(manages).isTrue(errors.AUTOMATION_NOT_MANAGER);
+  const admin = hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
+  if (row.runAs === "project") ensure(admin).isTrue(errors.AUTOMATION_PROJECT_RUN_ADMIN);
+  ensure(admin || row.actingUserId === principal.userId).isTrue(errors.AUTOMATION_NOT_MANAGER);
   return row;
 }
 
@@ -415,6 +442,7 @@ export const update = mutation({
     name: v.optional(v.string()),
     trigger: v.optional(automationTriggerValidator),
     actions: v.optional(v.array(automationActionValidator)),
+    runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
     apiKey: v.optional(v.string()),
   },
@@ -423,15 +451,18 @@ export const update = mutation({
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const row = await ensure(getAutomationById(ctx, args.automationId)).notNull(errors.AUTOMATION_NOT_FOUND);
     // Outside the project, an ID that exists reads like one that does not.
-    await requireAuthorizedProject(ctx, principal, row.projectId, ProjectPermission.PROJECT_VIEW, { convexErrorMessage: errors.AUTOMATION_NOT_FOUND });
-    const patch: AutomationPatch = { revision: (row.revision ?? 0) + 1 };
-    if (args.trigger || args.actions) {
+    const access = await requireAuthorizedProject(ctx, principal, row.projectId, ProjectPermission.PROJECT_VIEW, { convexErrorMessage: errors.AUTOMATION_NOT_FOUND });
+    // Any change to a project run, a switch back to Me included, is a project admin's.
+    if (row.runAs === "project") ensure(hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE)).isTrue(errors.AUTOMATION_PROJECT_RUN_ADMIN);
+    const runAs = args.runAs ?? row.runAs;
+    const patch: AutomationPatch = { revision: (row.revision ?? 0) + 1, ...(runAs !== row.runAs ? { runAs } : {}) };
+    if (args.trigger || args.actions || runAs !== row.runAs) {
       // The stored profile is the Acting user's, so another member passes their own.
       const trigger = args.trigger ?? row.trigger;
       // A thread added to a rule that had none starts as a new one does; an existing thread's prompt cannot be cleared.
       const added = row.actions.some((action) => action.kind === "start_thread") ? args.actions : args.actions && withDefaultPrompts(args.actions, trigger.kind);
       const actions = swapDefaultPrompts(added ?? row.actions, row.trigger.kind, trigger.kind);
-      const rule = await requireRule(ctx, principal, row.projectId, trigger, actions);
+      const rule = await requireRule(ctx, principal, row.projectId, trigger, actions, runAs);
       patch.actions = rule.actions;
       patch.trigger = rule.trigger;
       patch.actingUserId = principal.userId;
@@ -443,7 +474,9 @@ export const update = mutation({
           .map((action) =>
             action.kind === "create_task"
               ? action.listKey
-              : [action.composer.profileId, action.composer.pathId, action.composer.workspace ?? "local", (action.kind === "start_thread" && action.projectAgentId) || ""].join(" ")
+              : !isMemberComposer(action.composer)
+                ? "project"
+                : [action.composer.profileId, action.composer.pathId, action.composer.workspace ?? "local", (action.kind === "start_thread" && action.projectAgentId) || ""].join(" ")
           )
           .join();
       const retargeted =
@@ -469,8 +502,8 @@ export const setPaused = mutation({
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const row = await requireManaged(ctx, principal, args.automationId);
     // A repeated Resume or Pause changes nothing: only a paused Automation's resume starts a new hour.
-    if (row.paused === args.paused) return null;
-    await patchAutomation(ctx, row._id, args.paused ? { paused: true } : { paused: false, revision: (row.revision ?? 0) + 1, pauseReason: undefined, runWindow: undefined });
+    const patch = args.paused ? pauseByHand(row) : row.paused ? { paused: false, revision: (row.revision ?? 0) + 1, pauseReason: undefined, runWindow: undefined } : null;
+    if (patch) await patchAutomation(ctx, row._id, patch);
     return null;
   },
 });
@@ -480,7 +513,7 @@ export const removeProject = internalMutation({
   args: { projectId: v.id("projects") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    // 20 Automations of at most 100 runs each stay well inside one mutation's writes.
+    // 20 Automations of at most 200 runs each (100 kept, 100 queued) stay well inside one mutation's writes.
     const rows = await takeAutomationsByProject(ctx, args.projectId, 20);
     for (const row of rows) {
       await deleteAutomationRuns(ctx, row._id);
@@ -500,6 +533,45 @@ export const remove = mutation({
     const row = await requireManaged(ctx, principal, args.automationId);
     await deleteAutomationRuns(ctx, row._id);
     await deleteAutomation(ctx, row._id);
+    return null;
+  },
+});
+
+const projectWorkspaceValidator = v.union(
+  v.null(),
+  v.object({
+    environmentName: v.string(),
+    state: v.union(v.literal("ready"), v.literal("setting_up"), v.literal("waiting"), v.literal("failed")),
+    error: v.optional(v.string()),
+  })
+);
+
+/** The project's Space that project runs use, for the Run as section and `convoy automations workspace`. Null before one is asked for. */
+export const projectWorkspace = query({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: projectWorkspaceValidator,
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const access = auth && (await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW));
+    if (!access) return null;
+    const space = await findProjectSpace(ctx, access.project);
+    if (space.state === "none") return null;
+    // The machine's setup report may name its folders: admins only, as in Workspaces.
+    const admin = hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
+    return { environmentName: space.environment.name, state: space.state, ...(admin && space.state === "failed" && space.error ? { error: space.error } : {}) };
+  },
+});
+
+/** Sets the project's failed or removed Space up again. A project admin's, as every project run change is. */
+export const retryProjectWorkspace = mutation({
+  args: { projectId: v.id("projects"), apiKey: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.PROJECT_UPDATE, { convexErrorMessage: errors.AUTOMATION_PROJECT_RUN_ADMIN });
+    const space = await findProjectSpace(ctx, project);
+    if (space.state !== "failed" && space.state !== "none") return null;
+    await requestProjectSpaceFor(ctx, project);
     return null;
   },
 });

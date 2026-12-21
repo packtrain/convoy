@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { api, internal } from "../../_generated/api";
 import type { Doc } from "../../_generated/dataModel";
 import { internalMutation, mutation, query } from "../../_generated/server";
-import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
 import { authorizeProjectAccess, requireAuthorizedProject } from "../../lib/access/permissions";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { recurrenceRuleValidator, recurrenceThreadValidator, toTaskRecurrenceSummary } from "../../lib/contracts/recurrences";
@@ -54,7 +54,7 @@ export const get = query({
   args: { taskId: v.id("tasks"), apiKey: v.optional(v.string()) },
   returns: v.union(recurrenceReturnValidator, v.null()),
   handler: async (ctx, args) => {
-    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) return null;
     const task = await getActiveTaskById(ctx, args.taskId);
     if (!task?.recurrence) return null;
@@ -285,7 +285,7 @@ export const runNow = mutation({
     const isActingUser = recurrence.actingUserId === user._id;
     // Another caller's token is stored only when they run it as themselves (docs/specs/agent-attribution.md).
     const ownRun = !isActingUser && recurrence.startThread && recurrence.thread !== undefined;
-    const attribution = isActingUser || ownRun ? await verifyThreadContext(args.attributionToken, user._id) : undefined;
+    const attribution = isActingUser || ownRun ? await verifyThreadContext(args.attributionToken, principal) : undefined;
     let runAs = recurrence;
     if (ownRun && recurrence.thread) {
       // In a thread of the caller's in this project, its profile and path are the default.

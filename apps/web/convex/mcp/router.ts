@@ -16,7 +16,7 @@ import {
 } from "./lib/protocol/guards";
 import { parseToolCallParams } from "./lib/protocol/parsers";
 import { getToolDefinitions } from "./tools";
-import { callTool } from "./handlers";
+import { callTool, TEAM_AGENT_TOOLS } from "./handlers";
 
 /** Link format Convoy renders as task, artifact, and PR previews (docs/specs/cli-thread-message-links.md). */
 function taskLinkInstructions(defaultProjectParam: string): string {
@@ -37,7 +37,8 @@ export async function dispatch(
   apiKey: string,
   request: McpRequest,
   defaultProjectParam: string | undefined,
-  attributionToken?: string
+  attributionToken?: string,
+  teamAgent = false
 ): Promise<JsonRpcResponse | null> {
   const { id, method, params } = request;
 
@@ -88,19 +89,19 @@ export async function dispatch(
         // schema carries the project's Skill names (docs/specs/skills.md#v1--mcp).
         // Left off entirely without a project, which reads differently from a
         // project holding none.
-        const projectSkills = projectStatusContext
+        const projectSkills = projectStatusContext && !teamAgent
           ? await ctx.runQuery(api.skills.core.listByProject, {
               projectId: projectStatusContext.projectId,
               apiKey,
             })
           : undefined;
-        return JsonRpc.ok(id, {
-          tools: getToolDefinitions({
-            createUpdateStatuses:
-              projectStatusContext?.allowedTaskStatuses ?? ALL_TASK_STATUSES,
-            ...(projectSkills && { projectSkills }),
-          }),
+        const tools = getToolDefinitions({
+          createUpdateStatuses:
+            projectStatusContext?.allowedTaskStatuses ?? ALL_TASK_STATUSES,
+          ...(projectSkills && { projectSkills }),
+          teamAgent,
         });
+        return JsonRpc.ok(id, { tools: teamAgent ? tools.filter((tool) => TEAM_AGENT_TOOLS.has(tool.name)) : tools });
       }
 
       case "tools/call": {
@@ -110,7 +111,7 @@ export async function dispatch(
         }
 
         try {
-          const toolResult = await callTool(ctx, apiKey, parsed.value, defaultProjectParam, attributionToken);
+          const toolResult = await callTool(ctx, apiKey, parsed.value, defaultProjectParam, attributionToken, teamAgent);
           return JsonRpc.ok(id, toolResult);
         } catch (error) {
           if (error instanceof InvalidParamsError) {

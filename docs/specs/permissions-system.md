@@ -47,6 +47,7 @@ with no row has no access to that project (OS-1536).
 | `slash_commands:manage` | Create, update, and delete organization slash commands |
 | `agents:manage` | Create, update, and delete organization Agent templates |
 | `skills:manage` | Create, update, and delete organization Skills |
+| `environments:manage` | Add, enroll, rename, and delete team environments, and list and remove members' Spaces on them ([team environments](cli-team-environments.md)) |
 
 ### Project Permissions (`ProjectPermission`)
 
@@ -69,6 +70,7 @@ with no row has no access to that project (OS-1536).
 | `comment:update_own` | Update own comments |
 | `comment:delete_own` | Delete own comments |
 | `comment:delete_any` | Delete any comment |
+| `project_environments:manage` | Connect a team environment the organization allows to this project, and list and remove this project's Spaces on it ([team environments](cli-team-environments.md#inspecting-and-removing-spaces)) |
 
 ## Role-Permission Mappings
 
@@ -87,6 +89,7 @@ with no row has no access to that project (OS-1536).
 | `slash_commands:manage` | X | X | |
 | `agents:manage` | X | X | |
 | `skills:manage` | X | X | |
+| `environments:manage` | X | X | |
 
 ### Project Role Permissions
 
@@ -109,6 +112,7 @@ with no row has no access to that project (OS-1536).
 | `comment:update_own` | X | X | |
 | `comment:delete_own` | X | X | |
 | `comment:delete_any` | X | | |
+| `project_environments:manage` | X | | |
 
 How the web UI presents these roles (what a viewer sees hidden, disabled, or
 read-only) is in [read-only-viewer-ux.md](read-only-viewer-ux.md). This spec
@@ -536,7 +540,17 @@ too, for its isolated projects
 The same `CLI_THREAD` lets that environment's setup clone a private repository
 the project's GitHub integration links, with a one-hour read-only token
 ([cloning](cli-user-environments.md#cloning-in-an-isolated-environment)).
-`canReuseProjectKey` checks the same permission as issuance. These
+`canReuseProjectKey` checks the same permission as issuance. A team
+environment's ownerless key mints workers through
+`cli/setupRequests.createWorkerKeyByKey` instead, one per member and project,
+owned by that member and only for their pending setup in a connected project
+where they have `CLI_THREAD` ([Spaces](cli-team-environments.md#spaces)). Such a
+key authenticates only in the agent bridge's calls, on its own sessions and
+environment ([the worker key](cli-team-environments.md#the-worker-key)). Its
+agent holds no key: an `sk_agent_` credential, the thread context of a turn
+still running on that key, makes the task, artifact, Guide and PR watch calls,
+at most as a project member
+([agent access](cli-team-environments.md#agent-access-to-convoy)). These
 keys are visible and revocable in API Keys; see [API key lifecycle](#api-key-lifecycle).
 Deleting, expiring or narrowing a source invalidates workers it no longer covers.
 JWT presence does not let a restricted source issue broader credentials.
@@ -551,6 +565,10 @@ and project-worker. The per-user cap of 100 (OS-2026) was removed in OS-2243
 because it blocked environments. One key per environment plus one worker per
 isolated project reaches 100 at 5 machines × 20 projects. Key validation is a
 hash lookup, so the count never affected authentication.
+
+A team environment's key is the one key with no user (`apiKeys.userId` absent).
+Every path that resolves a key to a user rejects it; see
+[team environments](cli-team-environments.md#identities).
 
 Minting inserts one key and reads none of the user's other keys. The only
 exception is CLI login: a re-login from the same hostname deletes every key

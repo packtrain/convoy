@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { projectIdentity } from "./validators.js";
@@ -149,4 +150,29 @@ it("refuses a shared key that cannot see the project", async () => {
   input.write(JSON.stringify({ ...config, mode: "shared" }) + "\n");
   await expect(result).rejects.toThrow("Project scope verification failed");
   expect(mocks.connect).not.toHaveBeenCalled();
+});
+
+// The shared frame above skips the profile write for another reason: it has no Linux boundary at all.
+it("runs a team workspace as its member's identity, with a private profile that holds no worker key, only the agent credential's prefix (OS-2685, OS-2686)", async () => {
+  const alice = { kind: "member" as const, userId: "alice" };
+  const identity = projectIdentity("https://example.com", "org", "a", alice);
+  vi.stubEnv("CONVOY_PROJECT_IDENTITY", identity);
+  mocks.connect.mockResolvedValue(undefined);
+  const input = new PassThrough();
+  const running = runProjectWorker(input);
+  input.write(JSON.stringify({ ...config, projectIdentity: identity, executionIdentity: alice }) + "\n");
+  await running;
+  expect(mocks.profile).toHaveBeenCalledWith(config.profileKey, expect.objectContaining({ api_key: "sk_agent_" }));
+  expect(mocks.connect).toHaveBeenCalledWith(expect.objectContaining({ team: true, apiKey: "secret-value" }));
+  // The agent's `convoy` runs the CLI, not this worker again (CR round 2 #1).
+  const { cliEntry } = mocks.connect.mock.calls[0][0] as { cliEntry: string };
+  expect(cliEntry).toMatch(/bin\/convoy\.ts$/);
+  expect(fs.existsSync(cliEntry)).toBe(true);
+  expect(mocks.connect.mock.calls[0][0]).not.toHaveProperty("executionIdentity");
+
+  // Without the member, the identity does not match the boundary.
+  const other = new PassThrough();
+  const refused = runProjectWorker(other);
+  other.write(JSON.stringify({ ...config, projectIdentity: identity }) + "\n");
+  await expect(refused).rejects.toThrow("does not match the Linux boundary");
 });

@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, renewWorkerKey, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
 import { readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
+import { projectIdentity } from "../project/validators.js";
 
 const homes: string[] = [];
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
@@ -149,10 +150,17 @@ it("holds one setup subscription per accepted enrollment and runs each request o
   listeners.get("key-a")!([pending("r1")]);
   await watcher.idle();
   expect(run).toHaveBeenCalledTimes(2);
-  expect(run).toHaveBeenLastCalledWith(URL_A, "key-a", pending("r1"));
+  expect(run).toHaveBeenLastCalledWith(URL_A, "key-a", pending("r1"), "user");
+
+  // A team enrollment's requests run with its scope, which decides a team request (CR round 1 #4).
+  watcher.sync([{ url: URL_A, apiKey: "key-a" }, { url: URL_B, apiKey: "key-t", scope: "team" }]);
+  outcomes.push(true);
+  listeners.get("key-t")!([pending("r9")]);
+  await watcher.idle();
+  expect(run).toHaveBeenLastCalledWith(URL_B, "key-t", pending("r9"), "team");
 
   watcher.sync([]);
-  expect(closed).toEqual(["key-a"]);
+  expect(closed).toEqual(["key-a", "key-t"]);
 });
 
 // OS-2782 CR1 #10: on Windows a leading / means the drive root, where other accounts may create folders.
@@ -240,6 +248,8 @@ it("renews a rejected worker key only when a later environment key replaced the 
   const profiles = {
     reenrolled: isolated("w-old", "p1", "env-old"), deleted: isolated("w-current", "p2", "env-new"), manual: isolated("w-manual", "p3"),
     waiting: isolated("w-b", "p5", "env-old-b", URL_B), unsaved: isolated("w-unsaved", "p6", "env-old"),
+    // A team workspace left from a team enrollment never renews from a personal one (CR round 1 #3).
+    space: { ...isolated("w-space", "p7", "env-team"), project_isolation: { ...isolated("w-space", "p7", "env-team").project_isolation, execution_identity: { kind: "member" as const, user_id: "alice" } } },
   };
   const mint = vi.fn(async (_url: string, _apiKey: string, projectId: string) => ({ id: `id-${projectId}`, key: `new-${projectId}`, environmentKeyId: "env-new" }));
   const save = vi.fn((identity: string) => identity.startsWith("p6") ? 0 : 2);
@@ -253,7 +263,7 @@ it("renews a rejected worker key only when a later environment key replaced the 
   // Every profile of the project's identity on that backend moves to the new key; aliases share it.
   expect(save).toHaveBeenCalledWith("p1".padEnd(64, "0"), URL_A, { apiKey: "w-old", environmentKeyId: "env-old" }, "new-p1", "env-new");
   // Deleted on purpose, a manual key, an unknown current key, or a worker already renewed: nothing is minted.
-  for (const result of [await renew("deleted"), await renew("manual"), await renew("waiting"), await renew("reenrolled", "stale")]) expect(result).toBeUndefined();
+  for (const result of [await renew("deleted"), await renew("manual"), await renew("waiting"), await renew("reenrolled", "stale"), await renew("space")]) expect(result).toBeUndefined();
   expect(mint).toHaveBeenCalledTimes(1);
   await expect(renew("unsaved")).rejects.toThrow("Issued worker key id-p6 but could not save it: the registration changed or config.toml is unreadable. Delete it in Convoy API Keys.");
 });
@@ -374,4 +384,155 @@ it("a failed setup is reported with its message; a source this CLI does not know
 it("~/ resolves to the home folder, or to /workspace in a shared managed Docker environment (CR #7)", () => {
   expect(setupRoot(undefined, "/home/me")).toBe("/home/me");
   expect(setupRoot(["/projects"], "/home/me")).toBe("/workspace");
+});
+
+// A team key mints no worker keys, so a leftover isolated profile is never renewed from it (CR round 1 #10).
+it("offers no current key to mint from on a team enrollment", async () => {
+  const home = mkdtempSync(join(tmpdir(), "cv-enrollments-")); homes.push(home);
+  updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-t", apiKey: "key-t", scope: "team" }));
+  const monitor = new EnrollmentMonitor(home, async () => ({ status: "ok" as const, environmentId: "env-t", name: "Box", apiKeyId: "id-t" }), instancesFile(home));
+  await monitor.beat();
+  expect(monitor.accepted()).toHaveLength(1);
+  expect(monitor.current(URL_A)).toBeUndefined();
+  // Nor does it release leftover registrations that wait on this backend's key (CR round 2 #8).
+  expect(monitor.keys()).toEqual(new Map([[URL_A, null]]));
+  // Member workspaces minted from this key run; a user enrollment's leftovers stay stopped (OS-2685).
+  const released = monitor.released();
+  expect(released(URL_A, "id-t", true)).toBe(true);
+  expect(released(URL_A, "id-old", true)).toBe(false);
+  expect(released(URL_A, "id-t", false)).toBe(false);
+  expect(released(URL_B, "id-t", true)).toBe(false);
+  // A personal enrollment on the same backend never runs a team workspace (CR round 1 #3).
+  updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-u", apiKey: "key-u" }));
+  await monitor.beat();
+  expect(monitor.released()(URL_A, "id-t", true)).toBe(false);
+});
+
+// The user-environment setups above take the environment key to project add; a team one mints the member's own first.
+it("a team setup runs project add on the member's worker key, after copying the team's keys onto the member's identity (OS-2685)", async () => {
+  const add = vi.fn(async (..._args: unknown[]) => {});
+  const report = vi.fn(async () => {});
+  const alice = { kind: "member" as const, userId: "alice" };
+  const memberKey = vi.fn(async () => ({ id: "k1", key: "worker-alice", environmentKeyId: "id-t", organizationId: "o1", projectId: "p1", executionIdentity: alice }));
+  const teamKeys = vi.fn();
+  const dropTeamKeys = vi.fn();
+  const request = { _id: "r1", projectId: "p1", profileKey: "os-2", source: "empty", executionIdentity: alice } as unknown as PendingSetup;
+  // Bob's workspace in the same project is not a hand-added registration of Alice's.
+  const bobs = { os: { name: "OS", url: URL_A, api_key: "worker-bob", project_id: "p1", paths: ["/srv/projects/os"],
+    project_isolation: { identity: "b".repeat(64), organization_id: "o1", execution_identity: { kind: "member" as const, user_id: "bob" } } } };
+  const run = (overrides: Parameters<typeof runSetupRequest>[3] = {}, pending = request) =>
+    runSetupRequest(URL_A, "key-t", pending, { add, report, mode: "isolated", profiles: () => bobs, memberKey, teamKeys, scope: "team", teamClones: async () => [], ...overrides });
+  expect(await run()).toBe(true);
+  expect(memberKey).toHaveBeenCalledWith(URL_A, "key-t", "r1");
+  expect(teamKeys).toHaveBeenCalledWith(projectIdentity(URL_A, "o1", "p1", alice));
+  expect(add).toHaveBeenCalledWith("os-2", expect.objectContaining({ url: URL_A, apiKey: "worker-alice", project: "p1", profileKey: "os-2", mode: "isolated",
+    team: { identity: alice, environmentKeyId: "id-t" } }), expect.anything());
+
+  // The local enrollment decides, not the request: nothing is minted or bound across scopes (CR round 1 #4).
+  memberKey.mockClear(); teamKeys.mockClear(); add.mockClear();
+  expect(await run({ scope: "user" })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("this machine is a personal environment"));
+  expect(await run({}, { ...request, executionIdentity: undefined } as PendingSetup)).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("names no workspace member"));
+  expect(await run({}, { ...request, executionIdentity: { kind: "service", userId: "x" } } as unknown as PendingSetup)).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("Update the CLI"));
+  expect(await run({ mode: "shared" })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("Team environments need an isolated machine"));
+  expect(memberKey).not.toHaveBeenCalled();
+
+  // A key minted for anyone else is never used (CR round 1 #3).
+  memberKey.mockResolvedValueOnce({ id: "k2", key: "worker-bob", environmentKeyId: "id-t", organizationId: "o1", projectId: "p1", executionIdentity: { kind: "member", userId: "bob" } });
+  expect(await run()).toBe(false);
+  expect(add).not.toHaveBeenCalled();
+  expect(teamKeys).not.toHaveBeenCalled();
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("for another workspace"));
+  // A setup that fails before registering withdraws the copies it took, so failures don't fill the store (CR round 3 #4).
+  add.mockRejectedValueOnce(new Error("launcher down"));
+  expect(await run({ dropTeamKeys })).toBe(false);
+  expect(dropTeamKeys).toHaveBeenCalledWith(projectIdentity(URL_A, "o1", "p1", alice));
+  add.mockImplementationOnce(async (...args: unknown[]) => { Object.assign(args[2] as object, { registered: true }); throw new Error("late"); });
+  dropTeamKeys.mockClear();
+  expect(await run({ dropTeamKeys })).toBe(false);
+  expect(dropTeamKeys).not.toHaveBeenCalled();
+  add.mockClear(); teamKeys.mockClear();
+
+  // A malformed mint never falls back to the machine key or binds team keys (CR round 2 #7).
+  for (const minted of [null, { id: "k3", key: "worker-alice", environmentKeyId: "id-t", organizationId: "o1", projectId: "p1", executionIdentity: { kind: "service", userId: "alice" } },
+    { id: "k4", key: "worker-alice", organizationId: "o1", projectId: "p1", executionIdentity: alice }]) {
+    memberKey.mockResolvedValueOnce(minted as never);
+    expect(await run()).toBe(false);
+  }
+  expect(add).not.toHaveBeenCalled();
+  expect(teamKeys).not.toHaveBeenCalled();
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("for another workspace"));
+
+  // The member's own workspace under an older key, as after a project alias change, says so; it is not a hand-added project.
+  const older = { "os-1": { ...bobs.os, api_key: "worker-alice", project_isolation: { ...bobs.os.project_isolation, execution_identity: { kind: "member" as const, user_id: "alice" } } } };
+  expect(await run({ profiles: () => older })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("already on this machine as os-1. An organization admin removes it"));
+
+  // The project's service account gets a Space like a member's, under its own identity (OS-2922).
+  const service = { kind: "project" as const, projectId: "p1", userId: "svc" };
+  const serviceRequest = { ...request, executionIdentity: service } as unknown as PendingSetup;
+  const serviceKey = { id: "k5", key: "worker-svc", environmentKeyId: "id-t", organizationId: "o1", projectId: "p1", executionIdentity: service };
+  // A member's Space with the same user id is not the service account's.
+  const svcMember = { "os-1": { ...bobs.os, project_isolation: { ...bobs.os.project_isolation, execution_identity: { kind: "member" as const, user_id: "svc" } } } };
+  memberKey.mockResolvedValueOnce(serviceKey as never);
+  expect(await run({ profiles: () => svcMember }, serviceRequest)).toBe(true);
+  expect(teamKeys).toHaveBeenLastCalledWith(projectIdentity(URL_A, "o1", "p1", service));
+  expect(add).toHaveBeenLastCalledWith("os-2", expect.objectContaining({ apiKey: "worker-svc", team: { identity: service, environmentKeyId: "id-t" } }), expect.anything());
+  add.mockClear();
+  // A key for another project's service account, or one minted for a member, is never used.
+  for (const minted of [{ ...serviceKey, executionIdentity: { ...service, projectId: "p2" } }, { ...serviceKey, executionIdentity: { kind: "member", userId: "svc" } }]) {
+    memberKey.mockResolvedValueOnce(minted as never);
+    expect(await run({}, serviceRequest)).toBe(false);
+    expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("for another workspace"));
+  }
+  // A request naming another project's service account mints nothing.
+  memberKey.mockClear();
+  expect(await run({}, { ...request, executionIdentity: { ...service, projectId: "p2" } } as unknown as PendingSetup)).toBe(false);
+  expect(memberKey).not.toHaveBeenCalled();
+  expect(add).not.toHaveBeenCalled();
+});
+
+// The OS-2685 test above covers the worker key with no linked repository; cloning needs its own launcher and token fakes.
+it("a team setup clones the project's linked repositories with their tokens, on a launcher that can (OS-2687)", async () => {
+  const add = vi.fn(async (..._args: unknown[]) => {});
+  const report = vi.fn(async () => {});
+  const alice = { kind: "member" as const, userId: "alice" };
+  const memberKey = async () => ({ id: "k1", key: "worker-alice", environmentKeyId: "id-t", organizationId: "o1", projectId: "p1", executionIdentity: alice });
+  const repositories = [{ url: "https://github.com/acme/app.git", folder: "app", token: "ghs_a" }, { url: "https://github.com/acme/api.git", folder: "api", token: "ghs_b" }];
+  const teamClones = vi.fn(async () => repositories);
+  const launcher = vi.fn(async () => ({ capabilities: ["clone-v2", "clone-repositories-v1"] }));
+  // A team request's "clone" names no URL.
+  const request = { _id: "r1", projectId: "p1", profileKey: "os-2", source: "clone", executionIdentity: alice } as unknown as PendingSetup;
+  const run = (overrides: Parameters<typeof runSetupRequest>[3] = {}, pending = request) =>
+    runSetupRequest(URL_A, "key-t", pending, { add, report, mode: "isolated", profiles: () => ({}), memberKey, teamKeys: () => {}, scope: "team", teamClones, launcher, ...overrides });
+
+  expect(await run()).toBe(true);
+  expect(teamClones).toHaveBeenCalledWith(URL_A, "key-t", "r1");
+  expect(add).toHaveBeenLastCalledWith("os-2", expect.objectContaining({ apiKey: "worker-alice", repositories }), expect.anything());
+  expect(add.mock.lastCall?.[1]).not.toHaveProperty("clone");
+  // A request from before cloning, stored as "empty", clones too.
+  expect(await run({}, { ...request, source: "empty" } as PendingSetup)).toBe(true);
+  expect(add).toHaveBeenLastCalledWith("os-2", expect.objectContaining({ repositories }), expect.anything());
+
+  // A launcher without the capability fails with the update command; nothing is added.
+  add.mockClear();
+  expect(await run({ launcher: async () => ({ capabilities: ["clone-v2"] }) })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("Rerun install.py with the same arguments, or for a managed Docker environment run convoy environment update"));
+  // No linked repository: an empty folder, whatever the launcher.
+  expect(await run({ teamClones: async () => [], launcher: async () => ({ capabilities: [] }) })).toBe(true);
+  expect(add.mock.lastCall?.[1]).not.toHaveProperty("repositories");
+  // The backend no longer runs it here.
+  add.mockClear();
+  expect(await run({ teamClones: async () => null })).toBe(false);
+  expect(add).not.toHaveBeenCalled();
+  // A team request naming a URL, or a personal one naming none, is a shape this CLI doesn't know.
+  expect(await run({}, { ...request, cloneUrl: "https://github.com/acme/app.git" } as PendingSetup)).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1", expect.stringContaining("Update the CLI"));
+  expect(await runSetupRequest(URL_A, "key-a", { _id: "r2", projectId: "p1", profileKey: "os", source: "clone" } as unknown as PendingSetup,
+    { add, report, mode: "isolated", profiles: () => ({}), launcher })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r2", expect.stringContaining("Update the CLI"));
+  expect(add).not.toHaveBeenCalled();
 });

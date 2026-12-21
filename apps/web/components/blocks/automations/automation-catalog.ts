@@ -28,6 +28,7 @@ import type {
   AutomationConditionOperator,
   AutomationLastRun,
   AutomationMissing,
+  AutomationRunAs,
   AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
 
@@ -141,12 +142,14 @@ export function missingText(missing: AutomationMissing, actingUserName?: string)
     checkout: "The CLI profile has no checkout of the repository",
     path: "The path it runs in is gone from the CLI profile, or can no longer hold a worktree",
     list: "The List for new tasks is archived or deleted",
+    workspace: "The project's workspace is not ready, or its team environment is no longer connected",
+    grant: "This automation's permissions for the project are gone",
   };
   return text[missing];
 }
 
 /** What to do about the problem `automationProblem` names, for the Automation's page; null when the banner carries its own action. */
-export function problemNextStep(automation: Parameters<typeof automationProblem>[0]): string | null {
+export function problemNextStep(automation: Parameters<typeof automationProblem>[0] & { runAs?: AutomationRunAs }): string | null {
   if (automation.pauseReason === "run_limit") return null;
   if (automation.goneList === "create_task") return "Runs skip until you pick another List below, or restore this one.";
   if (automation.goneList === "condition") return "That List gets no new tasks. Pick another List in the conditions, or remove it.";
@@ -160,6 +163,9 @@ export function problemNextStep(automation: Parameters<typeof automationProblem>
     agent: "Pick another agent in the composer, or none, and save.",
     checkout: "Add a checkout of the repository to the CLI profile, or pick another path in the composer.",
     path: "Pick another path in the composer and save.",
+    workspace: "Retry the project's workspace below, or ask an admin to connect a team environment.",
+    // A member's rule holds no grants: its skip was an event accepted as Project before the switch.
+    grant: automation.runAs === "project" ? "Pause and resume the automation to grant it again." : "An event from before the switch to Me was dropped. New events run as set below.",
   };
   return steps[lastRun.missing];
 }

@@ -4,7 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { href } from "../../lib/navigation/target";
 import { appRoute } from "../../lib/navigation/routes";
-import { getAuthenticatedAccess } from "../lib/access/auth";
+import { AGENT, getAuthenticatedAccess } from "../lib/access/auth";
 import { requireAuthorizedProject } from "../lib/access/permissions";
 import { IMAGE_EXTENSIONS_BY_CONTENT_TYPE, MAX_ATTACHMENT_SIZE, MAX_ATTACHMENT_SIZE_MB } from "../lib/constants";
 import { ensure } from "../lib/shared/ensure";
@@ -25,7 +25,7 @@ async function requireArtifactEditor(
   target: { taskId?: Id<"tasks">; projectId?: Id<"projects"> },
   apiKey: string | undefined
 ) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey, AGENT);
   ensure((target.taskId === undefined) !== (target.projectId === undefined)).isTrue(errors.PROJECT_FILE_TARGET_REQUIRED);
   const projectId = target.taskId
     ? (await ensure(getTaskById(ctx, target.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND)).projectId

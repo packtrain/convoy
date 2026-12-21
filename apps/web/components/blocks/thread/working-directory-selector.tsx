@@ -45,7 +45,7 @@ export type WorkingDirectorySelectorProfile = {
   keyUsageLimits?: readonly CliKeyUsageLimit[];
   environmentId?: Id<"environments">;
   /** Heads the profile in the dropdown in place of its own name. */
-  environment?: { name: string; mode: "shared" | "isolated" };
+  environment?: { name: string; mode: "shared" | "isolated"; scope?: "user" | "team" };
   paths: Array<{
     id: string;
     path: string;
@@ -88,7 +88,7 @@ function isProfileOptionsTarget(target: EventTarget | null) {
   }
 
   return target.closest("[data-profile-options-menu]") !== null || target.closest("[data-profile-options-trigger]") !== null
-    || target.closest("[data-folder-repos-menu]") !== null;
+    || target.closest("[data-folder-repos-menu], [data-team-setup]") !== null;
 }
 
 type OptionsMenuState = {
@@ -226,7 +226,8 @@ export function WorkingDirectorySelector({
       return;
     }
 
-    renameMenuItemRef.current?.focus();
+    // A Space's menu has no Rename, so Delete takes focus.
+    (renameMenuItemRef.current ?? document.querySelector<HTMLElement>(`#profile-options-menu-${optionsMenu.profile._id} [role=menuitem]`))?.focus();
 
     const handlePointerDown = (event: PointerEvent) => {
       if (isProfileOptionsTarget(event.target)) {
@@ -372,7 +373,7 @@ export function WorkingDirectorySelector({
                       {/* An environment's profile is headed by the environment, so renaming it renames the heading. */}
                       <span>{displayName(profile)}</span>
                       {environment && (
-                        <span className="rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.mode}</span>
+                        <span className="rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.scope === "team" ? "Team" : environment.mode}</span>
                       )}
                       {profile.profileKey && (
                         <span className="rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
@@ -416,7 +417,7 @@ export function WorkingDirectorySelector({
                   <FolderRows
                     key={path.id}
                     profileName={displayName(profile)}
-                    keywords={environment ? [environment.mode] : undefined}
+                    keywords={environment ? [environment.scope === "team" ? "Team" : environment.mode] : undefined}
                     folder={path}
                     repos={folderRepos(profile.paths, path.id)}
                     selectedId={profile._id === profileId ? pathId : undefined}
@@ -458,7 +459,8 @@ export function WorkingDirectorySelector({
               event.stopPropagation();
             }}
           >
-            <button
+            {/* A Space is the member's, but its name is the team environment's, which only org admins rename. */}
+            {optionsMenu.profile.environment?.scope !== "team" && <button
               ref={renameMenuItemRef}
               type="button"
               role="menuitem"
@@ -471,7 +473,7 @@ export function WorkingDirectorySelector({
             >
               <Pencil className="size-3.5" />
               Rename
-            </button>
+            </button>}
             <button
               type="button"
               role="menuitem"

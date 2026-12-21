@@ -3,7 +3,7 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { internalMutation, mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { getAuthenticatedAccess, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
+import { AGENT, getAuthenticatedAccess, getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { filterProjectsByAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { getOrgMembership } from "../lib/accessRepo";
 import { listUnarchivedProjectsByOrganization } from "../projects/lib/projectsRepo";
@@ -81,7 +81,7 @@ async function getViewableArtifacts(
   taskId: Id<"tasks">,
   apiKey: string | undefined
 ): Promise<Doc<"artifacts">[]> {
-  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey, AGENT);
   if (!auth) {
     return [];
   }
@@ -113,7 +113,7 @@ async function getViewableArtifact(
   apiKey: string | undefined,
   { live }: { live: boolean }
 ): Promise<ReturnType<typeof toTaskArtifact> | null> {
-  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+  const auth = await getOptionalAuthenticatedAccess(ctx, apiKey, AGENT);
   if (!auth) {
     return null;
   }
@@ -241,7 +241,7 @@ export const restoreArtifactVersion = mutation({
   /** False when nothing changed: the version is the current one, or holds the current content. */
   returns: v.boolean(),
   handler: async (ctx, args) => {
-    const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, principal, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
     const version = await getArtifactVersionById(ctx, args.versionId);
     ensure(version?.artifactId === artifact._id).isTrue(errors.ARTIFACT_VERSION_NOT_FOUND);
     if ((await getLatestArtifactVersion(ctx, artifact._id))?._id === args.versionId) return false;
@@ -250,7 +250,7 @@ export const restoreArtifactVersion = mutation({
     const { content, previousContent } = await replaceContent(ctx, artifact, restored);
     // An older version can hold today's content (A, B, A): nothing to write, stamp, or log.
     if (content === previousContent) return false;
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await updateArtifact(ctx, artifact, {}, user._id, attribution, { content, reason: "restore", previousContent });
 
     if (artifact.taskId) {
@@ -331,10 +331,10 @@ export const createTaskArtifact = mutation({
   },
   returns: v.id("artifacts"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     ensure(args.taskId === undefined || args.projectId === undefined).isTrue(errors.ARTIFACT_TARGET_AMBIGUOUS);
     ensure(args.taskId === undefined || args.visibility !== "private").isTrue(errors.ARTIFACT_PRIVATE_PROJECT_ONLY);
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
 
     const explicitTask = args.taskId ? await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
     const target =
@@ -442,7 +442,7 @@ export const updateTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, principal, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
     const visibility = args.visibility !== undefined && args.visibility !== (artifact.visibility ?? "team") ? args.visibility : undefined;
     if (visibility !== undefined) {
       ensure(artifact.taskId === undefined).isTrue(errors.ARTIFACT_PRIVATE_PROJECT_ONLY);
@@ -464,7 +464,7 @@ export const updateTaskArtifact = mutation({
       runId: mapClearable(args.runId, normalizeArtifactRunId),
     });
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await updateArtifact(ctx, artifact, patch, user._id, attribution, written && { ...written, reason: contentWriteReason(args.apiKey, attribution) });
 
     if (artifact.taskId) {
@@ -492,7 +492,7 @@ export const replaceInTaskArtifact = mutation({
   },
   returns: exactReplaceResultValidator,
   handler: async (ctx, args) => {
-    const { user, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
+    const { user, principal, artifact } = await requireWritableArtifact(ctx, args.artifactId, args.apiKey);
 
     ensure(args.oldString).notEq("", taskErrors.OLD_STRING_REQUIRED);
     let failure: ExactReplaceResult | undefined;
@@ -509,7 +509,7 @@ export const replaceInTaskArtifact = mutation({
     const { content, previousContent } = await writeContent(ctx, artifact, edit);
     if (failure) return failure;
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await updateArtifact(ctx, artifact, {}, user._id, attribution, { content, previousContent, reason: contentWriteReason(args.apiKey, attribution) });
 
     if (artifact.taskId) {
@@ -538,7 +538,7 @@ export const moveTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
+    const { user, principal, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
     if (args.expectedTaskId !== undefined && (artifact.taskId ?? null) !== args.expectedTaskId) {
       throw new ConvexError(errors.ARTIFACT_MOVED);
     }
@@ -551,7 +551,7 @@ export const moveTaskArtifact = mutation({
     // above covers the target, and comments keep their project scope.
     if (target) ensure(target.projectId).eq(artifact.projectId, taskErrors.TASKS_SAME_PROJECT);
 
-    const attribution = await verifyThreadContext(args.attributionToken, user._id);
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     await moveArtifact(ctx, artifact, target?._id, user._id, attribution);
 
     await transferTaskResourceCount(ctx, { from: task, to: target, field: "artifactCount" });
@@ -597,7 +597,7 @@ export const deleteTaskArtifact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
+    const { user, principal, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
 
     await deleteArtifact(ctx, artifact);
     if (!task) return null;
@@ -613,7 +613,7 @@ export const deleteTaskArtifact = mutation({
     await logArtifactActivity(ctx, "artifact_removed", {
       taskId: task._id,
       userId: user._id,
-      attribution: await verifyThreadContext(args.attributionToken, user._id),
+      attribution: await verifyThreadContext(args.attributionToken, principal),
       artifactId: artifact._id,
       fileName: artifact.fileName,
     });

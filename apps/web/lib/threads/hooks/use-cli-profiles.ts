@@ -44,3 +44,18 @@ export function useCliProfiles(
     hasProfiles: (loadedProfiles?.length ?? 0) > 0,
   };
 }
+
+/**
+ * Whether a thread started now has a machine to run on: an online profile, or an online team environment whose
+ * workspace starts on first use (cli-team-environments.md). The second read runs only while no profile is online.
+ */
+export function useOnlineThreadTarget(projectId: Id<"projects"> | undefined) {
+  const { profiles, isLoading } = useCliProfiles(projectId);
+  const profileOnline = profiles.some((profile) => profile.isOnline);
+  const offered = useQuery(
+    api.cli.setupRequests.listOffered,
+    projectId && !isLoading && !profileOnline ? { projectId } : "skip"
+  );
+  const teamOnline = offered?.environments.some((environment) => environment.scope === "team" && environment.isOnline) ?? false;
+  return { isLoading: projectId !== undefined && (isLoading || (!profileOnline && offered === undefined)), online: profileOnline || teamOnline };
+}

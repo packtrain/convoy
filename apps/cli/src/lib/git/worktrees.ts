@@ -1,7 +1,9 @@
-import { lstat, mkdir, readdir, realpath, stat } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { canonicalPath } from "../paths.js";
 import { GitCommandError, runGit } from "./exec.js";
+import { CAPTURE_TIMEOUT_MS, IDENT_ARGS } from "./checkpoint.js";
 import { branchExists, getCheckoutIdentity, getGitDirectoryIdentity, getCurrentBranch, getDefaultBranch, getGitRemoteUrl, isWorkingTreeDirty, nativeGitPath } from "./repo.js";
 import { toRepoKey } from "../../commands/worktree-setups/normalize.js";
 
@@ -105,12 +107,14 @@ export interface WorktreeInfo {
   branch: string | null;
   /** The main working tree (the repo checkout itself, always listed first). */
   isMain: boolean;
+  /** Set when `git worktree lock` protects it. */
+  locked?: true;
 }
 
 /** Parse `git worktree list --porcelain` output; paths come back native. */
 export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
   const worktrees: WorktreeInfo[] = [];
-  let current: { path?: string; branch: string | null } = { branch: null };
+  let current: { path?: string; branch: string | null; locked?: true } = { branch: null };
 
   const flush = () => {
     if (current.path !== undefined) {
@@ -118,6 +122,7 @@ export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
         path: current.path,
         branch: current.branch,
         isMain: worktrees.length === 0,
+        ...(current.locked && { locked: true as const }),
       });
     }
     current = { branch: null };
@@ -131,6 +136,8 @@ export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
     }
     if (line.startsWith("worktree ")) {
       current.path = nativeGitPath(line.slice("worktree ".length));
+    } else if (line === "locked" || line.startsWith("locked ")) {
+      current.locked = true;
     } else if (line.startsWith("branch ")) {
       const ref = line.slice("branch ".length);
       current.branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
@@ -169,6 +176,8 @@ export interface CreateWorktreeInput {
   branch: string;
   baseRef?: string;
   startFromOrigin?: boolean;
+  /** Extra environment for the fetch: a Space's run context, which its credential helper sends (OS-2687). */
+  fetchEnv?: Record<string, string>;
 }
 
 export interface CreateWorktreeResult {
@@ -192,7 +201,9 @@ export interface CreateWorktreeResult {
 export async function createWorktree(input: CreateWorktreeInput): Promise<CreateWorktreeResult> {
   const { parentPath, branch } = input;
 
-  const existing = await listWorktrees(parentPath);
+  const registered = await registeredWorktrees(parentPath);
+  const present = await Promise.all(registered.map((wt) => workingDirectoryExists(wt.path)));
+  const existing = registered.filter((_, index) => present[index]);
   const match = existing.find((wt) => !wt.isMain && wt.branch === branch);
   if (match) {
     return { path: match.path, reused: true };
@@ -205,23 +216,29 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
     throw new GitCommandError(`Worktree directory already exists on another branch: ${targetPath}`, ["worktree", "add"], null, "");
   }
   await mkdir(dirname(targetPath), { recursive: true });
+  // A registration of this very path whose folder is gone (an interrupted removal) blocks `worktree add`; `-f`
+  // overrides only that one, unless it is locked. Other missing registrations stay git's to repair.
+  const stale = registered.find((worktree, index) => !present[index] && worktree.path === targetPath && !worktree.locked);
+  const force = stale ? ["-f"] : [];
 
   if (await branchExists(parentPath, branch)) {
-    await runGit(parentPath, ["worktree", "add", targetPath, branch]);
+    await runGit(parentPath, ["worktree", "add", ...force, targetPath, branch]);
     return { path: await realpath(targetPath), reused: false };
   }
 
   let baseRef = input.baseRef ?? (await getDefaultBranch(parentPath)) ?? "HEAD";
   if (input.startFromOrigin && baseRef !== "HEAD") {
+    // No one answers a prompt on a worker: a missing login fails the fetch, and so the thread start.
     // Agents often send `origin/main`; the fetch needs the remote's branch name.
     baseRef = baseRef.replace(/^origin\//, "");
     await runGit(parentPath, ["fetch", "origin", baseRef], {
       timeoutMs: 120_000,
+      env: { GIT_TERMINAL_PROMPT: "0", ...input.fetchEnv },
     });
     baseRef = `origin/${baseRef}`;
   }
 
-  await runGit(parentPath, ["worktree", "add", targetPath, "-b", branch, baseRef]);
+  await runGit(parentPath, ["worktree", "add", ...force, targetPath, "-b", branch, baseRef]);
   return { path: await realpath(targetPath), reused: false, baseRef };
 }
 
@@ -229,15 +246,15 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
  * Remove a worktree. Refuses when the worktree has uncommitted changes —
  * surfacing the error instead of forcing is deliberate (destructive op).
  */
-export async function removeWorktree(input: { parentPath: string; worktreePath: string }): Promise<void> {
-  const dirty = await isWorkingTreeDirty(input.worktreePath).catch(() => false);
+export async function removeWorktree(input: { parentPath: string; worktreePath: string; force?: boolean }): Promise<void> {
+  const dirty = !input.force && await isWorkingTreeDirty(input.worktreePath).catch(() => false);
   if (dirty) {
     throw new GitCommandError("Worktree has uncommitted changes", ["worktree", "remove"], null, "");
   }
 
   // Deleting an installed node_modules can take minutes; a kill mid-delete leaves a half-removed tree.
   try {
-    await runGit(input.parentPath, ["worktree", "remove", input.worktreePath], { timeoutMs: 10 * 60_000 });
+    await runGit(input.parentPath, ["worktree", "remove", ...(input.force ? ["--force"] : []), input.worktreePath], { timeoutMs: 10 * 60_000 });
   } catch (error) {
     // Windows keeps a folder another process has open after Git deleted its files and unregistered it. Spec: cli-windows.md#worktrees.
     const requested = resolve(input.worktreePath);
@@ -259,4 +276,171 @@ async function isEmptyOrMissing(path: string): Promise<boolean> {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return true;
     throw error;
   }
+}
+
+/** Where cleanup keeps a removed worktree's uncommitted changes, until its branch's worktree comes back. Shared by all worktrees. */
+export function savedChangesRef(branch: string): string {
+  return `refs/convoy/cleanup/${branch}`;
+}
+
+async function revParse(cwd: string, ref: string): Promise<string | null> {
+  const result = await runGit(cwd, ["rev-parse", "--verify", "--quiet", ref], { allowNonZeroExit: true });
+  return result.exitCode === 0 ? result.stdout.trim() : null;
+}
+
+/** A changed file's size; null when it can't be read (a name that isn't UTF-8 arrives mangled). */
+async function fileSize(path: string, deleted: boolean): Promise<number | null> {
+  try {
+    return (await lstat(path)).size;
+  } catch (error) {
+    return deleted && error instanceof Error && "code" in error && error.code === "ENOENT" ? 0 : null;
+  }
+}
+
+/** The working tree as a tree object: the real index, so staged and force-added files count, plus every change on disk. */
+async function snapshotTree(path: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "convoy-cleanup-index-"));
+  const env = { GIT_INDEX_FILE: join(dir, "index") };
+  try {
+    const real = (await runGit(path, ["rev-parse", "--path-format=absolute", "--git-path", "index"])).stdout.trim();
+    await copyFile(real, env.GIT_INDEX_FILE).catch(() => runGit(path, ["read-tree", "HEAD"], { env }));
+    await runGit(path, ["add", "-A", "--", ":/"], { env, timeoutMs: CAPTURE_TIMEOUT_MS });
+    return (await runGit(path, ["write-tree"], { env })).stdout.trim();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** What cleanup saved: the commit at `savedChangesRef` (null when clean) and the checkout's tree at that moment. */
+export type WorktreeSave = { saved: string | null; tree: string };
+export type SaveWorktreeResult = WorktreeSave | { tooLargeBytes: number } | { kept: string };
+
+const HIDDEN = "git is told to hide changes to some of its files";
+
+/** `assume-unchanged`, `skip-worktree` or sparse checkout: status doesn't show edits to these files. */
+async function hidesChanges(path: string): Promise<boolean> {
+  const flags = await runGit(path, ["ls-files", "-v", "-z"], { timeoutMs: CAPTURE_TIMEOUT_MS });
+  return flags.stdout.split("\0").some((entry) => /^[a-z]|^S /.test(entry));
+}
+
+/**
+ * Removal would take a submodule's commits: its repository is in the worktree's own git folder (kept there after
+ * deinit too), or, for a gitlink committed over a clone, in the checkout. An unreadable folder counts as one.
+ */
+async function holdsSubmoduleRepositories(path: string): Promise<boolean> {
+  const modules = nativeGitPath((await runGit(path, ["rev-parse", "--path-format=absolute", "--git-path", "modules"])).stdout);
+  const entries = await readdir(modules).catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? [] : null));
+  if (entries === null || entries.length > 0) return true;
+  const staged = await runGit(path, ["ls-files", "--stage", "-z"], { timeoutMs: CAPTURE_TIMEOUT_MS });
+  const gitlinks = staged.stdout.split("\0").filter((entry) => entry.startsWith("160000 ")).map((entry) => entry.slice(entry.indexOf("\t") + 1));
+  for (const gitlink of gitlinks) if ((await lstat(join(path, gitlink, ".git")).catch(() => null)) !== null) return true;
+  return false;
+}
+
+/**
+ * Whether the snapshot can hold this checkout whole, and its changed files' size, measured before anything is
+ * staged. `kept` says why it can't.
+ */
+async function inspectCheckout(path: string, parentPath: string, branch: string): Promise<{ kept: string } | { bytes: number; clean: boolean }> {
+  // Git's own list proves the folder is this parent's linked worktree, not a clone that took its place.
+  const listed = (await listWorktrees(parentPath)).find((worktree) => !worktree.isMain && worktree.path === path);
+  if (!listed) return { kept: "the folder is not a worktree of the planned repository" };
+  if (listed.locked) return { kept: "the worktree is locked" };
+  if (listed.branch !== branch) return { kept: "its checkout is no longer on the thread's branch" };
+  if (await hidesChanges(path)) return { kept: HIDDEN };
+  if (await holdsSubmoduleRepositories(path)) return { kept: "it holds a submodule's repository" };
+  const status = await runGit(path, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=none"], { timeoutMs: CAPTURE_TIMEOUT_MS });
+  const entries = status.stdout.split("\0");
+  let bytes = 0;
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index]!;
+    let size: number | null = 0;
+    if (entry.startsWith("u ")) return { kept: "it has unmerged files" };
+    if (entry.startsWith("? ")) {
+      // With --untracked-files=all only a nested repository is listed as a folder.
+      if (entry.endsWith("/")) return { kept: "a nested repository has changes" };
+      size = await fileSize(join(path, entry.slice(2)), false);
+    } else if (entry.startsWith("1 ") || entry.startsWith("2 ")) {
+      const fields = entry.split(" ");
+      const xy = fields[1]!;
+      if (fields[2] !== "N...") return { kept: "a nested repository has changes" };
+      // Staged, then changed again on disk: the staged version would be lost.
+      if (xy[0] !== "." && xy[1] !== ".") return { kept: "it has staged changes that differ from its files" };
+      size = await fileSize(join(path, fields.slice(entry.startsWith("1 ") ? 8 : 9).join(" ")), xy.includes("D"));
+      if (entry.startsWith("2 ")) index++;
+    }
+    if (size === null) return { kept: "the size of some changed files can't be read" };
+    bytes += size;
+  }
+  return { bytes, clean: status.stdout === "" };
+}
+
+/**
+ * Cleanup, before removing a worktree: its uncommitted changes, untracked files included, become a commit at
+ * `savedChangesRef`; the branch and its commits stay. `kept` says why the worktree must stay. Spec: cli-worktrees.md#automatic-cleanup.
+ */
+export async function saveWorktreeChanges(path: string, input: { parentPath: string; branch: string; maxBytes: number }): Promise<SaveWorktreeResult> {
+  const inspected = await inspectCheckout(path, input.parentPath, input.branch);
+  if ("kept" in inspected) return inspected;
+  if (inspected.bytes > input.maxBytes) return { tooLargeBytes: inspected.bytes };
+  const ref = savedChangesRef(input.branch);
+  const previous = await revParse(path, `${ref}^{commit}`);
+  if (previous) {
+    // A save whose removal never happened is reused while the files still match it.
+    const tree = await snapshotTree(path);
+    const matches = tree === (await revParse(path, `${previous}^{tree}`)) && (await revParse(path, `${previous}^`)) === (await revParse(path, "HEAD"));
+    return matches ? { saved: previous, tree } : { kept: "changes saved earlier were never restored" };
+  }
+  const tree = await snapshotTree(path);
+  if (tree === (await revParse(path, "HEAD^{tree}"))) return { saved: null, tree };
+  // Files written since the inspection were never measured or checked.
+  if (inspected.clean) return { kept: "it changed during cleanup" };
+  const message = `convoy cleanup: uncommitted changes of ${input.branch}`;
+  const commit = (await runGit(path, [...IDENT_ARGS, "commit-tree", tree, "-p", "HEAD", "-m", message])).stdout.trim();
+  // An empty old value: never overwrite a save that is still waiting.
+  await runGit(path, ["update-ref", ref, commit, ""]);
+  return { saved: commit, tree };
+}
+
+/** Right before removal: still savable whole, nothing changed since the save, and no other run restored it. */
+export async function worktreeMatchesSave(path: string, input: { parentPath: string; branch: string }, save: WorktreeSave): Promise<boolean> {
+  if ("kept" in (await inspectCheckout(path, input.parentPath, input.branch))) return false;
+  if ((await revParse(path, `${savedChangesRef(input.branch)}^{commit}`)) !== save.saved) return false;
+  return (await snapshotTree(path)) === save.tree;
+}
+
+/** Drop a save the worktree no longer needs: only this exact commit, never a newer one. */
+export async function dropSavedChanges(parentPath: string, branch: string, commit: string): Promise<void> {
+  await runGit(parentPath, ["update-ref", "-d", savedChangesRef(branch), commit], { allowNonZeroExit: true });
+}
+
+export type RestoreWorktreeResult = "restored" | "none" | { kept: string };
+
+/**
+ * A branch's worktree is back: put the changes saved at `savedChangesRef` in it, uncommitted. Only into a checkout
+ * that is clean at the commit they were saved on; otherwise the ref stays and `kept` says why.
+ */
+export async function restoreSavedChanges(path: string, branch: string): Promise<RestoreWorktreeResult> {
+  const ref = savedChangesRef(branch);
+  const saved = await revParse(path, `${ref}^{commit}`);
+  if (!saved) return "none";
+  // Edits git hides wouldn't show as "other changes", and restoring would overwrite them.
+  if (await hidesChanges(path)) return { kept: HIDDEN };
+  const savedTree = await revParse(path, `${saved}^{tree}`);
+  const current = await snapshotTree(path);
+  if (current !== savedTree) {
+    if ((await revParse(path, "HEAD")) !== (await revParse(path, `${saved}^`))) return { kept: "the branch moved since they were saved" };
+    if (current !== (await revParse(path, "HEAD^{tree}"))) return { kept: "the worktree already had other changes" };
+    await runGit(path, ["restore", `--source=${saved}`, "--worktree", "--", ":/"], { timeoutMs: CAPTURE_TIMEOUT_MS });
+    // A file that was staged when saved but is ignored now goes back in the index, or the next cleanup would drop it.
+    const added = (await runGit(path, ["diff", "--name-only", "-z", "--diff-filter=A", "HEAD", saved])).stdout.split("\0").filter(Boolean);
+    const ignored = added.length > 0
+      ? (await runGit(path, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...added])).stdout.split("\0").filter(Boolean)
+      : [];
+    if (ignored.length > 0) await runGit(path, ["add", "-f", "--intent-to-add", "--", ...ignored]);
+  }
+  // Drop the ref only once the checkout provably holds what was saved.
+  if ((await snapshotTree(path)) !== savedTree) return { kept: "they couldn't be restored exactly" };
+  await runGit(path, ["update-ref", "-d", ref, saved]);
+  return "restored";
 }

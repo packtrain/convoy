@@ -2,7 +2,7 @@ import * as path from "node:path";
 import { ConfigError } from "./validate.js";
 import { canonicalPath } from "../paths.js";
 import type { Command } from "commander";
-import { ENV_PROFILE, ENV_URL, ENV_API_KEY } from "../constants.js";
+import { ENV_PROFILE, ENV_URL, ENV_API_KEY, ENV_THREAD_CONTEXT, withAgentContext } from "../constants.js";
 import type { Profile, ResolvedConfig, CliOverrides } from "./types.js";
 import {
   readConfig,
@@ -185,6 +185,8 @@ export function resolveConfigFromProfile(
   let convexUrl = resolution.profile?.url;
   let apiKey = resolution.profile?.api_key;
   let projectId = resolution.profile?.project_id;
+  // A Space's profile holds no key: its agent's calls carry the run's context (docs/specs/cli-team-environments.md#agent-access-to-convoy).
+  if (apiKey) apiKey = withAgentContext(apiKey, process.env[ENV_THREAD_CONTEXT]?.trim());
 
   // Apply environment variable overrides
   if (process.env[ENV_URL]) {

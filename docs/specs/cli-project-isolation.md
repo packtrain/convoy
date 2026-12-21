@@ -66,7 +66,13 @@ keeps the entry and its UID for the next add to finish. A retry may name
 another source, folder or none (OS-2675). A pending clone left by a launcher
 that died mid-clone is cleaned up the same way on the next add. A web setup's
 clone may carry a short-lived token that reaches only that clone
-([user environments](cli-user-environments.md#cloning-in-an-isolated-environment)). Provider-key assignment cannot mutate managed profiles.
+([user environments](cli-user-environments.md#cloning-in-an-isolated-environment)).
+With the `clone-repositories-v1` capability an add may instead carry
+`repositories`, up to 100 of `{ url, folder, token }`: one is cloned into the
+folder itself (`folder` is `.`), several each into its own subfolder, every
+clone with its own token. The first URL marks the pending clone, so a failure
+or a dead launcher cleans up as above. A ready registration added again with
+`repositories` keeps the clones it has ([team environments](cli-team-environments.md#cloning-the-projects-repositories)). Provider-key assignment cannot mutate managed profiles.
 `project list` reports registrations and available live service status without
 credentials. Offline `project remove` refuses an active worker; service removal
 requires explicit `--interrupt` for a live connection. Both clear a matching

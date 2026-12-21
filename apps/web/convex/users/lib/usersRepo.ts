@@ -22,15 +22,38 @@ export async function getUsersByIds(
   return Promise.all(userIds.map((userId) => getUserById(ctx, userId)));
 }
 
-/** Every user with this address: two can share one after an auth-mode switch (auth-adapters.md). Unbounded so a membership check misses none. */
+/**
+ * Every user with this address: two can share one after an auth-mode switch (auth-adapters.md). Unbounded so a membership
+ * check misses none. A project's service account is never one, so no invitation or merge reaches it.
+ */
 export async function listUsersByEmail(
   ctx: Ctx,
   email: string
 ): Promise<Doc<"users">[]> {
-  return ctx.db
+  const users = await ctx.db
     .query("users")
     .withIndex("by_email", (q) => q.eq("email", email))
     .collect();
+  return users.filter((user) => user.serviceProjectId === undefined);
+}
+
+/** The project's service account, if the project has needed one (docs/specs/automations.md#run-as-project). */
+export async function getProjectServiceAccount(ctx: Ctx, projectId: Id<"projects">): Promise<Doc<"users"> | null> {
+  return ctx.db
+    .query("users")
+    .withIndex("by_serviceProjectId", (q) => q.eq("serviceProjectId", projectId))
+    .unique();
+}
+
+/** The project's service account, created on first need: no email, token, auth account or membership. */
+export async function ensureProjectServiceAccount(ctx: MutationCtx, projectId: Id<"projects">): Promise<Doc<"users">> {
+  const existing = await getProjectServiceAccount(ctx, projectId);
+  if (existing) return existing;
+  const now = Date.now();
+  const userId = await ctx.db.insert("users", { email: "", name: "Project", serviceProjectId: projectId, createdAt: now, updatedAt: now });
+  const user = await ctx.db.get("users", userId);
+  if (!user) throw new Error("Failed to load the project's service account after insert");
+  return user;
 }
 
 export async function getUserByTokenIdentifier(

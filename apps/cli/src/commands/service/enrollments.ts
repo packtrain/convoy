@@ -12,13 +12,15 @@ import { readLocalEnvironment } from "../environment/paths.js";
 import { mutateConfig, readConfig } from "../../lib/config/toml.js";
 import type { ConfigFile } from "../../lib/config/types.js";
 import type { Enrollment } from "../environment/validators.js";
-import type { EnrollmentStatus } from "./validators.js";
+import { memberKeySchema, type EnrollmentStatus } from "./validators.js";
 import { addProject } from "../project/workflow.js";
 import type { ProjectAddResult } from "../project/validators.js";
 import { environmentMode, managedMounts } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
 import { inspectProjectEnvironmentAsync } from "../project/launcher.js";
+import { executionIdentityOf, executionIdentitySchema, projectIdentity, sameExecutionIdentity } from "../project/validators.js";
+import { applyTeamBindings, dropTeamBindings } from "../../lib/config/credentials/resolution.js";
 import { toUserFacingError } from "../../lib/convex-error.js";
 
 const HEARTBEAT_MS = 30_000;
@@ -68,7 +70,8 @@ export class EnrollmentMonitor {
     const enrollments = this.refresh();
     // An unreadable record keeps the running workers, and reconcile logs why, instead of moving them to their own keys.
     if (this.unreadable) throw new ServiceStartupError(this.unreadable.message);
-    return new Map(enrollments.map(item => [normalizeConvexUrl(item.url), this.states.get(item.apiKey)?.state === "online" ? item.apiKey : null]));
+    // A team key runs no registrations yet; leftovers from a user enrollment stay stopped.
+    return new Map(enrollments.map(item => [normalizeConvexUrl(item.url), this.states.get(item.apiKey)?.state === "online" && item.scope !== "team" ? item.apiKey : null]));
   }
 
   /** Heartbeats now when an enrollment is new, instead of at the next 30 s round. */
@@ -76,6 +79,20 @@ export class EnrollmentMonitor {
     const enrollments = this.read();
     if (enrollments.some(item => !this.states.has(item.apiKey))) void this.beat();
     return enrollments;
+  }
+
+  /**
+   * Whether an isolated registration minted from an environment key may run: its backend's enrollment is accepted, and
+   * on a team one the key that minted it is the current one, so a user enrollment's leftovers stay stopped (OS-2685).
+   */
+  released(): (url: string, environmentKeyId: string, team: boolean) => boolean {
+    const enrollments = this.refresh();
+    return (url, environmentKeyId, team) => {
+      const enrollment = enrollments.find(item => normalizeConvexUrl(item.url) === normalizeConvexUrl(url));
+      if (!enrollment || this.states.get(enrollment.apiKey)?.state !== "online") return false;
+      // A team workspace runs only on its own team enrollment's key; a personal registration never on a team one.
+      return team ? enrollment.scope === "team" && this.keyIds.get(enrollment.apiKey) === environmentKeyId : enrollment.scope !== "team";
+    };
   }
 
   /** Deleted or in use elsewhere: this backend's running workers stop now. Awaiting a first heartbeat only withholds new ones. */
@@ -91,9 +108,9 @@ export class EnrollmentMonitor {
     return this.read().filter(item => this.states.get(item.apiKey)?.state === "online");
   }
 
-  /** The accepted enrollment on this backend and its key's id: the key that mints worker keys now. */
+  /** The accepted enrollment on this backend and its key's id: the key that mints worker keys now. A team key mints none yet. */
   current(url: string): { apiKey: string; keyId: string } | undefined {
-    const enrollment = this.accepted().find(item => normalizeConvexUrl(item.url) === normalizeConvexUrl(url));
+    const enrollment = this.accepted().find(item => normalizeConvexUrl(item.url) === normalizeConvexUrl(url) && item.scope !== "team");
     const keyId = enrollment && this.keyIds.get(enrollment.apiKey);
     return enrollment && keyId ? { apiKey: enrollment.apiKey, keyId } : undefined;
   }
@@ -175,8 +192,9 @@ export async function renewWorkerKey(entry: { key: string; config: { apiKey: str
   { mint?: WorkerMint; profiles?: () => ConfigFile["profiles"]; save?: WorkerKeySave } = {}): Promise<string | undefined> {
   const profile = profiles()[entry.key];
   const isolation = profile?.project_isolation;
-  // A profile already on another key was renewed and waits for the next reconcile.
-  if (!isolation?.environment_key_id || profile.api_key !== entry.config.apiKey) return undefined;
+  // A profile already on another key was renewed and waits for the next reconcile. A team workspace is never renewed
+  // from a personal enrollment; its machine key mints a new one only through a setup (OS-2685).
+  if (!isolation?.environment_key_id || isolation.execution_identity || profile.api_key !== entry.config.apiKey) return undefined;
   const enrollment = current(profile.url);
   if (!enrollment || enrollment.keyId === isolation.environment_key_id) return undefined;
   const issued = await mint(profile.url, enrollment.apiKey, profile.project_id);
@@ -189,7 +207,7 @@ export async function renewWorkerKey(entry: { key: string; config: { apiKey: str
 
 export type PendingSetup = FunctionReturnType<typeof api.cli.setupRequests.listPendingByKey>[number];
 /** True once registered (the profile's register then deletes the request); false after a failure. */
-export type SetupRun = (url: string, apiKey: string, request: PendingSetup) => Promise<boolean>;
+export type SetupRun = (url: string, apiKey: string, request: PendingSetup, scope: "user" | "team") => Promise<boolean>;
 export type SetupSubscribe = (url: string, apiKey: string, onUpdate: (requests: PendingSetup[]) => void, onError: (error: Error) => void) => () => void;
 type SetupReport = (url: string, apiKey: string, requestId: PendingSetup["_id"], error: string) => Promise<void>;
 
@@ -208,10 +226,26 @@ type CloneToken = (url: string, apiKey: string, requestId: PendingSetup["_id"]) 
 const fetchCloneToken: CloneToken = async (url, apiKey, requestId) =>
   (await createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey, timeoutMs: 30_000 }).action(api.integrations.github.cloneTokens.mintByKey, { apiKey, requestId }))?.token ?? null;
 
-/** Isolated launcher refusals (launcher.py `add`), reworded for the popup, which names the folder by the profile key. */
-function popupError(message: string, profileKey: string): string {
+type TeamClones = (url: string, apiKey: string, requestId: PendingSetup["_id"]) => Promise<Array<{ url: string; folder: string; token: string }> | null>;
+/** A team setup's clones: each repository the project links, with its own read-only token (OS-2687). */
+const fetchTeamClones: TeamClones = (url, apiKey, requestId) =>
+  createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey, timeoutMs: 60_000 }).action(api.integrations.github.cloneTokens.mintTeamByKey, { apiKey, requestId });
+
+const LAUNCHER_PREDATES_CLONES = "This environment's project launcher predates clones from the web. Rerun install.py with the same arguments, or for a managed Docker environment run convoy environment update on the host, then retry.";
+
+type MemberKey = (url: string, apiKey: string, requestId: PendingSetup["_id"]) => Promise<FunctionReturnType<typeof api.cli.setupRequests.createWorkerKeyByKey>>;
+/** A team request's worker key, minted by the backend for that member and project from the machine key. */
+const mintMemberKey: MemberKey = (url, apiKey, requestId) =>
+  createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey }).mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey, requestId });
+
+/** Isolated launcher refusals (launcher.py `add`), reworded for the popup, which names the folder by the profile key. A team setup has no popup. */
+function popupError(message: string, profileKey: string, team = false): string {
   if (/^(Folder exists|Workspace or worktree path already reserved|Worktree directory already exists)/.test(message)) {
-    return `The folder ${profileKey} already exists in this environment's workspace. Under Advanced, choose another profile key, then retry.`;
+    return team ? `The folder ${profileKey} already exists on this environment. An organization admin removes it on the machine, then retry.`
+      : `The folder ${profileKey} already exists in this environment's workspace. Under Advanced, choose another profile key, then retry.`;
+  }
+  if (message.startsWith("Service supports at most 128 project identities")) {
+    return "This environment runs at most 128 workspaces, and it is full. An organization admin frees one, then retry.";
   }
   if (message.startsWith("Project already exists with a different clone source")) {
     return "This project is already cloned on this environment from another URL. Retry with that URL, or discard this setup.";
@@ -260,19 +294,37 @@ export function setupRoot(mounts = managedMounts(), home = homedir()): string {
  */
 export async function runSetupRequest(url: string, apiKey: string, request: PendingSetup,
   { add = addProject, report = reportFailure, root = setupRoot(), mode = environmentMode(), profiles = () => readConfig().profiles, token = fetchCloneToken,
-    launcher = inspectProjectEnvironmentAsync }:
-  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"]; token?: CloneToken;
-    launcher?: () => Promise<{ capabilities?: string[] }> } = {}): Promise<boolean> {
+    launcher = inspectProjectEnvironmentAsync, memberKey = mintMemberKey, teamKeys = applyTeamBindings, dropTeamKeys = dropTeamBindings, scope = "user",
+    teamClones = fetchTeamClones }:
+  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"]; token?: CloneToken; teamClones?: TeamClones;
+    launcher?: () => Promise<{ capabilities?: string[] }>; memberKey?: MemberKey; teamKeys?: (identity: string) => void; dropTeamKeys?: (identity: string) => void;
+    /** The local enrollment's scope, which decides a team request, never the request's own shape (OS-2685). */
+    scope?: "user" | "team" } = {}): Promise<boolean> {
   let failure: unknown;
-  // Isolated: a project already registered here under another key pins its folder, which the popup can't change.
+  // Undefined for a user environment's request; null for an identity this CLI doesn't know.
+  const identity = request.executionIdentity === undefined ? undefined : executionIdentitySchema.safeParse(request.executionIdentity).data ?? null;
+  const team = scope === "team";
+  // Isolated: a project already registered here under another key pins its folder, which the popup can't change. A team
+  // environment has one registration per workspace identity.
   const handAdded = mode === "isolated" ? Object.entries(profiles()).find(([key, profile]) => key !== request.profileKey &&
-    profile.project_isolation && profile.project_id === request.projectId && normalizeConvexUrl(profile.url) === normalizeConvexUrl(url))?.[0] : undefined;
+    profile.project_isolation && profile.project_id === request.projectId && normalizeConvexUrl(profile.url) === normalizeConvexUrl(url) &&
+    sameExecutionIdentity(executionIdentityOf(profile.project_isolation), identity ?? undefined))?.[0] : undefined;
   // A newer backend may ask for a source this CLI predates; never set up an empty folder instead.
-  if (request.source !== "empty" && !(request.source === "clone" && request.cloneUrl)) {
-    failure = new Error(`This CLI can't set up from "${String(request.source)}". Update the CLI on the environment, then retry.`);
+  // A team request's "clone" names no URL: it means the project's linked repositories.
+  if (identity === null || (request.source !== "empty" && !(request.source === "clone" && Boolean(request.cloneUrl) !== team))) {
+    failure = new Error(`This CLI can't set up this workspace. Update the CLI on the environment, then retry.`);
+  } else if (team !== (identity !== undefined)) {
+    // A personal enrollment never takes a team request, nor a team one a personal request, so team keys stay in team workspaces.
+    failure = new Error(team ? "This request names no workspace member, so this team environment set up nothing."
+      : "This request is for a team workspace, but this machine is a personal environment on this backend. Nothing was set up.");
+  } else if (identity?.kind === "project" && identity.projectId !== request.projectId) {
+    failure = new Error("This request names another project's service account. Nothing was set up.");
+  } else if (team && mode !== "isolated") {
+    failure = new Error("Team environments need an isolated machine. Delete the environment in Convoy and enroll an isolated one.");
   } else if (handAdded) {
     // `project remove` keeps the launcher's workspace, so removing it would not make a retry work.
-    failure = new Error(`This project is already registered on this machine as ${handAdded}. Keep using that profile; setting it up again from the web isn't supported yet, so discard this setup.`);
+    failure = new Error(team ? `${identity?.kind === "project" ? "The project's workspace" : "This member's workspace for this project"} is already on this machine as ${handAdded}. An organization admin removes it on the machine, then retry.`
+      : `This project is already registered on this machine as ${handAdded}. Keep using that profile; setting it up again from the web isn't supported yet, so discard this setup.`);
   } else if (mode === "shared" && !request.folder) {
     // The backend reads the mode from the environment row, the CLI from this machine.
     failure = new Error("This setup has no folder, but this environment is shared. Delete the environment in Convoy and enroll it again.");
@@ -283,19 +335,32 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
     const requested = mode === "isolated" ? request.profileKey : request.folder ?? "";
     const folder = mode === "shared" && requested.startsWith("~/") ? join(root, requested.slice(2)) : requested;
     const result: ProjectAddResult = { ok: false, registered: false, applied: false, retrySafe: true, phase: "validation" };
+    let sandbox: string | undefined;
     try {
-      const isolatedClone = mode === "isolated" && request.source === "clone";
+      const isolatedClone = mode === "isolated" && request.source === "clone" && !team;
       // An older launcher keeps a failed clone pinned to its URL and drops the token.
-      if (isolatedClone && !(await launcher()).capabilities?.includes("clone-v2")) {
-        throw new Error("This environment's project launcher predates clones from the web. Rerun install.py with the same arguments, or for a managed Docker environment run convoy environment update on the host, then retry.");
-      }
+      if (isolatedClone && !(await launcher()).capabilities?.includes("clone-v2")) throw new Error(LAUNCHER_PREDATES_CLONES);
+      // A team workspace clones every repository the project links (OS-2687).
+      const repositories = team ? await teamClones(url, apiKey, request._id) : undefined;
+      if (repositories === null) throw new Error("This setup no longer runs on this environment. Nothing was set up.");
+      if (repositories?.length && !(await launcher()).capabilities?.includes("clone-repositories-v1")) throw new Error(LAUNCHER_PREDATES_CLONES);
       // A private GitHub repository clones with a token the backend mints for this request only.
       const cloneToken = isolatedClone ? await token(url, apiKey, request._id) : null;
-      await add(folder, { url, apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode,
-        ...(request.source === "clone" && { clone: request.cloneUrl }), ...(cloneToken && { cloneToken }) }, result);
+      // A team workspace runs on its own worker key, in a sandbox of its own, on the team's default keys.
+      const worker = identity ? memberKeySchema.safeParse(await memberKey(url, apiKey, request._id)).data : undefined;
+      if (identity && (!worker || !sameExecutionIdentity(worker.executionIdentity, identity) || worker.projectId !== request.projectId)) {
+        throw new Error(`Convoy issued a worker key for another workspace. Nothing was set up; delete that key in API Keys.`);
+      }
+      if (worker && identity) teamKeys(sandbox = projectIdentity(url, worker.organizationId, request.projectId, identity));
+      await add(folder, { url, apiKey: worker?.key ?? apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode,
+        ...(worker && identity && { team: { identity, environmentKeyId: worker.environmentKeyId } }),
+        ...(request.cloneUrl && { clone: request.cloneUrl }), ...(cloneToken && { cloneToken }),
+        ...(repositories?.length && { repositories }) }, result);
       return true;
     } catch (error) {
-      failure = mode === "isolated" ? new Error(popupError(toUserFacingError(error), request.profileKey)) : error;
+      // A workspace that never registered gives back the default's copies, so failed setups don't fill the store.
+      if (sandbox && !result.registered) { try { dropTeamKeys(sandbox); } catch { /* the retry's teamKeys rewrites them */ } }
+      failure = mode === "isolated" ? new Error(popupError(toUserFacingError(error), request.profileKey, team)) : error;
     }
   }
   // An unreported failure stays pending; the watcher runs it again at the next heartbeat round.
@@ -303,7 +368,7 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
   return false;
 }
 
-type Subscription = { url: string; latest: PendingSetup[]; close: () => void };
+type Subscription = { url: string; scope: "user" | "team"; latest: PendingSetup[]; close: () => void };
 
 /**
  * One subscription per accepted enrollment to its pending set-up requests. Requests run one at a time, each
@@ -316,23 +381,23 @@ export class SetupRequestWatcher {
   private warned = new Set<string>();
   private queue = Promise.resolve();
 
-  constructor(private run: SetupRun = runSetupRequest, private subscribe: SetupSubscribe = subscribePending,
+  constructor(private run: SetupRun = (url, apiKey, request, scope) => runSetupRequest(url, apiKey, request, { scope }), private subscribe: SetupSubscribe = subscribePending,
     private log: (message: string) => void = message => console.error(message)) {}
 
   /** Called after each heartbeat round: opens and closes subscriptions, and retries failures it could not report. */
-  sync(enrollments: Pick<Enrollment, "url" | "apiKey">[]) {
+  sync(enrollments: Pick<Enrollment, "url" | "apiKey" | "scope">[]) {
     const wanted = new Set(enrollments.map(item => item.apiKey));
     for (const [apiKey, subscription] of this.subscriptions) {
       if (!wanted.has(apiKey)) { subscription.close(); this.subscriptions.delete(apiKey); }
     }
-    for (const { url, apiKey } of enrollments) {
+    for (const { url, apiKey, scope } of enrollments) {
       const subscription = this.subscriptions.get(apiKey);
-      if (subscription) this.enqueue(apiKey, subscription); else this.open(url, apiKey);
+      if (subscription) this.enqueue(apiKey, subscription); else this.open(url, apiKey, scope ?? "user");
     }
   }
 
-  private open(url: string, apiKey: string) {
-    const subscription: Subscription = { url, latest: [], close: () => {} };
+  private open(url: string, apiKey: string, scope: "user" | "team") {
+    const subscription: Subscription = { url, scope, latest: [], close: () => {} };
     this.subscriptions.set(apiKey, subscription);
     subscription.close = this.subscribe(url, apiKey, requests => {
       subscription.latest = requests;
@@ -350,7 +415,7 @@ export class SetupRequestWatcher {
       this.started.add(request._id);
       this.queue = this.queue.then(() => {
         const current = this.subscriptions.get(apiKey) === subscription && subscription.latest.some(item => item._id === request._id);
-        return current ? this.run(subscription.url, apiKey, request) : false;
+        return current ? this.run(subscription.url, apiKey, request, subscription.scope) : false;
       }).then(registered => { if (!registered) this.started.delete(request._id); }, () => { this.started.delete(request._id); });
     }
   }

@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { authorizeProjectAccess, getAccessibleProjectsById, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
-import { getAuthenticatedAccess, getAuthenticatedUser } from "../lib/access/auth";
+import { getAuthenticatedAccess, getAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import {
   availableCliValidator,
   cliKeyUsageLimitValidator,
@@ -17,7 +17,7 @@ import { ensure } from "../lib/shared/ensure";
 import { STREAM_PROFILE_DELETED_REASON } from "./lib/constants";
 import { errors } from "./errors";
 import { cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
-import { deleteRuntimeCatalogsByProfile, listRuntimeCatalogsByProjectAndUser } from "./lib/cliRuntimeCatalogsRepo";
+import { listRuntimeCatalogsByProjectAndUser } from "./lib/cliRuntimeCatalogsRepo";
 import {
   findOrCreateProfile,
   getCliProfileById,
@@ -26,21 +26,21 @@ import {
   mergeProfilePaths,
   mergeRepoEntries,
   setProfileName,
+  markProfileReposReported,
   setProfilePathsIfChanged,
-  softDeleteCliProfile,
 } from "./lib/cliProfilesRepo";
 import {
   getOnlineSessionForProfile,
   getOnlineSessionsByProfiles,
-  listOnlineSessionsByProfile,
   listOnlineSessionsByUser,
   paginateSessionsByProfile,
 } from "./lib/cliSessionsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
-import { requireSessionOwnership } from "./lib/permissions";
+import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
 import { getEnvironmentById } from "./lib/environmentsRepo";
+import { deleteProfile } from "./lib/profiles/lifecycle";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
 
@@ -66,7 +66,7 @@ const cliProfileItemValidator = v.object({
   // Set when the profile is an environment's setup; the dropdown heads it with the environment
   // (cli-user-environments.md#first-use-in-a-project).
   environmentId: v.optional(v.id("environments")),
-  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator })),
+  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator, scope: v.union(v.literal("user"), v.literal("team")) })),
 });
 
 const userProfileItemValidator = v.object({
@@ -119,9 +119,9 @@ async function requireOwnedActiveProfile(ctx: MutationCtx, profileId: Id<"cliPro
  * Disconnect every session for a profile in the provided page: reconcile any
  * thread claims, then delete the session row.
  */
-async function disconnectSessions(ctx: MutationCtx, sessions: Doc<"cliSessions">[]): Promise<void> {
+async function disconnectSessions(ctx: MutationCtx, sessions: Doc<"cliSessions">[], reason: string): Promise<void> {
   for (const session of sessions) {
-    await disconnectSession(ctx, session._id, STREAM_PROFILE_DELETED_REASON);
+    await disconnectSession(ctx, session._id, reason);
   }
 }
 
@@ -204,14 +204,19 @@ export const syncRepos = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
-    const session = await requireSessionOwnership(ctx, user._id, args.sessionId);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     ensure(session.profileId).eq(args.profileId, errors.SESSION_PROFILE_MISMATCH);
     const profile = await requireOwnedActiveProfile(ctx, args.profileId, user._id);
     await requireAuthorizedProject(ctx, principal, profile.projectId, ProjectPermission.CLI_THREAD);
 
     const merged = mergeRepoEntries(profile.paths, { parentPath: args.path, repos: args.repos.slice(0, MAX_PROFILE_REPOS) });
     await setProfilePathsIfChanged(ctx, profile, merged);
+    // A multi-repository project Space reports its clones after it registers; what queued meanwhile runs now.
+    if (principal.serviceProjectId) {
+      await markProfileReposReported(ctx, profile);
+      await ctx.scheduler.runAfter(0, internal.automations.runs.dispatchQueued, { projectId: profile.projectId });
+    }
     return null;
   },
 });
@@ -271,19 +276,22 @@ export const listByProject = query({
   },
   returns: v.array(cliProfileItemValidator),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Check project access
     await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_VIEW);
 
-    const profiles = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
+    const owned = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
+    // A team worker key sees only its own Space's profile.
+    const reachable = await Promise.all(owned.map((profile) => isProfileOfKey(ctx, principal, profile._id)));
+    const profiles = owned.filter((_, index) => reachable[index]);
 
     // The caller's own profiles only: another member's session changes never re-run this (OS-2549).
     const bestSessionByProfileId = await getOnlineSessionsByProfiles(ctx, profiles.map((profile) => profile._id));
     const environmentIds = [...new Set(profiles.flatMap((profile) => (profile.environmentId ? [profile.environmentId] : [])))];
     const environments = new Map((await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id))))
       .filter((environment) => environment !== null && !environment.isDeleted)
-      .map((environment) => [environment!._id, { name: environment!.name, mode: environment!.mode }]));
+      .map((environment) => [environment!._id, { name: environment!.name, mode: environment!.mode, scope: environment!.scope }]));
 
     return profiles.map((profile) => {
       const session = bestSessionByProfileId.get(profile._id);
@@ -428,6 +436,8 @@ export const cleanupDeletedProfileSessions = internalMutation({
   args: {
     profileId: v.id("cliProfiles"),
     cursor: v.optional(v.string()),
+    // What a turn still held by an offline session fails with; the profile's own Delete by default.
+    reason: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -437,12 +447,13 @@ export const cleanupDeletedProfileSessions = internalMutation({
       numItems: PROFILE_SESSION_CLEANUP_BATCH_SIZE,
     });
 
-    await disconnectSessions(ctx, page.page);
+    await disconnectSessions(ctx, page.page, args.reason ?? STREAM_PROFILE_DELETED_REASON);
 
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, {
         profileId: args.profileId,
         cursor: page.continueCursor,
+        reason: args.reason,
       });
     }
 
@@ -462,15 +473,7 @@ export const remove = mutation({
     const user = await getAuthenticatedUser(ctx);
     const profile = await requireOwnedActiveProfile(ctx, args.profileId, user._id);
 
-    const sessions = await listOnlineSessionsByProfile(ctx, profile._id);
-    await disconnectSessions(ctx, sessions);
-
-    await deleteRuntimeCatalogsByProfile(ctx, profile._id);
-    await softDeleteCliProfile(ctx, profile._id, user._id);
-
-    await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, {
-      profileId: profile._id,
-    });
+    await deleteProfile(ctx, profile, user._id, STREAM_PROFILE_DELETED_REASON);
 
     return null;
   },

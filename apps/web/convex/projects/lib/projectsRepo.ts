@@ -145,6 +145,16 @@ export type ProjectUpdatePatch = {
   automations?: NonNullable<Doc<"projects">["automations"]>;
 };
 
+/** The team environment project runs use (docs/specs/automations.md#run-as-project); Convoy picks it, so `updatedAt` stays. */
+export async function setProjectServiceEnvironment(ctx: MutationCtx, projectId: Id<"projects">, serviceEnvironmentId: Id<"environments">): Promise<void> {
+  await ctx.db.patch("projects", projectId, { serviceEnvironmentId });
+}
+
+/** A new setup of the project's Space was asked for: what queued before it never replays on it. */
+export async function stampProjectServiceSpaceRequest(ctx: MutationCtx, projectId: Id<"projects">): Promise<void> {
+  await ctx.db.patch("projects", projectId, { serviceSpaceRequestedAt: Date.now() });
+}
+
 /** A visit, not a settings edit, so `updatedAt` stays. */
 export async function setProjectLastOpenedAt(ctx: MutationCtx, projectId: Id<"projects">, lastOpenedAt: number): Promise<void> {
   await ctx.db.patch("projects", projectId, { lastOpenedAt });

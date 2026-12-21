@@ -9,6 +9,7 @@ import { DangerSection } from "@/components/blocks/organization/settings/danger-
 import { AgentsSection } from "@/components/blocks/organization/settings/agents/agents-section";
 import { SlashCommandsSection } from "@/components/blocks/organization/settings/prompts/slash-commands-section";
 import { SkillsSection } from "@/components/blocks/organization/settings/skills/skills-section";
+import { TeamEnvironmentsSection } from "@/components/blocks/organization/settings/environments";
 import { SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { api } from "@/convex/_generated/api";
 import {
@@ -72,6 +73,10 @@ export function SettingsPageContent({
         organizationSlug={organizationSlug}
       />
     );
+  }
+
+  if (section === "environments") {
+    return <TeamEnvironmentsSection organizationId={organizationId} />;
   }
 
   return (

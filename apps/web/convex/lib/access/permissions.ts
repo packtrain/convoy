@@ -8,7 +8,7 @@ import {
   hasOrgPermission as roleHasOrgPermission,
   hasProjectPermission,
 } from "../../../lib/authz/permissions";
-import type { OrgRole, ProjectRole } from "../../../lib/authz/roles";
+import { ProjectRole, type OrgRole } from "../../../lib/authz/roles";
 import {
   getOrgMembership,
   getProjectById,
@@ -16,7 +16,15 @@ import {
   listProjectMembershipsForUser,
 } from "../accessRepo";
 import { getActiveOrganizationById } from "../../organizations/lib/organizationsRepo";
+import { getAutomationById } from "../../automations/lib/automationsRepo";
+import { getUserById } from "../../users/lib/usersRepo";
+import { holdsDesiredGrants, holdsGrant, listAutomationGrants } from "../projectGrantsRepo";
+import { getGuideByThreadId } from "../../integrations/github/lib/integrationPullRequestGuidesRepo";
+import { findRepositoryLinkForProjectAndRepository } from "../../integrations/github/lib/integrationRepositoryLinksRepo";
+import { getRepositoryById } from "../../integrations/github/lib/integrationRepositoriesRepo";
+import { GUIDE_REPOSITORY_READ, GUIDE_SUBMIT } from "../contracts/automations";
 import { ensure } from "../shared/ensure";
+import type { Attribution } from "../contracts/attribution";
 
 export type ProjectAccessTarget = Id<"projects"> | Doc<"projects">;
 
@@ -35,15 +43,31 @@ export function isBroadApiKeyScope(scope: ApiKeyScope | null): boolean {
 export type AuthenticatedAccess = {
   userId: Id<"users">;
   apiKeyScope: ApiKeyScope | null;
+  /** Set for a member's worker key on a team environment: the agent bridge, or its agent with `run` (cli-team-environments.md#agent-access-to-convoy). */
+  teamWorker?: TeamWorker;
+  /** Set when the key's owner is a project's service account (docs/specs/cli-team-environments.md#the-projects-service-account). */
+  serviceProjectId?: Id<"projects">;
 };
+
+/** A worker key a team environment's machine key minted for one member and project. */
+export type TeamWorker = { apiKeyId: Id<"apiKeys">; sourceKeyId: Id<"apiKeys">; run?: AgentRun };
+
+/** The active turn a Space's agent proved with its thread context. */
+export type AgentRun = { threadId: Id<"cliThreads">; messageId: Id<"cliMessages">; attribution: Attribution };
 
 export type ProjectAccessPrincipal = Id<"users"> | AuthenticatedAccess;
 
 export type AuthorizedProjectAccess = {
   project: Doc<"projects">;
-  orgMembership: Doc<"organizationMembers">;
+  /** Null for a project's service account, which holds no membership. */
+  orgMembership: Doc<"organizationMembers"> | null;
   projectMembership: Doc<"projectMembers"> | null;
+  /** A project's service account: only `SERVICE_ACCOUNT_PERMISSIONS`, its grants decide the rest. */
+  serviceAccount?: true;
 };
+
+/** What a project's service account's worker and agent may do in its own project; grants narrow each run further. */
+const SERVICE_ACCOUNT_PERMISSIONS: ReadonlySet<ProjectPermission> = new Set([ProjectPermission.CLI_THREAD, ProjectPermission.TASK_VIEW]);
 
 type AccessOptions = {
   convexErrorMessage?: string;
@@ -196,13 +220,21 @@ async function getProjectAccessDecision(
     return { ok: false, reason: "permission-denied" };
   }
 
+  // A service account's keys reach its own project alone (docs/specs/cli-team-environments.md#the-projects-service-account).
+  const serviceProjectId = typeof principal !== "string" ? principal.serviceProjectId : undefined;
+  if (serviceProjectId !== undefined) {
+    if (serviceProjectId !== project._id || !SERVICE_ACCOUNT_PERMISSIONS.has(permission)) return { ok: false, reason: "permission-denied" };
+    return { ok: true, access: { project, orgMembership: null, projectMembership: null, serviceAccount: true } };
+  }
+
   const userId = getPrincipalUserId(principal);
   const orgMembership = await getOrgMembership(ctx, userId, project.organizationId);
   if (!orgMembership) {
     return { ok: false, reason: "no-org-membership" };
   }
 
-  const projectMembership = await getProjectMembership(ctx, userId, project._id);
+  const membership = await getProjectMembership(ctx, userId, project._id);
+  const projectMembership = membership && { ...membership, role: capAgentRole(principal, membership.role as ProjectRole) };
   const access = { project, orgMembership, projectMembership };
 
   if (hasAuthorizedProjectPermission(access, permission)) {
@@ -214,6 +246,11 @@ async function getProjectAccessDecision(
   }
 
   return { ok: false, reason: "permission-denied" };
+}
+
+/** A Space's worker and agent act at most as a project member, whatever the starter's role (cli-team-environments.md#agent-access-to-convoy). */
+export function capAgentRole(principal: ProjectAccessPrincipal, role: ProjectRole): ProjectRole {
+  return typeof principal !== "string" && principal.teamWorker && role === ProjectRole.PROJECT_ADMIN ? ProjectRole.MEMBER : role;
 }
 
 function projectAccessErrorMessage(reason: ProjectAccessDenialReason, permission: ProjectPermission): string {
@@ -287,6 +324,7 @@ export async function getAccessibleProjectsById(
  * This avoids re-reading project and membership documents for repeated checks.
  */
 export function hasAuthorizedProjectPermission(access: AuthorizedProjectAccess, permission: ProjectPermission): boolean {
+  if (access.serviceAccount) return SERVICE_ACCOUNT_PERMISSIONS.has(permission);
   if (!access.projectMembership) {
     return false;
   }
@@ -379,4 +417,53 @@ export async function filterProjectsByAccess<T extends { _id: Id<"projects"> }>(
     const myRole = projectRoleMap.get(project._id);
     return myRole && hasProjectPermission(myRole, permission) ? [{ ...project, myRole }] : [];
   });
+}
+
+/** What a project run asks for (docs/specs/automations.md#run-as-project): to run at all, a repository's token, or its Guide's submit. */
+export type ProjectRunNeed = { kind: "run" } | { kind: "repository_read"; owner: string; name: string } | { kind: "guide_submit" };
+
+export const PROJECT_RUN_REVOKED = "This automation's permissions were revoked";
+
+/**
+ * The one check for a project run's thread: its Automation is live, unpaused and Run as Project, holds the grant the need
+ * asks for, and the resource is the run's own. Null when allowed, else why not.
+ */
+export async function checkProjectRunGrant(ctx: QueryCtx | MutationCtx, thread: Doc<"cliThreads">, need: ProjectRunNeed): Promise<string | null> {
+  const automation = thread.automationId ? await getAutomationById(ctx, thread.automationId) : null;
+  if (!automation || automation.projectId !== thread.projectId || automation.runAs !== "project") return PROJECT_RUN_REVOKED;
+  const rows = await listAutomationGrants(ctx, automation._id);
+  if (!holdsDesiredGrants(automation, rows)) return PROJECT_RUN_REVOKED;
+  // The run's own Guide, in a repository the project still links: an unlinked one revokes the run.
+  const guide = thread.pullRequestGuide ? await getGuideByThreadId(ctx, thread._id) : null;
+  const link = guide ? await findRepositoryLinkForProjectAndRepository(ctx, thread.projectId, guide.repositoryId) : null;
+  if (!guide || link?.status !== "active") return PROJECT_RUN_REVOKED;
+  switch (need.kind) {
+    case "run":
+      return null;
+    case "repository_read": {
+      // Only the pull request's own repository, by its stable id, whatever else the project links.
+      const repository = await getRepositoryById(ctx, guide.repositoryId);
+      const same = repository?.owner.toLowerCase() === need.owner.toLowerCase() && repository.name.toLowerCase() === need.name.toLowerCase();
+      return holdsGrant(rows, GUIDE_REPOSITORY_READ) && same ? null : PROJECT_RUN_REVOKED;
+    }
+    case "guide_submit":
+      return holdsGrant(rows, GUIDE_SUBMIT) ? null : PROJECT_RUN_REVOKED;
+  }
+}
+
+/** The repository a project run's token is for: its Guide's, by id. */
+export async function projectRunRepositoryId(ctx: QueryCtx | MutationCtx, thread: Doc<"cliThreads">): Promise<Id<"integrationRepositories"> | null> {
+  return (await getGuideByThreadId(ctx, thread._id))?.repositoryId ?? null;
+}
+
+/** A thread the project's service account owns: its runs check their grants (docs/specs/automations.md#run-as-project). */
+export async function isProjectRunThread(ctx: QueryCtx | MutationCtx, thread: Doc<"cliThreads">): Promise<boolean> {
+  // Only an Automation starts one: other threads cost no read.
+  if (thread.automationId === undefined) return false;
+  return (await getUserById(ctx, thread.userId))?.serviceProjectId === thread.projectId;
+}
+
+export async function requireProjectRunGrant(ctx: QueryCtx | MutationCtx, thread: Doc<"cliThreads">, need: ProjectRunNeed): Promise<void> {
+  const problem = await checkProjectRunGrant(ctx, thread, need);
+  if (problem) throw new ConvexError(problem);
 }

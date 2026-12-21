@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
+import { internal } from "../_generated/api";
 import { hasOrgPermission } from "../lib/access/permissions";
 import { getOrgMembership } from "../lib/accessRepo";
 import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/access/auth";
@@ -321,7 +322,7 @@ export const updateRole = mutation({
 });
 
 /**
- * Remove a member from a project.
+ * Remove a member from a project, and their Spaces on its team environments.
  */
 export const remove = mutation({
   args: {
@@ -344,6 +345,7 @@ export const remove = mutation({
     await requireAuthorityOverMember(ctx, currentUser._id, project, args.userId);
 
     await deleteMembership(ctx, targetMembership._id);
+    await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: args.userId, projectId: args.projectId, removedBy: currentUser._id });
 
     return null;
   },

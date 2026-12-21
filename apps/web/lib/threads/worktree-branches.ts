@@ -39,6 +39,11 @@ export function deriveWorktreeBranchName(seed: string): string {
   return `${WORKTREE_BRANCH_PREFIX}${sanitizeBranchFragment(firstLine)}`;
 }
 
+/** A derived branch with a random suffix: a team Space's threads never share one (docs/specs/cli-team-environments.md#threads-run-in-worktrees). */
+export function deriveUniqueWorktreeBranchName(seed: string): string {
+  return `${deriveWorktreeBranchName(seed)}-${Math.random().toString(36).slice(2, 7).padEnd(5, "0")}`;
+}
+
 /**
  * Branch prefix per task type for task-attached threads (OS-1094). Unknown
  * types fall back to the generic feat/ prefix.

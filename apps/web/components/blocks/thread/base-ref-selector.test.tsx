@@ -151,4 +151,28 @@ describe("WorkspaceSelectors", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  // The tests above are a personal profile's; a team Space has no local checkout to start from (OS-2687).
+  test("a Space offers no Work locally, starts from origin with no question, and lists only branches GitHub has", () => {
+    window.localStorage.setItem("convoy.base-ref-refs:profile_1:path_1", JSON.stringify({ refs: [
+      ...(JSON.parse(AHEAD_MAIN_REFS) as { refs: object[] }).refs.map((ref) => ({ ...ref, onOrigin: true })),
+      { name: "feat/only-here", isCurrent: false, remoteOnly: false },
+      { name: "feat/remote", isCurrent: false, remoteOnly: true },
+      // Origin has it, though the local branch tracks nothing (CR round 2 #5).
+      { name: "release", isCurrent: false, remoteOnly: false, onOrigin: true },
+    ] }));
+    const onChange = vi.fn();
+    render(<WorkspaceSelectors {...BASE_PROPS} onChange={onChange} value={undefined} worktreeOnly />);
+
+    expect(screen.queryByRole("option", { name: /Work locally/ })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getByText("Starts from origin.")).toBeDefined();
+    expect(screen.queryByRole("option", { name: /feat\/only-here/ })).toBeNull();
+    expect(screen.getByRole("option", { name: /feat\/remote/ })).toBeDefined();
+    expect(screen.getByRole("option", { name: /^release/ })).toBeDefined();
+    // main is ahead of origin, but a Space fetches it from origin, so nothing is asked.
+    fireEvent.click(screen.getByRole("option", { name: /^main/ }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onChange).toHaveBeenCalledWith({ type: "branch", baseRef: "main", startFromOrigin: true, branch: undefined });
+  });
 });

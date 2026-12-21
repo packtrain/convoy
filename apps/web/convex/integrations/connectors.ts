@@ -46,14 +46,14 @@ function providers() {
 }
 
 async function authorize(ctx: QueryCtx, args: { projectId: Id<"projects">; apiKey?: string }, admin = false) {
-  const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+  const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
   await requireAuthorizedProject(
     ctx,
     principal,
     args.projectId,
     admin ? ProjectPermission.PROJECT_UPDATE : ProjectPermission.PROJECT_VIEW
   );
-  return user._id;
+  return principal;
 }
 
 function granted(row: Doc<"connectorConnections">, project: Id<"projects">) {
@@ -150,7 +150,7 @@ export const add = mutation({
   args: { projectId, ...grant, kind: credentialKind, mode: v.optional(mode) },
   returns: connectionId,
   handler: async (ctx, args) => {
-    const userId = await authorize(ctx, args, true);
+    const { userId } = await authorize(ctx, args, true);
     const fixture = fixtures.find((item) => item.kind === (args.mode ?? "hybrid"))!;
     const provider = await ensure(providers().get(fixture.id)).notNull(errors.disabled);
     const account = provider.account();
@@ -179,7 +179,7 @@ export const setAccess = mutation({
   args: { ...agent, connectionId, capability: v.union(v.literal("native"), v.literal("agent")), enabled: v.boolean() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await authorize(ctx, args, true);
+    const { userId } = await authorize(ctx, args, true);
     const row = await resolve(ctx, args);
     const provider = await ensure(providers().get(row.provider)).notNull(errors.disabled);
     ensure(provider[args.capability]).isTrue(errors.unsupported);
@@ -203,7 +203,7 @@ export const edit = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await authorize(ctx, args, true);
+    const { userId } = await authorize(ctx, args, true);
     const row = await resolve(ctx, args);
     const provider = await ensure(providers().get(row.provider)).notNull(errors.disabled);
     const name = args.name === undefined ? row.name : await validateName(ctx, { ...args, name: args.name });
@@ -230,7 +230,7 @@ export const rotate = mutation({
   args: target,
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await authorize(ctx, args, true);
+    const { userId } = await authorize(ctx, args, true);
     const row = await resolve(ctx, args);
     const provider = await ensure(providers().get(row.provider)).notNull(errors.disabled);
     const key = binding(provider.id, args);
@@ -247,7 +247,7 @@ export const disconnect = mutation({
   args: target,
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await authorize(ctx, args, true);
+    const { userId } = await authorize(ctx, args, true);
     const row = await resolve(ctx, args);
     const provider = providers().get(row.provider);
     if (provider) {
@@ -305,12 +305,12 @@ async function read(
   },
   capability: "native" | "agent"
 ) {
-  const userId = await authorize(ctx, args, capability === "native");
+  const principal = await authorize(ctx, args, capability === "native");
   const id = await ensure(args.connectionId ?? null).notNull(errors.missing);
   const identity = { projectId: args.projectId, connectionId: id };
   const row = await resolve(ctx, identity);
   const provider = await ensure(providers().get(row.provider)).notNull(errors.disabled);
-  const actor = { ...identity, userId, attribution: await verifyThreadContext(args.attributionToken, userId) };
+  const actor = { ...identity, userId: principal.userId, attribution: await verifyThreadContext(args.attributionToken, principal) };
   const operation = capability === "native" ? "view" : "read";
   async function fail(outcome: "unknown" | "denied" | "credential" | "provider") {
     await audit(ctx, { ...actor, operation: outcome === "unknown" ? "unknown" : operation, outcome });

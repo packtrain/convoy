@@ -72,7 +72,9 @@ pointing at the **parent** repo path. On claim, before the first run of the
 run, the CLI:
 
 1. Fails the run if the repo has a setup script the user has not approved
-   (see [Worktree setup scripts](#worktree-setup-scripts)).
+   (see [Worktree setup scripts](#worktree-setup-scripts)). On a team
+   environment's Space the script counts as approved: approval guards a
+   member's own machine ([team environments](cli-team-environments.md#threads-run-in-worktrees)).
 2. Appends an `convoy_notice` chunk ("Creating worktree …") to the
    assistant message (bridge-level chunk type, normalized runtime-agnostically
    to a `runtime-notice` event).
@@ -98,6 +100,7 @@ and retry re-attempts creation.
   (`origin/HEAD`) → `HEAD`. With `startFromOrigin`, the CLI fetches and bases
   on `origin/<baseRef>`; fetch failure fails creation (retryable). A `baseRef`
   of `origin/<branch>` is read as `<branch>`, since agents often send it that way.
+  The fetch never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
 - Location (v1, not configurable): sibling folder
   `<repoDirname>/<repoName>-worktrees/<branch-with-slashes-as-dashes>`.
 - The path it returns is the folder's realpath, the spelling `git worktree
@@ -176,12 +179,15 @@ after 1h TTL; 10 min for file ops, whose results carry file contents).
 ### Rescan
 
 Fired when the base-ref selector opens (deduped). The CLI returns
-`resultJson = { refs: [{ name, isCurrent, remoteOnly, ahead?, isDefault? }] }` — local branches
+`resultJson = { refs: [{ name, isCurrent, remoteOnly, ahead?, isDefault?, onOrigin? }] }` — local branches
 plus `origin/*` branches deduped onto local names, most recent committer date
-first, capped at 500 — and re-syncs the parent's worktrees. `ahead` (CLI
+first, local and origin branches capped at 500 each so new local branches never push origin's out — and re-syncs the parent's worktrees. `ahead` (CLI
 0.235.0+) counts a local branch's commits that aren't on `origin/<name>`, read
 from its upstream; a branch whose upstream isn't `origin/<name>` has none.
-`isDefault` marks the branch a new worktree without a `baseRef` starts from. Refs are
+`isDefault` marks the branch a new worktree without a `baseRef` starts from.
+`onOrigin` (CLI 0.242.0+) marks a local branch that `origin/<name>` also
+exists for, whatever it tracks; a [team Space](cli-team-environments.md#threads-run-in-worktrees)
+lists only those and the remote-only ones. Refs are
 deliberately NOT stored in `cliProfiles` (realtime-subscribed doc; hundreds of
 entries would churn it).
 
@@ -374,6 +380,161 @@ each file with the `revertWorkingFile` recipe in list order. A failure midway
 leaves earlier files reverted; the error names the file it stopped on. A
 distinct kind: a CLI older than 0.125.0 fails it with the "update
 @useconvoy/cli" error, and the web hides Revert all for it.
+
+### Automatic cleanup
+
+OS-2832. On an environment ([team](cli-team-environments.md) or
+[user](cli-user-environments.md)) the CLI removes worktrees nobody uses, so a
+machine fed by many threads doesn't fill its disk. A worktree goes when its
+threads have no run and nothing queued, and one of these holds:
+
+| Rule | When |
+|---|---|
+| Done | Every thread in it was marked done at least 24 hours ago |
+| Idle | No thread in it had activity for the environment's idle days (default 7, 1 to 30) |
+| Project cap | The project has more than 30 worktrees across its profiles on the environment (3 × the default 10 parallel runs, until OS-2692 makes that a setting) |
+| Disk pressure | Under 15% free disk: the profile's worktrees go oldest first, until free space is over 25% |
+
+Cap and disk pressure never take a worktree used in the last hour.
+
+A team environment has it on; a user's own environment has it off, since the
+disk is theirs. The row menu's **Worktree cleanup** dialog, in Organization
+settings for a team environment and Settings → Environments for a user's
+own, sets it: on or off, and the idle days. The description explains that cleanup
+removes folders, keeps branches, restores uncommitted changes on the next message
+and loses ignored files such as `.env`. The **Clean up worktrees** hint gives the
+24-hour and idle rules and the earlier thresholds for disk space and project size.
+When off, the hint says all folders stay even under disk pressure. An idle-days value
+outside 1 to 30 says "Enter a whole number from 1 to 30." and disables Save. Who may rename the environment may
+change it (`cli/environments.setWorktreeCleanup`). A profile with no
+environment never cleans up. There is no `convoy` command: it is a machine
+setting an admin sets once, next to Rename, and no agent needs to
+change it.
+
+**Who decides.** The backend, because only it knows each thread's state.
+Every 5 minutes the worker reads the free disk space of its configured paths
+(`statfs`; the lowest one it can measure counts, and one it can't, such as an
+unmounted volume, is skipped). Hourly, or every 15 minutes while under
+15%, it calls `cli/worktrees.planCleanup` with that number; a mutation, since a
+query can't read the clock. The plan lists this profile's worktrees to remove,
+in the order of the table, with their threads. A worktree with no live thread
+(made in a shell, or its threads deleted) or more than 50 threads is never
+listed, and so is a path whose threads ran on another branch than the one now
+checked out there (another worktree took the path). A plan reads at most 100 worktree entries; a profile with more is read
+100 at a time, a different window each hour.
+
+For the cap, every profile on the environment counts by its worktree entries,
+shell-made ones included, so no other member's threads are read. The excess is
+split across the project's profiles by largest remainder, in profile ID order,
+so every worker computes the same shares and they add up to the excess. A
+profile's share is reduced by what its done and idle rules picked. A worktree
+reported too large to save is listed again but takes no share, so the next one
+goes.
+
+**Nothing is lost.** The branch stays, with its commits. For each listed
+worktree the worker holds its threads (`runExclusive`: a new message's pickup
+waits until the worktree is gone, then runs) and the branch: the queue that
+`prepareWorktree` uses to create that branch's worktree, so a workflow lane on
+the same branch waits too, and Stop still returns at once. Then:
+
+1. Checks that git lists the folder as a linked worktree of the planned parent,
+   on the planned branch, and not locked. It keeps the worktree otherwise, and
+   when git is told to hide changes to a file (`assume-unchanged`,
+   `skip-worktree`, sparse checkout), when staged content differs from the file
+   on disk, when it holds a submodule's repository (removal would take
+   unpushed commits): in its git folder (`git rev-parse --git-path modules`
+   has entries, deinit keeps them there) or, for a committed gitlink, as a
+   `.git` in the checkout. It also keeps it when a nested repository has
+   changes, or when it has unmerged files. A worktree kept for a submodule is never cleaned
+   automatically and still counts toward the cap.
+2. Adds up the changed and untracked files' sizes before staging anything. A
+   size it can't read (a file name that isn't UTF-8) keeps the worktree. Over
+   5 MB keeps the worktree, and the worker reports it with
+   `reportOversizedWorktrees`, which replaces the flags only of the worktrees
+   that sweep measured; Workspaces and Settings → Environments show how many and
+   how large, never the path.
+3. Builds a commit from a copy of the real index plus every change on disk
+   (edits, deletions, untracked files, staged and force-added files, any
+   bytes), with HEAD as its parent, and stores it at
+   `refs/convoy/cleanup/<branch>`. Ignored files such as `node_modules` and
+   `.env` are not saved. A clean worktree saves nothing. One that step 1 saw
+   clean but that has changes by the snapshot is kept: those files were never
+   measured. A save whose removal
+   never happened (the worker stopped) is reused, after the checks of steps 1
+   and 2, while the files still match it; one that no longer matches keeps the
+   worktree.
+4. Re-checks disk pressure for a disk candidate (each filesystem's pressure is
+   taken when the sweep starts, before any removal, and holds until that
+   filesystem is back over 25%), then calls
+   `cli/worktrees.removeForCleanup`. It checks again that cleanup is on, that
+   no thread in it is claimed, queued or still running after an agent move,
+   that no thread this session is setting up is a pending worktree on the same
+   parent and branch, and that a rule still holds: done or idle, or for cap and
+   disk the hour's floor, and for cap a share left. The plan can be minutes
+   old. The notice names the rule that holds now. If none does, it answers
+   false, the worker drops the save (that exact commit), and the worktree stays.
+   Otherwise it points every thread back at the parent with a pending worktree
+   spec carrying `restore` (why and when), and drops the path entry so no new
+   thread can pick the folder. From just before this call until the folder is
+   gone or kept, the worker's own scans leave the path out of what they
+   publish, even a scan that started earlier.
+5. Runs the checks of steps 1 and 2 again, and checks that the folder still
+   matches the save and that the saved ref is still there; another run that
+   restored it, or a write in between, keeps the folder and drops the save. Then `git worktree remove --force` (10-minute
+   timeout). If git refuses, the folder stays; Convoy never deletes it by hand.
+   The worker rescans the parent even when a later step fails.
+
+Nothing leaves the machine: the saved changes stay in git there, as unpushed
+commits already do. The CLI never pushes to save work, since pushing needs the
+member's GitHub write access (OS-2688).
+
+**Coming back.** Whichever run next creates the branch's worktree, the
+thread's own or another thread or lane on the same branch, attaches the kept
+branch without a fetch, so a branch deleted on origin after its PR merged comes
+back too. When git still registers the target path but its folder is gone (an
+interrupted removal), `worktree add -f` replaces that one registration; other
+missing ones are left to git. It then restores `refs/convoy/cleanup/<branch>`
+when it exists, unless git is told to hide changes to some files there:
+
+| The new worktree | Result |
+|---|---|
+| Clean, at the saved commit's parent | `git restore --source=<ref> --worktree -- :/`; a new file that an ignore rule now hides goes back in the index (`add -f --intent-to-add`), so a later cleanup saves it again |
+| Already holds the saved files (a removal that never finished) | The ref is deleted |
+| On a different commit, or with other changes | Nothing is touched; the ref stays and the notice suggests `git cherry-pick --no-commit <ref>` |
+
+The ref is deleted only once a fresh snapshot of the checkout matches it. The
+changes come back uncommitted, before the setup script runs, and the run shows
+a `worktree-restored` notice right away, before setup or `resolveCreated` can
+fail; a notice that fails to send doesn't fail the creation: e.g. "Worktree removed after 7 idle days. Changes saved and restored.
+Ignored files, such as .env, weren't kept." A reused worktree with nothing to
+restore shows none: cleanup kept it, or another thread restored it. A restore
+never fails the run. `resolveCreated` drops `restore`.
+
+Not covered: two CLI processes on one machine order removal and restore only
+through the checks above, not a lock between processes. A worker killed in the
+middle of `git worktree remove` can leave a partial folder that the next run
+reuses; the notice says the saved changes weren't restored and where they are.
+A branch deleted locally after cleanup is recreated from its base, and its
+saved ref then doesn't match. A thread deleted before it runs again leaves its
+saved ref in the repository. A worktree too large to save stays until the
+member commits or removes the changes; one that can't be saved for another
+reason (staged-only content, say) keeps its cap slot until then. A folder kept
+after the backend accepted (a write in between, or git refused) has no thread
+on it until one of its threads runs again and reuses it; until then no plan
+lists it, and it counts toward the cap. Disk pressure is measured on the
+configured paths and the worktrees' own filesystems, so a full mount that holds
+only worktrees of healthy configured paths doesn't start a disk sweep.
+
+Cost: per worker, one `planCleanup` an hour: the session, profile and
+environment, one indexed read of live threads per worktree entry, at most 100
+(`cliThreads.by_profileId_and_pathId_and_isDeleted`, at most 51 each), and the
+environment's profiles (at most 512) for the cap shares. Each sweep ends with
+one `reportOversizedWorktrees`, which writes the profile only when its list
+changes. A removal adds one mutation that rereads the worktree's threads, the
+session's claimed threads, and for cap the environment's profiles, then writes
+each of its threads and the profile's paths; then a rescan. A disabled or
+environment-less profile pays the plan's first three reads, hourly, plus one
+write to clear a stale oversized list. No subscription changes, and no storage.
 
 ### Automatic working directory recovery
 

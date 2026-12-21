@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 // New file: not-set-up-group.test.tsx covers the dropdown, not the no-profiles list.
 const error = "This project is already registered on this machine as alpha-local. Keep using that profile.";
-const environment = { _id: "e1", name: "Box", mode: "isolated", isOnline: true, request: { _id: "r1", status: "failed", error, profileKey: "alpha" } } as unknown as OfferedEnvironment;
+const environment = { _id: "e1", name: "Box", mode: "isolated", scope: "user", isOnline: true, request: { _id: "r1", status: "failed", error, profileKey: "alpha" } } as unknown as OfferedEnvironment;
 
 test("a failed row says one short line and keeps the full error behind its alert icon", async () => {
   const setup = { environments: [environment], discard: vi.fn(), startSetup: vi.fn() } as unknown as EnvironmentSetup;

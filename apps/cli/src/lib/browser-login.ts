@@ -245,3 +245,28 @@ export async function runBrowserLogin(convexUrl: string, enrollment?: Enrollment
   spinner.fail("Login request expired. Run the command again.");
   process.exit(1);
 }
+
+/**
+ * `enroll --token`: trade a team environment's one-time token (`<challengeId>.<verifier>`) for its key on the
+ * poll route, with no browser step. Spec: docs/specs/cli-team-environments.md#enrolling-the-machine
+ */
+export async function exchangeEnrollmentToken(convexUrl: string, token: string, machine: { mode: "shared" | "isolated"; hostname: string }) {
+  const dot = token.indexOf(".");
+  if (dot <= 0 || dot === token.length - 1) throw new Error("That is not an enrollment token. Copy the command again from Organization settings → Environments.");
+  let raw: unknown;
+  try {
+    raw = await postJson(`${await resolveConvexSiteUrl(convexUrl)}/api/cli/login/poll`, { challengeId: token.slice(0, dot), verifier: token.slice(dot + 1), purpose: "team-environment", ...machine });
+  } catch (error) {
+    // A 4xx carries the backend's reason (a shared machine); anything else means the URL is wrong or unreachable.
+    if (error instanceof HttpStatusError && error.status < 500) throw new Error(error.message);
+    throw new LoginStartError(error instanceof Error ? error.message : String(error));
+  }
+  const record = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  // Only a team key is installed: an older backend, or a personal approval passed off as a token, answers without the scope.
+  if (record.status === "approved" && record.scope !== "team") throw new Error("This is not a team environment's enrollment command. Nothing was saved.");
+  if (record.status === "approved" && typeof record.apiKey === "string" && record.apiKey && typeof record.environmentId === "string" && record.environmentId) {
+    return { apiKey: record.apiKey, environmentId: record.environmentId, environmentName: typeof record.environmentName === "string" ? record.environmentName : undefined };
+  }
+  if (record.status === "expired") throw new Error("This enrollment command expired. Show a new one in Organization settings → Environments.");
+  throw new Error("This enrollment command expired, was already used, or no longer works: its environment was deleted or the admin who added it can no longer manage environments. Show a new one in Organization settings → Environments.");
+}

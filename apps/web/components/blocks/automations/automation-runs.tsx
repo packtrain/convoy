@@ -12,11 +12,12 @@ import { missingText } from "./automation-catalog";
 
 const PAGE_SIZE = 10;
 
-const OUTCOME_LOOK: Record<"ran" | "pending" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
+const OUTCOME_LOOK: Record<"ran" | "pending" | "queued" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
   pending: { icon: Clock, className: "text-muted-foreground" },
   precheck: { icon: CircleSlash, className: "text-muted-foreground" },
   precheck_failed: { icon: CircleX, className: "text-destructive" },
   ran: { icon: CircleCheck, className: "text-muted-foreground" },
+  queued: { icon: Clock, className: "text-muted-foreground" },
   failed: { icon: CircleX, className: "text-destructive" },
   unavailable: { icon: AlertTriangle, className: "text-warning" },
   run_limit: { icon: CircleSlash, className: "text-muted-foreground" },
@@ -26,6 +27,7 @@ const OUTCOME_LOOK: Record<"ran" | "pending" | NonNullable<AutomationRunReturn["
 /** What a run did, or why it was skipped (docs/specs/automations.md#automation-runs). It names who the run ran as. */
 function outcomeText(run: AutomationRunReturn): string {
   if (run.outcome === "ran") return "Ran";
+  if (run.outcome === "queued") return "Queued: waiting for the project's workspace";
   if (run.outcome === "pending") return "Precheck pending";
   if (run.reason === "precheck") return `Skipped: ${run.error ?? "Precheck returned exit 1"}`;
   if (run.reason === "precheck_failed") return `Precheck failed: ${run.error ?? "the check did not finish"}`;

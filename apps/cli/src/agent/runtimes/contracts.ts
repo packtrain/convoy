@@ -76,6 +76,8 @@ export interface RunnerExecutionOptions {
   threadId: string;
   /** Signed CLI thread context from run start; set on the runtime as CONVOY_THREAD_CONTEXT. Absent when attribution is off. */
   threadContext?: string;
+  /** A team Space's run: no agent-files instructions, since its credential can't write them yet. */
+  team?: boolean;
   continuationId?: string;
   claudeResumeFallbacks?: (string | null)[];
   /** Codex: `continuationId` is another thread's session; fork it through this turn instead of resuming (OS-2073). */
@@ -254,6 +256,8 @@ export interface CliRuntimeRunnerFactoryOptions {
   sandbox?: RunnerSandboxOptions;
   /** Supplied to Claude Code, Codex app-server and Antigravity runs; absent when the project could not be resolved. */
   convoyMcp?: ConvoyMcpServer;
+  /** A team environment's member workspace: a run needs an organization key and no Convoy key in its MCP configs. */
+  team?: boolean;
 }
 
 /**

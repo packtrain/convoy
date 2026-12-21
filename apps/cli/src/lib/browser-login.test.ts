@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { isOpenableUrl, parsePollResponse, parseStartResponse } from "./browser-login.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { exchangeEnrollmentToken, isOpenableUrl, parsePollResponse, parseStartResponse } from "./browser-login.js";
 
 describe("isOpenableUrl", () => {
   it("accepts http and https URLs", () => {
@@ -69,5 +69,36 @@ describe("parsePollResponse", () => {
     expect(parsePollResponse({ status: "approved", apiKey: 1, email: "a@b.c" })).toBeNull();
     expect(parsePollResponse({ status: "???" })).toBeNull();
     expect(parsePollResponse("approved")).toBeNull();
+  });
+});
+
+describe("exchangeEnrollmentToken", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  /** The site-URL lookup fails over to `.convex.site`; the poll answers `poll`. */
+  function backend(status: number, poll: unknown) {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => String(input).endsWith("/api/cli/login/poll")
+      ? new Response(JSON.stringify(poll), { status }) : Promise.reject(new Error("offline")));
+  }
+  const machine = { mode: "isolated" as const, hostname: "box" };
+
+  it("posts the token's two halves with the machine's mode and returns the key", async () => {
+    const fetch = backend(200, { status: "approved", scope: "team", apiKey: "k", environmentId: "e", environmentName: "Build box" });
+    await expect(exchangeEnrollmentToken("https://a.convex.cloud", "chal.ver", machine)).resolves.toEqual({ apiKey: "k", environmentId: "e", environmentName: "Build box" });
+    const poll = fetch.mock.calls.find(([input]) => String(input) === "https://a.convex.site/api/cli/login/poll");
+    expect(JSON.parse(String(poll?.[1]?.body))).toEqual({ challengeId: "chal", verifier: "ver", purpose: "team-environment", mode: "isolated", hostname: "box" });
+  });
+
+  it("says why it was refused", async () => {
+    await expect(exchangeEnrollmentToken("https://a.convex.cloud", "nodot", machine)).rejects.toThrow("not an enrollment token");
+    backend(200, { status: "expired" });
+    await expect(exchangeEnrollmentToken("https://a.convex.cloud", "c.v", machine)).rejects.toThrow("expired");
+    backend(200, { status: "not_found" });
+    // After the janitor runs, an expired token is not_found too; so is one whose admin lost the right (CR round 1 #7, #9).
+    await expect(exchangeEnrollmentToken("https://a.convex.cloud", "c.v", machine)).rejects.toThrow("This enrollment command expired, was already used, or no longer works: its environment was deleted or the admin who added it can no longer manage environments. Show a new one in Organization settings → Environments.");
+    // A personal key, from a browser approval passed off as a token, is never installed (CR round 1 #1).
+    backend(200, { status: "approved", apiKey: "k", email: "a@b.c", environmentId: "e" });
+    await expect(exchangeEnrollmentToken("https://a.convex.cloud", "c.v", machine)).rejects.toThrow("not a team environment");
+    backend(400, { error: "Team environments need an isolated machine." });
+    await expect(exchangeEnrollmentToken("https://a.convex.cloud", "c.v", machine)).rejects.toThrow("Team environments need an isolated machine.");
   });
 });

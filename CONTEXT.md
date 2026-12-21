@@ -151,6 +151,14 @@ _Avoid_: Trigger, manual run
 The user a Recurrence or an Automation acts as when it creates Occurrences, performs Actions, and starts threads: the member who set it up, or whoever last picked its CLI profile.
 _Avoid_: Owner, runner, creator; Execution principal until OS-1040 defines it for Recurrences and Automations
 
+**Project service account**:
+The built-in, non-human identity a project's Run as Project Automations run as. It has no login, membership or seat, and acts only through the Project grants of the Automation that started a run, in the project's own Space.
+_Avoid_: Bot, system user, project user
+
+**Project grant**:
+One thing a project-run Automation's runs may do, named by integration, resource and action (GitHub repository read, Convoy Guide submit). Written and removed with the Automation.
+_Avoid_: Permission (a role's), scope (an API key's)
+
 **Automation**:
 A project rule that pairs one Trigger with an Action: when the Trigger's event happens and its conditions pass, Convoy performs the Action as the Automation's Acting user.
 _Avoid_: Trigger (only its "when" half), rule, watch (a Pull request watch messages an existing thread), webhook, hook; unqualified "automation" for agent automation
@@ -411,6 +419,14 @@ _Avoid_: Agent when referring only to the MCP caller
 An isolated place that runs an operating system and executes its owner's CLI threads, such as the user's own machine, a VM, a Docker container or a devcontainer. Its owner enrolls it once.
 _Avoid_: Machine, runner, host; the composer's choice between working locally and a **Thread worktree**
 
+**Team environment**:
+An isolated **Environment** an organization owns, so the team's agents can run when members' laptops are offline. Org owners and admins add it and allow projects to use it; its key belongs to the machine, not to a person.
+_Avoid_: Shared environment (shared is a user environment's mode), org machine, runner
+
+**Space**:
+An isolated workspace on a **Team environment**, created automatically the first time a member uses it in a project. A member in two projects has two Spaces; members never reach each other's.
+_Avoid_: Sandbox, workspace (unqualified), home. The app's copy says "workspace" for it ("Workspaces on Build box", "Preparing your workspace…"), always qualified by its member or project.
+
 **CLI profile**:
 A user-owned project connection that names a machine/profile identity and its known working paths.
 _Avoid_: Agent, runner
@@ -636,7 +652,7 @@ _Avoid_: Run detail page, full run view
 - An Unchanged **Guide step** in a **Follow-up guide** matches its base word for word and covers no file changed since the base.
 - What a member has already read is known from their **Reviewed marks**; there is no separate read state for **Guides**.
 - Requesting a **Guide** for a revision another member's Guide is still being written for warns first; the member may start their own anyway.
-- An API key belongs to one user.
+- An API key belongs to one user, except a **Team environment**'s key, which has no owner and acts as no user.
 - An **Agent** belongs to one organization.
 - An **Agent** has one **Agent prompt**.
 - An **Agent** has one **Agent appearance**.
@@ -749,7 +765,10 @@ _Avoid_: Run detail page, full run view
 - An organization-scoped API key may name zero or more allowed projects inside that organization.
 - An organization-scoped API key with no allowed projects can act in every project in that organization that the owning user can access.
 - The owning user can change or clear an **API key scope**.
-- An **Environment** belongs to one user and one backend.
+- An **Environment** belongs to one user and one backend; a **Team environment** belongs to one organization and one backend instead.
+- A **Team environment** is always isolated and allows one or more projects of its organization.
+- A **Space** belongs to one member, one project and one **Team environment**.
+- A **Team environment** is offered in a project only after a project admin connects it there.
 - An **Environment** has zero or more **CLI profiles**, one per project set up on it; a **CLI profile** has at most one **Environment**.
 - A **CLI profile** belongs to one user and one project.
 - A **CLI profile** has one or more known working paths.

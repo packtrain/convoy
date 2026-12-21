@@ -2,6 +2,8 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { getOrgMembership } from "../../lib/accessRepo";
 import { deleteLinkedAccount, findLinkedAccount } from "../../integrations/github/lib/integrationLinkedAccountsRepo";
+import { internal } from "../../_generated/api";
+import { listProjectsWithMemberSpaces } from "../../cli/lib/environmentsRepo";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -84,11 +86,12 @@ export async function updateMembershipRole(
 
 /**
  * Delete an org membership and cascade-delete the user's memberships in all
- * active projects of that organization, and their Linked GitHub account there.
+ * active projects of that organization, their Spaces on its team environments, and their Linked GitHub account there.
  */
 export async function removeMembershipWithProjectCleanup(
   ctx: MutationCtx,
-  membership: Doc<"organizationMembers">
+  membership: Doc<"organizationMembers">,
+  removedBy: Id<"users">
 ): Promise<void> {
   await ctx.db.delete("organizationMembers", membership._id);
   const linkedAccount = await findLinkedAccount(ctx, membership.organizationId, membership.userId);
@@ -114,5 +117,9 @@ export async function removeMembershipWithProjectCleanup(
     if (projectMembership) {
       await ctx.db.delete("projectMembers", projectMembership._id);
     }
+  }
+  // One job per project where the member has a Space or a setup, each within a transaction's limits.
+  for (const projectId of await listProjectsWithMemberSpaces(ctx, membership.userId, membership.organizationId)) {
+    await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: membership.userId, projectId, removedBy });
   }
 }

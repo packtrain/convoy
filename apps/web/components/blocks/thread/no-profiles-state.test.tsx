@@ -33,7 +33,7 @@ describe("NoProfilesState", () => {
   test("an enrolled user's environment comes first; connect moves under Other ways to connect", () => {
     offered.value = {
       projectName: "Alpha",
-      environments: [{ _id: "env1", name: "devbox", mode: "shared", isOnline: true, request: null }],
+      environments: [{ _id: "env1", name: "devbox", mode: "shared", scope: "user", isOnline: true, request: null }],
     };
     const { container } = render(<NoProfilesState projectId={"proj_abc123" as never} />);
 
@@ -46,7 +46,7 @@ describe("NoProfilesState", () => {
   test("a pending setup shows its state with Cancel instead of the Set up button", () => {
     offered.value = {
       projectName: "Alpha",
-      environments: [{ _id: "env1", name: "devbox", mode: "shared", isOnline: false, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } }],
+      environments: [{ _id: "env1", name: "devbox", mode: "shared", scope: "user", isOnline: false, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } }],
     };
     render(<NoProfilesState projectId={"proj_abc123" as never} />);
 
@@ -59,8 +59,8 @@ describe("NoProfilesState", () => {
     offered.value = {
       projectName: "Empty",
       environments: [
-        { _id: "env1", name: "devbox", mode: "shared", isOnline: true, request: null },
-        { _id: "env2", name: "laptop", mode: "shared", isOnline: false, request: null },
+        { _id: "env1", name: "devbox", mode: "shared", scope: "user", isOnline: true, request: null },
+        { _id: "env2", name: "laptop", mode: "shared", scope: "user", isOnline: false, request: null },
       ],
     };
     render(<NoProfilesState projectId={"proj_abc123" as never} projectName="Empty" />);
@@ -73,7 +73,7 @@ describe("NoProfilesState", () => {
   });
 
   test("Cancel and Discard keep focus on the row's first button as the row changes (UX round 2)", () => {
-    const env = { _id: "env1", name: "laptop", mode: "shared", isOnline: true };
+    const env = { _id: "env1", name: "laptop", mode: "shared", scope: "user", isOnline: true };
     offered.value = { projectName: "Empty", environments: [{ ...env, request: { _id: "r1", status: "pending", profileKey: "os", folder: "~/convoy/os" } }] };
     const view = render(<NoProfilesState projectId={"proj_abc123" as never} projectName="Empty" />);
     const cancel = screen.getByRole("button", { name: "Cancel setup on laptop" });
@@ -96,7 +96,7 @@ describe("NoProfilesState", () => {
 
   // Closest test, "Cancel and Discard keep focus", toggles a row in place; this one goes through the popup.
   test("after Set up, focus skips the pending row's Cancel, so a second Enter keeps the request (OS-2668 UX round 1)", async () => {
-    const env = { _id: "env1", name: "laptop", mode: "isolated", isOnline: true };
+    const env = { _id: "env1", name: "laptop", mode: "isolated", scope: "user", isOnline: true };
     offered.value = { projectName: "Empty", environments: [{ ...env, request: null }] };
     const view = render(<NoProfilesState projectId={"proj_abc123" as never} projectName="Empty" />);
     fireEvent.click(screen.getByRole("button", { name: "Set up laptop here" }));

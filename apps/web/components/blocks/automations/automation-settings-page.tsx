@@ -4,7 +4,8 @@ import { usePrecheckFields } from "@/components/blocks/thread/precheck-fields";
 
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { AlertTriangle, ChevronDown, type LucideIcon } from "lucide-react";
+import type { FunctionReturnType } from "convex/server";
+import { AlertTriangle, ChevronDown, Hash, type LucideIcon } from "lucide-react";
 import { SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { NotFoundState } from "@/components/blocks/not-found-state";
@@ -34,6 +35,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InputGroupTextarea } from "@/components/ui/input-group";
+import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -49,6 +51,7 @@ import {
   type AutomationAbout,
   type AutomationTriggerKind,
   type GeneratePrGuideAction,
+  type ProjectRunComposer,
   type StartThreadAction,
 } from "@/convex/lib/contracts/automations";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
@@ -162,7 +165,7 @@ function AutomationForm({
   backgroundThreadsHref: ReturnType<typeof appRoute.projectThreadsView>;
 }) {
   const navigation = useNavigation();
-  const { canUseThreads } = useProjectPermissions(projectId);
+  const { canUseThreads, canEditProject } = useProjectPermissions(projectId);
   // Changes compare against the row as the form opened, so another tab's save never reads as a local edit.
   const [initial] = useState(() => {
     const thread = automation?.actions.find((action) => action.kind === "start_thread");
@@ -176,7 +179,15 @@ function AutomationForm({
       outsideAuthors: automation?.trigger.outsideAuthors === true,
       actionKind: automation?.actions[0]?.kind ?? ("start_thread" as AutomationActionKind),
       // A Guide's selectors carry over to a thread, which gets the Trigger's prompt.
-      draft: thread ? toThreadDraft(thread.composer) : guide ? { ...toThreadDraft(guide.composer), text: TRIGGER_CATALOG[trigger].prompt } : newDraft(trigger),
+      draft: thread
+        ? toThreadDraft(thread.composer)
+        : guide && "profileId" in guide.composer
+          ? { ...toThreadDraft(guide.composer), text: TRIGGER_CATALOG[trigger].prompt }
+          : newDraft(trigger),
+      runAs: automation?.runAs ?? ("member" as const),
+      // A project run stores only its runtime (docs/specs/automations.md#run-as-project).
+      // The stored runtime with the model, effort and mode the CLI may have set; the form changes only the runtime.
+      projectComposer: guide && !("profileId" in guide.composer) ? guide.composer : ({ cliType: DEFAULT_PROJECT_CLI_TYPE } as ProjectRunComposer),
       agentId: thread?.projectAgentId as string | undefined,
       background: thread?.background ?? true,
       checkScript: thread?.checkScript,
@@ -201,6 +212,19 @@ function AutomationForm({
   const [startThread, setStartThread] = useState(initial.startThread);
   const startsThread = actionKind === "start_thread" || (actionKind === "create_task" && startThread);
   const guides = actionKind === "generate_pr_guide";
+  const [runAs, setRunAs] = useState(initial.runAs);
+  const [projectComposer, setProjectComposer] = useState<ProjectRunComposer>(initial.projectComposer);
+  // A new runtime drops the model and effort, which belong to the old one, as the CLI does; the saved runtime gets its own back.
+  const setProjectCliType = (cliType: string) =>
+    setProjectComposer((current) =>
+      current.cliType === cliType ? current : cliType === initial.projectComposer.cliType ? initial.projectComposer : { cliType: cliType as ProjectRunComposer["cliType"] }
+    );
+  const projectCliType = projectComposer.cliType;
+  // Only Generate a PR Guide runs as Project, so another Action falls back to Me.
+  const projectRun = guides && runAs === "project";
+  const runAsChanged = (projectRun ? "project" : "member") !== initial.runAs || (projectRun && projectCliType !== initial.projectComposer.cliType);
+  const projectWorkspace = useQuery(api.automations.core.projectWorkspace, projectRun ? { projectId } : "skip");
+  const retryProjectWorkspace = useMutation(api.automations.core.retryProjectWorkspace);
   // Generate a PR Guide stores the composer's selectors and no prompt.
   const usesComposer = startsThread || guides;
   // Each read serves one kind of Trigger: a task Trigger names no repository, and a pull request one no List.
@@ -235,7 +259,7 @@ function AutomationForm({
   const draftToStore = isOwnTarget(draft, profiles) && !canHoldWorktree(draft, profiles) ? { ...draft, workspace: undefined } : draft;
   const checkouts = useQuery(
     api.automations.core.checkouts,
-    onRepository && usesComposer && draftToStore.profileId && draftToStore.pathId
+    onRepository && usesComposer && !projectRun && draftToStore.profileId && draftToStore.pathId
       ? { projectId, profileId: draftToStore.profileId as Id<"cliProfiles">, pathId: draftToStore.pathId, ...(guides ? { workspace: "worktree" as const } : draftToStore.workspace ? { workspace: draftToStore.workspace } : {}) }
       : "skip"
   );
@@ -252,7 +276,8 @@ function AutomationForm({
     storedKey(draft) !== storedKey(initialDraft) ||
     (guides ? customGuidePrompt !== initial.guidePrompt : agentId !== initial.agentId || background !== initial.background);
   const taskChanged = JSON.stringify(task) !== JSON.stringify(initial.task) || startThread !== initial.startThread;
-  const actionChanged = isNew || actionKind !== initial.actionKind || (actionKind === "create_task" && taskChanged) || (usesComposer && threadChanged);
+  const actionChanged =
+    isNew || actionKind !== initial.actionKind || runAsChanged || (actionKind === "create_task" && taskChanged) || (usesComposer && (projectRun ? customGuidePrompt !== initial.guidePrompt : threadChanged));
   const keptOutsideAuthors = about === "issue" && outsideAuthors;
   const triggerChanged =
     !isNew && (triggerKind !== initial.triggerKind || JSON.stringify(conditions) !== JSON.stringify(initial.conditions) || keptOutsideAuthors !== initial.outsideAuthors);
@@ -261,7 +286,7 @@ function AutomationForm({
   const nameProblem = name.trim() ? null : "Name the automation";
   // Saving the thread makes the saver the Acting user, so it needs their own profile and path.
   const profileProblem =
-    usesComposer && (actionChanged || triggerChanged) && !profilesLoading && !isOwnTarget(draft, profiles) ? "Pick your CLI profile and path in the composer" : null;
+    usesComposer && !projectRun && (actionChanged || triggerChanged) && !profilesLoading && !isOwnTarget(draft, profiles) ? "Pick your CLI profile and path in the composer" : null;
   const promptProblem = !actionChanged
     ? null
     : startsThread && !draft.text.trim()
@@ -276,10 +301,13 @@ function AutomationForm({
       : null;
   // Its agent checks out the pull request, which must not happen in the member's own checkout.
   const guideWorktreeProblem =
-    guides && (actionChanged || triggerChanged) && isOwnTarget(draft, profiles) && !canHoldWorktree(draft, profiles) ? "A Guide runs in a new worktree. Pick a repository path in the composer" : null;
+    guides && !projectRun && (actionChanged || triggerChanged) && isOwnTarget(draft, profiles) && !canHoldWorktree(draft, profiles)
+      ? "A Guide runs in a new worktree. Pick a repository path in the composer"
+      : null;
   const listProblem = actionKind === "create_task" && !task.listKey ? "Pick a List for the new task" : null;
   // The Trigger and thread need `CLI_THREAD`; a rename needs managing it (docs/specs/automations.md#permissions).
-  const canEditRule = canUseThreads;
+  // A project run is a project admin's to change (docs/specs/automations.md#run-as-project).
+  const canEditRule = canUseThreads && (initial.runAs !== "project" || canEditProject);
   const canRename = isNew ? canEditRule : automation.canManage;
   const readOnly = !canEditRule && !canRename;
   const unchanged = !isNew && !nameChanged && !actionChanged && !triggerChanged;
@@ -319,7 +347,7 @@ function AutomationForm({
     if (guides) {
       const guide: GeneratePrGuideAction = {
         kind: "generate_pr_guide",
-        composer: toStoredComposer(asGuide(draftToStore)),
+        composer: projectRun ? projectComposer : toStoredComposer(asGuide(draftToStore)),
         ...(customGuidePrompt !== null ? { guidePrompt: customGuidePrompt } : {}),
       };
       return [guide];
@@ -358,9 +386,10 @@ function AutomationForm({
           ...(nameChanged ? { name } : {}),
           ...(triggerChanged ? { trigger } : {}),
           ...(actionChanged ? { actions: actions() } : {}),
+          ...((projectRun ? "project" : "member") !== initial.runAs ? { runAs: projectRun ? ("project" as const) : ("member" as const) } : {}),
         });
       } else {
-        await create({ projectId, name, trigger, actions: actions(), ...approval });
+        await create({ projectId, name, trigger, actions: actions(), ...approval, ...(projectRun ? { runAs: "project" as const } : {}) });
       }
       navigation.push(listHref);
     } catch (error) {
@@ -578,7 +607,48 @@ function AutomationForm({
               disabled={!canEditRule}
             />
           ) : null}
-          {usesComposer ? (
+          {projectRun ? (
+            // The parent's columns, so the Runtime select is as wide as the Action select above it.
+            <div className="col-span-full grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-6 [&>*]:col-span-full">
+              <Label htmlFor="automation-project-runtime">Runtime</Label>
+              <div className="sm:col-span-4!">
+                <SheetSelect
+                  value={projectCliType}
+                  onValueChange={setProjectCliType}
+                  disabled={!canEditRule}
+                  title="Runtime"
+                  triggerId="automation-project-runtime"
+                  triggerClassName="w-full"
+                  // A runtime the CLI stored outside the two offered still reads as itself.
+                  items={[
+                    ...PROJECT_RUN_RUNTIMES.map((runtime) => ({ value: runtime.value as string, label: runtime.label as string })),
+                    ...(PROJECT_RUN_RUNTIMES.some((runtime) => runtime.value === projectCliType) ? [] : [{ value: projectCliType, label: projectCliType }]),
+                  ]}
+                />
+              </div>
+              {customGuidePrompt !== null ? (
+                <Textarea
+                  aria-label="Custom Guide prompt"
+                  value={customGuidePrompt}
+                  onChange={(event) => setCustomGuidePrompt(event.target.value)}
+                  maxLength={GUIDE_PROMPT_MAX}
+                  rows={10}
+                  disabled={!canEditRule}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Each Guide runs in a new worktree in the project&apos;s workspace, with a prompt Convoy writes from the project&apos;s Guide prompt.{" "}
+                  <AppLink href={pullRequestSettingsHref} className="underline underline-offset-4 hover:text-foreground">
+                    Change it in Pull requests settings
+                  </AppLink>
+                  .
+                </p>
+              )}
+              {composerProblems.map((problem) => (
+                <FieldError key={problem} problem={shown(problem)} />
+              ))}
+            </div>
+          ) : usesComposer ? (
             <div className="col-span-full space-y-2">
               <Label>Thread</Label>
               <div className={canEditRule ? undefined : "opacity-60"} inert={!canEditRule}>
@@ -668,12 +738,13 @@ function AutomationForm({
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
-      <SettingsTwoColumnSection title="Run as" description="Who the automation acts as when it starts a thread or creates a task.">
+      <SettingsTwoColumnSection title="Run as" description="Who the automation acts as when it starts a thread, creates a task or writes a Guide.">
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
             <Label htmlFor="automation-run-as">Run as</Label>
             <SheetSelect
-              value="member"
+              value={projectRun ? "project" : "member"}
+              onValueChange={(value) => setRunAs(value === "project" ? "project" : "member")}
               disabled={!canEditRule}
               title="Run as"
               triggerId="automation-run-as"
@@ -693,9 +764,25 @@ function AutomationForm({
                     "Me"
                   ),
                 },
-                { value: "project", label: "Project, available with team environments", disabled: true },
+                {
+                  value: "project",
+                  label: (
+                    <span className="flex items-center gap-2">
+                      <span className="flex size-5 items-center justify-center rounded-full bg-muted" aria-hidden="true"><Hash className="size-3" /></span>
+                      {!guides ? "Project, for Generate a PR Guide" : !canEditProject ? "Project, for project admins" : "Project"}
+                    </span>
+                  ),
+                  disabled: !guides || !canEditProject,
+                },
               ]}
             />
+            {projectRun ? (
+              <ProjectWorkspaceStatus
+                workspace={projectWorkspace}
+                saved={initial.runAs === "project"}
+                onRetry={canEditProject ? () => void retryProjectWorkspace({ projectId }).catch((error) => showConvexErrorToast(error, "Could not set up the project's workspace")) : undefined}
+              />
+            ) : null}
           </div>
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
@@ -947,4 +1034,62 @@ function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
       ) : null}
     </SettingsPageContainer>
   );
+}
+
+/** The runtimes a project run offers; each needs the team environment's default key for it. */
+const PROJECT_RUN_RUNTIMES = [
+  { value: "claude-code", label: "Claude Code" },
+  { value: "codex", label: "Codex" },
+] as const;
+const DEFAULT_PROJECT_CLI_TYPE = "claude-code";
+
+/** Where project runs run, and its setup state (docs/specs/automations.md#run-as-project). */
+function ProjectWorkspaceStatus({
+  workspace,
+  saved,
+  onRetry,
+}: {
+  workspace: FunctionReturnType<typeof api.automations.core.projectWorkspace> | undefined;
+  saved: boolean;
+  /** Only a project admin's: the mutation refuses everyone else. */
+  onRetry?: () => void;
+}) {
+  if (workspace === undefined) return null;
+  if (workspace === null) {
+    // Saved and still none: an admin removed it, or its environment went; Retry sets it up again.
+    return saved ? (
+      <div className="space-y-1 text-xs">
+        <p className="text-warning">The project&apos;s workspace is gone. Runs skip until it is set up again.</p>
+        {onRetry ? (
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        ) : null}
+      </div>
+    ) : (
+      <p className="text-xs text-muted-foreground">Saving sets up the project&apos;s workspace on the project&apos;s team environment.</p>
+    );
+  }
+  const where = `Runs in the project's workspace on ${workspace.environmentName}`;
+  switch (workspace.state) {
+    case "ready":
+      return <p className="text-xs text-muted-foreground">{where}.</p>;
+    case "setting_up":
+      return <p className="text-xs text-muted-foreground">{where}. Setting up…</p>;
+    case "waiting":
+      return <p className="text-xs text-muted-foreground">{where}. Waiting for {workspace.environmentName}.</p>;
+    case "failed":
+      return (
+        <div className="space-y-1 text-xs">
+          <p className="text-destructive">
+            {where}. Setup failed{workspace.error ? `: ${workspace.error}` : "."}
+          </p>
+          {onRetry ? (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          ) : null}
+        </div>
+      );
+  }
 }
