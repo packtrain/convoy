@@ -126,7 +126,7 @@ export const remove = mutation({
     }
 
     // Remove from organization and cascade project memberships
-    await removeMembershipWithProjectCleanup(ctx, targetMembership);
+    await removeMembershipWithProjectCleanup(ctx, targetMembership, currentUser._id);
 
     return null;
   },
@@ -152,7 +152,7 @@ export const leave = mutation({
     }
 
     // Remove membership and cascade project memberships
-    await removeMembershipWithProjectCleanup(ctx, membership);
+    await removeMembershipWithProjectCleanup(ctx, membership, currentUser._id);
 
     return null;
   },

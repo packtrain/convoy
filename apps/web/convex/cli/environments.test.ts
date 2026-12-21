@@ -1131,6 +1131,57 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
     }
   });
 
+  // Closest is the removal test above; it removes the Space itself, not the member, so membership never changes.
+  test("removing a member from the project, or from the organization, removes their Spaces there: the worker's next call is refused", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    vi.useFakeTimers();
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, org, project, user, environmentId, machineKey, alice, aliceSpace, bob, bobSpace } = await twoRunningSpaces(ctx);
+      const second = await ctx.project(org._id, user._id);
+      await t.run(async (db) => {
+        const environment = (await db.db.get("environments", environmentId))!;
+        if (environment.scope === "team") await db.db.patch("environments", environmentId, { projectIds: [project._id, second._id], connectedProjectIds: [project._id, second._id] });
+      });
+      await setProjectRole(t, second._id, alice.user._id, "member");
+      const aliceSecond = await registerWorkspace(t, machineKey, await alice.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: second._id }), alice.user._id, second._id);
+      const heartbeat = (space: { sessionId: Id<"cliSessions">; worker: { key: string } }) =>
+        t.mutation(api.cli.sessions.heartbeatByKey, { sessionId: space.sessionId, apiKey: space.worker.key });
+      // The membership mutation schedules the removal.
+      const settle = async () => {
+        vi.advanceTimersByTime(1);
+        await t.finishInProgressScheduledFunctions();
+      };
+      const run = (space: typeof bobSpace) => t.run(async (db) => db.db.get("cliMessages", space.run.assistantMessageId));
+
+      // Out of the project: Bob's worker is refused and his turn fails; Alice's Spaces keep working.
+      await asUser.mutation(api.projects.members.remove, { projectId: project._id, userId: bob.user._id });
+      await settle();
+      expect(await heartbeat(bobSpace)).toBe("unauthorized");
+      expect(await run(bobSpace)).toMatchObject({ status: "failed", errorMessage: STREAM_SPACE_REMOVED_REASON });
+      expect(await t.run(async (db) => db.db.get("cliProfiles", bobSpace.profileId))).toMatchObject({ isDeleted: true });
+      expect(await heartbeat(aliceSpace)).toBe("ok");
+      expect(await heartbeat(aliceSecond)).toBe("ok");
+
+      // Out of the organization: every project's Space goes, and a pending setup with its key.
+      await setProjectRole(t, second._id, bob.user._id, "member");
+      const pending = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: second._id });
+      const pendingKey = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: pending });
+      await asUser.mutation(api.organizations.members.remove, { organizationId: org._id, userId: alice.user._id });
+      await asUser.mutation(api.organizations.members.remove, { organizationId: org._id, userId: bob.user._id });
+      await settle();
+      expect(await heartbeat(aliceSpace)).toBe("unauthorized");
+      expect(await heartbeat(aliceSecond)).toBe("unauthorized");
+      expect(await run(aliceSpace)).toMatchObject({ status: "failed", errorMessage: STREAM_SPACE_REMOVED_REASON });
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: pendingKey.key, bridge: true })).toBeNull();
+      expect(await t.run(async (db) => db.db.get("setupRequests", pending))).toBeNull();
+      expect(await asUser.query(api.cli.environments.listSpaces, { environmentId })).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
   // Closest is the removal test above; it removes as the org owner only, and in one project.
   test("removeSpace: a project admin removes in their project only; another project's admin, a stranger and a user environment get nothing", async () => {
     vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");

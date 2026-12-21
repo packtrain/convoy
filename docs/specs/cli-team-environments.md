@@ -443,6 +443,14 @@ machine gets the default key as on a first use. Setup
 checks access as a first use does, so a member removed from the project or
 organization can't set one up or register, even on a key minted before.
 
+Removing a member from a project removes each of their Spaces in it, on every
+team environment, the same way: worker key, profile and setup request go,
+running turns fail with "Workspace removed by an admin", and the worker's next
+heartbeat is refused. Removing them from the organization, or their leaving
+it, does that for every project in it. Files stay on the machine. The
+membership mutation schedules `cli/environments.removeMemberSpaces` at once,
+which runs Remove's own code for each project.
+
 Removing has no CLI command, like Rename and Deregister: it is an admin step in
 settings, next to the list it acts on.
 
