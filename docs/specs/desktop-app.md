@@ -405,6 +405,36 @@ usage is under the proposed 100 MB target. Zero idle workers is OS-3156.
 Linux fixture results on OS-3153 do not establish the cause of the Mac crash
 or clear this gate.
 
+### GitHub Actions memory test (OS-3153)
+
+On the default branch, choose **Actions → Desktop memory → Run workflow**.
+Use the standard `macos-latest` runner in the public repository. This is a
+manual diagnostic, not a product command. It needs no secrets, deployment,
+assistant account or local Desktop launch. Start with `smoke`, then run
+`idle` for two hours, `stress` for 30 minutes or `endurance` for five hours.
+The last option reserves time for compilation and uploads within GitHub's
+six-hour job limit.
+
+The workflow builds the release app, runs native tests and checks CLI
+re-registration and disconnect behavior with mocked clients. It launches
+Desktop with an empty home and measures first-launch idle. Except in `idle`,
+a separate Node process repeatedly exercises the CLI script runner and output
+buffer with local scripts, cancellation, stalled sends and transient transport
+failures. A final idle window measures what remains after that process exits.
+This does not drive a signed-in Desktop session or measure connected idle.
+
+An external monitor samples every two seconds. It stops the test at 2 GiB
+combined RSS or observed footprint, or 512 MiB of additional system swap.
+It also fails on an unexpected exit, no WebKit content process during the
+first 30 seconds or a minute without workload progress.
+It counts all WebKit helpers for safety. Helpers outside the measured trees
+have separate roles because they may belong to other apps. The combined
+numbers include them and the synthetic workload, so do not use these totals
+to certify the 100 MB target. Missing readings, crashes and timeouts need
+investigation. Inspect the job summary and download the memory artifact for
+phase and PID measurements. Partial results survive a failed test when the
+runner can still upload them. Never upload app logs, command lines or profiles.
+
 ## Dev commands
 
 ```bash
