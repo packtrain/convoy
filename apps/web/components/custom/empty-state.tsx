@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { LucideIcon } from "lucide-react";
+import { ChevronRight, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const emptyMessageSizeClasses = {
@@ -31,6 +31,8 @@ EmptyMessage.displayName = "EmptyMessage";
 const emptyVariantClasses = {
   default: "",
   dashed: "rounded-lg border border-dashed border-border text-sm text-muted-foreground",
+  /** A framed panel for an empty state with shortcuts below its actions. */
+  panel: "rounded-2xl border bg-gradient-to-b from-muted/30 to-transparent px-4 pt-7 pb-5 sm:pt-10 sm:pb-8",
 } as const;
 
 interface EmptyProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -67,11 +69,20 @@ const EmptyHeader = React.forwardRef<
 EmptyHeader.displayName = "EmptyHeader";
 
 interface EmptyMediaProps extends React.HTMLAttributes<HTMLDivElement> {
-  variant?: "icon" | "image";
+  /** `tile` puts the icon in a raised tile over a dotted backdrop. */
+  variant?: "icon" | "image" | "tile";
 }
 
 const EmptyMedia = React.forwardRef<HTMLDivElement, EmptyMediaProps>(
-  ({ className, variant = "icon", ...props }, ref) => (
+  ({ className, variant = "icon", children, ...props }, ref) =>
+    variant === "tile" ? (
+      <div ref={ref} aria-hidden className={cn("relative flex h-14 w-36 items-center justify-center", className)} {...props}>
+        <div className="absolute inset-0 bg-[radial-gradient(currentColor_1px,transparent_1px)] bg-size-[8px_8px] text-muted-foreground/30 mask-radial-from-30%" />
+        <div className="relative grid size-12 place-items-center rounded-2xl border bg-background text-muted-foreground shadow-sm ring-4 ring-muted/60 [&>svg]:size-6 [&>svg]:stroke-[1.6]">
+          {children}
+        </div>
+      </div>
+    ) : (
     <div
       ref={ref}
       className={cn(
@@ -81,7 +92,9 @@ const EmptyMedia = React.forwardRef<HTMLDivElement, EmptyMediaProps>(
         className
       )}
       {...props}
-    />
+    >
+      {children}
+    </div>
   )
 );
 EmptyMedia.displayName = "EmptyMedia";
@@ -122,7 +135,49 @@ const EmptyContent = React.forwardRef<
 ));
 EmptyContent.displayName = "EmptyContent";
 
-interface EmptyStateProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "title" | "children"> {
+/** A labelled divider and a row of shortcuts below an empty state's actions. */
+function EmptySection({ label, className, children, ...props }: React.HTMLAttributes<HTMLDivElement> & { label: React.ReactNode }) {
+  return (
+    <div className={cn("mt-6 w-full max-w-md", className)} {...props}>
+      <h3 className="mb-6 flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+        {label}
+      </h3>
+      <div className="flex flex-wrap justify-center gap-2 sm:gap-3">{children}</div>
+    </div>
+  );
+}
+
+/** A card button for one shortcut inside `EmptySection`. */
+function EmptyShortcut({ icon, className, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "group flex min-w-32 flex-1 items-center gap-2 rounded-xl border bg-background p-2.5 text-left shadow-xs transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:max-w-56 sm:gap-3 sm:p-3",
+        className
+      )}
+      {...props}
+    >
+      {icon}
+      <span className="flex-1 font-medium">{children}</span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground max-sm:hidden" />
+    </button>
+  );
+}
+
+const emptyStateVariants = {
+  default: { root: "default", media: "icon", header: "", title: "", description: "", action: "" },
+  panel: {
+    root: "panel",
+    media: "tile",
+    header: "gap-0",
+    title: "mt-4 text-lg tracking-tight",
+    description: "mt-1.5 leading-relaxed",
+    action: "mt-5 flex flex-wrap items-center justify-center gap-2 max-sm:w-full max-sm:flex-col-reverse max-sm:[&>*]:h-10 max-sm:[&>*]:w-full",
+  },
+} as const satisfies Record<string, { root: keyof typeof emptyVariantClasses; media: EmptyMediaProps["variant"] } & Record<"header" | "title" | "description" | "action", string>>;
+
+interface EmptyStateProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "title"> {
   icon: LucideIcon;
   title: React.ReactNode;
   /** Page-level states (not found) render the page's `h1`. */
@@ -133,22 +188,37 @@ interface EmptyStateProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "ti
   actionClassName?: string;
   /** Grow into the parent flex column and center vertically. */
   fill?: boolean;
+  /** `panel` frames it as a labelled region; put `EmptySection`s in `children`. */
+  variant?: keyof typeof emptyStateVariants;
 }
 
 /** The page- and section-level empty state (docs/guidelines/frontend-development.md#empty-states). */
 const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
-  ({ icon: Icon, title, titleAs, description, action, actionClassName, fill = false, className, ...props }, ref) => (
-    <Empty ref={ref} className={cn(fill && "flex-1", className)} {...props}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Icon />
-        </EmptyMedia>
-        <EmptyTitle as={titleAs}>{title}</EmptyTitle>
-        {description ? <EmptyDescription>{description}</EmptyDescription> : null}
-      </EmptyHeader>
-      {action ? <EmptyContent className={actionClassName}>{action}</EmptyContent> : null}
-    </Empty>
-  )
+  ({ icon: Icon, title, titleAs, description, action, actionClassName, fill = false, variant = "default", className, children, ...props }, ref) => {
+    const styles = emptyStateVariants[variant];
+    const heading = React.useId();
+    return (
+      <Empty
+        ref={ref}
+        variant={styles.root}
+        className={cn(fill && "flex-1", className)}
+        {...(variant === "panel" && { role: "region", "aria-labelledby": heading })}
+        {...props}
+      >
+        <EmptyHeader className={styles.header}>
+          <EmptyMedia variant={styles.media}>
+            <Icon />
+          </EmptyMedia>
+          <EmptyTitle id={heading} as={titleAs} className={styles.title}>
+            {title}
+          </EmptyTitle>
+          {description ? <EmptyDescription className={styles.description}>{description}</EmptyDescription> : null}
+        </EmptyHeader>
+        {action ? <EmptyContent className={cn(styles.action, actionClassName)}>{action}</EmptyContent> : null}
+        {children}
+      </Empty>
+    );
+  }
 );
 EmptyState.displayName = "EmptyState";
 
@@ -161,4 +231,6 @@ export {
   EmptyTitle,
   EmptyDescription,
   EmptyContent,
+  EmptySection,
+  EmptyShortcut,
 };

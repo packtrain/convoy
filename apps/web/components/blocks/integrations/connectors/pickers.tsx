@@ -49,31 +49,7 @@ export function availableServices({
   ].filter((item) => item.open);
 }
 
-type Services = ReturnType<typeof availableServices>;
-
-export function ServiceShortcuts({ services }: { services: Services }) {
-  return (
-    <div className="mt-6 w-full max-w-md">
-      <h3 className="mb-3 flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
-        Quick connect
-      </h3>
-      <div className="flex flex-wrap justify-center gap-2 sm:gap-3">
-        {services.slice(0, 2).map((service) => (
-          <button
-            key={service.name}
-            type="button"
-            className="group flex min-w-32 flex-1 items-center gap-2 rounded-xl border bg-background p-2.5 text-left shadow-xs transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:max-w-56 sm:gap-3 sm:p-3"
-            onClick={service.open}
-          >
-            {service.icon}
-            <span className="flex-1 font-medium">{service.name}</span>
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground max-sm:hidden" />
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
+export type Services = ReturnType<typeof availableServices>;
 
 export function ServicePicker({ project, services, close }: { project: string; services: Services; close: () => void }) {
   const [category, select] = useState("All services");

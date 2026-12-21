@@ -570,7 +570,12 @@ The reference is Watch Tower's empty state (`watch-tower-page.tsx`).
   drop the toolbar's create button while the list is empty. Other content
   the empty state needs, such as a command to copy or templates to import,
   also goes in `action`; size it with `actionClassName`.
-- Do not wrap it in a card, a bordered box or a dashed box.
+- Do not wrap it in a card, a bordered box or a dashed box. The one framed
+  form is `variant="panel"`: a bordered gradient panel with the icon in a
+  dotted tile, labelled as a region. Use it when the empty state offers
+  shortcuts below its actions, and put them in `children` as an
+  `EmptySection` (a labelled divider) of `EmptyShortcut` buttons. Reference:
+  Settings → Connections (`connectors-section.tsx`).
 - When the empty state is the whole page body, pass `fill` to center it
   vertically in the space below the page header. Every ancestor up to the
   page's flex column needs `flex flex-1 flex-col`; settings pages already
