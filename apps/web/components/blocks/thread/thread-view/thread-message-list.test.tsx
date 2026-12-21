@@ -5,13 +5,26 @@ import { afterEach, beforeEach, describe, expect, test, vi, onTestFinished } fro
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThreadMessageList } from "./thread-message-list";
 import { useState, type ComponentProps, type ReactNode } from "react";
+import type { AssistantCliMessageProps } from "../assistant-cli-thread-message";
 import type { ThreadComposer } from "../thread-composer";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ComposerMessageState } from "@/lib/cli-stream-ui";
 
 vi.mock("@/components/blocks/thread/assistant-cli-thread-message", () => ({
-  AssistantCliMessage: ({ timestamp, cliModel, cliEffort, attachments, renderState, orphanedParkedQuestion }: { timestamp?: number; cliModel?: string; cliEffort?: string; attachments?: Array<{ fileName: string }>; renderState?: { parts: Array<{ type: string }> }; orphanedParkedQuestion?: boolean }) => (
-    <div data-testid="assistant-message" data-orphaned-question={String(Boolean(orphanedParkedQuestion))} data-timestamp={timestamp} data-model={cliModel} data-effort={cliEffort} data-attachments={attachments?.map((attachment) => attachment.fileName).join(",")} data-part-types={renderState?.parts.map((part) => part.type).join(",")} />
+  AssistantCliMessage: ({
+    timestamp, cliModel, cliEffort, attachments, renderState, orphanedParkedQuestion, backgroundTasks, status,
+  }: AssistantCliMessageProps) => (
+    <div
+      data-testid="assistant-message"
+      data-jobs={backgroundTasks?.totalCount}
+      data-status={status}
+      data-orphaned-question={String(Boolean(orphanedParkedQuestion))}
+      data-timestamp={timestamp}
+      data-model={cliModel}
+      data-effort={cliEffort}
+      data-attachments={attachments?.map((attachment) => attachment.fileName).join(",")}
+      data-part-types={renderState?.parts.map((part) => part.type).join(",")}
+    />
   ),
 }));
 
@@ -239,18 +252,17 @@ describe("ThreadMessageList quoting a selection (OS-2874)", () => {
 });
 
 describe("ThreadMessageList waiting labels", () => {
-  test("a streaming reply with no output yet reads Working", () => {
+  test("the streaming reply owns Working and live jobs before its first chunk", () => {
     const { rerender, props } = renderList({
       visibleMessages: [createUserMessage(), createAssistantMessage({ chunkCount: 0, status: "streaming" })],
       backgroundTasks: { messageId: ASSISTANT_MESSAGE_ID, totalCount: 1,
         tasks: [{ id: "task-1", type: "local_bash", description: "Run integration tests" }] },
     });
 
-    expect(screen.getByText("Working")).toBeTruthy();
-    expect(screen.getAllByText("Working")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Running 1 job" }).closest("[data-thread-message-row]")).toBe(
-      screen.getByText("Working").closest("[data-thread-message-row]")
-    );
+    const reply = screen.getByTestId("assistant-message");
+    expect(reply.dataset.status).toBe("streaming");
+    expect(reply.dataset.jobs).toBe("1");
+    expect(screen.queryByText("Working")).toBeNull();
     const previousId = "previous" as Id<"cliMessages">;
     rerender(<ThreadMessageList
       {...props}
@@ -258,7 +270,7 @@ describe("ThreadMessageList waiting labels", () => {
       backgroundTasks={{ messageId: ASSISTANT_MESSAGE_ID, totalCount: 0, tasks: [] }}
       stopConfirmation={{ messageId: previousId, runId: "previous", requestedAt: 1, status: "unconfirmed" }}
     />);
-    expect(screen.queryByRole("button", { name: "Running 1 job" })).toBeNull();
+    expect(reply.dataset.jobs).not.toBe("1");
     expect(screen.getByText("Couldn't confirm stopped")).toBeTruthy();
   });
 
@@ -1199,6 +1211,41 @@ describe("ThreadMessageList keeps the reader's row in place (OS-2170, OS-3177)",
     scroller.scrollTop = scrollTop;
     fireEvent.scroll(scroller);
   }
+
+  // "older rows load above" starts scrolled away. Here the reader follows a new reply.
+  test("Working stays at the bottom before the first part, then yields to smooth scrolling", () => {
+    resizeCallbacks.length = 0;
+    const { props, rerender } = renderList({
+      visibleMessages: [createUserMessage(), createAssistantMessage({ status: "pending" })],
+    });
+    scroller = screen.getByRole("log").firstElementChild as HTMLElement;
+    let height = 1500;
+    Object.defineProperty(scroller, "scrollHeight", { get: () => height });
+    Object.defineProperty(scroller, "clientHeight", { get: () => 500 });
+    scroller.style.overflow = "auto";
+    scroller.scrollTop = 999;
+
+    const streaming = [createUserMessage(), createAssistantMessage({ status: "streaming" })];
+    height += 36;
+    rerender(<ThreadMessageList {...props} visibleMessages={streaming} />);
+    expect(scroller.scrollTop).toBe(1035);
+
+    height += 37;
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(1072);
+
+    height += 20;
+    rerender(<ThreadMessageList {...props} visibleMessages={streaming}
+      renderStateByMessageId={new Map([[ASSISTANT_MESSAGE_ID, createAssistantRenderState()]])} />);
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(1072);
+
+    fireEvent.wheel(scroller, { deltaY: -100 });
+    scroller.scrollTop = 800;
+    rerender(<ThreadMessageList {...props} visibleMessages={streaming} />);
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(800);
+  });
 
   test("older rows load above the viewport without moving the row being read; growth below leaves it", () => {
     resizeCallbacks.length = 0;

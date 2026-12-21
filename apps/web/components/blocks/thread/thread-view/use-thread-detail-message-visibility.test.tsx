@@ -745,18 +745,30 @@ describe("sizing frames", () => {
     const measure = () => ({ following: true, viewportHeight, heightById: new Map(heights) });
     const scroller = document.createElement("div");
     Object.defineProperty(scroller, "clientHeight", { get: () => viewportHeight });
-    const { result } = renderVisibility({ messages, measure, scrollElement: () => scroller });
+    const onViewportShrink = vi.fn();
+    let following = true;
+    const { result } = renderVisibility({
+      messages, measure, scrollElement: () => scroller, isFollowing: () => following, onViewportShrink,
+    });
     act(() => flush());
     act(() => flush());
     expect(ids(result.current.visibleMessages)[0]).toBe("message_31");
 
     heights.set("message_50", 2100);
-    viewportHeight = 850;
+    viewportHeight = 864;
     act(() => resize?.());
     act(() => flush());
     act(() => flush());
 
     expect(ids(result.current.visibleMessages)[0]).toBe("message_31");
+    expect(onViewportShrink).toHaveBeenCalledTimes(1);
+
+    viewportHeight = 900;
+    act(() => resize?.());
+    following = false;
+    viewportHeight = 864;
+    act(() => resize?.());
+    expect(onViewportShrink).toHaveBeenCalledTimes(1);
   });
 
   test("rows loading above a window that ran out of rows fill it", () => {

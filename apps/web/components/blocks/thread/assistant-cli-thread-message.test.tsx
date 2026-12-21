@@ -338,7 +338,14 @@ describe("AssistantCliMessage", () => {
       parts: [{ type: "text", text: "Assistant body" }],
     });
 
-    render(
+    const { rerender } = render(
+      <div>
+        <AssistantCliMessage messageId="msg_assistant_1" status="streaming" renderState={undefined} />
+      </div>
+    );
+    const working = screen.getByText("Working");
+    const actions = screen.getByRole("button", { name: "Message actions" });
+    rerender(
       <div>
         <AssistantCliMessage
           messageId="msg_assistant_1"
@@ -351,7 +358,8 @@ describe("AssistantCliMessage", () => {
 
     // Streaming text animates in one span per word.
     expect(screen.getByText((_, el) => el?.tagName === "P" && el.textContent === "Assistant body")).toBeDefined();
-    expect(screen.getByText("Working")).toBeDefined();
+    expect(screen.getByText("Working")).toBe(working);
+    expect(screen.getByRole("button", { name: "Message actions" })).toBe(actions);
     expect(screen.getByTestId("external-indicator")).toBeDefined();
   });
 

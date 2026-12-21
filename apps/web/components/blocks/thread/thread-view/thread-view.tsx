@@ -364,7 +364,7 @@ export function ThreadView({
     setDraft({ attachments: { pending: false } });
   }, [draft?.attachments, setDraft]);
 
-  const handleMessageSent = useCallback(() => {
+  const scrollToLatest = useCallback(() => {
     conversationRef.current?.scrollToBottom();
   }, []);
   const localControllerRef = useRef<ThreadComposerControllerApi | null>(null);
@@ -408,7 +408,7 @@ export function ThreadView({
     prepareAttachmentsForSubmit,
     clearAfterSubmit,
     setDraft,
-    onMessageSent: handleMessageSent,
+    onMessageSent: scrollToLatest,
     focusComposer,
   });
   // One-shot: later sends use the composer's own refocus rule.
@@ -493,6 +493,7 @@ export function ThreadView({
     measure: measureTranscript,
     isFollowing: transcriptFollowing,
     scrollElement: transcriptScroller,
+    onViewportShrink: scrollToLatest,
     onSlideToLive: releaseHistory,
   });
   const runtimeSupportsSteering = cliTypeSupportsSteering(chat.cliType);

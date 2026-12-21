@@ -305,6 +305,8 @@ interface UseThreadDetailMessageVisibilityArgs<T extends ThreadDetailMessageLike
   isFollowing?: () => boolean;
   /** The scroller, observed for size changes and scrolling. */
   scrollElement?: () => HTMLElement | null;
+  /** Keep the live end visible when a strip below the transcript grows. */
+  onViewportShrink?: () => void;
   /** The window slid back to its live size at the live end; the id is its oldest row. */
   onSlideToLive?: (oldestShownId: string | undefined) => void;
 }
@@ -327,6 +329,7 @@ export function useThreadDetailMessageVisibility<
   measure,
   isFollowing,
   scrollElement,
+  onViewportShrink,
   onSlideToLive,
 }: UseThreadDetailMessageVisibilityArgs<T>) {
   const [storedWindow, setWindow] = useState(() => initialWindow(threadId, null));
@@ -429,8 +432,12 @@ export function useThreadDetailMessageVisibility<
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
-            if (element.clientHeight === height) return;
-            height = element.clientHeight;
+            const nextHeight = element.clientHeight;
+            if (nextHeight === height) return;
+            if (nextHeight > 0 && nextHeight < height && isFollowing?.()) {
+              onViewportShrink?.();
+            }
+            height = nextHeight;
             sizingRef.current.viewportChanged = true;
             setViewportChanges((count) => count + 1);
           });
@@ -449,7 +456,7 @@ export function useThreadDetailMessageVisibility<
       observer?.disconnect();
       content?.disconnect();
     };
-  }, [scheduleReader, scrollElement, threadId]);
+  }, [isFollowing, onViewportShrink, scheduleReader, scrollElement, threadId]);
 
   useEffect(() => {
     committedRef.current = { threadId, ownRows, newestId, liveWindow, measure, isFollowing, onSlideToLive };
