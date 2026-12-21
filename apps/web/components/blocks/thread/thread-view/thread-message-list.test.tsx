@@ -1024,15 +1024,19 @@ describe("ThreadMessageList assistant model details", () => {
     expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
   });
 
-  // The pairs above compare two catalog values; Claude Code on Bedrock reports the provider's id instead.
-  test("treats a reported provider id as the slot that runs it", () => {
+  test.each([
+    ["claude-code", "opus-5-5", "us.anthropic.claude-opus-5-5"],
+    ["codex", "gpt-6.3-astra@os2845-bedrock", "global.openai.gpt-6.3-astra"],
+    ["codex", "gpt-6.3-astra@work-mantle", "openai.gpt-6.3-astra"],
+  ] as const)("treats %s selection %s as the same model as %s after Stop", (cliType, cliModel, model) => {
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliType, cliModel });
     renderList({
       visibleMessages: [
-        createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliModel: "opus-5-5" }),
-        createAssistantMessage({ cliModel: "opus-5-5" }),
+        older,
+        createAssistantMessage({ cliType, cliModel, status: "failed", errorMessage: "Response stopped by user" }),
       ],
       renderStateByMessageId: new Map([
-        [ASSISTANT_MESSAGE_ID, { ...createAssistantRenderState(), metadata: { systemInit: { model: "us.anthropic.claude-opus-5-5" } } }],
+        [older._id, { ...createAssistantRenderState(), metadata: { systemInit: { model } } }],
       ]),
     });
     expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
