@@ -14,7 +14,7 @@ import {
   type CliUiPart,
   type ComposerMessageState,
 } from "@/lib/cli-stream-ui";
-import { Spinner } from "@/components/custom/spinner";
+import { BackgroundTasksStatus } from "@/components/blocks/background-tasks";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -33,6 +33,8 @@ import {
 import type {
   CliRunDiffFile,
   CliRunDiffSummaryPreview,
+  CliStopConfirmation,
+  CliThreadBackgroundTasks,
   CliType,
 } from "@/convex/lib/contracts/validators";
 import {
@@ -66,7 +68,9 @@ export interface AssistantCliMessageProps {
   continuationId?: string;
   /** Codex turn id; gates Fork from here (OS-2073). */
   turnId?: string;
-  jobsCard?: React.ReactNode;
+  /** Live jobs and stop notice; set only on the reply they belong to (OS-1443). */
+  backgroundTasks?: CliThreadBackgroundTasks;
+  stopConfirmation?: CliStopConfirmation;
   diffSummary?: CliRunDiffSummaryPreview;
   /** Opens the run-file viewer in the thread sidebar (OS-1143). */
   onOpenDiffFile?: (file: CliRunDiffFile, diffSummary: CliRunDiffSummaryPreview) => void;
@@ -188,7 +192,8 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   timestamp,
   continuationId,
   turnId,
-  jobsCard,
+  backgroundTasks,
+  stopConfirmation,
   diffSummary,
   onOpenDiffFile,
   onRevertRun,
@@ -325,7 +330,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   );
 
   if (!renderState) {
-    return jobsCard ?? null;
+    return <BackgroundTasksStatus snapshot={backgroundTasks} stopConfirmation={stopConfirmation} />;
   }
 
   const hasParts = renderMessage.parts.length > 0;
@@ -335,7 +340,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   if (!hasRenderableContent) {
     return (
       <div className="flex w-full flex-col gap-3">
-        {jobsCard}
+        <BackgroundTasksStatus snapshot={backgroundTasks} stopConfirmation={stopConfirmation} />
         <ConversionFallbackJson
           reason="No renderable chunk events found for this assistant response."
           warnings={renderState.warnings}
@@ -431,17 +436,12 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
           )}
         </div>
       ))}
-      {status === "streaming" && !isAwaitingUserDecision && (
-        <Spinner
-          className="text-sm text-muted-foreground"
-          shimmer
-          text="Working"
-          textClassName="text-current"
-          textPlacement="inline"
-        />
-      )}
+      <BackgroundTasksStatus
+        working={status === "streaming" && !isAwaitingUserDecision}
+        snapshot={backgroundTasks}
+        stopConfirmation={stopConfirmation}
+      />
       <ReplyChecks threadId={threadId} taskId={taskId} messageId={messageId} attachments={attachments} />
-      {jobsCard}
       {diffSummary && (
         <RunChangesCard
           diffSummary={diffSummary}

@@ -14,7 +14,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { BackgroundTasksCard } from "@/components/blocks/background-tasks";
+import { BackgroundTasksStatus } from "@/components/blocks/background-tasks";
 import { EditLastMessage } from "../edit-last-message";
 import { resolveRunModel } from "../run-model";
 import type { ThreadComposer } from "../thread-composer";
@@ -640,9 +640,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           blockedSetupRepoKey && streamedRender
             ? { ...streamedRender, parts: streamedRender.parts.filter((part) => unapprovedWorktreeSetupRepoKey(part) === null) }
             : streamedRender;
-        const jobsCard = jobsMessageId === message._id
-          ? <BackgroundTasksCard snapshot={backgroundTasks} stopConfirmation={stopConfirmation} />
-          : null;
+        const hasJobs = jobsMessageId === message._id;
         const hasCheckResults = reportedMessageIds.has(message._id);
         // An attachment- or check-only reply mounts the assistant renderer too, so its files keep one host (OS-2091, OS-2291).
         const hasAssistantContent =
@@ -712,7 +710,8 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         onBranchIntoTab={onBranchIntoTab}
                         onHandoffToNewThread={onHandoffToNewThread}
                         onHandoffToNewTab={onHandoffToNewTab}
-                        jobsCard={jobsCard}
+                        backgroundTasks={hasJobs ? backgroundTasks : undefined}
+                        stopConfirmation={hasJobs ? stopConfirmation : undefined}
                         diffSummary={message.diffSummary}
                         onOpenDiffFile={onOpenDiffFile}
                         onRevertRun={onRevertRun}
@@ -756,16 +755,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         textPlacement="inline"
                       />
                     ) : null}
-                    {isStreaming && !hasAssistantContent && (
-                      <Spinner
-                        className="text-sm text-muted-foreground"
-                        shimmer
-                        text="Working"
-                        textClassName="text-current"
-                        textPlacement="inline"
+                    {!hasAssistantContent && (
+                      <BackgroundTasksStatus
+                        working={isStreaming}
+                        snapshot={hasJobs ? backgroundTasks : undefined}
+                        stopConfirmation={hasJobs ? stopConfirmation : undefined}
                       />
                     )}
-                    {!hasAssistantContent && jobsCard}
                     {!hasAssistantContent &&
                       !isPending &&
                       !isStreaming &&

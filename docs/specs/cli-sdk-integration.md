@@ -527,17 +527,18 @@ part of automated validation.
 
 ## Live background tasks, OS-1443
 
-Claude and Codex show live jobs at the end of the active assistant response,
-before file changes and run stats. The card appears even before the first text
-arrives. Its heading reads "1 job running" or "N jobs running". Like the file
-changes card, it shows divided rows without a click. Each row shows the job's
+Claude and Codex add live jobs to the active reply's "Working" line:
+"Working · Running 2 jobs ›". Use "Running 1 job" for a single job. The line
+appears even before the first text arrives. The job count is a collapsed
+toggle, so jobs starting and finishing change only that text, not the layout.
+Clicking it opens a bordered list below the line. Each row shows the job's
 icon, up to three lines of description and the job type. Hovering over the
-description shows the full reported text. Unknown types use a generic icon. Long
-lists scroll within the card. The header uses the default rectangular snake
-spinner while jobs run or stop. With reduced motion, it shows a static icon.
-The list updates as snapshots arrive and disappears when empty. Results stay
-in the existing conversation cards. This presentation change adds no CLI
-command, job controls or completed-job history.
+description shows the full reported text. Unknown types use a generic icon.
+Long lists scroll within the list. When the last job ends, the toggle and list
+go away and "Working" stays. While a stop is pending, the toggle reads
+"Stopping…" after the snake spinner, which reduced motion hides. Results stay in the existing conversation cards.
+This presentation change adds no CLI command, job controls or completed-job
+history.
 
 ### State and lifecycle
 
@@ -568,7 +569,7 @@ Completion, failure, stop, and watchdog recovery share those paths. Stop first
 copies the last-known jobs into a separate shutdown confirmation record. Its
 indicator remains available while waiting and after a 15-second timeout.
 Confirmed shutdown disappears five seconds after acknowledgment. The thread
-shows only one jobs card, with current live jobs taking precedence. See [runtime shutdown confirmation](cli-thread-cancel-processing.md#runtime-shutdown-confirmation-os-2046). Late
+shows only one jobs toggle, with current live jobs taking precedence. See [runtime shutdown confirmation](cli-thread-cancel-processing.md#runtime-shutdown-confirmation-os-2046). Late
 chunks from a previous run cannot repopulate it. A Claude `result` chunk alone
 does not clear it: the runner keeps the process alive for spawned background
 agents and shell jobs. The shell-job wait policy is included in CLI 0.80.1.
@@ -581,7 +582,7 @@ Escaping counts toward that budget. Text truncation preserves surrogate pairs.
 IDs over 512 characters are omitted from the display list. `total_count` retains
 the full valid unique count separately from that list, including omitted entries.
 The normalizer validates that count and applies its own entry/text caps.
-The card reports how many entries are shown when fewer than the total fit.
+The list reports how many entries are shown when fewer than the total fit.
 No data migration is needed; absent snapshots render nothing.
 
 Metadata comparisons use Convex's canonical JSON encoding so object key order
@@ -590,9 +591,10 @@ rather than mutating it. The UI retains active-message and streaming guards.
 
 ### Module boundary and verification
 
-`components/blocks/background-tasks/index.ts` exports only `BackgroundTasksCard`.
-ThreadView passes the snapshot and shutdown state to ThreadMessageList, which
-places the card on the matching assistant message.
+`components/blocks/background-tasks/index.ts` exports only `BackgroundTasksStatus`,
+which also renders the reply's "Working" label. ThreadView passes the snapshot
+and shutdown state to ThreadMessageList, which hands them to the matching
+assistant message.
 Backend entities stay in the shared validators, Claude normalizer, chunk fold,
 and owning thread repository. The UI does not correlate task lifecycle edges
 or reuse the runner's filtered set for deciding whether a turn can end.
