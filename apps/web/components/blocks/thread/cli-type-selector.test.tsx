@@ -518,14 +518,15 @@ describe("CliTypeSelector", () => {
   test("filters long model lists through the search input", () => {
     render(
       <CliTypeSelector
-        value="claude-code"
+        value="cursor"
         cliModel="default"
         onChange={vi.fn()}
         onCliModelChange={vi.fn()}
+        allowedCliTypes={["cursor"]}
       />
     );
 
-    // Cursor's catalog exceeds the threshold, so its submenu has a filter.
+    // Cursor's catalog exceeds the threshold, so its list has a filter.
     const search = screen.getByPlaceholderText("Search models…");
     expect(search.closest("[data-slot=dropdown-search-input-wrapper]")).not.toBeNull();
     fireEvent.change(search, { target: { value: "kimi" } });
@@ -628,10 +629,11 @@ describe("CliTypeSelector", () => {
   test("model search sits flush with the menu rows below it", () => {
     render(
       <CliTypeSelector
-        value="claude-code"
+        value="cursor"
         cliModel="default"
         onChange={vi.fn()}
         onCliModelChange={vi.fn()}
+        allowedCliTypes={["cursor"]}
       />
     );
 

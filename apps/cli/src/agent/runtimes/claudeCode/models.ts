@@ -4,7 +4,9 @@ export type ClaudeCodeModelSlot =
   | "default"
   | "sonnet"
   | "sonnet-1m"
+  | "sonnet-5-6"
   | "sonnet-5-5"
+  | "opus-5-6"
   | "opus-5-5"
   | "opus-5"
   | "opus"
@@ -27,7 +29,9 @@ const MODEL_SLOT_ORDER: ClaudeCodeModelSlot[] = [
   "default",
   "sonnet",
   "sonnet-1m",
+  "sonnet-5-6",
   "sonnet-5-5",
+  "opus-5-6",
   "opus-5-5",
   "opus-5",
   "opus",
