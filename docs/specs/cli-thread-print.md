@@ -54,6 +54,10 @@ paginates regardless of what the shell does above it.
 
 - Per-row `content-visibility: auto` (`data-thread-message-row`) is reset for
   print; offscreen rows would otherwise print blank.
+- Rows of an oversized reply far from the viewport are empty
+  (`cli-thread-message-pagination.md#oversized-reply-rule`). `beforeprint`
+  renders every loaded row synchronously (`renderEveryOffscreenRow`) before
+  cloning, and `afterprint` releases the far ones again. No history loads.
 - The clone is `display: none` on screen, so nothing shifts while the print
   dialog is open. Nothing is added to the DOM until a print starts.
 - Rules are inert elsewhere in the app: they are all scoped by

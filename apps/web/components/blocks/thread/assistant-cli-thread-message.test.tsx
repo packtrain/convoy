@@ -1422,6 +1422,84 @@ describe("AssistantCliMessage", () => {
       expect(screen.getByText("pnpm test")).toBeDefined();
     });
 
+    test("mounts only the newest rows of an oversized reply and of a live group (OS-3182)", () => {
+      // An observer that never reports an intersection: every older row stays far.
+      vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+      try {
+        const textParts: CliUiPart[] = Array.from({ length: 60 }, (_, index) => ({ type: "text", text: `step ${index}` }));
+        render(<AssistantCliMessage messageId="msg_long" status="completed" renderState={createRenderState({ parts: textParts })} />);
+        expect(screen.queryByText("step 0")).toBeNull();
+        expect(screen.getByText("step 59")).toBeDefined();
+        cleanup();
+
+        const liveGroup = Array.from({ length: 60 }, (_, index) => bash(`toolu_${index}`, `cmd ${index}`));
+        render(<AssistantCliMessage messageId="msg_live" status="streaming" renderState={createRenderState({ parts: liveGroup })} />);
+        expect(screen.queryByText("cmd 0")).toBeNull();
+        expect(screen.getByText("cmd 59")).toBeDefined();
+        cleanup();
+
+        // A steered bubble's attachments read on mount, so its segment never unmounts (review #1).
+        const steered: CliUiPart = { type: "runtime-notice", code: "steered-message", title: "Steered", message: "steer this way" };
+        render(<AssistantCliMessage messageId="msg_steered" status="completed" renderState={createRenderState({ parts: [steered, ...textParts, ...textParts.map((part) => ({ ...part, text: `later ${part.type === "text" ? part.text : ""}` }))] })} />);
+        expect(screen.getByText("steer this way")).toBeDefined();
+        expect(screen.queryByText("step 30")).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    test("loading earlier tools keeps the steered bubble and an open tool mounted (OS-3182 review round 2)", () => {
+      const steered: CliUiPart = { type: "runtime-notice", code: "steered-message", title: "Steered", message: "steer this way", detailsJson: JSON.stringify({ messageId: "msg_user_steer" }) };
+      const tools = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, offset) => bash(`toolu_${from + offset}`, `cmd ${from + offset}`));
+      const completed = (parts: CliUiPart[]) => (
+        <AssistantCliMessage messageId="msg_prepend" status="completed" renderState={createRenderState({ parts })} />
+      );
+      const { rerender } = render(completed([...tools(2, 101), steered, { type: "text", text: "done" }]));
+      const bubble = screen.getByText("steer this way");
+
+      rerender(completed([...tools(1, 101), steered, { type: "text", text: "done" }]));
+      expect(screen.getByText("steer this way")).toBe(bubble);
+      cleanup();
+
+      const live = (parts: CliUiPart[]) => (
+        <AssistantCliMessage messageId="msg_live_prepend" status="streaming" renderState={createRenderState({ parts })} />
+      );
+      const view = render(live(tools(3, 102)));
+      const trigger = () => screen.getAllByText("cmd 3")[0].closest<HTMLElement>("[aria-expanded]")!;
+      fireEvent.click(trigger());
+      expect(trigger().getAttribute("aria-expanded")).toBe("true");
+
+      view.rerender(live(tools(1, 102)));
+      expect(trigger().getAttribute("aria-expanded")).toBe("true");
+      cleanup();
+
+      // Reasoning between tools keeps its disclosure too (review round 3 #4).
+      const withReasoning = (from: number): CliUiPart[] => [...tools(from, 3), { type: "reasoning", text: "Thinking it over" }, ...tools(4, 5)];
+      const reasoningView = render(live(withReasoning(2)));
+      const reasoning = () => screen.getByText("Reasoning").closest<HTMLElement>("[aria-expanded]")!;
+      fireEvent.click(reasoning());
+      reasoningView.rerender(live(withReasoning(1)));
+      expect(reasoning().getAttribute("aria-expanded")).toBe("true");
+    });
+
+    test("a Claude task card stays open when its start notice renames the group (OS-3182 review round 3 #3)", () => {
+      const card = (groupKey: string): CliUiPart => ({
+        type: "task-notice-group",
+        groupKey,
+        parentToolUseId: "toolu_task",
+        notices: [{ code: "claude-system-task_started", title: "Run tests", message: "task_started", detailsJson: JSON.stringify({ subtype: "task_started", payload: { task_id: "t1", description: "Run tests" } }) }],
+      });
+      const reply = (groupKey: string) => (
+        <AssistantCliMessage messageId="msg_task" status="streaming" renderState={createRenderState({ parts: [card(groupKey)] })} />
+      );
+      const { rerender } = render(reply("task-tool::toolu_task"));
+      const trigger = () => screen.getByText(/Run tests \(/).closest<HTMLElement>("[aria-expanded]")!;
+      fireEvent.click(trigger());
+
+      rerender(reply("t1::toolu_task"));
+      expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    });
+
     test("keeps a group live while one of its calls has no result", () => {
       const renderState = createRenderState({
         parts: [

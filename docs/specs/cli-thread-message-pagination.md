@@ -172,8 +172,58 @@ expected to:
 - read-only, branch or handoff availability changes the transcript handlers.
 
 A part inside a reply still gets a new closure per render of that reply
-(`part-renderer-registry`). That cost is the reply's own work. Bounding it
-inside an oversized reply is OS-3182.
+(`part-renderer-registry`). That cost is the reply's own work, bounded inside
+an oversized reply by the rule below.
+
+## Oversized Reply Rule
+
+A message budget cannot bound one reply: a fully loaded 600-tool reply is about
+38,000 px and 1,200 rows (OS-3174). So a reply mounts only the rows near the
+viewport (OS-3182, `OffscreenRows`). The same list renders an open or live
+tool group's parts and an open sub-agent or Codex agent card's children.
+
+- Each row keeps the wrapper it always had and stays a flat keyed sibling. A
+  far row's wrapper is empty, at its last measured height, or 32 px if it
+  never rendered. Only rendering changes: there are no extra wrapper elements,
+  and a row's content is built only while it renders.
+- The newest 50 rows always render, so a list of up to 50 rows renders as
+  before, and live output and the Working spinner never unmount.
+- An older row renders while it is within one viewport above or below the
+  visible transcript: one `IntersectionObserver` per list, rooted at the
+  scroller. Without `IntersectionObserver` (jsdom) every row renders.
+- Keys survive earlier chunks loading, so a mounted row keeps its component
+  state (an open tool, a fetched image URL) and its measured height.
+  - A tool row is keyed by its call id, a Claude task card by its launching
+    call (its group key changes when the start notice names the task), another
+    sub-agent card by its group key, and a steered bubble by its details.
+  - A row without an id is keyed by the nearest id above plus its offset, or,
+    before the first id, by the first id below minus its distance
+    (`anchoredRowKeys`). The reply and each tool group keep a memory of both
+    names, so a row keeps its key when a history page puts a new id above it.
+    Only a page with no ids at all can still rekey rows.
+  - A tool group grows at its end while it streams and at its front when
+    history loads. The memory gives it the key any of its tools had before,
+    so neither remounts it.
+  - Index keys used to move state to a different row on every history page.
+    Inner positional keys (Reasoning's) are gone for the same reason.
+- A row leaving the viewport stays mounted while it holds an open disclosure
+  (`aria-expanded="true"`) or part of the text selection, so an opened tool
+  stays open and a selection dragged across viewports keeps its start. The
+  check runs on each exit and again when the selection clears.
+- A steered bubble's row never unmounts: the bubble reads attachment URLs
+  once on mount and on hover, and a remount would read again.
+- Where `overflow-anchor` is unsupported, one page-wide `ResizeObserver`
+  shifts the scroller by any height change of a row above the viewport: a
+  reveal, a later layout (Markdown replacing the first plain render), or none
+  for an equal-height hide. A nested row whose parent row was wholly above the
+  viewport is left to the parent, so a change counts once. Browsers with
+  scroll anchoring do this natively.
+- Printing renders every loaded row first (`cli-thread-print.md`).
+- Chunk loading, the part budget and history clicks are untouched: the parts
+  stay in the composer, so mounting a row reads nothing. Steered bubbles are
+  the only reply parts with reads of their own, and they stay mounted.
+- Known costs: find-in-page cannot see text in unmounted rows, and each far
+  row is still one empty element.
 
 ## Known Gaps
 

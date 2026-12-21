@@ -33,6 +33,7 @@ import {
 } from "@/components/ai-elements/message";
 import { useThreadChecks } from "@/components/blocks/checks";
 import { AssistantCliMessage } from "@/components/blocks/thread/assistant-cli-thread-message";
+import { releaseOffscreenRows, renderEveryOffscreenRow } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
 import { UserAskUserQuestionResponse } from "@/components/blocks/thread/message-parts/components/user-ask-user-question-response";
 import { UserMessageFooter } from "@/components/blocks/thread/message-parts/components/user-message-footer";
 import {
@@ -195,6 +196,8 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
         return;
       }
       removeClone();
+      // Rows far from the viewport are empty until printed (cli-thread-message-pagination.md#oversized-reply-rule).
+      renderEveryOffscreenRow();
       const clone = document.createElement("div");
       clone.dataset.printClone = "";
       clone.append(source.cloneNode(true));
@@ -204,12 +207,17 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
       document.documentElement.dataset.printing = "thread";
     };
 
+    const handleAfterPrint = () => {
+      removeClone();
+      releaseOffscreenRows();
+    };
+
     window.addEventListener("beforeprint", handleBeforePrint);
     // Also fires when the print dialog is cancelled.
-    window.addEventListener("afterprint", removeClone);
+    window.addEventListener("afterprint", handleAfterPrint);
     return () => {
       window.removeEventListener("beforeprint", handleBeforePrint);
-      window.removeEventListener("afterprint", removeClone);
+      window.removeEventListener("afterprint", handleAfterPrint);
       removeClone();
     };
   }, [hostRef]);

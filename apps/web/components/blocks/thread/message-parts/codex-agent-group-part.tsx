@@ -8,6 +8,7 @@ import { isRecord } from "@/lib/type-guards";
 import type { TaskNoticeGroupPart } from "@/lib/cli-stream-ui/types";
 import { buildTaskNoticeGroupChildToolParts, summarizeTaskNoticeGroup } from "@/lib/cli-stream-ui/runtime-notices";
 import { CollapsibleToolPart } from "./components/collapsible-tool-part";
+import { OffscreenRows } from "./components/offscreen-rows";
 import { ToolSurface } from "./components/tool-surface";
 
 const TERMINAL_STATUSES = new Set(["completed", "failed", "interrupted", "closed", "killed", "ended"]);
@@ -88,38 +89,54 @@ export function CodexAgentGroupPart({ part }: { part: TaskNoticeGroupPart }) {
       }}
       renderChildren={() => (
         <ToolSurface className="space-y-3 text-sm">
-          {agents.map((agent) => (
-            <div key={agent.id} className="space-y-1">
-              <div className="flex min-w-0 items-baseline justify-between gap-3">
-                <span className="break-all">{agent.title}</span>
-                <span className="shrink-0 text-muted-foreground">{agent.status}</span>
-              </div>
-              <ol aria-label={`${agent.title} events`} className="space-y-1 border-l border-border pl-3 text-muted-foreground">
-                {agent.notices
-                  .map((notice) => notice.message ?? notice.title)
-                  .filter((label, index, labels) => index === 0 || label !== labels[index - 1])
-                  .map((label, index) => (
-                    <li key={index} className="whitespace-pre-wrap break-words">
-                      {label}
-                    </li>
+          <OffscreenRows
+            count={agents.length}
+            rowClassName="space-y-1"
+            rowKey={(index) => agents[index].id}
+            renderRow={(index) => {
+              const agent = agents[index];
+              return (
+                <>
+                  <div className="flex min-w-0 items-baseline justify-between gap-3">
+                    <span className="break-all">{agent.title}</span>
+                    <span className="shrink-0 text-muted-foreground">{agent.status}</span>
+                  </div>
+                  <ol aria-label={`${agent.title} events`} className="space-y-1 border-l border-border pl-3 text-muted-foreground">
+                    {agent.notices
+                      .map((notice) => notice.message ?? notice.title)
+                      .filter((label, index, labels) => index === 0 || label !== labels[index - 1])
+                      .map((label, index) => (
+                        <li key={index} className="whitespace-pre-wrap break-words">
+                          {label}
+                        </li>
+                      ))}
+                  </ol>
+                </>
+              );
+            }}
+          />
+          <OffscreenRows
+            count={calls.length}
+            rowClassName="space-y-1"
+            rowKey={(index) => calls[index].id}
+            renderRow={(index) => {
+              const call = calls[index];
+              return (
+                <>
+                  <div className={call.failed || call.interrupted ? "text-destructive" : "text-muted-foreground"}>
+                    {call.title}
+                    {call.failed ? " failed" : call.interrupted ? " interrupted" : call.pending ? "…" : " completed"}
+                  </div>
+                  {call.prompt ? <div className="whitespace-pre-wrap break-words">{call.prompt}</div> : null}
+                  {call.results.map((result, resultIndex) => (
+                    <div key={resultIndex} className="whitespace-pre-wrap break-words">
+                      {result}
+                    </div>
                   ))}
-              </ol>
-            </div>
-          ))}
-          {calls.map((call) => (
-            <div key={call.id} className="space-y-1">
-              <div className={call.failed || call.interrupted ? "text-destructive" : "text-muted-foreground"}>
-                {call.title}
-                {call.failed ? " failed" : call.interrupted ? " interrupted" : call.pending ? "…" : " completed"}
-              </div>
-              {call.prompt ? <div className="whitespace-pre-wrap break-words">{call.prompt}</div> : null}
-              {call.results.map((result, index) => (
-                <div key={index} className="whitespace-pre-wrap break-words">
-                  {result}
-                </div>
-              ))}
-            </div>
-          ))}
+                </>
+              );
+            }}
+          />
           <Collapsible open={rawOpen} onOpenChange={setRawOpen}>
             <CollapsibleTrigger asChild>
               <button type="button" className="flex cursor-pointer items-center gap-2 text-muted-foreground hover:text-foreground">
