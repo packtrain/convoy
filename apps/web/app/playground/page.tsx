@@ -29,6 +29,10 @@ interface Demo {
 }
 
 const demos: Demo[] = [
+  { topic: "projects", slug: "connectors", title: "Connectors · Project & organization", ref: "OS-3164" },
+  { topic: "projects", slug: "connector-layouts", title: "Connectors · Workspace & access matrix", ref: "OS-3164" },
+  { topic: "projects", slug: "connector-directory", title: "Connectors · Directory & detail (V3)", ref: "OS-3164" },
+  { topic: "projects", slug: "connector-overview", title: "Connectors · Organization overview (V3)", ref: "OS-3164" },
   { topic: "projects", slug: "desktop-onboarding", title: "Convoy Connect · Desktop onboarding" },
   { topic: "projects", slug: "artifact-sidebar", title: "Artifact sidebar", ref: "OS-3074" },
   { topic: "threads", slug: "image-annotations", title: "Image annotations", ref: "OS-2773" },
