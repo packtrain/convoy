@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import type { ConversationHandle } from "@/components/ai-elements/conversation";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -362,12 +363,12 @@ vi.mock("@/components/blocks/thread/response-attachments", () => ({
 
 vi.mock("@/components/ai-elements/conversation", () => ({
   Conversation: forwardRef<
-    { scrollToBottom: typeof scrollToBottomMock },
+    ConversationHandle,
     { children: ReactNode }
   >(function MockConversation({ children }, ref) {
     useImperativeHandle(
       ref,
-      () => ({ scrollToBottom: scrollToBottomMock }),
+      () => ({ scrollToBottom: scrollToBottomMock, isFollowing: () => true, scrollElement: () => null }),
       []
     );
     return <div>{children}</div>;

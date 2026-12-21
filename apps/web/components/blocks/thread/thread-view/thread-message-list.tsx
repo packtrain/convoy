@@ -81,7 +81,7 @@ import type {
 } from "@/lib/ai-tools/ask-user-question";
 import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages";
 import { unapprovedWorktreeSetupRepoKey } from "@/lib/cli-stream-ui/runtime-notices";
-import { isInlineSteeredMessage } from "@/lib/threads/message-rows";
+import { rendersAsOwnRow } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
@@ -595,12 +595,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
       {visibleMessages.map((message, index) => {
         // Steered messages render inline in the assistant stream at their injection position.
         // Queued (streaming) and held (Stop) messages live in the composer strip instead.
-        if (
-          isInlineSteeredMessage(message) ||
-          (message.role === "user" &&
-            message.processedAt === undefined &&
-            (isThreadStreaming || isQueueHeld))
-        ) {
+        if (!rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)) {
           return null;
         }
         const linkedTask = message.task;
@@ -692,6 +687,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           {modelSwitch && <ModelSwitchDivider {...modelSwitch} timestamp={message.createdAt} />}
           <div
             data-thread-message-row
+            data-message-id={message._id}
             style={THREAD_MESSAGE_ROW_STYLE}
           >
             <Message from={message.role}>
@@ -1007,7 +1003,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
 
   if (embedded) {
     // `contents`: rows stay flex children of the host transcript and keep its gap.
-    return <div data-testid="thread-fork-prefix" className="contents">{body}</div>;
+    return <div data-testid="thread-fork-prefix" data-thread-fork-prefix className="contents">{body}</div>;
   }
 
   return (

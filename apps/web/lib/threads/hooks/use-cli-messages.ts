@@ -31,6 +31,7 @@ import {
   deriveLatestContextWindow,
   deriveLatestUsageLimits,
   mergeUsageLimits,
+  releaseMessages,
 } from "@/lib/cli-stream-ui";
 import type {
   ComposerState,
@@ -41,6 +42,8 @@ import type {
 const WINDOW_LIMIT = 50;
 const LIVE_LIMIT = 200;
 const MAX_OLDER_PAGES_PER_REQUEST = 5;
+/** Kept below the envelope window on top of one per queued message: edit and retry delete too. */
+const RELEASE_ROLLBACK_MESSAGES = 10;
 
 export interface CliMessageAttachmentInput {
   storageId: Id<"_storage">;
@@ -175,6 +178,15 @@ type StreamAction =
       page: NormalizedChunkRow[];
       nextCursor: ChunkCursor | null;
       resetRequired: boolean;
+    }
+  | {
+      type: "release";
+      envelopeIds: ReadonlySet<string>;
+      oldestEnvelopeCreatedAt: number;
+      /** Envelopes seen earlier, gone now, and inside the window: deleted. */
+      deletedIds: ReadonlySet<string>;
+      /** Messages kept below the window, since removing a queued one slides it back. */
+      keepOlder: number;
     };
 
 const INITIAL_STREAM_STATE: StreamState = {
@@ -305,6 +317,38 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
       };
     }
 
+    case "release": {
+      if (state.pendingRebootstrap) {
+        return state;
+      }
+      // A message older than the envelope window can't render; drop its rows and
+      // composed state (OS-3176). The newest few stay, since removing a queued
+      // message slides the window back. A message's first row is its oldest, and
+      // a chunk is never older than its message.
+      const older: string[] = [];
+      const seen = new Set<string>();
+      for (const row of state.eventStore.rows) {
+        if (row.createdAt >= action.oldestEnvelopeCreatedAt) break;
+        if (seen.has(row.messageId)) continue;
+        seen.add(row.messageId);
+        if (!action.envelopeIds.has(row.messageId)) older.push(row.messageId);
+      }
+      const released = new Set(older.slice(0, Math.max(0, older.length - action.keepOlder)));
+      action.deletedIds.forEach((messageId) => released.add(messageId));
+      const loaded = state.orderedLoadedMessageIds.filter((messageId) => !released.has(messageId));
+      if (loaded.length === state.orderedLoadedMessageIds.length) {
+        return state;
+      }
+      const messages = new Map(state.composer.messages);
+      released.forEach((messageId) => messages.delete(messageId));
+      return {
+        ...state,
+        eventStore: releaseMessages(state.eventStore, released),
+        composer: { ...state.composer, messages },
+        orderedLoadedMessageIds: loaded,
+      };
+    }
+
     case "live": {
       if (action.resetRequired) {
         // The chunks our cursor pointed at were deleted server-side (an edit-and-resend rewinds
@@ -404,9 +448,10 @@ export function useCliMessages(
   const canWrite = options?.canWrite ?? true;
   const [stream, dispatch] = useReducer(streamReducer, INITIAL_STREAM_STATE);
 
-  const lastWindowRef = useRef<WindowQueryResult | undefined>(undefined);
+  // Weak, so a retired page's rows can be collected once the store releases them (OS-3176).
+  const lastWindowRef = useRef<WeakRef<WindowQueryResult> | undefined>(undefined);
   const lastWindowKeyRef = useRef<string>("");
-  const lastLiveRef = useRef<LiveQueryResult | undefined>(undefined);
+  const lastLiveRef = useRef<WeakRef<LiveQueryResult> | undefined>(undefined);
   const migratedThreadRef = useRef<Id<"cliThreads"> | undefined>(undefined);
 
   useEffect(() => {
@@ -479,13 +524,13 @@ export function useCliMessages(
     }
 
     if (
-      windowResult === lastWindowRef.current &&
+      windowResult === lastWindowRef.current?.deref() &&
       windowQueryKey === lastWindowKeyRef.current
     ) {
       return;
     }
 
-    lastWindowRef.current = windowResult;
+    lastWindowRef.current = new WeakRef(windowResult);
     lastWindowKeyRef.current = windowQueryKey;
 
     dispatch({
@@ -506,11 +551,11 @@ export function useCliMessages(
   );
 
   useEffect(() => {
-    if (!liveResult || liveResult === lastLiveRef.current) {
+    if (!liveResult || liveResult === lastLiveRef.current?.deref()) {
       return;
     }
 
-    lastLiveRef.current = liveResult;
+    lastLiveRef.current = new WeakRef(liveResult);
     if (liveResult.resetRequired) {
       lastWindowRef.current = undefined;
       lastWindowKeyRef.current = "";
@@ -528,6 +573,31 @@ export function useCliMessages(
     () => (newestFirstEnvelopes ? [...newestFirstEnvelopes].reverse() : []),
     [newestFirstEnvelopes]
   );
+
+  // Release what fell out of the envelope window or was deleted; checked when
+  // the window or the oldest loaded row changes.
+  const oldestLoadedRow = stream.eventStore.rows[0];
+  const previousEnvelopesRef = useRef<MessageEnvelope[]>([]);
+  useEffect(() => {
+    const previous = previousEnvelopesRef.current;
+    previousEnvelopesRef.current = newestFirstEnvelopes ?? [];
+    if (!newestFirstEnvelopes || newestFirstEnvelopes.length === 0 || !oldestLoadedRow) {
+      return;
+    }
+    const oldestEnvelopeCreatedAt = newestFirstEnvelopes[newestFirstEnvelopes.length - 1].createdAt;
+    const envelopeIds = new Set(newestFirstEnvelopes.map((envelope) => envelope._id));
+    const deletedIds = new Set(
+      previous
+        // Strictly inside: a tie at the edge may only have slid out.
+        .filter((envelope) => !envelopeIds.has(envelope._id) && envelope.createdAt > oldestEnvelopeCreatedAt)
+        .map((envelope) => envelope._id)
+    );
+    if (oldestLoadedRow.createdAt >= oldestEnvelopeCreatedAt && deletedIds.size === 0) {
+      return;
+    }
+    const queued = newestFirstEnvelopes.filter((envelope) => envelope.role === "user" && envelope.processedAt === undefined).length;
+    dispatch({ type: "release", envelopeIds, oldestEnvelopeCreatedAt, deletedIds, keepOlder: RELEASE_ROLLBACK_MESSAGES + queued });
+  }, [newestFirstEnvelopes, oldestLoadedRow]);
 
   const envelopesById = useMemo(
     () => new Map(envelopes.map((message) => [message._id, message])),

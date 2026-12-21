@@ -64,7 +64,8 @@ import { ThreadDestructiveConfirmDialog } from "./thread-destructive-confirm-dia
 import { ThreadForkDivider, ThreadForkHistory } from "./thread-fork-history";
 import { ThreadMessageList } from "./thread-message-list";
 import { useThreadDetailMessageActions } from "./use-thread-detail-message-actions";
-import { useThreadDetailMessageVisibility } from "./use-thread-detail-message-visibility";
+import { measureTranscriptRows, useThreadDetailMessageVisibility } from "./use-thread-detail-message-visibility";
+import { TranscriptReadCacheProvider } from "@/components/blocks/thread/transcript-read-cache-context";
 import { useThreadProfileClis } from "./use-thread-profile-clis";
 import { threadPullRequests } from "@/lib/threads/pull-request";
 
@@ -441,25 +442,6 @@ export function ThreadView({
     [syncFileParts]
   );
 
-  const {
-    visibleMessages,
-    showOlderMessagesCut,
-    showOlderMessagesLabel,
-    showOlderMessagesPlaceholder,
-    isOlderMessagesCutActionable,
-    handleShowOlderMessages,
-  } = useThreadDetailMessageVisibility({
-    threadId,
-    messages,
-    renderStateByMessageId,
-    loadedChunkCount,
-    hasOlderChunks,
-    hasOlderEnvelopes,
-    isLoadingOlderChunks,
-    olderHistoryPaused,
-    loadOlderChunks,
-  });
-
   const projectPathname = appRoute.project(organizationSlug, projectAlias).pathname;
   const defaultTaskLinkHref = useCallback(
     (task: ThreadWorkspaceTaskTarget) =>
@@ -487,6 +469,28 @@ export function ThreadView({
       (chatProcessingState != null && chatProcessingState !== "idle") ||
       chatHasPendingUserMessages);
   const isThreadStreaming = chatProcessingState === "streaming";
+  const measureTranscript = useCallback(() => measureTranscriptRows(conversationRef.current), []);
+  const transcriptScroller = useCallback(() => conversationRef.current?.scrollElement() ?? null, []);
+  const {
+    visibleMessages,
+    showOlderMessagesCut,
+    showOlderMessagesLabel,
+    showOlderMessagesPlaceholder,
+    isOlderMessagesCutActionable,
+    handleShowOlderMessages,
+  } = useThreadDetailMessageVisibility({
+    threadId,
+    messages,
+    queueInStrip: isThreadStreaming || isQueueHeld,
+    loadedChunkCount,
+    hasOlderChunks,
+    hasOlderEnvelopes,
+    isLoadingOlderChunks,
+    olderHistoryPaused,
+    loadOlderChunks,
+    measure: measureTranscript,
+    scrollElement: transcriptScroller,
+  });
   const runtimeSupportsSteering = cliTypeSupportsSteering(chat.cliType);
   // Subscribed from claim time (not stream time) so the capability is
   // already loaded when streaming starts and the Steer button shows with
@@ -990,6 +994,7 @@ export function ThreadView({
 
   return (
     <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
+      <TranscriptReadCacheProvider>
       <ThreadMessageList
         backgroundTasks={backgroundTasks}
         stopConfirmation={chat.metadata?.stopConfirmation}
@@ -1047,6 +1052,7 @@ export function ThreadView({
         onOpenTaskRef={onOpenTaskRef}
         conversationRef={conversationRef}
       />
+      </TranscriptReadCacheProvider>
       {/* The strips are pure write surfaces (send/delete a scheduled message;
           steer/edit/delete a queued one; answer an interaction request), so a
           viewer gets none, and `MessageQueue` (for its scheduled rows) and `InteractionRequestCards`

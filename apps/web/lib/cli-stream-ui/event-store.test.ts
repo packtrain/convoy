@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { initFromSnapshot, applyDeltaPage } from "./event-store";
+import { initFromSnapshot, applyDeltaPage, releaseMessages } from "./event-store";
 import type { NormalizedChunkRow, DeltaPage } from "./types";
 import type { Id } from "@/convex/_generated/dataModel";
 
@@ -27,6 +27,18 @@ function row(
 }
 
 describe("event-store", () => {
+  describe("releaseMessages", () => {
+    test("drops the rows and dedup keys of released messages and keeps the cursor", () => {
+      const state = initFromSnapshot([row("msg-a", 0, 1), row("msg-a:x", 0, 2), row("msg-b", 0, 3), row("msg-b", 1, 4)]);
+
+      const released = releaseMessages(state, new Set(["msg-a"]));
+
+      expect(released.rows.map((r) => `${r.messageId}:${r.chunkOrder}`)).toEqual(["msg-a:x:0", "msg-b:0", "msg-b:1"]);
+      expect([...released.dedupKeys].sort()).toEqual(["msg-a:x:0", "msg-b:0", "msg-b:1"]);
+      expect(released.cursor).toEqual(state.cursor);
+    });
+  });
+
   describe("initFromSnapshot", () => {
     test("sorts rows by (createdAt, messageId, chunkOrder)", () => {
       const rows = [

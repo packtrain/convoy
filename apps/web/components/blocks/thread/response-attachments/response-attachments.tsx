@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useConvex } from "convex/react";
+import { cachedRead, settledRead, useTranscriptReadCache } from "@/components/blocks/thread/transcript-read-cache-context";
 import { toast } from "sonner";
 import { AttachmentLightbox } from "@/components/blocks/tasks/attachment-lightbox";
 import { ThreadAttachmentCard } from "@/components/blocks/thread/thread-attachment-card";
@@ -91,7 +92,11 @@ export function ResponseAttachments({
   const [downloadingStorageId, setDownloadingStorageId] = useState<string | null>(null);
   const [failedImageIds, setFailedImageIds] = useState<ReadonlySet<string>>(() => new Set());
   const readsOnView = attachments.some((attachment) => isImage(attachment) || isInlineHtml(attachment));
-  const urls = resolved?.key === key ? resolved.urls : null;
+  // A row the live window remounts takes its URLs from the view's cache, not a new read (OS-3176).
+  const cache = useTranscriptReadCache();
+  const cacheKey = cache && !loadUrls ? `attachments:${key}` : null;
+  const cachedUrls = settledRead<Map<string, ResolvedUrls>>(cache, cacheKey);
+  const urls = resolved?.key === key ? resolved.urls : (cachedUrls ?? null);
   const readFailed = failedKey === key;
   // Pending clicks keep the read alive across a new batch; a failed read waits for a click.
   const shouldRead = urls === null && !readFailed && (requestedKey === key || pendingStorageIds.size > 0);
@@ -116,10 +121,12 @@ export function ResponseAttachments({
   useEffect(() => {
     if (!shouldRead) return;
     let current = true;
-    const read = loadUrls ?? (() => convex.query(api.cli.messages.getMessageAttachmentUrls, { messageId: messageId as Id<"cliMessages"> }));
-    read().then(
-      (rows) => {
-        if (current) setResolved({ key, urls: new Map(rows.map((row) => [row.storageId, { url: row.url, originalUrl: row.originalUrl }])) });
+    const load = loadUrls ?? (() => convex.query(api.cli.messages.getMessageAttachmentUrls, { messageId: messageId as Id<"cliMessages"> }));
+    const read = () =>
+      load().then((rows) => new Map(rows.map((row) => [row.storageId, { url: row.url, originalUrl: row.originalUrl }])));
+    (cache && cacheKey ? cachedRead(cache, cacheKey, read) : read()).then(
+      (resolvedUrls) => {
+        if (current) setResolved({ key, urls: resolvedUrls });
       },
       (error: unknown) => {
         if (!current) return;
@@ -134,7 +141,7 @@ export function ResponseAttachments({
     };
     // `loadUrls` is usually an inline closure; the key already names what it reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [convex, key, messageId, shouldRead]);
+  }, [cache, cacheKey, convex, key, messageId, shouldRead]);
 
   const annotation = useThreadImageAnnotation();
   const resolvedAttachments = useMemo<ResolvedAttachment[]>(

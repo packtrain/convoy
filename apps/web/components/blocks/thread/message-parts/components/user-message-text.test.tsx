@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -57,7 +57,9 @@ describe("UserMessageText", () => {
 });
 
 const query = vi.hoisted(() => vi.fn());
-vi.mock("convex/react", () => ({ useQuery: query }));
+// One-shot reads go through the same mock as subscriptions.
+vi.mock("convex/react", () => ({ useQuery: query, useConvex: () => ({ query: (ref: unknown, args: unknown) => Promise.resolve(query(ref, args)) }) }));
+import { TranscriptReadCacheProvider } from "@/components/blocks/thread/transcript-read-cache-context";
 const route = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => route.value }));
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
@@ -92,34 +94,42 @@ test("highlights only exact unambiguous references and preserves slash mentions"
   expect(query.mock.calls.every((call) => call[1] === "skip")).toBe(true);
 });
 
+/** URL reads are one-shot: the test decides when the first one lands. */
+function deferUrlRead() {
+  let resolve: (rows: unknown) => void = () => {};
+  const pending = new Promise((done) => (resolve = done));
+  query.mockImplementation((_ref, args) => ((args as { messageId?: string })?.messageId ? pending : undefined));
+  return (rows: unknown) => act(async () => resolve(rows));
+}
 test("loads on focus, previews on hover, and opens the lightbox on click", async () => {
-  const props = { messageId: "message-1", attachments: [attachment], text: '#"before shot.png"' };
-  const { rerender } = render(<UserMessageText {...props} />);
+  const land = deferUrlRead();
+  render(<UserMessageText messageId="message-1" attachments={[attachment]} text={'#"before shot.png"'} />);
   const reference = screen.getByRole("button", { name: "Preview before shot.png" });
   fireEvent.focus(reference);
   await waitFor(() => expect(query).toHaveBeenLastCalledWith(expect.anything(), { messageId: "message-1" }));
   expect(await screen.findByText("Loading preview…")).toBeDefined();
-  query.mockReturnValue([{ storageId: "image-1", url: "https://example.com/before.png" }]);
-  rerender(<UserMessageText {...props} />);
+  await land([{ storageId: "image-1", url: "https://example.com/before.png" }]);
   expect(await screen.findByRole("img", { name: "before shot.png" })).toBeDefined();
   fireEvent.click(reference);
   expect(screen.getByRole("dialog", { name: "Image lightbox" }).textContent).toContain("before.png");
 });
-
-test("replays a click after URL resolution and handles unavailable images", async () => {
-  const props = { messageId: "message-1", attachments: [attachment], text: '#"before shot.png"' };
-  const { rerender } = render(<UserMessageText {...props} />);
+test("replays a click after URL resolution", async () => {
+  const land = deferUrlRead();
+  render(<UserMessageText messageId="message-1" attachments={[attachment]} text={'#"before shot.png"'} />);
   fireEvent.click(screen.getByRole("button", { name: "Preview before shot.png" }));
   expect(query).toHaveBeenLastCalledWith(expect.anything(), { messageId: "message-1" });
-  query.mockReturnValue([]);
-  rerender(<UserMessageText {...props} />);
-  expect(await screen.findByText("Image unavailable")).toBeDefined();
   expect(screen.queryByRole("dialog")).toBeNull();
-  query.mockReturnValue([{ storageId: "image-1", url: "https://example.com/before.png" }]);
-  rerender(<UserMessageText {...props} />);
+  await land([{ storageId: "image-1", url: "https://example.com/before.png" }]);
   expect(screen.getByRole("dialog").textContent).toContain("before.png");
 });
-
+test("handles unavailable images", async () => {
+  const land = deferUrlRead();
+  render(<UserMessageText messageId="message-1" attachments={[attachment]} text={'#"before shot.png"'} />);
+  fireEvent.click(screen.getByRole("button", { name: "Preview before shot.png" }));
+  await land([]);
+  expect(await screen.findByText("Image unavailable")).toBeDefined();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
 test("renders model mentions next to attachment references", () => {
   const { container } = render(
     <UserMessageText messageId="message-1" attachments={[attachment]} text={'@[GPT-6.2 Sol](model:codex/gpt-6.2-sol) on #"before shot.png"'} />
@@ -155,6 +165,101 @@ test("hover resolves the owning message and preview-image click opens its lightb
   expect(query).toHaveBeenLastCalledWith(expect.anything(), { messageId: "hover-message" });
   fireEvent.click(screen.getByRole("button", { name: "Open before shot.png in lightbox" }));
   expect(screen.getByRole("dialog").textContent).toContain("hover.png");
+});
+
+test("a bubble remounted in the same thread view previews from the URLs it read (OS-3176)", async () => {
+  query.mockImplementation((_ref, args) =>
+    args === "skip" ? undefined : [{ storageId: "image-1", url: "https://example.com/hover.png" }]
+  );
+  const bubble = (key: string) => (
+    <TranscriptReadCacheProvider>
+      <UserMessageText key={key} messageId="hover-message" attachments={[attachment]} text={'#"before shot.png"'} />
+    </TranscriptReadCacheProvider>
+  );
+  const { rerender } = render(bubble("first"));
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Preview before shot.png" }));
+  await screen.findByRole("img", { name: "before shot.png" });
+
+  // The live window unmounts the row, then Show more mounts it again.
+  rerender(<TranscriptReadCacheProvider><div /></TranscriptReadCacheProvider>);
+  query.mockClear();
+  rerender(bubble("again"));
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Preview before shot.png" }));
+
+  expect((await screen.findByRole("img", { name: "before shot.png" })).getAttribute("src")).toBe("https://example.com/hover.png");
+  expect(query.mock.calls.some(([, args]) => (args as { messageId?: string } | "skip") !== "skip" && (args as { messageId?: string }).messageId === "hover-message")).toBe(false);
+});
+
+test("an edited message with a new image reads its URLs again (OS-3176)", async () => {
+  query.mockImplementation((_ref, args) =>
+    args === "skip" ? undefined : [{ storageId: "image-1", url: "https://example.com/hover.png" }]
+  );
+  const { rerender } = render(
+    <TranscriptReadCacheProvider>
+      <UserMessageText key="first" messageId="edited" attachments={[attachment]} text={'#"before shot.png"'} />
+    </TranscriptReadCacheProvider>
+  );
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Preview before shot.png" }));
+  await screen.findByRole("img", { name: "before shot.png" });
+
+  // Edit-last keeps the message id and swaps the attachment.
+  const replaced = { ...attachment, storageId: "image-2", fileName: "after shot.png" };
+  query.mockImplementation((_ref, args) =>
+    args === "skip" ? undefined : [{ storageId: "image-2", url: "https://example.com/after.png" }]
+  );
+  rerender(
+    <TranscriptReadCacheProvider>
+      <UserMessageText key="again" messageId="edited" attachments={[replaced]} text={'#"after shot.png"'} />
+    </TranscriptReadCacheProvider>
+  );
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Preview after shot.png" }));
+
+  expect((await screen.findByRole("img", { name: "after shot.png" })).getAttribute("src")).toBe("https://example.com/after.png");
+});
+
+test("a hover read still in flight when the bubble unmounts serves the remount (OS-3176)", async () => {
+  let resolve: (rows: unknown) => void = () => {};
+  const pending = new Promise((done) => (resolve = done));
+  query.mockImplementation((_ref, args) => ((args as { messageId?: string })?.messageId ? pending : undefined));
+  const bubble = (key: string) => (
+    <TranscriptReadCacheProvider>
+      <UserMessageText key={key} messageId="pending-message" attachments={[attachment]} text={'#"before shot.png"'} />
+    </TranscriptReadCacheProvider>
+  );
+  const { rerender } = render(bubble("first"));
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Preview before shot.png" }));
+  rerender(<TranscriptReadCacheProvider><div /></TranscriptReadCacheProvider>);
+  await act(async () => resolve([{ storageId: "image-1", url: "https://example.com/late.png" }]));
+
+  rerender(bubble("again"));
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Preview before shot.png" }));
+
+  expect((await screen.findByRole("img", { name: "before shot.png" })).getAttribute("src")).toBe("https://example.com/late.png");
+  expect(query.mock.calls.filter(([, args]) => (args as { messageId?: string })?.messageId === "pending-message")).toHaveLength(1);
+});
+
+test("a mounted bubble whose files change reads the new set (OS-3176)", async () => {
+  query.mockImplementation((_ref, args) => {
+    const messageId = (args as { messageId?: string })?.messageId;
+    if (!messageId) return undefined;
+    return query.mock.calls.filter(([, a]) => (a as { messageId?: string })?.messageId).length > 1
+      ? [{ storageId: "image-2", url: "https://example.com/after.png" }]
+      : [{ storageId: "image-1", url: "https://example.com/hover.png" }];
+  });
+  const view = (files: (typeof attachment)[], text: string) => (
+    <TranscriptReadCacheProvider>
+      <UserMessageText messageId="synced" attachments={files} text={text} />
+    </TranscriptReadCacheProvider>
+  );
+  const { rerender } = render(view([attachment], '#"before shot.png"'));
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Preview before shot.png" }));
+  await screen.findByRole("img", { name: "before shot.png" });
+
+  // Another client edits the message: same id, same React key, new file.
+  rerender(view([{ ...attachment, storageId: "image-2", fileName: "after shot.png" }], '#"after shot.png"'));
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Preview after shot.png" }));
+
+  expect((await screen.findByRole("img", { name: "after shot.png" })).getAttribute("src")).toBe("https://example.com/after.png");
 });
 
 // A long unbroken token (a path in a pasted log) must wrap, not push the bubble past the view.

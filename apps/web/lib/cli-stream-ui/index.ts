@@ -21,7 +21,7 @@ export type {
 } from "./context-window";
 export type { UsageLimitUsage, UsageLimitSeverity } from "./usage-limit";
 
-export { initFromSnapshot, applyDeltaPage } from "./event-store";
+export { initFromSnapshot, applyDeltaPage, releaseMessages } from "./event-store";
 export {
   applyRowsToComposer,
   emptyMessageState,

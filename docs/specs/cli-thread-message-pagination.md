@@ -6,6 +6,7 @@ This document defines how thread detail loads and reveals older CLI messages.
 
 - `apps/web/lib/threads/hooks/use-cli-messages.ts`
 - `apps/web/components/blocks/thread/workspace/thread-workspace.tsx`
+- `apps/web/components/blocks/thread/thread-view/use-thread-detail-message-visibility.ts`
 
 ## Data Loading Rules
 
@@ -96,36 +97,144 @@ This document defines how thread detail loads and reveals older CLI messages.
   - Hiding may leave a cut message with no visible parts. That is accepted:
     the top cut is still shown, and history is not drained on mount.
 - The top cut is shown when any of:
-  - already loaded rows are hidden by the local part-budget slice,
+  - already loaded rows are hidden by the live window (below),
   - the backend reports more older chunk windows are available, or
   - the thread is longer than the envelope window (`hasOlderEnvelopes`).
-- The visible slice **only ever grows while a thread stays open**. The part
-  budget picks the initial slice and clicks widen it, but a message that has been
-  revealed is never re-hidden: the budget is derived from live part counts, which
-  shrink as well as grow (a whole-message `text` event drops the streamed delta
-  parts), so a purely derived slice made the cut flap open and shut during a run
-  (OS-1707). Two properties keep the floor honest:
-  - It is a **count** of revealed messages, not the oldest revealed message's
-    **id**. Ids leave the array mid-session — `editLastResend` and `removeQueued`
-    delete rows, and the newest-anchored envelope window slides on a long thread
-    — and an id-keyed floor silently resolves to "no floor" when that happens,
-    collapsing the history in one frame. A count is ordinal, so it degrades
-    gracefully against any reshuffle below it and needs no coupling to
-    `use-cli-messages`' own renderability rules.
-  - Part costs are a per-message **high-water mark**, so only a click can widen
-    the budget. Using the live count let a delta collapse (`removeDeltaParts`)
-    free budget on its own and latch that widening permanently — mounting ~9×
-    the part budget with no user action.
-- The floor is per-thread and resets when the thread changes, so the budget still
-  bounds what a freshly opened thread renders. Within one open thread the bound is
-  the widest the budget ever legitimately reached: `INITIAL_PART_LIMIT` plus
-  `LOAD_MORE_PART_STEP` per click.
+
+## Live Window Rule
+
+The list mounts a window of **own rows** that slides by row at the live end
+(OS-3176). An own row is a message that draws a row of its own
+(`rendersAsOwnRow`): an inline steer rides inside its reply, and a queued or
+held message sits in the composer strip while the queue shows there. Neither
+takes a slot, so a steer or a message queued behind the run never moves the
+window. Parts don't count either: one oversized reply is one row, bounded
+inside by the Oversized Reply Rule. The old 100-part budget cut that reply
+whole as soon as a short follow-up arrived (OS-3173).
+
+- **Size.** At least the newest 10 own rows, plus older loaded rows until the
+  rows reach one viewport above the visible one, capped at 30
+  (`useThreadDetailMessageVisibility`). A sizing pass reads each mounted row's
+  height to the next row's top, so the gap and any divider count. It runs two
+  frames after the change that triggered it, reading the latest committed
+  rows: in the commit itself a new row is still `content-visibility`'s 240 px
+  placeholder. It is scheduled once per trigger, so streamed renders between
+  the frames can't postpone it, and a Show more click in between keeps its
+  rows. A row never measured
+  counts as 84 px, the short-row height OS-3174 measured, and one second pass
+  reads the rows the first one mounted. Rows sized late sit above the
+  viewport, so nothing visible moves.
+- Measured on the OS-3174 short fixture: 14 rows at 1440×1000 (cut 918 px
+  above a 729 px transcript), 10 at 390×844 (1,230 px above 553 px), 28 at
+  1440×2000 (1,542 px above 1,729 px). On the tall layout the cut is a little
+  under one viewport: rows above the viewport shrink once they render.
+- **Only loaded history fills it.** Sizing never fetches a page. With fewer
+  loaded rows the window shows them all.
+- **When it moves.** Only an appended own row moves it: a send, a reply's
+  first row, a queued message being picked up, an agent's message. If the
+  view follows the live end (the stick-to-bottom lock holds), the window then
+  slides back to its live size and the oldest rows unmount. While the reader
+  is scrolled away nothing above them unmounts: new rows join the window, and
+  a row leaving at the top of the envelope window (a queued message pushing
+  it out) changes nothing either. A new row is counted while rendering, so the
+  top never drops for a frame before the slide is decided. Streamed parts, a
+  growing reply and envelope updates don't move it.
+- **Resize.** A scroller that grows (`ResizeObserver`) grows the live window
+  from loaded rows, unless rows are revealed or the reader is away. Rows
+  loading above a window that ran out of loaded rows (the open, in pieces) grow
+  it too. Neither ever shrinks it: the composer strip taking space, or a row
+  leaving the top of the envelope window, unmounts nothing.
+- **Revealed rows** stay through every pass until an append slides them out:
+  a pass that changes the live size keeps the shown range.
+- An append is detected commit to commit, so a pass that frames delayed (a
+  background tab) still slides even if the row it last saw has left the
+  envelope window.
+- **Edit and retry.** A rewritten last message replaces the newest row. It is
+  not a new row: the window keeps its size, revealed rows included.
+- **Below the viewport.** At the live end there is nothing below. A window
+  anchored on the reader while they read older history is OS-3177.
+- **Row state.** An unmounted row loses its local UI state: a diff card, tool
+  group or sub-agent card it shows again comes back collapsed.
+- The window is per thread and resets when the thread changes or the view
+  remounts.
+
+### Reads a row makes
+
+A row that unmounts and mounts again must not read again: before, a revealed
+row stayed mounted for the life of the view, so each of these ran once.
+`TranscriptReadCacheProvider` (one per `ThreadView`) keeps their results for
+the view, capped at 200 entries:
+
+- `ResponseAttachments`' one-shot `getMessageAttachmentUrls`, keyed by the
+  message and its ordered attachment ids;
+- the sent-message text's hover read of the same query, now one-shot too;
+- an automation badge's `getName`, read once per view inside a thread view
+  (the queue strip's badge stays subscribed). A rename or deletion after that
+  read shows when the thread reopens: one subscription per automation above
+  the rows costs more than the rare stale name.
+- the fork divider's one-shot read of its parent thread.
+
+A read still in flight when its row unmounts keeps going: the cache holds the
+promise, stores the result, and a remount waits for it (`cachedRead`,
+`useCachedRead`). A failed read is dropped, so a retry reads again. The sent-message read is keyed
+by the message and its ordered attachment ids, since edit-last keeps the id
+and can swap the files.
+
+Reads a click starts (`getRunDiffSummary` on expanding a Changes card) run
+again only on a new click. `listLinkTargets` is one org-wide subscription
+shared with the composer.
+
+### Data window
+
+The DOM window is smaller than the client cache, so revisiting a row evicted
+from the DOM costs no read: its chunks and composed state stay loaded while
+its message is in the envelope window (`ENVELOPE_WINDOW_LIMIT = 50`).
+
+- A message older than the envelope window can't render, so `useCliMessages`
+  releases its rows, dedup keys and composed state (`releaseMessages`). It
+  keeps the newest of them, one per queued message plus 10
+  (`RELEASE_ROLLBACK_MESSAGES`): removing a queued message slides the window
+  back by one, and the message it pushed out must still be loaded. The 10 cover
+  edit and retry, which delete too. A message with an envelope, or one whose first loaded
+  row is newer than the oldest envelope (its chunks can arrive before its
+  envelope), is never released. A chunk is never older than its message.
+- An envelope seen earlier that is gone now while it would still be strictly
+  inside the window was deleted (a removed queued message); its data goes
+  too. One tied with the window edge may only have slid out, so it stays.
+  Nothing is released while a re-bootstrap is pending (OS-1434).
+- Retained chunks and composed states plateau at 60 messages with no queue:
+  after 100, 300 or 500 more single-chunk completions a thread keeps 60 of
+  each. Before, they
+  grew by one per message for the life of the view (OS-3174 measured 130
+  after 80).
+- The last window and live query results are held through a `WeakRef`, so a
+  retired page's raw rows can be collected once the store drops them.
+- Stored history is untouched, and nothing refetches: Show more cannot reach
+  a released message, because chunk pagination already stops at the envelope
+  window. The live cursor, the older-history cursor, the queue's by-id read
+  (OS-2422) and the usage and context-window snapshots are unaffected.
+- Known gaps, each hidden until the thread reopens, nothing lost: more than 10
+  edits or retries in a row with no new message between them; a retry of a run
+  that claimed grouped prompts, followed by removing them (retry re-queues
+  prompts that already let older messages go); more than 50 queued messages
+  removed. Covering them means tracking which displacements a run can still
+  undo.
+
+## Show More
+
 - Clicking the cut:
-  - immediately replaces the cut with a skeleton row
-  - increases the local part budget and reserves at least five messages beyond
-    the current visible count, so same-message part growth cannot hide the next
-    older message fetched by this click, and
-  - requests the next older backend chunk window when one exists.
+  - reveals 10 more loaded rows when the window hides any, without a fetch,
+    so paging through loaded history never pays for a page nobody asked for;
+  - otherwise requests the next older chunk window, replaces the cut with a
+    skeleton, and reserves 10 rows so the page's messages show when it lands.
+- Revealed rows stay until the next appended row arrives while the view
+  follows the live end; then the window slides back to its live size.
+  Clicking again reveals them from the loaded cache and the read cache above,
+  without a read.
+- The skeleton's request marker covers the click's render, before the request
+  is loading. It clears for good when that loading cycle ends, finished or
+  cancelled by a live reset, or when the chunk count grows or history runs out.
+  A later, smaller re-bootstrap cannot bring it back.
 - The view stays where it was. Older rows load above it and the user scrolls
   up to them; the scroller is not moved to their top (OS-2170). From the click
   until the skeleton is gone, the conversation keeps its distance from the
@@ -136,7 +245,7 @@ This document defines how thread detail loads and reveals older CLI messages.
   hook keeps `isLoadingOlderChunks` true throughout the continuation, so an
   intermediate same-message page does not remove the skeleton.
 - Top cut labels:
-  - `Show more messages` when only already loaded rows are hidden by the local render budget
+  - `Show more messages` when only already loaded rows are hidden by the live window
   - `Show more` when older chunk pages are available
   - `Beginning of loaded history` at the envelope-window edge — nothing left to
     fetch or reveal, but the thread is longer than the window. This label
@@ -219,7 +328,7 @@ tool group's parts and an open sub-agent or Codex agent card's children.
   viewport is left to the parent, so a change counts once. Browsers with
   scroll anchoring do this natively.
 - Printing renders every loaded row first (`cli-thread-print.md`).
-- Chunk loading, the part budget and history clicks are untouched: the parts
+- Chunk loading, the live window and history clicks are untouched: the parts
   stay in the composer, so mounting a row reads nothing. Steered bubbles are
   the only reply parts with reads of their own, and they stay mounted.
 - Known costs: find-in-page cannot see text in unmounted rows, and each far
