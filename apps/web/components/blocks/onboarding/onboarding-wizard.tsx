@@ -26,6 +26,7 @@ import { getErrorMessage } from "@/lib/errors";
 import { appRoute, useNavigation } from "@/lib/navigation";
 import { buildSetupThreadPrompt, SETUP_GOAL_EXAMPLE, SETUP_GOAL_MAX_LENGTH } from "@/lib/onboarding/first-thread";
 import { listSetupAgents, listSetupTargets, pickOption } from "@/lib/onboarding/targets";
+import { useDevSettings } from "@/lib/dev-mode/use-dev-mode";
 import { toast } from "@/lib/toast";
 import { ConnectionStatus } from "./connection-status";
 import { AgentPicker } from "./agent-picker";
@@ -155,7 +156,8 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
       ? (targets.find((option) => option.profileId === profileId && option.pathId === pathId) ??
         targets.find((option) => option.profileId === profileId))
       : pickOption(targets, (option) => option.key === targetKey);
-  const agents = useMemo(() => (target ? listSetupAgents(target) : []), [target]);
+  const devSettings = useDevSettings();
+  const agents = useMemo(() => (target ? listSetupAgents(target, devSettings) : []), [target, devSettings]);
   const agent = agents.find((option) => option.type === cliType && !option.signedOut);
   const usableAgents = agents.filter((option) => !option.signedOut);
   const { setCliType } = composer;

@@ -3130,6 +3130,46 @@ describe("message-handler", () => {
     }
   });
 
+  // Its finally clears the run's idle watchdog and kills the agent, whatever the claim check says (OS-3213 CR rounds 1-2).
+  it.each([
+    ...["github-copilot", "antigravity", "opencode", "cursor"].map((cliType) => [cliType, "lost"] as const),
+    ["github-copilot", "active"] as const,
+    ["github-copilot", "unknown"] as const,
+  ])("%s finishes the run's generator when the claim check finds the claim %s", async (cliType, claim) => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const answer = mockQuery.getMockImplementation() as (fn: unknown, args: unknown) => Promise<unknown>;
+    mockQuery.mockImplementation(async (fn, args) => {
+      if (!isSameFunction(fn, api.cli.threads.runControl.isClaimActiveForSession)) return answer(fn, args);
+      if (claim === "unknown") throw new Error("network down");
+      return claim === "active";
+    });
+    let stop: ((active: boolean) => void) | undefined;
+    (mockClient.subscribe as ReturnType<typeof vi.fn>).mockImplementation(
+      (fn: unknown, _args: unknown, callbacks: { onUpdate: (value: unknown) => void }) => {
+        if (isSameFunction(fn, api.cli.threads.runControl.isClaimActiveForSession)) stop = callbacks.onUpdate;
+        return () => {};
+      }
+    );
+    let finalized = false;
+    (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+      try {
+        yield { type: "convoy/acp_session", data: "{}" };
+        stop?.(false);
+        yield { type: "convoy/acp_text", data: "{}" };
+        await new Promise<void>(() => {});
+        return {} satisfies RunnerExecutionResult;
+      } finally {
+        finalized = true;
+      }
+    });
+
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat({ cliType }));
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+    expect(mockRunner.abort).toHaveBeenCalled();
+    expect(finalized).toBe(true);
+  });
+
   describe("interaction bridge cancel (OS-1463)", () => {
     function interactionCancelCalls() {
       return mockMutation.mock.calls.filter(

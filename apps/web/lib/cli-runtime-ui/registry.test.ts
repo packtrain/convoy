@@ -48,6 +48,18 @@ describe("cli runtime ui registry", () => {
     expect(CLI_TYPE_MAP.gemini).toBe("Gemini CLI");
   });
 
+  test("offers Copilot behind its Developer setting, with Act and Ask to approve and no model list (OS-3213)", () => {
+    expect(CLI_TYPE_SELECTOR_ORDER).toContain("github-copilot");
+    expect(isCliSelectable("github-copilot")).toBe(false);
+    expect(isCliSelectable("github-copilot", { githubCopilot: false })).toBe(false);
+    expect(isCliSelectable("github-copilot", { githubCopilot: true })).toBe(true);
+    expect(isCliSelectable("antigravity")).toBe(true);
+    expect(getCliModes("github-copilot").map((mode) => mode.label)).toEqual(["Act", "Ask to approve"]);
+    expect(getDefaultMode("github-copilot")).toBe("agent");
+    expect(getCliModelOptions("github-copilot")).toEqual([]);
+    expect(CLI_TYPE_MAP["github-copilot"]).toBe("Copilot");
+  });
+
   test("returns undefined when cli type has no configured modes", () => {
     expect(getDefaultMode("other")).toBeUndefined();
   });

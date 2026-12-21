@@ -96,14 +96,14 @@ const task: Task = {
   isArchived: false,
 };
 
-function renderAutoSubmit(overrides?: { onFallback?: () => void; onDone?: () => void }) {
+function renderAutoSubmit(overrides?: { onFallback?: () => void; onDone?: () => void; agent?: ProjectAgentListItem }) {
   return render(
     <AgentAutomationAutoSubmit
       projectId={projectId}
       organizationSlug="contoso"
       projectAlias="os"
       task={task}
-      agent={agent}
+      agent={overrides?.agent ?? agent}
       onFallback={overrides?.onFallback ?? vi.fn()}
       onDone={overrides?.onDone ?? vi.fn()}
     />
@@ -163,5 +163,20 @@ describe("AgentAutomationAutoSubmit", () => {
     await waitFor(() => {
       expect(onDone).toHaveBeenCalledTimes(1);
     });
+  });
+
+  // New case: the test above uses a saved runtime, which must win; this one has none saved.
+  test("does not start a last-used Copilot while its Developer setting is off (OS-3213)", async () => {
+    useCliProfilesMock.mockReturnValue({
+      profiles: [{ _id: "profile_1", name: "Primary profile", isOnline: true,
+        availableClis: [{ type: "claude-code", version: "2.1.0" }, { type: "github-copilot", version: "1.0.129" }],
+        paths: [{ id: "path_1", path: "/tmp/project", label: "project" }] }],
+      hasProfiles: true,
+      isLoading: false,
+    });
+    useRememberedNewThreadCliModelsMock.mockReturnValue({ rememberedCliModels: {}, rememberedCliType: "github-copilot", rememberCliModel: vi.fn() });
+    renderAutoSubmit({ agent: { ...agent, automation: { ...agent.automation!, cliType: undefined, cliModel: undefined } } });
+    await waitFor(() => expect(createThreadMock).toHaveBeenCalledTimes(1));
+    expect(createThreadMock).toHaveBeenCalledWith(expect.objectContaining({ cliType: "claude-code" }));
   });
 });

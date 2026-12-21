@@ -83,6 +83,26 @@ describe("createAcpClient", () => {
     acp.close();
   });
 
+  it("hands a permission request that follows the prompt's answer in one read only after the prompt settles", async () => {
+    const { io } = createIo();
+    let promptSettled = false;
+    let settledWhenAsked: boolean | undefined;
+    const acp = createAcpClient(io, {
+      onSessionUpdate: vi.fn(),
+      onRequestPermission: async () => {
+        settledWhenAsked = promptSettled;
+        return { outcome: { outcome: "cancelled" } };
+      },
+    }, "Agent");
+    const prompted = acp.prompt("s-1", [{ type: "text", text: "hi" }]).then(() => (promptSettled = true));
+    await tick();
+    const request = { jsonrpc: "2.0", id: "perm-1", method: "session/request_permission", params: { sessionId: "s-1", toolCall: { toolCallId: "c" }, options: [{ optionId: "a", kind: "allow_once", name: "A" }] } };
+    io.stdout.write([{ jsonrpc: "2.0", id: 1, result: { stopReason: "end_turn" } }, request].map((message) => JSON.stringify(message) + "\n").join(""));
+    await prompted;
+    await vi.waitFor(() => expect(settledWhenAsked).toBe(true));
+    acp.close();
+  });
+
   it("hands the handler a typed request and answers a malformed one as cancelled", async () => {
     const { io, written, receive } = createIo();
     const onRequestPermission = vi.fn(async () => ({ outcome: { outcome: "selected" as const, optionId: "a" } }));

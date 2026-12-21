@@ -2083,7 +2083,7 @@ describe("cliMessages", () => {
           continuationId?: string;
           queueFollowUp?: boolean;
           assistantStatus?: "failed" | "completed";
-          stoppedRuntime?: "claude-code" | "codex";
+          stoppedRuntime?: "claude-code" | "codex" | "github-copilot";
           /** Extra user rows in the stopped run, e.g. a trailing runtime command. */
           extraRunMessages?: { content: string; runtimeCommand?: boolean }[];
         }
@@ -2156,7 +2156,7 @@ describe("cliMessages", () => {
         return { session, apiKey: apiKeyResult.key };
       }
 
-      test.each(["claude-code", "codex"] as const)("does not replay a cancelled %s run when the user continues", async (stoppedRuntime) => {
+      test.each(["claude-code", "codex", "github-copilot"] as const)("does not replay a cancelled %s run when the user continues", async (stoppedRuntime) => {
         const ctx = createTestContext();
         const setup = await setupStrandedThread(ctx, { stoppedRuntime });
         const result = await setup.asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: setup.chat._id });

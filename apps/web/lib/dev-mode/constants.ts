@@ -32,6 +32,11 @@ export const DEV_SETTINGS = {
       "Show Environments in Organization and Project settings, where admins add and connect machines the whole team's agents run on.",
     storageKey: "convoy.dev-setting.team-environments",
   },
+  githubCopilot: {
+    label: "Agents: GitHub Copilot",
+    description: "Offer GitHub Copilot CLI in the agent picker and in setup. A Copilot thread can't take a follow-up message yet.",
+    storageKey: "convoy.dev-setting.github-copilot",
+  },
   toolCallDebug: {
     label: "Threads: Tool call debug",
     description: "Show a button on tool call rows that copies the raw tool call JSON.",

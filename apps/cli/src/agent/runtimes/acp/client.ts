@@ -135,6 +135,8 @@ export function createAcpClient(
       },
       onRequest: async (method, params) => {
         if (method !== "session/request_permission") throw new Error(`Unsupported ACP request "${method}"`);
+        // A prompt answer read just before must settle first, so a late request finds the prompt closed.
+        await new Promise((resolve) => setImmediate(resolve));
         const request = parseAcpPermissionRequest(params);
         return request ? handlers.onRequestPermission(request) : ACP_PERMISSION_CANCELLED;
       },

@@ -146,9 +146,9 @@ export async function scanStrandedTail(
     if (assistant.status === "completed" || assistant.status === "streaming") {
       return { strandedRunIds, continuationId: null, resumable: null, stoppedClaudeSessions };
     }
-    // Stop must not replay cancelled work on the next send (OS-2046).
+    // Stop must not replay cancelled work on the next send (OS-2046, OS-3213).
     if (assistant.errorMessage === STREAM_CANCELLED_BY_USER_REASON &&
-      (assistant.cliType === "claude-code" || assistant.cliType === "codex")) continue;
+      (assistant.cliType === "claude-code" || assistant.cliType === "codex" || assistant.cliType === "github-copilot")) continue;
     const runId = assistant.runId;
     if (runId !== undefined) {
       strandedRunIds.add(runId);

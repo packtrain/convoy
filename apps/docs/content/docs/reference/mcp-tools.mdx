@@ -1426,7 +1426,7 @@ another.
 | `sendAt` | `string` | No | An ISO-8601 datetime with `Z` or an offset, such as `2026-12-06T09:00:00Z`, up to a year ahead. Schedules the message for that time and returns `scheduledMessageId`. Cannot be combined with `runtimeCommand`, `steer`, or a model, effort or mode. |
 | `cliModel` | `string` | No | Switch the thread to this model from its next run on. Same values as `create_thread`. |
 | `cliEffort` | `string` | No | Reasoning effort from the next run on. |
-| `cliMode` | `string` | No | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor and Antigravity: `agent`, `default`). |
+| `cliMode` | `string` | No | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor, Antigravity and Copilot: `agent`, `default`). |
 
 **Change the model for a follow-up with `cliModel`.** Move a worker to a
 cheaper model for a mechanical task, or to a stronger one after a failure. An

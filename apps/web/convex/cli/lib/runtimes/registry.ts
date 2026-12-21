@@ -28,6 +28,7 @@ import { antigravityRuntime } from "./antigravity/runtime";
 import { claudeCodeRuntime } from "./claudeCode/runtime";
 import { codexRuntime } from "./codex/runtime";
 import { cursorRuntime } from "./cursor/runtime";
+import { githubCopilotRuntime } from "./githubCopilot/runtime";
 import type { OpencodeAvailableCli } from "./opencode/contracts";
 import { opencodeRuntime } from "./opencode/runtime";
 export {
@@ -173,10 +174,7 @@ const RUNTIME_DEFINITIONS: Record<CliRuntimeSlug, CliRuntimeDefinition> = {
     type: "coderabbit",
     label: "CodeRabbit",
   }),
-  "github-copilot": createGenericCliRuntime({
-    type: "github-copilot",
-    label: "Copilot",
-  }),
+  "github-copilot": githubCopilotRuntime,
   other: createGenericCliRuntime({ type: "other", label: "Other" }),
 };
 

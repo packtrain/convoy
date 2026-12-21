@@ -1219,8 +1219,10 @@ export function createMessageHandler(
             } catch (error) {
               console.warn(chalk.yellow(`[Stop] chat ${shortId} shutdown confirmation failed: ${error instanceof Error ? error.message : String(error)}`));
             }
-          } else if (claimLost) {
-            await sweep();
+          } else {
+            // Every exit closes an unfinished generator: its finally clears its watchdog and kills the agent.
+            await execution?.return({}).catch(() => undefined);
+            if (claimLost) await sweep();
           }
           if (runRunner !== runner) {
             activeRunners.set(chat._id as string, runner);

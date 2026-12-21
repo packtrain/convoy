@@ -19,7 +19,7 @@ export const DEFAULT_FALLBACK_CLI_TYPE: CliRuntimeSlug = "claude-code";
 
 /**
  * Modes each runtime offers, as its composer lists them (registry.test.ts holds them equal).
- * Runners run an unknown mode, or Antigravity anything but `default`, without approvals.
+ * Runners run an unknown mode, or Antigravity and Copilot anything but `default`, without approvals.
  */
 export const CLI_MODES_BY_RUNTIME: Record<CliRuntimeSlug, readonly string[]> = {
   "claude-code": ["agent", "default", "acceptEdits", "auto", "plan"],
@@ -31,7 +31,7 @@ export const CLI_MODES_BY_RUNTIME: Record<CliRuntimeSlug, readonly string[]> = {
   droid: [],
   gemini: [],
   coderabbit: [],
-  "github-copilot": [],
+  "github-copilot": ["agent", "default"],
   other: [],
 };
 

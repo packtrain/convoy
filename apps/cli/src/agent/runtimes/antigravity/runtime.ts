@@ -10,7 +10,7 @@ import { formatInlineImageLabel, formatUserMessageBlock } from "../message-forma
 import { detectAntigravity } from "./detect.js";
 import { isAntigravityModel } from "./models.js";
 import { createAntigravityRunner } from "./runner.js";
-import { antigravityChunkStreamPolicy } from "./streaming.js";
+import { acpChunkStreamPolicy } from "../acp/streaming.js";
 
 /** agy's `promptCapabilities.image` types, and t3code's limits for them. */
 const INLINE_IMAGE_TYPES = new Set(["image/bmp", "image/jpeg", "image/png", "image/webp"]);
@@ -63,5 +63,5 @@ export const antigravityRuntime: CliRuntimeDefinition = {
       ...(images.length > 0 ? { bootstrapInput: images } : {}),
     };
   },
-  getChunkStreamPolicy: () => antigravityChunkStreamPolicy,
+  getChunkStreamPolicy: () => acpChunkStreamPolicy,
 };

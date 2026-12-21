@@ -56,6 +56,19 @@ connection lives in the CLI process; Convex is the signaling bus.
   Questions reach the bridge in both modes. Without a bridge, tool requests get
   `allow_once` and questions get `cancelled`.
 
+### GitHub Copilot
+
+- Copilot runs are a bridge consumer in `default` ("Ask to approve") only (see
+  `docs/specs/cli-acp-runtime.md#permissions`). Each
+  `session/request_permission` becomes a `tool-approval` request whose
+  `availableDecisions` are Copilot's options as `{ label }`, in Copilot's
+  order. The card shows one button per option, and the answer's
+  `decisionIndex` picks that option's own id. An index outside the list is
+  `cancelled`.
+- In Act the runner answers every request itself with `allow_once`, else
+  `allow_always`, without asking. Without a bridge, Ask to approve requests
+  are `cancelled`.
+
 ### Codex (app-server transport only — the connect default)
 
 - Codex runs join the bridge on the default app-server transport (see

@@ -2415,7 +2415,7 @@ export function getToolDefinitions(
           },
           cliMode: {
             type: "string",
-            description: "CLI mode from the next run on, one the thread's runtime offers (claude-code: agent, default, acceptEdits, auto, plan; codex: agent, default, auto, plan; opencode: agent, default, plan; cursor, antigravity: agent, default). Omitted, the thread keeps its last-used mode.",
+            description: "CLI mode from the next run on, one the thread's runtime offers (claude-code: agent, default, acceptEdits, auto, plan; codex: agent, default, auto, plan; opencode: agent, default, plan; cursor, antigravity, github-copilot: agent, default). Omitted, the thread keeps its last-used mode.",
           },
         },
         required: ["threadId", "content"],

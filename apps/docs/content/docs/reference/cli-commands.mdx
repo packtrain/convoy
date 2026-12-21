@@ -1286,7 +1286,7 @@ Queues a user message for the thread's next run.
 | `--in <duration>` | Schedule it after a delay: a number and `s`, `m`, `h`, `d` or `w` (`30m`, `7d`) |
 | `--cli-model <model>` | Switch the thread to this model from its next run on. Same values as `threads create`. Not with `--at` or `--in` |
 | `--cli-effort <effort>` | Reasoning effort from the next run on. Not with `--at` or `--in` |
-| `--cli-mode <mode>` | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor and Antigravity: `agent`, `default`). Not with `--at` or `--in` |
+| `--cli-mode <mode>` | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor, Antigravity and Copilot: `agent`, `default`). Not with `--at` or `--in` |
 
 A scheduled message shows in the thread with its send time until it is sent,
 up to a year ahead.

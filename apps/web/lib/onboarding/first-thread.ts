@@ -2,7 +2,7 @@
 export const SETUP_GOAL_MAX_LENGTH = 500;
 export const SETUP_GOAL_EXAMPLE = "Build a mobile app for tracking daily habits and weekly streaks.";
 /** The agent picker's runtimes, in selector order: the ones with a `default` mode. */
-export const SETUP_CLI_TYPES = ["claude-code", "codex", "opencode", "cursor", "antigravity"] as const;
+export const SETUP_CLI_TYPES = ["claude-code", "codex", "opencode", "cursor", "antigravity", "github-copilot"] as const;
 
 export function buildSetupThreadPrompt({ projectId, projectName, goal }: { projectId: string; projectName: string; goal: string }): string {
   return [

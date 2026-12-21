@@ -515,6 +515,17 @@ describe("Codex input semantics", () => {
     fireEvent.click(screen.getByRole("button", { name: "Allow for session" }));
     expect(respondMock).toHaveBeenCalledWith(expect.objectContaining({ responseJson: JSON.stringify({ decisionIndex: 0 }) }));
   });
+
+  // An ACP agent names its own options (OS-3213); the card shows exactly those, in order.
+  test("labels an ACP agent's options with its own names and keeps them out of the details", () => {
+    pendingRequests = [toolRequest({ availableDecisions: [{ label: "Allow once" }, { label: "Always allow" }, { label: "Deny" }] })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(expect.arrayContaining(["Allow once", "Always allow", "Deny"]));
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    expect(screen.queryByText("Permission details")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(respondMock).toHaveBeenCalledWith(expect.objectContaining({ responseJson: JSON.stringify({ decisionIndex: 2 }) }));
+  });
 });
 
 describe("Pending request stack", () => {

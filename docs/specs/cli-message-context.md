@@ -122,9 +122,10 @@ everything above it is stranded. A turn is settled when any of these holds:
 | `status === "completed"` | The runtime received the messages and completed the run. A first run can complete with no continuation id (`requireContinuation` is false when resuming was not requested), so completion is independent evidence. |
 | `status === "streaming"` | A live run owns its messages before it reports a session id. |
 
-A `failed` turn with no continuation id is normally stranded. User-stopped Claude
-and Codex turns are an exception, OS-2046: their prompts are never automatically
-requeued as executable work with a later send. The walk skips them while looking for an older
+A `failed` turn with no continuation id is normally stranded. User-stopped Claude,
+Codex and GitHub Copilot turns are an exception, OS-2046 and OS-3213: their prompts are never automatically
+requeued as executable work with a later send. Copilot has no history path for
+stopped input yet, so its next send leaves the stopped prompt out. The walk skips them while looking for an older
 continuation. Explicit Retry still requeues those messages.
 
 Consequences:

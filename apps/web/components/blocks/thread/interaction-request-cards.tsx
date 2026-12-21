@@ -179,7 +179,12 @@ function CardShell({
   );
 }
 
+/** An ACP agent's option carries its own name; Codex's decisions get ours. */
+const isLabeledDecision = (decision: unknown): decision is { label: string } =>
+  isRecord(decision) && typeof decision.label === "string" && decision.label.length > 0;
+
 function approvalDecisionLabel(decision: unknown): string | null {
+  if (isLabeledDecision(decision)) return decision.label;
   if (decision === "accept") return "Allow";
   if (decision === "acceptForSession") return "Allow for session";
   if (decision === "decline") return "Deny";
@@ -207,10 +212,10 @@ function ToolApprovalCard({
   const hasSuggestions = payload.hasSuggestions === true;
   const preview = toolInputPreview(payload);
   const decisions = Array.isArray(payload.availableDecisions) ? payload.availableDecisions : null;
-  const context = Object.fromEntries(
-    ["permissions", "additionalPermissions", "networkApprovalContext", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments", "availableDecisions"]
-      .filter(key => payload[key] != null).map(key => [key, payload[key]])
-  );
+  // Named options say everything in their buttons; Codex's raw decisions can hold amendments worth showing.
+  const detailKeys = ["permissions", "additionalPermissions", "networkApprovalContext", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments"];
+  if (!decisions?.every(isLabeledDecision)) detailKeys.push("availableDecisions");
+  const context = Object.fromEntries(detailKeys.filter(key => payload[key] != null).map(key => [key, payload[key]]));
 
   return (
     <CardShell icon={<ShieldQuestion className="size-4 shrink-0" />} title={title}>
