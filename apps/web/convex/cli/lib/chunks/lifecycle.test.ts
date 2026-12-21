@@ -22,7 +22,7 @@ const system = (subtype: string, extra: Record<string, unknown> = {}) => ({
   data: JSON.stringify({ type: "system", subtype, session_id: "claude-1", ...extra }),
 });
 
-async function setup(cliType: "claude-code" | "codex" = "claude-code") {
+async function setup(cliType: "claude-code" | "codex" | "antigravity" = "claude-code") {
   const ctx = createTestContext();
   const { user, project, t, asUser } = await ctx.setupProject();
   const profile = await ctx.cliProfile(user._id, project._id);
@@ -162,6 +162,19 @@ test("a changed context snapshot looks up the stream row once (OS-2624)", async 
     query.mockRestore();
   });
   expect((await read()).contextWindow).toEqual({ usedTokens: 2_000, maxTokens: 200_000 });
+});
+
+test("an Antigravity compaction stores the size as unknown until agy reports it", async () => {
+  const { append, read } = await setup("antigravity");
+  const usage = (used: number) => ({
+    type: "session/update",
+    data: JSON.stringify({ sessionId: "s-1", update: { sessionUpdate: "usage_update", used, size: 1_048_576 } }),
+  });
+  await append([usage(316_000)]);
+  await append([{ type: "convoy/antigravity_compaction", data: JSON.stringify({ sessionId: "s-1", phase: "completed" }) }]);
+  expect((await read()).contextWindow).toEqual({ usedTokens: 0, maxTokens: 1_048_576, compacted: true });
+  await append([usage(118_000)]);
+  expect((await read()).contextWindow).toEqual({ usedTokens: 118_000, maxTokens: 1_048_576 });
 });
 
 test.each(["claude-code", "codex"] as const)("%s run init does not patch a thread with no stored snapshot", async cliType => {

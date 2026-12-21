@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { normalizeAntigravityChunk } from "./normalizeChunk";
+import { expandCliNormalizedEvent } from "../../chunks/normalizedEvents";
 
 // Shapes recorded from agy 1.5.13 for OS-2468, with `args` and duplicate content dropped as the executor does.
 const update = (u: Record<string, unknown>) => ({
@@ -157,7 +158,11 @@ describe("normalizeAntigravityChunk", () => {
     const marker = (phase: string) =>
       normalizeAntigravityChunk({ type: "convoy/antigravity_compaction", data: JSON.stringify({ sessionId: "s-1", phase }) });
     expect(marker("started")).toEqual({ kind: "context-compaction", message: "Compacting…", inProgress: true });
-    expect(marker("completed")).toEqual({ kind: "context-compaction", message: "Conversation compacted" });
+    // agy's next reply brings the new size, so until then the meter shows it as unknown.
+    expect(expandCliNormalizedEvent(marker("completed"))).toEqual([
+      { kind: "context-compaction", message: "Conversation compacted" },
+      { kind: "context-window", usedTokens: 0, compacted: true },
+    ]);
     expect(marker("failed")).toEqual({ kind: "context-compaction", message: "Compaction did not finish." });
   });
 });
