@@ -116,6 +116,7 @@ export async function removeMembershipWithProjectCleanup(
     if (projectMembership) {
       await ctx.db.delete("projectMembers", projectMembership._id);
     }
+    // One job per project keeps each within a transaction's limits.
+    await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: membership.userId, projectId: project._id, removedBy });
   }
-  await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: membership.userId, projectIds: orgProjects.map((project) => project._id), removedBy });
 }

@@ -366,12 +366,14 @@ export const removeSpace = mutation({
   },
 });
 
-/** A member left these projects: each of their Spaces in them goes, as by Remove. */
+/** A member left the project: each of their Spaces in it goes, as by Remove, unless they may still run threads there. */
 export const removeMemberSpaces = internalMutation({
-  args: { userId: v.id("users"), projectIds: v.array(v.id("projects")), removedBy: v.id("users") },
+  args: { userId: v.id("users"), projectId: v.id("projects"), removedBy: v.id("users") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    for (const projectId of args.projectIds) await removeMemberSpacesInProject(ctx, args.userId, projectId, args.removedBy);
+    // Added back, or an org admin: setup would allow them again.
+    if (await hasProjectAccess(ctx, args.userId, args.projectId, ProjectPermission.CLI_THREAD)) return null;
+    await removeMemberSpacesInProject(ctx, args.userId, args.projectId, args.removedBy);
     return null;
   },
 });

@@ -143,7 +143,8 @@ const sendRemove: RemoveSend = (url, apiKey) => createConvexHttpClient({ url, ap
 export async function unenrollLocal(options: { url?: string; id?: string }, home = homedir(), remove: RemoveSend = sendRemove) {
   const enrollments = readLocalEnvironment(home)?.enrollments ?? [];
   const url = options.url && normalizeConvexUrl(options.url);
-  const enrollment = url ? enrollments.find(item => item.url === url) : enrollments.length === 1 ? enrollments[0] : undefined;
+  const enrollment = url ? enrollments.find(item => item.url === url)
+    : enrollments.length === 1 ? enrollments[0] : options.id !== undefined ? enrollments.find(item => item.environmentId === options.id) : undefined;
   if (!enrollment) {
     throw new Error(url || !enrollments.length ? `This machine is not enrolled${url ? ` on ${url}` : ""}.`
       : `Enrolled on ${enrollments.map(item => item.url).join(", ")}. Pick one with --url.`);
@@ -176,8 +177,8 @@ async function stopIdleService(home: string) {
 /** The first CLI whose isolated service heartbeats, runs set-up requests, re-mints worker keys and clones from the web. */
 const ISOLATED_ENROLL_VERSION = "0.198.0";
 
-/** The first CLI whose member workspaces clone the project's repositories (OS-2687); 0.240.0 set up empty ones. */
-const TEAM_ENROLL_VERSION = "0.242.0";
+/** The first published CLI with team enrollment: `main` had none of it at 0.261.0, and 0.262.0 was never published. */
+const TEAM_ENROLL_VERSION = "0.262.1";
 
 /** Enrolls a managed container from the host: the host shows the code, the key goes in over stdin. */
 export async function enrollManaged(environment: Environment, options: { url?: string; token?: string }) {

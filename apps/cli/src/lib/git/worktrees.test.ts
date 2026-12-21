@@ -385,6 +385,23 @@ describe("worktree cleanup saves and restores changes (real git)", () => {
     expect((await savedRef("feat/clean")).exitCode).not.toBe(0);
   });
 
+  // Closest is the test above; it never edits while the save runs.
+  it("keeps a worktree that was clean when inspected but changed before its snapshot (CR pre-PR round 1 #2)", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/race", baseRef: "main" });
+    const actual = vi.mocked(runGit).getMockImplementation()!;
+    vi.mocked(runGit).mockImplementation(async (cwd, args, options) => {
+      const result = await actual(cwd, args, options);
+      if (args[0] === "status") await writeFile(join(created.path, "late.txt"), "written after status\n");
+      return result;
+    });
+    try {
+      expect(await save(created.path, "feat/race")).toEqual({ kept: expect.stringContaining("changed") });
+    } finally {
+      vi.mocked(runGit).mockImplementation(actual);
+    }
+    expect(await readFile(join(created.path, "late.txt"), "utf8")).toBe("written after status\n");
+  });
+
   it("keeps a worktree whose changes it can't save whole", async () => {
     const created = await createWorktree({ parentPath: repo, branch: "feat/keep", baseRef: "main" });
     const path = created.path;
@@ -414,7 +431,7 @@ describe("worktree cleanup saves and restores changes (real git)", () => {
     expect(existsSync(path)).toBe(true);
   });
 
-  it("keeps a worktree whose submodule has changes", async () => {
+  it("keeps a worktree with an initialized submodule, changed or not", async () => {
     const sub = join(root, "sub");
     await mkdir(sub);
     await runGit(sub, ["init", "-q", "-b", "main"]);
@@ -424,9 +441,10 @@ describe("worktree cleanup saves and restores changes (real git)", () => {
     const created = await createWorktree({ parentPath: repo, branch: "feat/sub", baseRef: "main" });
     await git(created.path, ["submodule", "add", "-q", sub, "sub"]);
     await git(created.path, ["commit", "-qm", "add submodule"]);
-    expect(await save(created.path, "feat/sub")).toEqual(CLEAN);
+    // Its repository lives in the worktree's git folder, so removal would take its unpushed commits (CR pre-PR round 1 #4).
+    expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
     await writeFile(join(created.path, "sub", "s.txt"), "edited\n");
-    expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("nested") });
+    expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
   });
 
   it("measures changes before staging them, and reports the size over the cap", async () => {

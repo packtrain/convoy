@@ -311,6 +311,8 @@ export const validateByKey = internalQuery({
   ),
   handler: async (ctx, args) => {
     if (args.apiKey.startsWith(AGENT_CREDENTIAL_PREFIX)) {
+      // The bridge is the worker's alone; an agent's credential is refused there (cli-team-environments.md#agent-access-to-convoy).
+      if (args.bridge) return null;
       const agent = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
       const workerKeyId = agent?.principal.teamWorker?.apiKeyId;
       const key = workerKeyId ? await getApiKeyById(ctx, workerKeyId) : null;

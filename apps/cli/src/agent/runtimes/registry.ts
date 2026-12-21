@@ -123,11 +123,24 @@ function stripJsonc(text: string): string {
       i++;
     } else {
       // A comma before a closing bracket: what precedes it here is never inside a string.
-      if (char === "}" || char === "]") out = out.replace(/,\s*$/, "");
+      if (char === "}" || char === "]") {
+        let end = out.length;
+        while (end > 0 && /\s/.test(out[end - 1]!)) end--;
+        if (out[end - 1] === ",") out = out.slice(0, end - 1) + out.slice(end);
+      }
       out += char;
     }
   }
   return out;
+}
+
+/** Plain JSON first: `.claude.json` is large and never JSONC, and stripping it costs time on every run. */
+function parseJsonc(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return JSON.parse(stripJsonc(text));
+  }
 }
 
 export type ConvoyKeyFinding = { file: string; entry?: string; unreadable?: string };
@@ -142,7 +155,9 @@ export async function findConvoyKeyInMcpConfigs(workingDirectory: string, home =
     folders.push(folder);
     if (path.dirname(folder) === folder) break;
   }
-  const files = [...folders.flatMap((folder) => FOLDER_MCP_CONFIGS.map((name) => path.join(folder, name))), ...HOME_MCP_CONFIGS.map((name) => path.join(home, name))];
+  // Claude reads its user config from CLAUDE_CONFIG_DIR when set, as the launcher sets it in a Space.
+  const claudeConfig = process.env.CLAUDE_CONFIG_DIR ? [path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")] : [];
+  const files = [...folders.flatMap((folder) => FOLDER_MCP_CONFIGS.map((name) => path.join(folder, name))), ...HOME_MCP_CONFIGS.map((name) => path.join(home, name)), ...claudeConfig];
   for (const file of new Set(files)) {
     let text: string;
     try {
@@ -154,7 +169,7 @@ export async function findConvoyKeyInMcpConfigs(workingDirectory: string, home =
     }
     let parsed: unknown;
     try {
-      parsed = file.endsWith(".toml") ? TOML.parse(text) : JSON.parse(stripJsonc(text));
+      parsed = file.endsWith(".toml") ? TOML.parse(text) : parseJsonc(text);
     } catch {
       if (hasApiKey(text)) return { file };
       continue;

@@ -194,17 +194,21 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
 };
 
 /** The tools a team Space's agent gets: its key works only on tasks, artifacts, Guides and PR watches (cli-team-environments.md#agent-access-to-convoy). */
+const TEAM_AGENT_ARTIFACT_TOOLS = ["list_artifacts", "get_artifact", "create_artifact", "update_artifact", "replace_in_artifact", "move_artifact", "delete_artifact"] as const;
 export const TEAM_AGENT_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
   "list_tasks", "search_tasks", "list_closed_tasks", "get_task", "get_tasks", "list_task_types", "list_task_lists", "list_task_labels",
-  "create_task", "update_task", "update_task_link", "replace_in_task_description", "move_task", "delete_task", "create_task_comment",
-  "list_task_artifacts", "get_task_artifact", "create_task_artifact", "update_task_artifact", "replace_in_task_artifact",
-  "move_task_artifact", "delete_task_artifact", "list_artifact_comments", "create_artifact_comment", "reply_to_artifact_comment",
+  "create_task", "update_task", "update_task_link", "replace_in_task_description", "delete_task", "create_task_comment",
+  ...TEAM_AGENT_ARTIFACT_TOOLS, ...TEAM_AGENT_ARTIFACT_TOOLS.map((name) => LEGACY_ARTIFACT_TOOL_NAMES[name]),
+  "list_artifact_comments", "create_artifact_comment", "reply_to_artifact_comment",
   "set_artifact_comment_status", "read_pull_request_guide", "submit_pull_request_guide", "watch_pull_request", "unwatch_pull_request",
   "move_tasks_to_list", "list_checklists", "list_projects",
 ]);
 
-/** A repeat is written after its task, and a team agent can't write one, so it is refused before anything is written. */
-const TEAM_AGENT_REFUSED_ARGUMENT = "recurrence";
+/** Refused before anything is written: a repeat is written after its task, and auto-merge needs the member's GitHub account. */
+const TEAM_AGENT_REFUSED_ARGUMENTS: Record<string, string> = {
+  recurrence: "A team workspace's agent can't set a repeat. Ask the person to set it in Convoy.",
+  autoMerge: "A team workspace's agent can't turn on auto-merge. Ask the person to turn it on in GitHub.",
+};
 
 function isToolResult(result: unknown): result is ToolResult {
   if (!isRecord(result) || !Array.isArray(result.content)) {
@@ -248,7 +252,8 @@ export async function callTool(
   if (!handler || (teamAgent && !TEAM_AGENT_TOOLS.has(params.name as ToolName))) {
     throw new Error(`Unknown tool: ${params.name}`);
   }
-  if (teamAgent && TEAM_AGENT_REFUSED_ARGUMENT in args) throwInvalidParams("A team workspace's agent can't set a repeat. Ask the person to set it in Convoy.");
+  const refused = teamAgent ? Object.keys(TEAM_AGENT_REFUSED_ARGUMENTS).find((name) => name in args) : undefined;
+  if (refused) throwInvalidParams(TEAM_AGENT_REFUSED_ARGUMENTS[refused]!);
 
   const result = await handler(toolCtx);
 

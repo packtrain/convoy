@@ -154,7 +154,7 @@ exchanges the token for the environment key with no browser step, saves the
 enrollment in `~/.convoy/environment.json` as `enroll` does, and starts the
 service. With `--env <name>` it runs on the host for a managed Docker
 environment and hands the key to the container as `enroll --env` does; the
-container needs CLI 0.242.0 or newer, whose enrollment record keeps the scope
+container needs CLI 0.262.1 or newer, whose enrollment record keeps the scope
 below (an older container's strict schema refuses it) and whose launcher
 clones the project's repositories.
 
@@ -449,7 +449,8 @@ running turns fail with "Workspace removed by an admin", and the worker's next
 heartbeat is refused. Removing them from the organization, or their leaving
 it, does that for every project in it. Files stay on the machine. The
 membership mutation schedules `cli/environments.removeMemberSpaces` at once,
-which runs Remove's own code for each project.
+one job per project, which runs Remove's own code. A member who may still run
+threads there when it runs (added back, or an org admin) keeps their Space.
 
 Removing has no CLI command, like Rename and Deregister: it is an admin step in
 settings, next to the list it acts on.
@@ -738,7 +739,11 @@ and PR watch and unwatch, plus `move_tasks_to_list`, a recurrence's read,
 ([Git in a Space](#git-in-a-space)). MCP `tools/list` shows only the matching
 tools (`TEAM_AGENT_TOOLS`) without their `recurrence` argument, other tools
 answer "Unknown tool", and a call that passes `recurrence` is refused before
-anything is written: "A team workspace's agent can't set a repeat." The tool
+anything is written: "A team workspace's agent can't set a repeat." So is
+`watch_pull_request` with `autoMerge`, which needs the member's Linked GitHub
+account: "A team workspace's agent can't turn on auto-merge." Artifact tools
+are offered under both their names. `move_task` is not offered: its position
+write doesn't take the credential. The tool
 descriptions leave the repeat out too, and `list_checklists` and
 `list_projects`, which other descriptions point to, are offered as reads. Threads,
 recurrence writes, labels and lists writes, checks, prompts, skills, agents
@@ -759,7 +764,7 @@ reads the MCP configs the runtimes load: `.mcp.json`, `.cursor/mcp.json`,
 `opencode.json(c)`, `.opencode/opencode.json(c)`, `.codex/config.toml` and
 `.gemini/settings.json` in the run's folder (its real path) and every folder
 above it, so the checkout and a worktree setup's copies too; and
-`~/.claude.json`, `~/.cursor/mcp.json`, `~/.codex/config.toml`,
+`~/.claude.json` (and `$CLAUDE_CONFIG_DIR/.claude.json` when set, as in a Space), `~/.cursor/mcp.json`, `~/.codex/config.toml`,
 `~/.gemini/settings.json`, `~/.gemini/config/mcp_config.json`,
 `~/.config/opencode/opencode.json(c)`, `~/.config/opencode/config.json` and
 `~/.opencode/opencode.json(c)`. The agent holds no `sk_user_` key of its own,
@@ -849,9 +854,9 @@ worker key is in the worker's memory under the Space's UID; a host that lets
 a process read a parent's memory (no Yama `ptrace_scope`) exposes it.
 A worker that fails after `project add` and before it registers leaves the
 request pending, as on a user environment; Cancel and Use again start over.
-A machine on CLI 0.256.0 or older reads a project request as naming no
-member and fails it with "This request names no workspace member"; the
-project's Space needs CLI 0.257.0 on the machine.
+A machine on an older CLI reads a project request as naming no member and
+fails it with "This request names no workspace member"; the project's Space
+needs CLI 0.262.1 on the machine.
 Removing such a request, by Cancel or an admin's Remove, leaves no profile to
 remember its key by, so a first use on another machine can take that key and
 this machine's next setup then fails with "already on this machine as …".

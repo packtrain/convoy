@@ -4,6 +4,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { buildPathEntry, createTestContext } from "../../convex-testing";
 import { hashApiKey } from "../lib/access/apiKeys";
+import { MIN_SUPPORTED_CLI_VERSION } from "../lib/http/registerBody";
 import { errors } from "./errors";
 import { ONLINE_THRESHOLD_MS, STREAM_SPACE_REMOVED_REASON } from "./lib/constants";
 import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
@@ -882,6 +883,10 @@ describe("team environments slice 3: the agent uses Convoy as the agent for the 
       const tools = ((await response.json()) as { result: { tools: { name: string; description: string; inputSchema: { properties: Record<string, unknown> } }[] } }).result.tools;
       expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["create_task_comment", "move_tasks_to_list", "list_checklists", "list_projects"]));
       expect(tools.map((tool) => tool.name)).not.toContain("create_thread");
+      // Artifact tools under both names; nothing its credential always fails on (CR pre-PR round 1 #5).
+      expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["create_artifact", "get_artifact", "list_artifacts", "create_task_artifact", "get_task_artifact"]));
+      expect(tools.map((tool) => tool.name)).not.toContain("move_task");
+      await expect(ctx.mcpCall(run.credential, "watch_pull_request", { threadId: thread._id, autoMerge: "squash" })).rejects.toThrow("auto-merge");
       // Neither offered nor described (CR round 2 #4).
       for (const name of ["create_task", "update_task"]) {
         const tool = tools.find((candidate) => candidate.name === name)!;
@@ -927,6 +932,12 @@ describe("team environments slice 3: the agent uses Convoy as the agent for the 
       expect(await t.query(api.cli.threads.lists.listPendingThreads, { profileId: alice.profileId, apiKey: run.credential })).toEqual([]);
       await expect(t.mutation(api.cli.threads.runControl.claimThread, { threadId: second._id, sessionId: alice.sessionId, leaseMs: 60_000, apiKey: run.credential })).rejects.toThrow();
       expect(await t.query(api.tasks.core.listTypes, { projectId: project._id, apiKey: `${alice.worker.key}~${run.threadContext}` })).toEqual([]);
+      // Nor do the bridge's HTTP routes take it as the worker (CR pre-PR round 1 #1).
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: run.credential, bridge: true })).toBeNull();
+      const post = (path: string, body: object) => t.fetch(path, { method: "POST", headers: { Authorization: `Bearer ${run.credential}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      expect((await post("/api/agent/register", { instanceId: "agent", projectId: project._id, appVersion: MIN_SUPPORTED_CLI_VERSION, force: true, profileKey: alice.profileKey, paths: [{ path: "/p" }] })).status).toBe(401);
+      expect((await post("/api/agent/disconnect", { sessionId: alice.sessionId })).status).toBe(401);
+      expect(await t.run(async (db) => db.db.get("cliSessions", alice.sessionId))).toMatchObject({ isOnline: true });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1153,6 +1164,12 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
         await t.finishInProgressScheduledFunctions();
       };
       const run = (space: typeof bobSpace) => t.run(async (db) => db.db.get("cliMessages", space.run.assistantMessageId));
+
+      // Added back before the removal ran: her Space stays (CR pre-PR round 1 #6).
+      await asUser.mutation(api.projects.members.remove, { projectId: second._id, userId: alice.user._id });
+      await setProjectRole(t, second._id, alice.user._id, "member");
+      await settle();
+      expect(await heartbeat(aliceSecond)).toBe("ok");
 
       // Out of the project: Bob's worker is refused and his turn fails; Alice's Spaces keep working.
       await asUser.mutation(api.projects.members.remove, { projectId: project._id, userId: bob.user._id });

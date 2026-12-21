@@ -78,7 +78,7 @@ it("enroll --env prints the container's renewal line on its own line after the e
 });
 
 describe("enroll --token (docs/specs/cli-team-environments.md#enrolling-the-machine)", () => {
-  const managed = (mode: "shared" | "isolated", version = "0.242.0") => ({ schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version, deployment: "d", domains: "", mode });
+  const managed = (mode: "shared" | "isolated", version = "0.262.1") => ({ schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version, deployment: "d", domains: "", mode });
 
   it("refuses a shared machine or managed environment before calling the backend", async () => {
     const home = enrolledHome();
@@ -178,8 +178,9 @@ describe("enroll --token (docs/specs/cli-team-environments.md#enrolling-the-mach
     } finally { log.mockRestore(); }
   });
 
-  it("refuses a managed container older than 0.242.0, which would drop the scope, run no member workspaces or clone none", async () => {
-    await expect(enrollManaged(managed("isolated", "0.241.0"), { url: URL_A, token: "c.v" })).rejects.toThrow("needs CLI 0.242.0 or newer");
+  // `main` was at 0.261.0 with none of it; 0.262.0 was never published (CR pre-PR round 1 #6).
+  it("refuses a managed container older than 0.262.1, the first published CLI that keeps the scope, runs member workspaces and clones", async () => {
+    await expect(enrollManaged(managed("isolated", "0.261.0"), { url: URL_A, token: "c.v" })).rejects.toThrow("needs CLI 0.262.1 or newer");
     expect(docker).not.toHaveBeenCalled();
   });
 
@@ -213,6 +214,9 @@ it("unenroll --id refuses a local enrollment of another environment (CR round 2 
   expect(send).not.toHaveBeenCalled();
   await unenrollLocal({ url: URL_A, id: "env-a" }, home, send);
   expect(send).toHaveBeenCalledWith(URL_A, "key-a");
+  // The web's command has no --url: on a machine enrolled on two backends, --id picks one (CR pre-PR round 1 #16).
+  await unenrollLocal({ id: "env-b" }, enrolledHome(), send);
+  expect(send).toHaveBeenCalledWith(URL_B, "key-b");
 });
 
 it("unenroll leaves a record that replaced the one it removed, and stops the service only when the file ends empty (CR round 3 #2)", async () => {

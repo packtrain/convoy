@@ -110,6 +110,13 @@ describe("a team workspace's MCP configs (OS-2686)", () => {
     expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: jsonc });
     fs.rmSync(jsonc);
 
+    // Claude reads its user config from CLAUDE_CONFIG_DIR, as the launcher sets it in a Space (CR pre-PR round 1 #3).
+    vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(home, ".claude"));
+    write(path.join(home, ".claude", ".claude.json"), JSON.stringify({ mcpServers: { convoy: { headers: { Authorization: "Bearer sk_user_claudeAAAAAAAAAAAAAAAAAAAAAAAAAA" } } } }));
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: path.join(home, ".claude", ".claude.json"), entry: "mcpServers.convoy" });
+    fs.rmSync(path.join(home, ".claude"), { recursive: true });
+    vi.unstubAllEnvs();
+
     write(path.join(home, ".codex", "config.toml"), '[mcp_servers.renamed]\nurl = "https://x/api/mcp"\nhttp_headers = { Authorization = "Bearer sk_user_codexAAAAAAAAAAAAAAAAAAAAAAAAAAA" }\n');
     const found = await findConvoyKeyInMcpConfigs(worktree, home);
     expect(found).toEqual({ file: path.join(home, ".codex", "config.toml"), entry: "mcp_servers.renamed" });

@@ -345,7 +345,7 @@ export const remove = mutation({
     await requireAuthorityOverMember(ctx, currentUser._id, project, args.userId);
 
     await deleteMembership(ctx, targetMembership._id);
-    await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: args.userId, projectIds: [args.projectId], removedBy: currentUser._id });
+    await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: args.userId, projectId: args.projectId, removedBy: currentUser._id });
 
     return null;
   },

@@ -27,7 +27,7 @@ export async function runGitCredential(operation: string, input: string,
   if (operation !== "get") return { stdout: "", exitCode: 0 };
   const fields = new Map(input.split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
   // Other hosts keep their own login.
-  if (fields.get("protocol") !== "https" || fields.get("host") !== "github.com") return { stdout: "", exitCode: 0 };
+  if (fields.get("protocol") !== "https" || fields.get("host")?.toLowerCase().replace(/:443$/, "") !== "github.com") return { stdout: "", exitCode: 0 };
   const repository = repositoryOf(fields.get("path") ?? "");
   if (!repository) return { stdout: "", stderr: `error: convoy git-credential: github.com/${fields.get("path") ?? ""} names no repository Convoy can get a token for.\n`, exitCode: 1 };
   const { convexUrl, apiKey } = config;
@@ -42,6 +42,8 @@ export async function runGitCredential(operation: string, input: string,
   if (!issued) {
     return { stdout: "", stderr: `error: Convoy has no GitHub access to ${repository.owner}/${repository.name} for this run: the project doesn't link it in Integrations settings, or the run ended.\n`, exitCode: 1 };
   }
+  // A newline would add a field to git's input.
+  if (!/^[\x21-\x7e]+$/.test(issued.token)) throw new Error(`Convoy got an unexpected token for ${repository.owner}/${repository.name}.`);
   const expiry = issued.expiresAt ? `password_expiry_utc=${Math.floor(issued.expiresAt / 1000)}\n` : "";
   return { stdout: `username=x-access-token\npassword=${issued.token}\n${expiry}`, exitCode: 0 };
 }

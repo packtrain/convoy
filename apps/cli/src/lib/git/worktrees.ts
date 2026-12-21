@@ -323,6 +323,13 @@ async function hidesChanges(path: string): Promise<boolean> {
   return flags.stdout.split("\0").some((entry) => /^[a-z]|^S /.test(entry));
 }
 
+async function hasInitializedSubmodule(path: string): Promise<boolean> {
+  const staged = await runGit(path, ["ls-files", "--stage", "-z"], { timeoutMs: CAPTURE_TIMEOUT_MS });
+  const gitlinks = staged.stdout.split("\0").filter((entry) => entry.startsWith("160000 ")).map((entry) => entry.slice(entry.indexOf("\t") + 1));
+  for (const gitlink of gitlinks) if ((await lstat(join(path, gitlink, ".git")).catch(() => null)) !== null) return true;
+  return false;
+}
+
 /**
  * Whether the snapshot can hold this checkout whole, and its changed files' size, measured before anything is
  * staged. `kept` says why it can't.
@@ -334,6 +341,8 @@ async function inspectCheckout(path: string, parentPath: string, branch: string)
   if (listed.locked) return { kept: "the worktree is locked" };
   if (listed.branch !== branch) return { kept: "its checkout is no longer on the thread's branch" };
   if (await hidesChanges(path)) return { kept: HIDDEN };
+  // An initialized submodule's repository lives in the worktree's git folder, so removal would take its commits.
+  if (await hasInitializedSubmodule(path)) return { kept: "it has an initialized submodule" };
   const status = await runGit(path, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=none"], { timeoutMs: CAPTURE_TIMEOUT_MS });
   const entries = status.stdout.split("\0");
   let bytes = 0;
@@ -377,7 +386,9 @@ export async function saveWorktreeChanges(path: string, input: { parentPath: str
     return matches ? { saved: previous, tree } : { kept: "changes saved earlier were never restored" };
   }
   const tree = await snapshotTree(path);
-  if (inspected.clean || tree === (await revParse(path, "HEAD^{tree}"))) return { saved: null, tree };
+  if (tree === (await revParse(path, "HEAD^{tree}"))) return { saved: null, tree };
+  // Files written since the inspection were never measured or checked.
+  if (inspected.clean) return { kept: "it changed during cleanup" };
   const message = `convoy cleanup: uncommitted changes of ${input.branch}`;
   const commit = (await runGit(path, [...IDENT_ARGS, "commit-tree", tree, "-p", "HEAD", "-m", message])).stdout.trim();
   // An empty old value: never overwrite a save that is still waiting.

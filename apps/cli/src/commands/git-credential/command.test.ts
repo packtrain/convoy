@@ -20,6 +20,10 @@ describe("convoy git-credential (OS-2687)", () => {
       expect(await runGitCredential(operation, ask("acme/app.git"), { config, mint })).toEqual({ stdout: "", exitCode: 0 });
     }
     expect(mint).toHaveBeenCalledTimes(1);
+    // Git keeps the host's case and an explicit default port (CR pre-PR round 1 #18).
+    for (const host of ["GitHub.com", "github.com:443"]) expect((await runGitCredential("get", ask("acme/app.git", host), { config, mint })).stdout).toContain("password=ghs_tok");
+    // A token that would add a line to git's input is refused.
+    await expect(runGitCredential("get", ask("acme/app.git"), { config, mint: async () => ({ token: "ghs_tok\nusername=x" }) })).rejects.toThrow("unexpected token");
   });
 
   it("stays out of other hosts and paths, and says why it has no token", async () => {
