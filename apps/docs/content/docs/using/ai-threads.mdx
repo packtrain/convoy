@@ -53,9 +53,9 @@ The thread displays assistant text, reasoning and tool output where the
 runtime supplies them, runtime notices, and a context meter where usage is
 available. A buffered connection sends output in batches.
 
-When Claude or Codex runs background jobs, a card at the end of the response
-lists each job and its type. The list updates as jobs start and finish. If you
-stop the run, the card shows whether the CLI confirmed shutdown.
+When Claude or Codex runs background jobs, the response's "Working" line adds
+a count, such as "Running 2 jobs". Click it to list each job and its type. If
+you stop the run, the same line shows whether the CLI confirmed shutdown.
 
 When the runtime and mode support interaction, approval cards let the owner
 answer questions, approve tools, or review a plan. Available controls follow

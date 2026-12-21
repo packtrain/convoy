@@ -258,6 +258,7 @@ Read the file for the area you are touching.
 | CLI agent bridge architecture | [docs/architecture/cli-bridge.md](docs/architecture/cli-bridge.md) |
 | CLI TUI interaction guidelines, read before UI changes | [apps/cli/TUI-UX-GUIDELINES.md](apps/cli/TUI-UX-GUIDELINES.md) |
 | Product vocabulary | [CONTEXT.md](CONTEXT.md) |
+| Building a connector | [Connector recipe](docs/agents/connectors.md) |
 
 ## Browser automation
 

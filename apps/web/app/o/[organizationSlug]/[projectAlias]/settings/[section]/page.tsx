@@ -3,10 +3,7 @@ import {
   PROJECT_SETTINGS_SECTION_LABELS,
   PROJECT_USAGE_INFO_SLOT_ID,
 } from "@/components/blocks/project/settings/project-settings-config";
-import {
-  SettingsPageContainer,
-  SettingsPageHeader,
-} from "@/components/custom/settings-layout";
+import { SettingsPageContainer, SettingsPageHeader } from "@/components/custom/settings-layout";
 import { isProjectSettingsSection } from "@/lib/navigation";
 import { notFound } from "@/lib/navigation/server";
 import { ProjectSettingsMobileHeader } from "./settings-mobile-header";
@@ -33,27 +30,25 @@ export default async function ProjectSettingsPage({
         <ProjectSettingsMobileHeader
           organizationSlug={organizationSlug}
           projectAlias={projectAlias}
-          activeSection={section}
+          activeSection={section === "connectors" ? "integrations" : section}
         />
-        <SettingsPageHeader
-          title={PROJECT_SETTINGS_SECTION_LABELS[section]}
-          description={
-            section === "usage" ? (
-              <>
-                {PROJECT_SETTINGS_SECTION_DESCRIPTIONS[section]}{" "}
-                <span id={PROJECT_USAGE_INFO_SLOT_ID} className="inline-flex align-middle" />
-              </>
-            ) : (
-              PROJECT_SETTINGS_SECTION_DESCRIPTIONS[section]
-            )
-          }
-          className="mb-8 hidden md:block"
-        />
-        <ProjectSettingsPageContent
-          organizationSlug={organizationSlug}
-          projectAlias={projectAlias}
-          section={section}
-        />
+        {section !== "integrations" && section !== "connectors" && (
+          <SettingsPageHeader
+            title={PROJECT_SETTINGS_SECTION_LABELS[section]}
+            description={
+              section === "usage" ? (
+                <>
+                  {PROJECT_SETTINGS_SECTION_DESCRIPTIONS[section]}{" "}
+                  <span id={PROJECT_USAGE_INFO_SLOT_ID} className="inline-flex align-middle" />
+                </>
+              ) : (
+                PROJECT_SETTINGS_SECTION_DESCRIPTIONS[section]
+              )
+            }
+            className="mb-8 hidden md:block"
+          />
+        )}
+        <ProjectSettingsPageContent organizationSlug={organizationSlug} projectAlias={projectAlias} section={section} />
       </SettingsPageContainer>
     </main>
   );

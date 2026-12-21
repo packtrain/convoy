@@ -1,0 +1,80 @@
+name: Desktop memory
+run-name: Desktop memory (${{ inputs.profile }}) on ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Smoke (90s), idle (2h), stress (30m) or endurance (5h), plus build time
+        required: true
+        type: choice
+        default: smoke
+        options: [smoke, idle, stress, endurance]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-memory
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    runs-on: macos-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Check external memory monitor
+        run: python3 -B apps/desktop/scripts/desktop-memory-ci.test.py
+      - run: pnpm install --frozen-lockfile
+      - name: Test CLI buffering, cancellation and mocked reconnects
+        working-directory: apps/cli
+        run: pnpm exec vitest run --maxWorkers=2 src/agent/app/{chunk-flush-buffer,script-runner,runner,thread-processor}.test.ts
+      - name: Build release app
+        run: pnpm desktop:build --bundles app -- --locked
+      - name: Test native supervisor
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --release --lib
+
+      - name: Measure Desktop and offline CLI workload
+        timeout-minutes: 310
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: python3 apps/desktop/scripts/desktop-memory-ci.py "$PROFILE"
+
+      - name: Summarize complete and partial samples
+        if: always() && hashFiles('memory-results/*') != ''
+        run: |
+          {
+            echo '### Offline Desktop memory test'
+            echo 'Includes unattributed WebKit helpers. This is not a connected idle measurement.'
+            echo '```'
+            cat memory-results/status.txt || echo 'Interrupted before completion.'
+            for phase in idle workload settled; do
+              csv="memory-results/$phase.csv"
+              if [[ -s "$csv" ]]; then
+                echo "== $phase =="
+                apps/desktop/scripts/desktop-memory-report.sh "$csv" | tee "memory-results/$phase.txt" | sed -n '/^By role/,$p'
+              fi
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop-memory-${{ inputs.profile }}-${{ github.run_attempt }}
+          path: |
+            memory-results/*.csv
+            memory-results/*.txt
+          retention-days: 7
+          if-no-files-found: warn

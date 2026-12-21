@@ -247,7 +247,8 @@ describe("ThreadMessageList waiting labels", () => {
     });
 
     expect(screen.getByText("Working")).toBeTruthy();
-    expect(screen.getByText("Run integration tests").closest("[data-thread-message-row]")).toBe(
+    expect(screen.getAllByText("Working")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Running 1 job" }).closest("[data-thread-message-row]")).toBe(
       screen.getByText("Working").closest("[data-thread-message-row]")
     );
     const previousId = "previous" as Id<"cliMessages">;
@@ -257,7 +258,7 @@ describe("ThreadMessageList waiting labels", () => {
       backgroundTasks={{ messageId: ASSISTANT_MESSAGE_ID, totalCount: 0, tasks: [] }}
       stopConfirmation={{ messageId: previousId, runId: "previous", requestedAt: 1, status: "unconfirmed" }}
     />);
-    expect(screen.queryByText("Run integration tests")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Running 1 job" })).toBeNull();
     expect(screen.getByText("Couldn't confirm stopped")).toBeTruthy();
   });
 

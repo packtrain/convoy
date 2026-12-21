@@ -28,6 +28,13 @@ The goal is not to make every UI identical. The goal is to make repeated product
 
 ## Designing a surface
 
+For integration settings, follow [Connections V3](../agents/connectors.md#add-a-provider).
+Reuse the project directory and detail shell. Put provider-specific controls
+inside the page, not in another settings section or a long setup dialog.
+Use bottom drawers for service and resource pickers on phones. Keep the
+desktop service picker height stable as results change. Give empty states
+a next step and a direct action to take it.
+
 Before building a component, popup or page, write down:
 
 1. **The user's goal**, in one line: "set up this project on my Mac".

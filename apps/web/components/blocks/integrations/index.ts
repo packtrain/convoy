@@ -1,5 +1,6 @@
 // Integrations UI: the catalog index and one folder per provider (docs/adr/0013-one-folder-per-integration-provider.md).
 export { ProjectIntegrationsPage } from "./project-integrations-page";
+export { ConnectorsSection } from "./connectors";
 export { PullRequestsPage } from "./github/pull-requests-page";
 export { AttachedIssuePill, IssuesPage } from "./github/issues";
 export { PullRequestSettingsSection } from "./github/pull-request-settings-section";

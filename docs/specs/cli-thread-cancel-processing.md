@@ -291,10 +291,10 @@ send does not create a new stop record. Stops before an assistant exists use the
 existing pending-run cancellation behavior; no runtime has started to acknowledge.
 
 A scheduled mutation changes `stopping` to `unconfirmed` after 15 seconds, guarded
-by run ID and request time. The card then shows "Couldn't confirm stopped"
-and explains that the CLI may be disconnected. Old CLIs that cannot acknowledge
+by run ID and request time. The jobs toggle then reads "Couldn't confirm stopped";
+its list explains that the CLI may be disconnected. Old CLIs that cannot acknowledge
 also reach this state. Matching late acknowledgments change it to `stopped`.
-The thread shows only one jobs card. Current live jobs take precedence
+The thread shows only one jobs toggle. Current live jobs take precedence
 over a previous stop notice. "Runtime stopped" disappears five seconds after
 `acknowledgedAt`, including when the thread is reopened. Stopping and unconfirmed
 notices do not auto-dismiss. The stored record remains available and never changes

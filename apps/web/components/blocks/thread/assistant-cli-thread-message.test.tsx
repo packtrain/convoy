@@ -5,7 +5,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { AssistantCliMessage } from "./assistant-cli-thread-message";
-import { BackgroundTasksCard } from "../background-tasks";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AskUserQuestionResponsePayload } from "@/lib/ai-tools/ask-user-question";
 import type { CliUiPart, ComposerMessageState } from "@/lib/cli-stream-ui";
@@ -356,7 +355,7 @@ describe("AssistantCliMessage", () => {
     expect(screen.getByTestId("external-indicator")).toBeDefined();
   });
 
-  test("renders live jobs between the streaming indicator and run stats", () => {
+  test("adds live jobs to the Working line, above run stats", () => {
     const renderState = createRenderState({
       parts: [{ type: "text", text: "Assistant body" }],
       metadata: {
@@ -371,19 +370,20 @@ describe("AssistantCliMessage", () => {
         messageId="msg_assistant_1"
         status="streaming"
         cliType="claude-code"
-        jobsCard={<BackgroundTasksCard snapshot={{
+        backgroundTasks={{
           messageId: "msg_assistant_1" as Id<"cliMessages">,
           totalCount: 2,
           tasks: [
             { id: "shell", type: "local_bash", description: "Run tests" },
             { id: "agent", type: "local_agent", description: "Review changes" },
           ],
-        }} />}
+        }}
         renderState={renderState}
       />
     );
     const streamingText = screen.getByText("Working");
-    const jobs = screen.getByRole("region", { name: "2 jobs running" });
+    const jobs = screen.getByRole("button", { name: "Running 2 jobs" });
+    expect(screen.getAllByText("Working")).toHaveLength(1);
     const runDetailsTrigger = screen.getByRole("button", {
       name: "Run details",
     });

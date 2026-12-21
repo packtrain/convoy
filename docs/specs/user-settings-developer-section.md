@@ -22,6 +22,7 @@ This document defines the `Developer` section inside the user settings dialog.
 - Toggling a developer setting updates local browser storage immediately and propagates to open tabs through the shared storage subscription.
 - URL query parameters do not control developer settings.
 - The initial toggle set includes:
+  - **Connections preview** (development only, off by default): project admins can replace the Integrations index with the Connections directory and detail pages in this browser.
   - `Project header: Board view`
   - `Extra Project settings`
   - `Task list: Show rank`

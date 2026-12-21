@@ -24,6 +24,8 @@ none. -->
 <!-- Which entries of "Cover every surface" in CONTRIBUTING.md applied: spec,
 CLI, public docs, UI modes, stored data. -->
 
+<!-- Connectors: include the provenance details from docs/agents/connectors.md#reuse-checklist. -->
+
 ## Verification
 
 <!-- What you checked and what you saw. "Tests pass" alone is not enough.
