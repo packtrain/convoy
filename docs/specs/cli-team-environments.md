@@ -9,7 +9,7 @@ use it in that project. Terms: [CONTEXT.md](../../CONTEXT.md).
 
 It builds on [user environments](cli-user-environments.md): the same
 `environments` table, environment key, heartbeat, offline sweep, unenroll and
-the Rename and Delete dialogs. What differs is the owner (an organization, not
+the rename and removal dialogs. What differs is the owner (an organization, not
 a person), who manages it (owners and admins), and how the machine gets its
 key (a token, not the browser).
 
@@ -79,19 +79,27 @@ Any other member sees "Only organization owners and admins can manage
 environments." and no list; the section reads nothing for them beyond their
 role.
 
+Both settings pages use the Agents list layout without categories. **Search
+environments** filters names locally, ignoring case and outer spaces. **Add
+environment** sits on the right for organization owners and admins. One border
+surrounds the rows, with a divider between them. A search with no matches keeps
+the search field. With no environments, the Connections-style **No environments**
+panel replaces the toolbar and list and offers Add to the same roles.
+
 Each row shows the name, the hostname when it differs, Online or "Last seen
 …", the allowed project, and who added it. A row whose machine has not
 connected yet (no heartbeat accepted) reads "Waiting for the machine" and
-offers **New command** in its menu. Rename and Delete are in the menu for every
-row and reuse the user environment dialogs: Delete asks for `delete` typed and,
+offers **New command** in its menu. Rename and **Deregister** are in the menu for every
+row and reuse the user environment dialogs. The title and button say Deregister.
+The dialog asks the admin to type `deregister` and,
 once a machine has connected, shows the `convoy environment unenroll --id
 <environmentId>` command (with `--env <name>` for a managed environment), as in
 [user environments](cli-user-environments.md#deleting). `--id` makes unenroll
 refuse when the machine's enrollment on that backend is another environment:
 "This machine's enrollment on &lt;url&gt; is environment &lt;id&gt;, not
 &lt;id&gt;. Nothing was removed." A row no machine has connected with shows no
-command. An open Delete follows the live row, and closes if it goes.
-Deleting works the same way: the key goes, sessions end, running turns fail
+command. The dialog follows the live row and closes if it goes.
+Deregistering works the same way: the key goes, sessions end, running turns fail
 with "Environment deleted", unused enrollment tokens stop working, and the
 machine's next heartbeat reports the environment deleted. Files stay.
 
@@ -136,7 +144,7 @@ tenant's `convoy login`.
 Rule 19 asks for a `convoy` command for every action. Creating a team
 environment is web first by the plan's decision: the admin needs the project
 list and the risks above in front of them, and the command that comes out has
-to run on a different machine anyway. Rename and Delete are web actions as for
+to run on a different machine anyway. Rename and Deregister are web actions as for
 user environments; `convoy environment unenroll` deletes from the machine.
 
 ## Enrolling the machine
@@ -230,7 +238,7 @@ with no enrollment.
   writer already notes. For a team environment that needs a stalled exchange
   on the same machine while an admin issues New command; if the stale key is
   the one saved, the row shows "Waiting for the machine" and New command
-  recovers it, or Delete and Add once a newer key has connected.
+  recovers it, or Deregister and Add once a newer key has connected.
 - Backend URLs compare as normalized strings (trimmed, no trailing slash), as
   for user environments. `https://a.convex.cloud:443` and
   `https://a.convex.cloud` count as two backends. The web always prints the
@@ -244,8 +252,10 @@ developer setting on. Each row shows the name, Online or "Last seen …" or
 "Waiting for the machine", and Connect or Connected. Only a role with
 `ProjectPermission.ENVIRONMENTS_MANAGE` (project admins) sees the section;
 `listForProject` and `connectProject` refuse anyone else with "Only project
-admins can connect environments." With none allowed, the section links to
-Organization settings → Environments.
+admins can connect environments." **Add environment** opens the same form as
+in Organization settings with this project selected. With none allowed, the
+panel also links organization owners and admins to Organization settings →
+Environments. Other project admins see who to ask for access.
 
 Connect adds the project to `connectedProjectIds`, and that is all it does: no
 request, folder, profile or worker exists until a member's first use. It
@@ -260,7 +270,8 @@ slice 8 (OS-2691), and only org admins rename or delete the environment.
 
 A member with `CLI_THREAD` in a connected project sees the environment once,
 in the composer's group of environments not set up here
-(`cli/setupRequests.listOffered`), with a **Team** badge and **Use**. Every
+(`cli/setupRequests.listOffered`), with a status icon after the name and a
+**Team** badge. Click the row or press Enter to open its popover. Every
 starter built on the working-directory selector gets it: the composer, quick
 thread, a task's composer, workflow runs, and the Generate guide and Run checks
 dialogs. Those two buttons open while no profile is online if an online team
@@ -271,7 +282,7 @@ a Space from those two is OS-3033. A
 viewer, a stranger and a member of another project never see it.
 
 **Use** sends `cli/setupRequests.createTeam` with the environment and project.
-There is no popup and nothing to choose. The backend picks the profile key:
+There is no folder form. The backend picks the profile key:
 the project alias lowercased and eight hex characters of the SHA-256 of the
 member's id, like `os-1a2b3c4d`. It is the same on every setup of that member
 and project, so a setup after the environment is deleted and added again on
@@ -280,11 +291,12 @@ never another member's. A key already taken on the environment falls back to
 the org slug in front, then a number. Concurrent first uses by one member, and Retry, land
 on the same request: Convex serializes the transactions, and `createTeam`
 returns the existing request (a failed one goes back to pending). The row
-shows "Preparing your workspace…" with a spinner, "Waiting for {environment}"
-while it is offline, or "Setup failed: {error}" with Retry and Discard. The
-state is written on a second line under the name (two lines at most), since a
-team row has no popup to read it in. When the profile
-registers, the composer selects it, as for a user environment.
+stays on one line. The popover offers **Use** before setup. During setup it
+shows "Preparing your workspace…" or "Waiting for {environment}" and **Cancel**.
+On failure it shows **Setup failed**, the error if available, **Retry** and
+**Discard**. Opening the popover alone never starts or cancels setup. Escape
+returns keyboard focus to search. On phones the popover opens above or below the row.
+When the profile registers, the composer selects it, as for a user environment.
 
 The machine's service sees the request through `listPendingByKey`, which on a
 team key adds `executionIdentity: { kind: "member", userId }` and drops a
@@ -371,28 +383,29 @@ anyone else with "Only organization admins, and project admins in their
 project, can manage members' workspaces.", and a stranger gets "Environment
 not found".
 
-Each row is one member and project: the member's name, then the email so two
-members of one name differ and the project in Organization settings, then the
-state on a line of its own. Nothing is cut off; Remove and its confirm name
+The dialog goes straight from its title to one bordered list with dividers.
+Each row shows the member's name above their email and, in Organization
+settings, the project. The state and Remove sit beside them. Confirming expands
+the full name and email if either was cut short. Remove and its confirm name
 the email and, in Organization settings, the project. A member with no account
 left reads "Former member" and the end of their id. The states are Online,
 "Last connected …", Offline (never connected),
 "Setting up", "Waiting for the machine" (pending while it is offline) or
-"Setup failed" with the whole error wrapped below. A Space with worktrees
+"Setup failed", which opens the full error when available. A Space with worktrees
 [cleanup](cli-worktrees.md#automatic-cleanup) kept because their changes are
-over 5 MB adds how many and their total size, never their paths. The error is the machine's
+over 5 MB shows a skipped count. Its popover gives the total size, the per-worktree
+limit and how to allow cleanup, without paths. The error is the machine's
 setup report, written before the member's agent ever runs there; it may name
 the workspace folder. The list has no folder, profile key, thread or
 transcript field, and no admin role reaches them. A pending request whose
 member lost access still reads "Setting up": telling it apart would cost an
 access read per row. The project's own Space, which its Run as Project
-automations use (`isProjectAccount`), reads "Project automations". The
-dialog's one-line description says admins never see files or threads. An open
+automations use (`isProjectAccount`), reads "Project automations". An open
 dialog follows the live row, and closes when the environment goes.
 
-**Remove** asks once, in a line under the row: for a member, that runs stop,
-files stay on the machine, and they can set it up again unless removed from
-the project; for the project's Space, that its automations skip until it is
+**Remove** asks once under the row. One sentence explains that runs stop
+or pending setup is canceled and files stay on the machine. For the project's
+Space it explains that runs stop and automations skip until the workspace is
 set up again. Cancel or Escape backs out of it and returns focus to the row's
 Remove; a removal shows a toast naming the member. Closing the dialog opened
 from the environment's menu focuses that menu button. Then it:
@@ -422,7 +435,7 @@ composer's not-set-up group, and **Use** sets the Space up again with the
 profile key their removed Space had on that machine, fallback included, so the
 machine reuses the folder and registration. Until then no other team machine
 still enrolled takes that key for the member, so a first use elsewhere gets the
-next one; a deleted environment's keys are free again, so Delete and Add on the
+next one; a deleted environment's keys are free again, so Deregister and Add on the
 same machine gets the default key back. The
 backend reads the member's 20 most recently created deleted profiles in the
 project for this; a removed Space older than those is forgotten, and its
@@ -430,7 +443,7 @@ machine gets the default key as on a first use. Setup
 checks access as a first use does, so a member removed from the project or
 organization can't set one up or register, even on a key minted before.
 
-Removing has no CLI command, like Rename and Delete: it is an admin step in
+Removing has no CLI command, like Rename and Deregister: it is an admin step in
 settings, next to the list it acts on.
 
 ### Running threads
@@ -563,7 +576,7 @@ the token in any encoding, so a pattern scrub would catch only the plain one.
 On a Space every thread starts in a new worktree from what is on GitHub at
 that moment. The composer offers no "Work locally" for a Space's repository
 and no "Start from origin" switch: it reads "Starts from origin." The Space's
-own folder reads "Workspace folder", never "Work locally", in the composer and
+own folder reads "Folder", never "Work locally", in the composer and
 on a started thread. Its tooltip asks for a repository when the folder holds
 some, since the backend refuses the folder, and otherwise says the thread runs
 in the folder on that machine. The base

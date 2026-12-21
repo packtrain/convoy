@@ -4,11 +4,14 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
+import { TriangleAlert } from "lucide-react";
+import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Empty } from "@/components/custom/empty-state";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -46,6 +49,8 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
   const identity = [!space.isProjectAccount && name && email, showProject && space.projectName].filter(Boolean).join(" · ");
   const owner = space.isProjectAccount ? "the project's automation workspace" : `${who}'s workspace`;
   const label = `${owner}${showProject ? ` in ${space.projectName}` : ""}`;
+  const status = stateLabel(space, target.environment.isOnline);
+  const skipped = space.oversizedWorktrees;
   const remove = async () => {
     setRemoving(true);
     try {
@@ -57,34 +62,48 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
     }
   };
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-background px-3 py-2.5">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className={cn("size-2 shrink-0 rounded-full", space.isOnline ? "bg-success" : space.state === "failed" ? "bg-destructive" : "bg-muted-foreground/40")} aria-hidden />
-            <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere] text-foreground">{member}</span>
-          </span>
-          {identity && <span className="mt-0.5 block text-xs [overflow-wrap:anywhere] text-muted-foreground">{identity}</span>}
-          <span className={cn("mt-0.5 block text-xs", space.state === "failed" ? "text-destructive" : "text-muted-foreground")}>{stateLabel(space, target.environment.isOnline)}</span>
-          {space.state === "failed" && space.error && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-destructive">{space.error}</p>}
-          {space.oversizedWorktrees && (
-            <span className="mt-0.5 block text-xs text-warning">
-              {space.oversizedWorktrees.count === 1 ? "1 worktree wasn't" : `${space.oversizedWorktrees.count} worktrees weren't`} cleaned up: their uncommitted
-              changes ({formatFileSize(space.oversizedWorktrees.bytes)}) are over the {formatFileSize(WORKTREE_SAVED_CHANGES_MAX_BYTES)} Convoy saves.
-              The member can commit them or remove the worktree.
+    <div className="min-w-0 px-3 py-2.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_4rem]">
+        <div className="min-w-0">
+          <p className={cn("text-sm font-medium", confirming ? "[overflow-wrap:anywhere]" : "truncate")} title={member}>{member}</p>
+          {identity && <p className={cn("text-xs text-muted-foreground", confirming ? "[overflow-wrap:anywhere]" : "truncate")} title={identity}>{identity}</p>}
+        </div>
+        <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:col-span-1 sm:justify-end">
+          {skipped && (
+            <Popover>
+              <PopoverTrigger className="inline-flex items-center gap-1 text-warning hover:underline" aria-label={`Worktree cleanup for ${label}: ${skipped.count} skipped`}>
+                <TriangleAlert className="size-3.5" aria-hidden />{skipped.count} skipped
+              </PopoverTrigger>
+              <PopoverContent aria-label="Skipped worktrees" className="p-3 text-xs">
+                <p className="font-medium">{skipped.count} {skipped.count === 1 ? "worktree skipped" : "worktrees skipped"} during cleanup</p>
+                <p>Uncommitted changes total {formatFileSize(skipped.bytes)}. Convoy saves up to {formatFileSize(WORKTREE_SAVED_CHANGES_MAX_BYTES)} per worktree. Commit the changes to allow cleanup.</p>
+              </PopoverContent>
+            </Popover>
+          )}
+          {space.state === "failed" && space.error ? (
+            <Popover>
+              <PopoverTrigger className="text-destructive underline underline-offset-2">{status}</PopoverTrigger>
+              <PopoverContent aria-label="Setup error" className="max-h-48 overflow-y-auto p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{space.error}</PopoverContent>
+            </Popover>
+          ) : (
+            <span className="inline-flex items-center gap-1.5">
+              <span className={cn("size-2 shrink-0 rounded-full", space.isOnline ? "bg-success" : space.state === "failed" ? "bg-destructive" : "bg-muted-foreground/40")} aria-hidden />
+              {status}
             </span>
           )}
         </div>
         {!confirming && (
-          <Button autoFocus={refocus} variant="ghost" size="sm" className="shrink-0 cursor-pointer" aria-label={`Remove ${label}`} onClick={confirm.onConfirm}>Remove</Button>
+          <Button autoFocus={refocus} variant="ghost" size="sm" className="col-start-2 row-start-1 cursor-pointer sm:col-start-3" aria-label={`Remove ${label}`} onClick={confirm.onConfirm}>Remove</Button>
         )}
       </div>
       {confirming && (
         <div className="mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 border-t border-border pt-2">
           <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
             {space.isProjectAccount
-              ? "Its runs stop, and the project's automations skip until it is set up again."
-              : `Its runs stop and its files stay on the machine. ${member} can set it up again unless you remove them from the project.`}
+              ? "Removing this workspace stops its runs and skips automations until you set it up again."
+              : space.state === "pending"
+                ? "Removing this workspace cancels setup and leaves any files on the machine."
+                : "Removing this workspace stops its runs but leaves its files on the machine."}
           </p>
           <span className="flex shrink-0 items-center gap-1.5">
             <Button variant="ghost" size="sm" className="cursor-pointer" autoFocus disabled={removing} onClick={confirm.onCancel}>Cancel</Button>
@@ -96,17 +115,16 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
   );
 }
 
-/** The loaded list's shape: rows of the member, email and state lines, and the Remove button. */
 function SpacesLoading() {
   return (
-    <div className="space-y-2" aria-label="Loading workspaces">
+    <div className="divide-y rounded-lg border" aria-label="Loading workspaces">
       {[0, 1].map((value) => (
-        <div key={value} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2.5">
+        <div key={value} className="flex items-center gap-3 px-3 py-2.5">
           <div className="flex-1 space-y-1.5">
             <Skeleton className="h-4 w-32 max-w-full" />
             <Skeleton className="h-3 w-48 max-w-full" />
-            <Skeleton className="h-3 w-20 max-w-full" />
           </div>
+          <Skeleton className="h-3 w-20" />
           <Skeleton className="h-7 w-16 shrink-0 rounded-md" />
         </div>
       ))}
@@ -145,7 +163,8 @@ export function SpacesDialog({ onClose, returnFocus, ...target }: SpacesTarget &
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       {/* Fits the viewport, clear of the mobile nav: the list scrolls between the header and Done. */}
       <DialogContent
-        className="max-h-[calc(100dvh-2*var(--mobile-nav-clearance))] grid-rows-[auto_minmax(0,1fr)_auto] md:max-h-[calc(100dvh-2rem)]"
+        aria-describedby={undefined}
+        className="sm:max-w-2xl max-h-[calc(100dvh-2*var(--mobile-nav-clearance))] grid-rows-[auto_minmax(0,1fr)_auto] md:max-h-[calc(100dvh-2rem)]"
         onEscapeKeyDown={(event) => {
           if (confirmingKey === null) return;
           event.preventDefault();
@@ -159,27 +178,26 @@ export function SpacesDialog({ onClose, returnFocus, ...target }: SpacesTarget &
         }}
       >
         <DialogHeader>
-          <DialogTitle>Workspaces on {target.environment.name}</DialogTitle>
-          <DialogDescription>
-            Who has a private workspace on this machine, and how its setup went. You never see files or threads.
-          </DialogDescription>
+          <DialogTitle className="[overflow-wrap:anywhere]">Workspaces on {target.environment.name}</DialogTitle>
         </DialogHeader>
         {spaces === undefined ? <SpacesLoading /> : spaces.length === 0 ? (
           <Empty variant="dashed">No workspaces on this environment.</Empty>
         ) : (
-          <div className="min-h-0 space-y-2 overflow-y-auto">
-            {spaces.map((space) => {
-              const key = spaceKey(space);
-              return (
-                <SpaceRow
-                  key={key}
-                  space={space}
-                  showProject={target.projectId === undefined}
-                  target={target}
-                  confirm={{ confirming: confirmingKey === key, refocus: refocusKey === key, onConfirm: () => open(key), onCancel: cancel }}
-                />
-              );
-            })}
+          <div className="min-h-0 min-w-0 overflow-y-auto">
+            <SettingsCatalogListFrame>
+              {spaces.map((space) => {
+                const key = spaceKey(space);
+                return (
+                  <SpaceRow
+                    key={key}
+                    space={space}
+                    showProject={target.projectId === undefined}
+                    target={target}
+                    confirm={{ confirming: confirmingKey === key, refocus: refocusKey === key, onConfirm: () => open(key), onCancel: cancel }}
+                  />
+                );
+              })}
+            </SettingsCatalogListFrame>
           </div>
         )}
         <DialogFooter>

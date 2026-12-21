@@ -88,7 +88,7 @@ function isProfileOptionsTarget(target: EventTarget | null) {
   }
 
   return target.closest("[data-profile-options-menu]") !== null || target.closest("[data-profile-options-trigger]") !== null
-    || target.closest("[data-folder-repos-menu]") !== null;
+    || target.closest("[data-folder-repos-menu], [data-team-setup]") !== null;
 }
 
 type OptionsMenuState = {

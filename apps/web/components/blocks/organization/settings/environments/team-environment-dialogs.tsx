@@ -38,11 +38,16 @@ function EnrollCommand({ enrollment }: { enrollment: Enrollment }) {
 }
 
 /** Add environment: name, allowed project and the risks, then the enroll command. */
-export function AddTeamEnvironmentDialog({ organizationId, open, onOpenChange }: { organizationId: Id<"organizations">; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, open, onOpenChange }: {
+  organizationId: Id<"organizations">;
+  initialProjectId?: Id<"projects">;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const projects = useQuery(api.projects.core.listAllForOrganization, open ? { organizationId } : "skip");
   const createTeam = useMutation(api.cli.environments.createTeam);
   const [name, setName] = useState("");
-  const [projectId, setProjectId] = useState<string>("");
+  const [projectId, setProjectId] = useState<string>(initialProjectId ?? "");
   const [saving, setSaving] = useState(false);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const active = projects?.filter((project) => !project.isArchived);
@@ -98,7 +103,7 @@ export function AddTeamEnvironmentDialog({ organizationId, open, onOpenChange }:
             </div>
             <div className="space-y-2">
               <Label htmlFor="team-environment-project">Project</Label>
-              <Select value={selected} onValueChange={setProjectId} disabled={!active?.length}>
+              <Select value={selected} onValueChange={(next) => { if (next) setProjectId(next); }} disabled={!active?.length}>
                 <SelectTrigger id="team-environment-project" className="w-full">
                   <SelectValue placeholder={active === undefined ? "Loading projects…" : "Pick a project"} />
                 </SelectTrigger>

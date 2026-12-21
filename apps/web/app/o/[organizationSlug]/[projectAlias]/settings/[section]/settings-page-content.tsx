@@ -30,7 +30,6 @@ import { SettingsPageHeader } from "@/components/custom/settings-layout";
 import { api } from "@/convex/_generated/api";
 import { appRoute, useNavigation, type ProjectSettingsSection } from "@/lib/navigation";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
-import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { useDevSettings } from "@/lib/dev-mode/use-dev-mode";
 import { PROJECT_SETTINGS_SECTION_DESCRIPTIONS, PROJECT_SETTINGS_SECTION_LABELS, resolveAvailableSectionId } from "@/components/blocks/project/settings/project-settings-config";
 
@@ -54,7 +53,7 @@ export function ProjectSettingsPageContent({
   const project = useQuery(api.projects.core.getByAlias, org ? { organizationId: org._id, alias: projectAlias } : "skip");
   const projectId = project?._id ?? null;
   const organizationId = org?._id ?? null;
-  const { canEditProject, canManageProjectAgents, canManageWorkflows, orgRole, isLoading } = useProjectPermissions(projectId);
+  const { canEditProject, canManageProjectAgents, canManageWorkflows, isLoading } = useProjectPermissions(projectId);
 
   if (section === "general") {
     return (
@@ -150,8 +149,8 @@ export function ProjectSettingsPageContent({
     return (
       <ProjectEnvironmentsSection
         projectId={projectId}
+        organizationId={organizationId}
         organizationSlug={organizationSlug}
-        canManageOrganizationEnvironments={hasOrgPermission(orgRole, OrgPermission.ENVIRONMENTS_MANAGE)}
       />
     );
   }

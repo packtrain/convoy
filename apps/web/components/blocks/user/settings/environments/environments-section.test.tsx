@@ -70,11 +70,12 @@ test("Worktree cleanup starts from the saved setting, off on a personal machine,
   const enabled = screen.getByRole("switch", { name: "Clean up worktrees" });
   expect(enabled.getAttribute("aria-checked")).toBe("false");
   // Said before anyone turns it on: these files are gone once the worktree is.
-  expect(screen.getByText(/Ignored files, such as \.env, are not saved/)).toBeTruthy();
+  expect(screen.getByText(/Ignored files like \.env are lost/)).toBeTruthy();
   expect((screen.getByLabelText("Idle days before removal") as HTMLInputElement).disabled).toBe(true);
   // Off stops every rule, not only the idle one, and says so (UXR round 1).
-  expect(screen.getByText(/Off: Convoy never removes a worktree on this machine/)).toBeTruthy();
+  expect(screen.getByText(/Keep all worktree folders/)).toBeTruthy();
   fireEvent.click(enabled);
+  expect(screen.getByText(/24 hours after all threads are done/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Idle days before removal"), { target: { value: "31" } });
   expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   // The field says why Save is off.

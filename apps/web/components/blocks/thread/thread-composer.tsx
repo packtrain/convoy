@@ -799,7 +799,7 @@ type WorkspaceKind = "local" | "worktree" | "space";
 const WORKSPACE_KINDS: Record<WorkspaceKind, { label: string; name: string; icon: typeof Laptop }> = {
   local: { label: "Work locally", name: "Worktree: Work locally", icon: Laptop },
   worktree: { label: "Worktree", name: "Worktree: Worktree", icon: FolderGit2 },
-  space: { label: "Workspace folder", name: "Workspace folder", icon: Folder },
+  space: { label: "Folder", name: "Folder", icon: Folder },
 };
 
 // A folder of repos has no one repo to branch from (cli-multi-repo-projects.md#picking-a-repo).

@@ -811,13 +811,15 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     expect(onChange).toHaveBeenCalledWith("profile_env", "env_path");
   });
 
-  // The test above goes through the popup; a team environment has none.
-  test("a team environment is one Team row that starts the member's workspace without a popup, then selects it (OS-2685)", async () => {
+  test("Use in a Team row's popover starts the member's workspace without a folder form, then selects it (OS-2685)", async () => {
     const team = { ...environment, _id: "env_team" as Id<"environments">, name: "Build box", mode: "isolated", scope: "team" as const };
     offered.value = { projectName: "Alpha", environments: [team] };
     const onChange = vi.fn();
     const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
     expect(screen.getByText("Team")).toBeDefined();
+    expect(screen.queryByText("Use")).toBeNull();
+    fireEvent.click(screen.getByText("Build box"));
+    expect(createTeamSetupMock).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByText("Use")); });
     expect(createTeamSetupMock).toHaveBeenCalledWith({ environmentId: "env_team", projectId: "project_1" });
     expect(screen.queryByLabelText("Project folder")).toBeNull();

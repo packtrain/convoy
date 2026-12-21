@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { Command, CommandList } from "@/components/ui/command";
+import { Command, CommandInput, CommandList } from "@/components/ui/command";
 import { NotSetUpGroup } from "./not-set-up-group";
 import type { EnvironmentSetup, OfferedEnvironment } from "./use-environment-setup";
 
@@ -20,34 +20,55 @@ test("a row keeps no check-icon slot, so its action sits at the right edge (OS-2
   expect(container.querySelector("[data-slot=command-item-check]")).toBeNull();
 });
 
-test("a failed team row shows Retry and Discard, since a team environment has no popup (CR round 1 #8)", () => {
+test("a failed team row opens its error, Retry and Discard in a popover", () => {
   const environment = { _id: "e1", name: "Build box", mode: "isolated", scope: "team", isOnline: true,
     request: { _id: "r1", status: "failed", error: "boom", profileKey: "os-1" } } as unknown as OfferedEnvironment;
   const discard = vi.fn();
   const onSetUp = vi.fn();
   const setup = { projectName: "Alpha", environments: [environment], discard } as unknown as EnvironmentSetup;
   render(<Command><CommandList><NotSetUpGroup setup={setup} onSetUp={onSetUp} /></CommandList></Command>);
-  expect(screen.getByText("Retry")).toBeDefined();
-  // A team row has no popup, so its state and error are written under its name, which keeps its room (UXR rounds 1 and 2).
-  expect(screen.getByText("Setup failed: boom").className).not.toContain("sr-only");
-  fireEvent.click(screen.getByRole("button", { name: "Discard setup on Build box" }));
+  expect(screen.queryByText("Retry")).toBeNull();
+  expect(screen.queryByText(/boom/)).toBeNull();
+  fireEvent.click(screen.getByRole("option"));
+  expect(screen.getByText("boom")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(onSetUp).toHaveBeenCalledWith(environment);
+  fireEvent.click(screen.getByRole("option"));
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
   expect(discard).toHaveBeenCalledWith(environment);
-  expect(onSetUp).not.toHaveBeenCalled();
+  expect(onSetUp).toHaveBeenCalledTimes(1);
 });
 
-test("a team row that is preparing says so on the row (UXR round 1)", () => {
+test("a preparing team row opens its progress and Cancel without cancelling setup", () => {
   const environment = { _id: "e1", name: "Build box", mode: "isolated", scope: "team", isOnline: true,
     request: { _id: "r1", status: "pending", profileKey: "os-1" } } as unknown as OfferedEnvironment;
   const setup = { projectName: "Alpha", environments: [environment], discard: vi.fn() } as unknown as EnvironmentSetup;
   render(<Command><CommandList><NotSetUpGroup setup={setup} onSetUp={vi.fn()} /></CommandList></Command>);
-  expect(screen.getByText("Preparing your workspace…").className).not.toContain("sr-only");
+  expect(screen.queryByText("Cancel")).toBeNull();
+  fireEvent.click(screen.getByRole("option"));
+  expect(setup.discard).not.toHaveBeenCalled();
+  expect(screen.getByText("Preparing your workspace…")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(setup.discard).toHaveBeenCalledWith(environment);
 });
 
-test("a failed team row with no report reads Setup failed once (CR UX fixes #7)", () => {
+test("a failed team row reads Setup failed once and Escape returns to search", async () => {
   const environment = { _id: "e1", name: "Build box", mode: "isolated", scope: "team", isOnline: true,
     request: { _id: "r1", status: "failed", profileKey: "os-1" } } as unknown as OfferedEnvironment;
   const setup = { projectName: "Alpha", environments: [environment], discard: vi.fn() } as unknown as EnvironmentSetup;
-  render(<Command><CommandList><NotSetUpGroup setup={setup} onSetUp={vi.fn()} /></CommandList></Command>);
+  const onSetUp = vi.fn();
+  const view = render(<Command><CommandInput /><CommandList><NotSetUpGroup setup={setup} onSetUp={onSetUp} /></CommandList></Command>);
+  const search = screen.getByRole("combobox");
+  search.focus();
+  fireEvent.keyDown(search, { key: "Enter" });
   expect(screen.getByText("Setup failed")).toBeDefined();
   expect(screen.queryByText(/Setup failed: Setup failed/)).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement === search).toBe(true));
+  const fresh = { ...environment, request: null };
+  view.rerender(<Command><CommandList><NotSetUpGroup setup={{ ...setup, environments: [fresh] }} onSetUp={onSetUp} /></CommandList></Command>);
+  expect(screen.queryByText("Use")).toBeNull();
+  fireEvent.click(screen.getByRole("option"));
+  fireEvent.click(screen.getByRole("button", { name: "Use" }));
+  expect(onSetUp).toHaveBeenCalledWith(fresh);
 });

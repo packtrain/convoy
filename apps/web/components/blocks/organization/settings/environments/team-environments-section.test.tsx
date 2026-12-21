@@ -49,6 +49,13 @@ test("a row waiting for its machine shows the project and creator, and New comma
   expect(screen.getByText("Waiting for the machine · Web · Added by Ana")).toBeTruthy();
   // State first, so a narrow row cuts the hostname, not the state (UXR round 1).
   expect(screen.getByText("Online · old · Web · Added by Ana")).toBeTruthy();
+  const search = screen.getByLabelText("Search environments");
+  fireEvent.change(search, { target: { value: " OLD " } });
+  expect(screen.queryByText("Build box")).toBeNull();
+  expect(screen.getByText("Old box")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "missing" } });
+  expect(screen.getByText("No matching environments")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "" } });
 
   fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for Old box" }), { button: 0, ctrlKey: false });
   expect(screen.queryByRole("menuitem", { name: "New command" })).toBeNull();
@@ -62,30 +69,31 @@ test("a row waiting for its machine shows the project and creator, and New comma
 
 test("Add environment lists the risks before the machine is enrolled", () => {
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.getByRole("region", { name: "No environments" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
   expect(screen.getByRole("dialog", { name: "Add environment" })).toBeTruthy();
   expect(screen.getByText("Root on the machine can read every workspace on its disk.")).toBeTruthy();
 });
 
-test("Delete offers unenroll, naming the environment, only once a machine has connected (CR round 1 #5, round 2 #2)", () => {
+test("Deregister offers unenroll, naming the environment, only once a machine has connected (CR round 1 #5, round 2 #2)", () => {
   queries.environments = [{ ...row, enrolled: true }, { ...row, _id: "e2", name: "Old box", enrolled: true, connected: true }];
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
   openMenu("Build box");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Deregister" }));
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   expect(screen.queryByText(/environment unenroll/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   openMenu("Old box");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Deregister" }));
   expect(screen.getByText(/environment unenroll --url .* --id e2$/)).toBeTruthy();
 });
 
-test("an open Delete follows the live row: it drops the command when the row goes back to waiting, and closes when the row goes (CR round 2 #2)", () => {
+test("an open Deregister follows the live row: it drops the command when the row goes back to waiting, and closes when the row goes (CR round 2 #2)", () => {
   queries.environments = [{ ...row, enrolled: true, connected: true, isOnline: true }];
   const { rerender } = render(<TeamEnvironmentsSection organizationId={organizationId} />);
   openMenu("Build box");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Deregister" }));
   expect(screen.getByText(/environment unenroll/)).toBeTruthy();
 
   queries.environments = [{ ...row, enrolled: false, connected: false }];
@@ -142,19 +150,19 @@ test("a row that enrolled but never connected still offers New command (CR round
   expect(screen.getByRole("menuitem", { name: "New command" })).toBeTruthy();
 });
 
-test("a Delete closed because its row went leaves no typed confirmation for the next row (CR round 3 #3)", () => {
+test("a Deregister closed because its row went leaves no typed confirmation for the next row (CR round 3 #3)", () => {
   queries.environments = [row, { ...row, _id: "e2", name: "Other box" }];
   const { rerender } = render(<TeamEnvironmentsSection organizationId={organizationId} />);
   openMenu("Build box");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
-  fireEvent.change(screen.getByLabelText("Type delete to confirm"), { target: { value: "delete" } });
+  fireEvent.click(screen.getByRole("menuitem", { name: "Deregister" }));
+  fireEvent.change(screen.getByLabelText("Type deregister to confirm"), { target: { value: "deregister" } });
 
   queries.environments = [{ ...row, _id: "e2", name: "Other box" }];
   rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
   openMenu("Other box");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
-  expect((screen.getByLabelText("Type delete to confirm") as HTMLInputElement).value).toBe("");
-  expect((screen.getByRole("button", { name: "Delete environment" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Deregister" }));
+  expect((screen.getByLabelText("Type deregister to confirm") as HTMLInputElement).value).toBe("");
+  expect((screen.getByRole("button", { name: "Deregister environment" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 test("a picked project archived meanwhile clears the choice instead of falling back to the other one (CR round 3 #4)", () => {
@@ -176,7 +184,7 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   queries.environments = [row, online];
   const error = "Launcher refused: ".concat("x".repeat(300));
   queries.spaces = [
-    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p1", projectName: "Web", state: "ready", isOnline: true },
+    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p1", projectName: "Web", state: "ready", isOnline: true, oversizedWorktrees: { count: 1, bytes: 6291456 } },
     { userId: "u3", userName: "Alice", userEmail: "alice@y.dev", projectId: "p1", projectName: "Web", state: "pending", isOnline: false },
     { userId: "u2", userEmail: "bob@x.dev", projectId: "p1", projectName: "Web", state: "failed", error, isOnline: false },
     { userId: "xxu4abcd", projectId: "p1", projectName: "Web", state: "ready", isOnline: false },
@@ -195,7 +203,11 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   openMenu("Old box");
   fireEvent.click(screen.getByRole("menuitem", { name: "Workspaces" }));
   expect(await screen.findByText("Workspaces on Old box")).toBeTruthy();
-  expect(screen.getByText(/never see files or threads/)).toBeTruthy();
+  expect(screen.queryByText(/never see files or threads/)).toBeNull();
+  expect(screen.queryByText(/6 MB/)).toBeNull();
+  fireEvent.click(screen.getByText("1 skipped"));
+  expect(screen.getByText(/6 MB/)).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.getByText("alice@x.dev · Web")).toBeTruthy();
   expect(screen.getByText("Online")).toBeTruthy();
   expect(screen.getByText("Setting up")).toBeTruthy();
@@ -206,13 +218,15 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   expect(screen.getByText("Carol (u5abcd)")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Remove dan@x.dev's workspace in Web" })).toBeTruthy();
   expect(screen.getByText("dan@x.dev")).toBeTruthy();
-  // The whole error, wrapped, not only a hover title.
+  expect(screen.queryByText(error)).toBeNull();
+  fireEvent.click(screen.getByText("Setup failed"));
   expect(screen.getByText(error)).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
 
   expect(screen.getByText("Project automations")).toBeTruthy();
   expect(screen.queryByText(/Project \(/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Remove the project's automation workspace in Web" }));
-  expect(screen.getByText(/automations skip until it is set up again/)).toBeTruthy();
+  expect(screen.getByText(/skips automations until you set it up again/)).toBeTruthy();
   // Cancel gives focus back to the row's Remove (UXR round 1).
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove the project's automation workspace in Web" }));
@@ -232,8 +246,7 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   fireEvent.click(screen.getByRole("button", { name: "Remove alice@y.dev's workspace in Web" }));
   expect(removeSpace).not.toHaveBeenCalled();
   expect(document.activeElement?.textContent).toBe("Cancel");
-  // The confirmation says what happens, beside the row, and names the member (UXR rounds 1 and 2).
-  expect(screen.getByText(/Alice can set it up again unless you remove them from the project/)).toBeTruthy();
+  expect(screen.getByText("Removing this workspace cancels setup and leaves any files on the machine.")).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm removing alice@y.dev's workspace in Web" })); });
   expect(removeSpace).toHaveBeenCalledWith({ environmentId: "e2", projectId: "p1", userId: "u3" });
   expect(toastSuccess).toHaveBeenCalledWith("Alice's workspace removed");

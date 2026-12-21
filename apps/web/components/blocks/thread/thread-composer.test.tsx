@@ -1046,14 +1046,14 @@ describe("ThreadComposer", () => {
         }}
       />
     );
-    const tooltip = () => screen.getByText("Workspace folder").parentElement?.parentElement?.getAttribute("data-tooltip-content");
+    const tooltip = () => screen.getByText("Folder").parentElement?.parentElement?.getAttribute("data-tooltip-content");
 
     const view = renderSpace([repo]);
     expect(screen.queryByText("Work locally")).toBeNull();
-    const summary = screen.getByText("Workspace folder").parentElement;
+    const summary = screen.getByText("Folder").parentElement;
     expect(summary?.querySelector(".lucide-laptop")).toBeNull();
     // Not announced as a worktree (UXR round 2).
-    expect(summary?.getAttribute("aria-label")).toBe("Workspace folder");
+    expect(summary?.getAttribute("aria-label")).toBe("Folder");
     // The backend refuses a thread in the folder that holds repositories, so the tooltip asks for one (CR UX fixes #3).
     expect(tooltip()).toBe("Pick a repository on Build box in the working directory menu to start a thread.");
     view.unmount();

@@ -400,12 +400,15 @@ Cap and disk pressure never take a worktree used in the last hour.
 A team environment has it on; a user's own environment has it off, since the
 disk is theirs. The row menu's **Worktree cleanup** dialog, in Organization
 settings for a team environment and Settings → Environments for a user's
-own, sets it: on or off, and the idle days. Off stops every rule above, not only
-Idle, and the switch, **Clean up worktrees**, says so; an idle-days value
+own, sets it: on or off, and the idle days. The description explains that cleanup
+removes folders, keeps branches, restores uncommitted changes on the next message
+and loses ignored files such as `.env`. The **Clean up worktrees** hint gives the
+24-hour and idle rules and the earlier thresholds for disk space and project size.
+When off, the hint says all folders stay even under disk pressure. An idle-days value
 outside 1 to 30 says "Enter a whole number from 1 to 30." and disables Save. Who may rename the environment may
 change it (`cli/environments.setWorktreeCleanup`). A profile with no
 environment never cleans up. There is no `convoy` command: it is a machine
-setting an admin sets once, next to Rename and Delete, and no agent needs to
+setting an admin sets once, next to Rename, and no agent needs to
 change it.
 
 **Who decides.** The backend, because only it knows each thread's state.

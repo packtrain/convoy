@@ -1,8 +1,11 @@
 "use client";
 
-import { useRef, type ReactNode, type SyntheticEvent } from "react";
+import { useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { ModelSelectorDropdownGroup, ModelSelectorDropdownItem } from "@/components/ai-elements/model-selector-dropdown";
-import { CircleAlert, Clock, Loader2 } from "lucide-react";
+import { CircleAlert, Clock, Info, Loader2 } from "lucide-react";
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { cn } from "@/lib/utils";
 import { rowLabels, setupStatus, type EnvironmentSetup, type OfferedEnvironment } from "./use-environment-setup";
 
@@ -37,13 +40,77 @@ function RowAction({ label, onClick, children }: { label: string; onClick: () =>
   );
 }
 
-function EnvironmentRow({ environment, onSetUp, onDiscard }: { environment: OfferedEnvironment; onSetUp: () => void; onDiscard: () => void }) {
+type RowProps = { environment: OfferedEnvironment; onSetUp: () => void; onDiscard: () => void };
+
+function TeamRow({ environment, onSetUp, onDiscard }: RowProps) {
+  const [open, setOpen] = useState(false);
+  const search = useRef<HTMLInputElement | null>(null);
+  const isMobile = useIsMobile();
+  const status = setupStatus(environment);
+  const labels = rowLabels(environment);
+  const Icon = status?.failed ? CircleAlert : !status ? Info : environment.isOnline ? Loader2 : Clock;
+  const run = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <ModelSelectorDropdownItem
+          value={`${environment._id} ${environment.name} ${labels.badge} not set up`}
+          onSelect={() => {
+            search.current = document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
+            setOpen(true);
+          }}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          showCheckIcon={false}
+        >
+          <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
+          <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
+          <span className="truncate">{environment.name}</span>
+          <Icon aria-hidden className={cn("size-3.5 shrink-0", status?.failed ? "text-destructive" : "text-muted-foreground", status && !status.failed && environment.isOnline && "animate-spin")} />
+          <span className="sr-only">{status?.failed ? "Workspace setup failed" : status ? "Setup pending" : "Set up workspace"}</span>
+          <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
+        </ModelSelectorDropdownItem>
+      </PopoverAnchor>
+      <PopoverContent
+        data-team-setup
+        aria-label={`Workspace on ${environment.name}`}
+        side={isMobile ? "top" : "right"}
+        align="start"
+        collisionPadding={12}
+        className="max-w-[calc(100vw-1.5rem)] gap-3 p-3 [overflow-wrap:anywhere]"
+        onEscapeKeyDown={() => search.current?.focus()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <div className="font-medium">{environment.name}</div>
+        {status?.failed ? (
+          <div className="space-y-1 text-xs">
+            <p className="font-medium text-destructive">Setup failed</p>
+            {status.text !== SETUP_FAILED && <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-muted-foreground">{status.text}</p>}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">{status?.text ?? (environment.isOnline ? "Set up a private workspace on this machine." : "Setup starts when this machine comes online.")}</p>
+        )}
+        <div className="flex justify-end gap-2">
+          {status && <Button size="sm" variant="outline" onClick={() => run(onDiscard)}>{status.failed ? "Discard" : "Cancel"}</Button>}
+          {(!status || status.failed) && <Button size="sm" onClick={() => run(onSetUp)}>{status ? "Retry" : labels.action}</Button>}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function EnvironmentRow(props: RowProps) {
+  const { environment, onSetUp, onDiscard } = props;
+  const pointer = useRef(false);
+  if (environment.scope === "team") return <TeamRow {...props} />;
   const status = setupStatus(environment);
   const labels = rowLabels(environment);
   const discard = onDiscard;
   const pending = status !== null && !status.failed;
   // A click on a pending row's name must not cancel it; the Cancel button is the pointer's way.
-  const pointer = useRef(false);
   return (
     <ModelSelectorDropdownItem
       value={`${environment._id} ${environment.name} ${labels.badge} not set up`}
@@ -60,33 +127,15 @@ function EnvironmentRow({ environment, onSetUp, onDiscard }: { environment: Offe
       showCheckIcon={false}
       className={cn(pending && "cursor-default")}
     >
-      {/* A user row is one line, its state an icon with the text on hover. A team row has no popup, so its state and
-          error go on a second line, which leaves the name its room beside Retry. */}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
-          <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
-          <span className="truncate">{environment.name}</span>
-          <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
-        </span>
-        {status && environment.scope === "team" && (
-          <span title={status.text} className={cn("line-clamp-2 pl-3.5 text-xs break-words", status.failed ? "text-destructive" : "text-muted-foreground")}>
-            {status.failed && status.text !== SETUP_FAILED ? `${SETUP_FAILED}: ${status.text}` : status.text}
-          </span>
-        )}
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
+        <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
+        <span className="truncate">{environment.name}</span>
+        <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
       </span>
       <span className="ml-2 flex shrink-0 items-center gap-1.5">
-        {/* A team row's second line already says it, so its name keeps the icon's room too. */}
-        {status && environment.scope !== "team" && <StatusIcon status={status} online={environment.isOnline} />}
-        {/* The row is the action; this shows it. A failed row opens the popup with the error, Retry and Discard;
-            a team environment has no popup, so its failed row carries both. */}
+        {status && <StatusIcon status={status} online={environment.isOnline} />}
         {!status && <span className={cn("inline-flex h-6 items-center rounded-sm px-2 text-xs", CHIP)}>{labels.action}</span>}
-        {status?.failed && environment.scope === "team" && (
-          <>
-            <span className={cn("inline-flex h-6 items-center rounded-sm px-2 text-xs", CHIP)}>Retry</span>
-            <RowAction label={`Discard setup on ${environment.name}`} onClick={discard}>Discard</RowAction>
-          </>
-        )}
         {pending && <RowAction label={`Cancel setup on ${environment.name}`} onClick={discard}>Cancel</RowAction>}
       </span>
     </ModelSelectorDropdownItem>
