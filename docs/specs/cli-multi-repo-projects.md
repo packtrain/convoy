@@ -319,8 +319,11 @@ script is its repo's (keyed by the repo entry's `gitRemoteUrl`).
   checkout only. The per-run Changes
   card shows every repo the run changed (below).
 - **Connected CLIs and the profile hover card** list a folder's repos as rows
-  under it, each with its worktrees nested. A worktree under a repo shows its
-  branch only; the path is in the row's hover card
+  under it. Connected CLIs nests each repo's worktrees under it. The profile
+  hover card lists only the thread's selected worktree, under its repo or
+  single-repo path, because a profile can have dozens; the header still
+  counts them all. A worktree under a repo shows its branch only; the path is
+  in the row's hover card
   ([cli-thread-list.md](cli-thread-list.md#connected-clis-os-1993)).
 
 ### Folder access

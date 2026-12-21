@@ -119,6 +119,7 @@ describe("ProfileHoverCard", () => {
             { id: "r1", label: "new-app", path: "/code/acme/new-app", kind: "repo", parentPathId: "acme" },
             { id: "w1", label: "feat/x", path: "/code/acme/new-app-worktrees/feat-x", kind: "worktree", parentPathId: "r1" },
           ],
+          selectedPathId: "w1",
         }}
       >
         <span>Local Dev</span>
@@ -127,6 +128,50 @@ describe("ProfileHoverCard", () => {
 
     expect(screen.getByRole("list", { name: "Worktrees of new-app" }).textContent).toBe("feat/x");
     expect(screen.getByText("1 + 1 worktree")).toBeDefined();
+  });
+
+  test("shows only the selected worktree under a single-repo path, never the rest", () => {
+    render(
+      <ProfileHoverCard
+        profile={{
+          name: "Local Dev",
+          isOnline: true,
+          runtimes: [],
+          paths: [
+            { id: "ws", label: "workspace", path: "/workspace" },
+            { id: "w1", label: "epic/os-3173", path: "/workspace-worktrees/epic-os-3173", kind: "worktree", parentPathId: "ws" },
+            { id: "w2", label: "feat/other", path: "/workspace-worktrees/feat-other", kind: "worktree", parentPathId: "ws" },
+          ],
+          selectedPathId: "w1",
+        }}
+      >
+        <span>Local Dev</span>
+      </ProfileHoverCard>
+    );
+
+    expect(screen.getByRole("list", { name: "Worktrees of workspace" }).textContent).toBe("epic/os-3173");
+    expect(screen.getByText("1 + 2 worktrees")).toBeDefined();
+  });
+
+  test("lists no worktrees when none is selected", () => {
+    render(
+      <ProfileHoverCard
+        profile={{
+          name: "Local Dev",
+          isOnline: true,
+          runtimes: [],
+          paths: [
+            { id: "ws", label: "workspace", path: "/workspace" },
+            { id: "w1", label: "epic/os-3173", path: "/workspace-worktrees/epic-os-3173", kind: "worktree", parentPathId: "ws" },
+          ],
+          selectedPathId: "ws",
+        }}
+      >
+        <span>Local Dev</span>
+      </ProfileHoverCard>
+    );
+
+    expect(screen.queryByText("epic/os-3173")).toBeNull();
   });
 
   test("marks a logged-out runtime on its one row (OS-2654)", () => {
