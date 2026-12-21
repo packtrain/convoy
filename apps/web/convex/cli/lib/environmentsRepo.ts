@@ -147,3 +147,10 @@ export async function sweepOfflineEnvironments(ctx: MutationCtx, before: number,
     }
   }
 }
+
+/** Projects where `userId` has an environment's profile or a setup request: where removing them has Spaces to remove. */
+export async function listProjectsWithMemberSpaces(ctx: Ctx, userId: Id<"users">): Promise<Id<"projects">[]> {
+  const profiles = await ctx.db.query("cliProfiles").withIndex("by_user_and_isDeleted_and_createdAt", (q) => q.eq("userId", userId).eq("isDeleted", false)).collect();
+  const requests = await ctx.db.query("setupRequests").withIndex("by_userId_and_projectId", (q) => q.eq("userId", userId)).collect();
+  return [...new Set([...profiles.filter((profile) => profile.environmentId !== undefined), ...requests].map((row) => row.projectId))];
+}

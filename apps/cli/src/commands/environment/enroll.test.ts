@@ -78,7 +78,7 @@ it("enroll --env prints the container's renewal line on its own line after the e
 });
 
 describe("enroll --token (docs/specs/cli-team-environments.md#enrolling-the-machine)", () => {
-  const managed = (mode: "shared" | "isolated", version = "0.262.1") => ({ schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version, deployment: "d", domains: "", mode });
+  const managed = (mode: "shared" | "isolated", version = "0.262.2") => ({ schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version, deployment: "d", domains: "", mode });
 
   it("refuses a shared machine or managed environment before calling the backend", async () => {
     const home = enrolledHome();
@@ -178,9 +178,9 @@ describe("enroll --token (docs/specs/cli-team-environments.md#enrolling-the-mach
     } finally { log.mockRestore(); }
   });
 
-  // `main` was at 0.261.0 with none of it; 0.262.0 was never published (CR pre-PR round 1 #6).
-  it("refuses a managed container older than 0.262.1, the first published CLI that keeps the scope, runs member workspaces and clones", async () => {
-    await expect(enrollManaged(managed("isolated", "0.261.0"), { url: URL_A, token: "c.v" })).rejects.toThrow("needs CLI 0.262.1 or newer");
+  // `main` was at 0.261.0 with none of it; 0.262.0 and 0.262.1 were never published (CR pre-PR round 1 #6).
+  it("refuses a managed container older than 0.262.2, the first published CLI that keeps the scope, runs member workspaces and clones", async () => {
+    await expect(enrollManaged(managed("isolated", "0.261.0"), { url: URL_A, token: "c.v" })).rejects.toThrow("needs CLI 0.262.2 or newer");
     expect(docker).not.toHaveBeenCalled();
   });
 
@@ -217,6 +217,12 @@ it("unenroll --id refuses a local enrollment of another environment (CR round 2 
   // The web's command has no --url: on a machine enrolled on two backends, --id picks one (CR pre-PR round 1 #16).
   await unenrollLocal({ id: "env-b" }, enrolledHome(), send);
   expect(send).toHaveBeenCalledWith(URL_B, "key-b");
+  // The same ID on two backends still needs --url (CR pre-PR round 2 #5).
+  const twins = mkdtempSync(join(tmpdir(), "cv-twins-")); homes.push(twins);
+  for (const [url, key] of [[URL_A, "key-a"], [URL_B, "key-b"]]) updateEnrollment(twins, "shared", url, () => ({ url, environmentId: "env-x", apiKey: key }));
+  send.mockClear();
+  await expect(unenrollLocal({ id: "env-x" }, twins, send)).rejects.toThrow("Pick one with --url");
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("unenroll leaves a record that replaced the one it removed, and stops the service only when the file ends empty (CR round 3 #2)", async () => {

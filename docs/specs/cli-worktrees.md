@@ -441,9 +441,11 @@ the same branch waits too, and Stop still returns at once. Then:
    on the planned branch, and not locked. It keeps the worktree otherwise, and
    when git is told to hide changes to a file (`assume-unchanged`,
    `skip-worktree`, sparse checkout), when staged content differs from the file
-   on disk, when it has an initialized submodule (its repository lives in the
-   worktree's git folder, so removal would take unpushed commits), when a
-   nested repository has changes, or when it has unmerged files.
+   on disk, when its git folder holds a submodule's repository (`git rev-parse
+   --git-path modules` has entries: removal would take unpushed commits, and
+   deinit keeps it there), when a nested repository has changes, or when it has
+   unmerged files. A worktree kept for a submodule is never cleaned
+   automatically and still counts toward the cap.
 2. Adds up the changed and untracked files' sizes before staging anything. A
    size it can't read (a file name that isn't UTF-8) keeps the worktree. Over
    5 MB keeps the worktree, and the worker reports it with

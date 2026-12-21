@@ -105,33 +105,43 @@ function convoyKeyEntry(value: unknown, at: string[] = []): string | undefined {
   return undefined;
 }
 
-/** JSONC as plain JSON: comments and trailing commas outside strings removed, as OpenCode and Claude accept them. */
+/** JSONC as plain JSON: comments and trailing commas outside strings removed, as OpenCode and Claude accept them. One pass. */
 function stripJsonc(text: string): string {
-  let out = "";
+  const out: string[] = [];
+  // A comma is written only once the next token shows it isn't trailing.
+  let comma = false;
+  const token = (value: string) => {
+    if (comma) out.push(",");
+    comma = false;
+    out.push(value);
+  };
   for (let i = 0; i < text.length; i++) {
-    const char = text[i];
+    const char = text[i]!;
     if (char === '"') {
       const start = i;
       for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
-      out += text.slice(start, i + 1);
+      token(text.slice(start, i + 1));
     } else if (char === "/" && text[i + 1] === "/") {
       while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
-      out += "\n";
+      out.push("\n");
     } else if (char === "/" && text[i + 1] === "*") {
       i = text.indexOf("*/", i + 2);
       if (i < 0) break;
       i++;
+    } else if (char === ",") {
+      if (comma) out.push(",");
+      comma = true;
+    } else if (char === "}" || char === "]") {
+      comma = false;
+      out.push(char);
+    } else if (/\s/.test(char)) {
+      out.push(char);
     } else {
-      // A comma before a closing bracket: what precedes it here is never inside a string.
-      if (char === "}" || char === "]") {
-        let end = out.length;
-        while (end > 0 && /\s/.test(out[end - 1]!)) end--;
-        if (out[end - 1] === ",") out = out.slice(0, end - 1) + out.slice(end);
-      }
-      out += char;
+      token(char);
     }
   }
-  return out;
+  if (comma) out.push(",");
+  return out.join("");
 }
 
 /** Plain JSON first: `.claude.json` is large and never JSONC, and stripping it costs time on every run. */
@@ -149,14 +159,14 @@ export type ConvoyKeyFinding = { file: string; entry?: string; unreadable?: stri
  * The first MCP config a Space's run would load that holds a Convoy API key, or null. The agent holds no key of its
  * own, so any `sk_user_` value is someone else's. Parsed values are compared; an unparsable file falls back to its text.
  */
-export async function findConvoyKeyInMcpConfigs(workingDirectory: string, home = os.homedir()): Promise<ConvoyKeyFinding | null> {
+export async function findConvoyKeyInMcpConfigs(workingDirectory: string, home = os.homedir(), claudeConfigDir?: string): Promise<ConvoyKeyFinding | null> {
   const folders: string[] = [];
   for (let folder = await realpath(workingDirectory).catch(() => path.resolve(workingDirectory)); ; folder = path.dirname(folder)) {
     folders.push(folder);
     if (path.dirname(folder) === folder) break;
   }
   // Claude reads its user config from CLAUDE_CONFIG_DIR when set, as the launcher sets it in a Space.
-  const claudeConfig = process.env.CLAUDE_CONFIG_DIR ? [path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")] : [];
+  const claudeConfig = claudeConfigDir ? [path.join(claudeConfigDir, ".claude.json")] : [];
   const files = [...folders.flatMap((folder) => FOLDER_MCP_CONFIGS.map((name) => path.join(folder, name))), ...HOME_MCP_CONFIGS.map((name) => path.join(home, name)), ...claudeConfig];
   for (const file of new Set(files)) {
     let text: string;
@@ -196,7 +206,7 @@ function checkingMcpConfigs(runner: CliRuntimeRunner): CliRuntimeRunner {
   runner.abort = () => { stopped = true; abort(); };
   runner.execute = async function* (workingDirectory, prompt, options) {
     stopped = false;
-    const found = await findConvoyKeyInMcpConfigs(workingDirectory);
+    const found = await findConvoyKeyInMcpConfigs(workingDirectory, os.homedir(), process.env.CLAUDE_CONFIG_DIR);
     if (found) throw new RunnerExecutionError(convoyKeyMessage(found));
     // The runtime resets its own abort flag when it starts, so a Stop that landed during the scan is checked here.
     if (stopped) throw new RunnerExecutionError("Run aborted before the agent started");

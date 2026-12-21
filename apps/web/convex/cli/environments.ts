@@ -371,7 +371,7 @@ export const removeMemberSpaces = internalMutation({
   args: { userId: v.id("users"), projectId: v.id("projects"), removedBy: v.id("users") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    // Added back, or an org admin: setup would allow them again.
+    // Added back with a role that runs threads: setup would allow them again.
     if (await hasProjectAccess(ctx, args.userId, args.projectId, ProjectPermission.CLI_THREAD)) return null;
     await removeMemberSpacesInProject(ctx, args.userId, args.projectId, args.removedBy);
     return null;

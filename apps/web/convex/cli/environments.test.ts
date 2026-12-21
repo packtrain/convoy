@@ -885,7 +885,13 @@ describe("team environments slice 3: the agent uses Convoy as the agent for the 
       expect(tools.map((tool) => tool.name)).not.toContain("create_thread");
       // Artifact tools under both names; nothing its credential always fails on (CR pre-PR round 1 #5).
       expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["create_artifact", "get_artifact", "list_artifacts", "create_task_artifact", "get_task_artifact"]));
-      expect(tools.map((tool) => tool.name)).not.toContain("move_task");
+      // Moving takes the credential too, over MCP and `convoy tasks move` (CR pre-PR round 2 #4).
+      expect(tools.map((tool) => tool.name)).toContain("move_task");
+      await t.mutation(api.tasks.core.move.toPosition, { taskIds: [task._id], parentId: null, apiKey: run.credential });
+      // auto-merge is neither offered nor described (CR pre-PR round 2 #6).
+      const watch = tools.find((tool) => tool.name === "watch_pull_request")!;
+      expect(watch.inputSchema.properties).not.toHaveProperty("autoMerge");
+      expect(watch.description).not.toContain("autoMerge");
       await expect(ctx.mcpCall(run.credential, "watch_pull_request", { threadId: thread._id, autoMerge: "squash" })).rejects.toThrow("auto-merge");
       // Neither offered nor described (CR round 2 #4).
       for (const name of ["create_task", "update_task"]) {
@@ -1185,7 +1191,14 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       const pending = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: second._id });
       const pendingKey = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: pending });
       await asUser.mutation(api.organizations.members.remove, { organizationId: org._id, userId: alice.user._id });
+      // Only projects where the member has a Space get a job, not every project of the organization (CR pre-PR round 2 #2).
+      await ctx.project(org._id, user._id);
+      const jobs = async (userId: Id<"users">) => (await t.run(async (db) => db.db.system.query("_scheduled_functions").collect()))
+        .filter((job) => job.name.includes("removeMemberSpaces") && job.state.kind === "pending" && (job.args[0] as { userId: string }).userId === userId)
+        .map((job) => (job.args[0] as { projectId: string }).projectId).sort();
+      expect(await jobs(alice.user._id)).toEqual([project._id, second._id].sort());
       await asUser.mutation(api.organizations.members.remove, { organizationId: org._id, userId: bob.user._id });
+      expect(await jobs(bob.user._id)).toEqual([second._id]);
       await settle();
       expect(await heartbeat(aliceSpace)).toBe("unauthorized");
       expect(await heartbeat(aliceSecond)).toBe("unauthorized");

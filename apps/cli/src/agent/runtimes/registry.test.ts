@@ -111,11 +111,9 @@ describe("a team workspace's MCP configs (OS-2686)", () => {
     fs.rmSync(jsonc);
 
     // Claude reads its user config from CLAUDE_CONFIG_DIR, as the launcher sets it in a Space (CR pre-PR round 1 #3).
-    vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(home, ".claude"));
     write(path.join(home, ".claude", ".claude.json"), JSON.stringify({ mcpServers: { convoy: { headers: { Authorization: "Bearer sk_user_claudeAAAAAAAAAAAAAAAAAAAAAAAAAA" } } } }));
-    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: path.join(home, ".claude", ".claude.json"), entry: "mcpServers.convoy" });
+    expect(await findConvoyKeyInMcpConfigs(worktree, home, path.join(home, ".claude"))).toEqual({ file: path.join(home, ".claude", ".claude.json"), entry: "mcpServers.convoy" });
     fs.rmSync(path.join(home, ".claude"), { recursive: true });
-    vi.unstubAllEnvs();
 
     write(path.join(home, ".codex", "config.toml"), '[mcp_servers.renamed]\nurl = "https://x/api/mcp"\nhttp_headers = { Authorization = "Bearer sk_user_codexAAAAAAAAAAAAAAAAAAAAAAAAAAA" }\n');
     const found = await findConvoyKeyInMcpConfigs(worktree, home);
@@ -124,6 +122,28 @@ describe("a team workspace's MCP configs (OS-2686)", () => {
     expect(convoyKeyMessage(found!)).not.toContain("sk_user_codexAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     // An entry named after a key prints no key either (CR round 1 #13).
     expect(convoyKeyMessage({ file: "/f", entry: "mcpServers.sk_user_leakAAAAAAAAAAAAAAAAAAAAAAAAAAAA" })).not.toContain("sk_user_leakAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  });
+
+  // The machine's own CLAUDE_CONFIG_DIR never reaches a scan given a home (CR pre-PR round 2 #3).
+  it("scans only the given folders, whatever CLAUDE_CONFIG_DIR the test machine has", async () => {
+    const { root, home, worktree } = tree();
+    write(path.join(root, "real", ".claude.json"), JSON.stringify({ mcpServers: { convoy: { url: "sk_user_realAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } } }));
+    vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(root, "real"));
+    try {
+      expect(await findConvoyKeyInMcpConfigs(worktree, home)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Closest is the JSONC case above; it parses a few bytes, so a quadratic pass never shows (CR pre-PR round 2 #4).
+  it("reads a large JSONC config in linear time", async () => {
+    const { home, worktree } = tree();
+    const jsonc = path.join(home, ".config", "opencode", "opencode.jsonc");
+    write(jsonc, `// comment\n{ "mcp": { "x": { "url": "sk_user_cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } }, "big": [${'{ "a": 1 }, '.repeat(250_000)}] }`);
+    const started = performance.now();
+    expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: jsonc, entry: "mcp.x" });
+    expect(performance.now() - started).toBeLessThan(1500);
   });
 
   it("refuses a config it can't read, and walks from the folder's real path (CR round 1 #4)", async () => {

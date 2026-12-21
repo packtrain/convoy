@@ -122,7 +122,7 @@ export const toPosition = mutation({
   },
   returns: moveToPositionResultValidator,
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     const anchorId = args.afterTaskId ?? args.beforeTaskId;
     const toSection = args.sectionId !== undefined;
     ensure(toSection || args.parentId !== undefined || args.afterTaskId !== undefined || args.beforeTaskId !== undefined).isTrue(

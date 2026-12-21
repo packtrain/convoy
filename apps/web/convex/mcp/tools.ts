@@ -404,6 +404,7 @@ export function getToolDefinitions(
   const recurrencePatchProperties = Object.fromEntries(
     Object.entries(recurrenceProperties).map(([field, schema]) => [field, { ...schema, description: undefined }])
   );
+  // A team Space's agent sets no repeat and no auto-merge: both need the person.
   const repeats = !options.teamAgent;
   const recurringTaskNote =
     "A Recurring task is a schedule: at every slot it creates an Occurrence, a new task, as a subtask or in its Create in List. " +
@@ -2578,15 +2579,17 @@ export function getToolDefinitions(
         "Returns the state at the start (headSha, failingChecks, runningChecks, conflicts: null while GitHub still computes it): the watch reports " +
         "only what changes after it, so fix what already fails, then end your turn. Watching again changes nothing (alreadyWatching: true). " +
         "Refused for a merged or closed PR, a repository not connected to the project, another PR than the attached one, a Done thread, " +
-        "a group or workflow run container, and a workflow's step thread. " +
-        "autoMerge turns on GitHub's auto-merge first, as your Linked GitHub account, so GitHub merges the PR once its required checks and reviews are in; " +
-        "use it only when the user asked to merge once it's green. It is refused when the repository doesn't allow auto-merge or the PR can be merged now.",
+        "a group or workflow run container, and a workflow's step thread." +
+        (repeats
+          ? " autoMerge turns on GitHub's auto-merge first, as your Linked GitHub account, so GitHub merges the PR once its required checks and reviews are in; " +
+            "use it only when the user asked to merge once it's green. It is refused when the repository doesn't allow auto-merge or the PR can be merged now."
+          : ""),
       inputSchema: {
         type: "object",
         properties: {
           threadId: { type: "string", description: "Your own thread ID (CONVOY_THREAD_ID on most runtimes)." },
           pullRequest: { type: "string", description: "github.com PR URL, or owner/repo#number. Default: the thread's attached PR." },
-          autoMerge: { type: "string", enum: ["squash", "merge", "rebase"], description: "Merge method for GitHub's auto-merge. Omit to leave auto-merge as it is." },
+          ...(repeats && { autoMerge: { type: "string", enum: ["squash", "merge", "rebase"], description: "Merge method for GitHub's auto-merge. Omit to leave auto-merge as it is." } }),
         },
         required: ["threadId"],
       },

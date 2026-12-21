@@ -445,6 +445,13 @@ describe("worktree cleanup saves and restores changes (real git)", () => {
     expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
     await writeFile(join(created.path, "sub", "s.txt"), "edited\n");
     expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
+    // Deinit empties the checkout but keeps the repository, with its local commits, in the worktree's git folder (CR pre-PR round 2 #1).
+    await git(join(created.path, "sub"), ["checkout", "-q", "--", "s.txt"]);
+    await git(join(created.path, "sub"), ["commit", "-q", "--allow-empty", "-m", "unpushed"]);
+    await git(join(created.path, "sub"), ["checkout", "-q", "--detach", "HEAD~1"]);
+    await git(created.path, ["submodule", "deinit", "-q", "-f", "sub"]);
+    expect(existsSync(join(created.path, "sub", ".git"))).toBe(false);
+    expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
   });
 
   it("measures changes before staging them, and reports the size over the cap", async () => {

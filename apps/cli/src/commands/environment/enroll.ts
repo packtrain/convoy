@@ -139,12 +139,14 @@ export async function enrollLocal(options: { url?: string; token?: string }, hom
 export type RemoveSend = (url: string, apiKey: string) => Promise<FunctionReturnType<typeof api.cli.environments.removeByKey>>;
 const sendRemove: RemoveSend = (url, apiKey) => createConvexHttpClient({ url, apiKey }).mutation(api.cli.environments.removeByKey, { apiKey });
 
+const onlyOne = <T>(items: T[]) => (items.length === 1 ? items[0] : undefined);
+
 /** Deletes this machine's environment on one backend, drops its enrollment, and stops a service left with nothing to run. */
 export async function unenrollLocal(options: { url?: string; id?: string }, home = homedir(), remove: RemoveSend = sendRemove) {
   const enrollments = readLocalEnvironment(home)?.enrollments ?? [];
   const url = options.url && normalizeConvexUrl(options.url);
   const enrollment = url ? enrollments.find(item => item.url === url)
-    : enrollments.length === 1 ? enrollments[0] : options.id !== undefined ? enrollments.find(item => item.environmentId === options.id) : undefined;
+    : enrollments.length === 1 ? enrollments[0] : onlyOne(enrollments.filter(item => options.id !== undefined && item.environmentId === options.id));
   if (!enrollment) {
     throw new Error(url || !enrollments.length ? `This machine is not enrolled${url ? ` on ${url}` : ""}.`
       : `Enrolled on ${enrollments.map(item => item.url).join(", ")}. Pick one with --url.`);
@@ -177,8 +179,8 @@ async function stopIdleService(home: string) {
 /** The first CLI whose isolated service heartbeats, runs set-up requests, re-mints worker keys and clones from the web. */
 const ISOLATED_ENROLL_VERSION = "0.198.0";
 
-/** The first published CLI with team enrollment: `main` had none of it at 0.261.0, and 0.262.0 was never published. */
-const TEAM_ENROLL_VERSION = "0.262.1";
+/** The first published CLI with team enrollment: `main` had none of it at 0.261.0, and 0.262.0–0.262.1 were never published. */
+const TEAM_ENROLL_VERSION = "0.262.2";
 
 /** Enrolls a managed container from the host: the host shows the code, the key goes in over stdin. */
 export async function enrollManaged(environment: Environment, options: { url?: string; token?: string }) {

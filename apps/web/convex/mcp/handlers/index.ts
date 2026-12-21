@@ -193,11 +193,11 @@ const HANDLERS: Record<ToolName, ToolHandler> = {
   ) as Record<LegacyArtifactToolName, ToolHandler>),
 };
 
-/** The tools a team Space's agent gets: its key works only on tasks, artifacts, Guides and PR watches (cli-team-environments.md#agent-access-to-convoy). */
 const TEAM_AGENT_ARTIFACT_TOOLS = ["list_artifacts", "get_artifact", "create_artifact", "update_artifact", "replace_in_artifact", "move_artifact", "delete_artifact"] as const;
+/** The tools a team Space's agent gets: its key works only on tasks, artifacts, Guides and PR watches (cli-team-environments.md#agent-access-to-convoy). */
 export const TEAM_AGENT_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
   "list_tasks", "search_tasks", "list_closed_tasks", "get_task", "get_tasks", "list_task_types", "list_task_lists", "list_task_labels",
-  "create_task", "update_task", "update_task_link", "replace_in_task_description", "delete_task", "create_task_comment",
+  "create_task", "update_task", "update_task_link", "replace_in_task_description", "move_task", "delete_task", "create_task_comment",
   ...TEAM_AGENT_ARTIFACT_TOOLS, ...TEAM_AGENT_ARTIFACT_TOOLS.map((name) => LEGACY_ARTIFACT_TOOL_NAMES[name]),
   "list_artifact_comments", "create_artifact_comment", "reply_to_artifact_comment",
   "set_artifact_comment_status", "read_pull_request_guide", "submit_pull_request_guide", "watch_pull_request", "unwatch_pull_request",

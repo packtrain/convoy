@@ -3,6 +3,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { getOrgMembership } from "../../lib/accessRepo";
 import { deleteLinkedAccount, findLinkedAccount } from "../../integrations/github/lib/integrationLinkedAccountsRepo";
 import { internal } from "../../_generated/api";
+import { listProjectsWithMemberSpaces } from "../../cli/lib/environmentsRepo";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -116,7 +117,10 @@ export async function removeMembershipWithProjectCleanup(
     if (projectMembership) {
       await ctx.db.delete("projectMembers", projectMembership._id);
     }
-    // One job per project keeps each within a transaction's limits.
-    await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: membership.userId, projectId: project._id, removedBy });
+  }
+  // One job per project where the member has a Space or a setup, each within a transaction's limits.
+  const orgProjectIds = new Set(orgProjects.map((project) => project._id));
+  for (const projectId of await listProjectsWithMemberSpaces(ctx, membership.userId)) {
+    if (orgProjectIds.has(projectId)) await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: membership.userId, projectId, removedBy });
   }
 }

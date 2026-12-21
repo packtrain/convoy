@@ -154,7 +154,7 @@ exchanges the token for the environment key with no browser step, saves the
 enrollment in `~/.convoy/environment.json` as `enroll` does, and starts the
 service. With `--env <name>` it runs on the host for a managed Docker
 environment and hands the key to the container as `enroll --env` does; the
-container needs CLI 0.262.1 or newer, whose enrollment record keeps the scope
+container needs CLI 0.262.2 or newer, whose enrollment record keeps the scope
 below (an older container's strict schema refuses it) and whose launcher
 clones the project's repositories.
 
@@ -449,8 +449,11 @@ running turns fail with "Workspace removed by an admin", and the worker's next
 heartbeat is refused. Removing them from the organization, or their leaving
 it, does that for every project in it. Files stay on the machine. The
 membership mutation schedules `cli/environments.removeMemberSpaces` at once,
-one job per project, which runs Remove's own code. A member who may still run
-threads there when it runs (added back, or an org admin) keeps their Space.
+one job for each of the organization's projects where the member has a
+profile or setup request, which runs Remove's own code. A member who may run
+threads there again when it runs (added back with a role that has
+`CLI_THREAD`) keeps their Space. An org role alone gives no project access, so
+it keeps none.
 
 Removing has no CLI command, like Rename and Deregister: it is an admin step in
 settings, next to the list it acts on.
@@ -741,9 +744,9 @@ tools (`TEAM_AGENT_TOOLS`) without their `recurrence` argument, other tools
 answer "Unknown tool", and a call that passes `recurrence` is refused before
 anything is written: "A team workspace's agent can't set a repeat." So is
 `watch_pull_request` with `autoMerge`, which needs the member's Linked GitHub
-account: "A team workspace's agent can't turn on auto-merge." Artifact tools
-are offered under both their names. `move_task` is not offered: its position
-write doesn't take the credential. The tool
+account: "A team workspace's agent can't turn on auto-merge." Neither argument
+is in a team agent's schemas. Artifact tools are offered under both their
+names. The tool
 descriptions leave the repeat out too, and `list_checklists` and
 `list_projects`, which other descriptions point to, are offered as reads. Threads,
 recurrence writes, labels and lists writes, checks, prompts, skills, agents
@@ -856,7 +859,7 @@ A worker that fails after `project add` and before it registers leaves the
 request pending, as on a user environment; Cancel and Use again start over.
 A machine on an older CLI reads a project request as naming no member and
 fails it with "This request names no workspace member"; the project's Space
-needs CLI 0.262.1 on the machine.
+needs CLI 0.262.2 on the machine.
 Removing such a request, by Cancel or an admin's Remove, leaves no profile to
 remember its key by, so a first use on another machine can take that key and
 this machine's next setup then fails with "already on this machine as …".
