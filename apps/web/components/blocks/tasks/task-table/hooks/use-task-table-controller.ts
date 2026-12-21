@@ -182,6 +182,8 @@ interface UseTaskTableControllerOptions {
 
   // When true, preserve root task order from backend (e.g., for archived tasks sorted by archivedAt)
   preserveRootOrder?: boolean;
+  /** When true, render every task as a top-level row (search hits). */
+  flat?: boolean;
   transformRows?: (rows: FlattenedRow[]) => FlattenedRow[];
   resolveDraft?: (draft: InlineTaskDraftRow) => { defaults: Partial<Task>; options?: AddTaskOptions } | undefined;
   navigateGroups?: (rows: FlattenedRow[], currentId: string, direction: "prev" | "next") => string | undefined;
@@ -233,6 +235,7 @@ export function useTaskTableController({
   allowAddTask = true,
   allowRootAddTask = true,
   preserveRootOrder = false,
+  flat = false,
   transformRows,
   resolveDraft,
   navigateGroups,
@@ -309,8 +312,8 @@ export function useTaskTableController({
   const [revealedChildlessAddParentIds, setRevealedChildlessAddParentIds] = useState<Set<string>>(() => new Set());
 
   const taskTree = useMemo(() => {
-    return buildTaskTree(tasks, { preserveRootOrder });
-  }, [tasks, preserveRootOrder]);
+    return buildTaskTree(tasks, { preserveRootOrder, flat });
+  }, [tasks, preserveRootOrder, flat]);
 
   const visibleParentIdsWithChildren = useMemo(() => {
     const parentIds = new Set<string>();
