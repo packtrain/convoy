@@ -50,6 +50,7 @@ export function ThreadCollapsibleSection({
   storageKey,
   defaultCollapsed = false,
   reveal = false,
+  onOpenChange,
   children,
   compactLayout,
 }: ThreadListSectionProps & {
@@ -58,6 +59,7 @@ export function ThreadCollapsibleSection({
   defaultCollapsed?: boolean;
   /** Opens the section when it turns true, e.g. while one of its rows is the open page. */
   reveal?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(
     () => reveal || !readSectionCollapsed(storageKey, defaultCollapsed)
@@ -74,6 +76,7 @@ export function ThreadCollapsibleSection({
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
         writeSectionCollapsed(storageKey, !nextOpen);
+        onOpenChange?.(nextOpen);
       }}
     >
       <CollapsibleTrigger

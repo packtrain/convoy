@@ -17,6 +17,7 @@ import { MobileNavBarProvider } from "@/components/blocks/mobile/mobile-nav-cont
 import { CurrentOrgProjectProvider } from "@/lib/routing/current-org-project-context";
 import { GlobalTaskQuickOpen } from "@/components/blocks/tasks/global-task-quick-open";
 import { QuickThreadDialog } from "@/components/blocks/thread/quick-thread";
+import { ThreadRoutePreloader } from "@/components/blocks/thread/thread-route-preloader";
 import { NotificationToasts } from "@/components/blocks/notifications/notification-toasts";
 import { useAppAuthReadiness } from "@/lib/auth/use-app-auth-readiness";
 import { setLastOrganizationSlug } from "@/lib/routing/last-org-storage";
@@ -29,8 +30,9 @@ export default function OrganizationLayout({
   params: Promise<{ organizationSlug: string }>;
 }) {
   const { organizationSlug } = use(params);
-  const routeParams = useRouteParams<{ projectAlias?: string }>();
+  const routeParams = useRouteParams<{ projectAlias?: string; threadId?: string }>();
   const projectAlias = routeParams.projectAlias ?? null;
+  const threadId = routeParams.threadId ?? null;
   const { status: authStatus, userId } = useAppAuthReadiness();
 
   // Avoid running access-checked queries before Convex auth is ready.
@@ -52,13 +54,27 @@ export default function OrganizationLayout({
 
   useLastProject(organizationSlug, org ? projectAlias : null);
 
+  const threadPreloader =
+    authStatus === "authenticated" && projectAlias && threadId ? (
+      <ThreadRoutePreloader
+        organizationSlug={organizationSlug}
+        projectAlias={projectAlias}
+        threadId={threadId}
+      />
+    ) : null;
+
   if (authStatus === "signed-out" || authStatus === "timed-out") {
     return <RouteErrorState variant="auth" />;
   }
 
   // Loading state - wait for both auth and org query
   if (authStatus === "loading" || org === undefined) {
-    return <AppShellSkeleton />;
+    return (
+      <>
+        {threadPreloader}
+        <AppShellSkeleton />
+      </>
+    );
   }
 
   // No access
@@ -68,6 +84,7 @@ export default function OrganizationLayout({
 
   return (
     <SidebarProvider>
+      {threadPreloader}
       <CurrentOrgProjectProvider organizationId={org._id} organizationSlug={organizationSlug} projectAlias={projectAlias}>
         <CreateTaskDialogProvider organizationId={org._id} organizationSlug={organizationSlug} activeProjectAlias={projectAlias}>
           <MobileNavBarProvider>

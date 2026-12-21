@@ -330,6 +330,54 @@ const streamAnimation = { duration: 250, easing: "ease-out", maxBacklogMs: 500 }
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
+type CodePluginThemes = NonNullable<
+  NonNullable<Parameters<typeof createCodePlugin>[0]>["themes"]
+>;
+type StreamdownPlugins = NonNullable<StreamdownProps["plugins"]>;
+
+const codePluginCache = new Map<string, ReturnType<typeof createCodePlugin>>();
+
+function getCachedCodePlugin(light: CodePluginThemes[0], dark: CodePluginThemes[1]) {
+  const key = `${String(light)}:${String(dark)}`;
+  let plugin = codePluginCache.get(key);
+  if (!plugin) {
+    plugin = createCodePlugin({ themes: [light, dark] });
+    codePluginCache.set(key, plugin);
+  }
+  return plugin;
+}
+
+const CJK_REGEX =
+  /[\u3000-\u303F\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/;
+const MATH_REGEX = /\$\$|\\\(|\\\[/;
+
+/** Only attach heavy Streamdown plugins when the markdown actually contains their markers (OS-3193). */
+function selectStreamdownPlugins(
+  text: string | undefined,
+  lightTheme: CodePluginThemes[0],
+  darkTheme: CodePluginThemes[1]
+): StreamdownPlugins | undefined {
+  if (!text) return undefined;
+  const hasFence = text.includes("```") || text.includes("~~~");
+  const hasMermaid = hasFence && text.includes("mermaid");
+  const hasMath = MATH_REGEX.test(text);
+  const hasCjk = CJK_REGEX.test(text);
+  if (!hasFence && !hasMermaid && !hasMath && !hasCjk) {
+    return undefined;
+  }
+  return {
+    ...(hasFence
+      ? {
+          // Streamdown and @streamdown/code currently resolve different Shiki type versions.
+          code: getCachedCodePlugin(lightTheme, darkTheme) as StreamdownPlugins["code"],
+        }
+      : {}),
+    ...(hasMermaid ? { mermaid } : {}),
+    ...(hasMath ? { math } : {}),
+    ...(hasCjk ? { cjk } : {}),
+  };
+}
+
 export const MessageResponse = memo(
   ({ className, components, ...props }: MessageResponseProps) => {
     const { markdown: codeThemes } = useCodeTheme();
@@ -340,34 +388,21 @@ export const MessageResponse = memo(
       [resolvedTheme]
     );
     type StreamdownShikiTheme = NonNullable<MessageResponseProps["shikiTheme"]>;
-    type CodePluginThemes = NonNullable<
-      NonNullable<Parameters<typeof createCodePlugin>[0]>["themes"]
-    >;
-    type StreamdownPlugins = NonNullable<StreamdownProps["plugins"]>;
 
     // Preset names are Shiki-bundled (diff-theme-prefs.test.ts checks it).
     const shikiTheme = useMemo(
       () => [codeThemes[0], codeThemes[1]] as StreamdownShikiTheme,
       [codeThemes]
     );
-    const codePluginThemes = useMemo(
-      () => [codeThemes[0], codeThemes[1]] as CodePluginThemes,
-      [codeThemes]
-    );
-    const codePlugin = useMemo(
-      () => createCodePlugin({ themes: codePluginThemes }),
-      [codePluginThemes]
-    );
+    const text = typeof props.children === "string" ? props.children : undefined;
     const plugins = useMemo(
       () =>
-        ({
-          // Streamdown and @streamdown/code currently resolve different Shiki type versions.
-          code: codePlugin as StreamdownPlugins["code"],
-          mermaid,
-          math,
-          cjk,
-        }) satisfies StreamdownPlugins,
-      [codePlugin]
+        selectStreamdownPlugins(
+          text,
+          codeThemes[0] as CodePluginThemes[0],
+          codeThemes[1] as CodePluginThemes[1]
+        ),
+      [text, codeThemes]
     );
 
     return (

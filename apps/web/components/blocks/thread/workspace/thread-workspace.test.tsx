@@ -918,7 +918,9 @@ describe("ThreadWorkspace", () => {
         suppressAutoReadThreadId: undefined,
       }
     );
-    expect(useCliMessagesMock).not.toHaveBeenCalled();
+    expect(useCliMessagesMock).toHaveBeenCalledWith(undefined, {
+      canWrite: false,
+    });
     const heading = screen.getByRole("heading", { level: 1, name: "Thread not found" });
     expect(heading.closest('[data-slot="empty"]')).not.toBeNull();
     expect(

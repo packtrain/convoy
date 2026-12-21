@@ -42,12 +42,13 @@ afterEach(() => {
 });
 
 describe("MessageResponse code theme", () => {
-  test("keeps one light/dark highlighter while the app theme resolves", () => {
+  test("keeps one light/dark highlighter while the app theme resolves and shares it across instances", () => {
     useThemeMock.mockReturnValue({ resolvedTheme: undefined });
-    const { rerender } = render(<MessageResponse>{"`a`"}</MessageResponse>);
+    const { rerender } = render(<MessageResponse>{"```ts\nconst a = 1;\n```"}</MessageResponse>);
 
     useThemeMock.mockReturnValue({ resolvedTheme: "dark" });
-    rerender(<MessageResponse>{"`b`"}</MessageResponse>);
+    rerender(<MessageResponse>{"```ts\nconst b = 2;\n```"}</MessageResponse>);
+    render(<MessageResponse>{"```ts\nconst c = 3;\n```"}</MessageResponse>);
 
     expect(createCodePluginSpy).toHaveBeenCalledTimes(1);
     expect(createCodePluginSpy).toHaveBeenCalledWith({
@@ -57,11 +58,20 @@ describe("MessageResponse code theme", () => {
 
   test("follows the code diff theme preset", () => {
     window.localStorage.setItem("convoy.code-diff-theme", "catppuccin");
-    render(<MessageResponse>{"`a`"}</MessageResponse>);
+    render(<MessageResponse>{"```ts\nconst a = 1;\n```"}</MessageResponse>);
 
     expect(createCodePluginSpy).toHaveBeenCalledWith({
       themes: ["catppuccin-latte", "catppuccin-mocha"],
     });
+  });
+
+  test("skips heavy plugins on plain text without code fences, math, or CJK (OS-3193)", () => {
+    render(<MessageResponse>{"Plain reply with `inline` code."}</MessageResponse>);
+
+    expect(createCodePluginSpy).not.toHaveBeenCalled();
+    expect(streamdownPropsSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ plugins: undefined })
+    );
   });
 });
 

@@ -41,6 +41,7 @@ import {
   orgManagedProjectValidator,
   projectNavRowValidator,
   projectValidator,
+  projectWithRoleValidator,
   toOrgManagedProject,
   type ProjectNavRow,
 } from "./lib/validators";
@@ -65,7 +66,11 @@ import { listRecurrencesByProject, patchRecurrence } from "../tasks/recurrences/
 import { patchTask } from "../tasks/lib/tasksRepo";
 import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
-import { getActiveOrganizationById, getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
+import {
+  getActiveOrganizationById,
+  getActiveOrganizationBySlug,
+  getActiveOrganizationsByIds,
+} from "../organizations/lib/organizationsRepo";
 import { errors } from "./errors";
 
 type ProjectNameSortable = {
@@ -360,11 +365,12 @@ export const update = mutation({
 
 export const getByAlias = query({
   args: {
-    organizationId: v.id("organizations"),
+    organizationId: v.optional(v.id("organizations")),
+    organizationSlug: v.optional(v.string()),
     alias: v.string(),
     apiKey: v.optional(v.string()),
   },
-  returns: v.union(projectValidator, v.null()),
+  returns: v.union(projectWithRoleValidator, v.null()),
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
@@ -372,7 +378,19 @@ export const getByAlias = query({
     }
     const { principal } = auth;
 
-    const project = await getActiveProjectByAlias(ctx, args.organizationId, args.alias.toUpperCase());
+    let organizationId = args.organizationId;
+    if (!organizationId && args.organizationSlug) {
+      const organization = await getActiveOrganizationBySlug(ctx, args.organizationSlug);
+      if (!organization) {
+        return null;
+      }
+      organizationId = organization._id;
+    }
+    if (!organizationId) {
+      return null;
+    }
+
+    const project = await getActiveProjectByAlias(ctx, organizationId, args.alias.toUpperCase());
     if (!project) {
       return null;
     }
@@ -382,7 +400,10 @@ export const getByAlias = query({
       return null;
     }
 
-    return access.project;
+    return {
+      ...access.project,
+      myRole: access.projectMembership?.role ?? null,
+    };
   },
 });
 

@@ -17,7 +17,10 @@ import { formatAbsoluteTime, formatCompactRelativeTime } from "@/lib/format-rela
 import { externalRoutes, parseWorktreeChangesTarget, useNavigation } from "@/lib/navigation";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { buildNoProfileSetupCommands, INTERACTIVE_CONNECT_COMMAND } from "@/lib/threads/setup-commands";
-import { CONNECTED_CLIS_SECTION_STORAGE_KEY } from "@/lib/threads/section-collapsed";
+import {
+  CONNECTED_CLIS_SECTION_STORAGE_KEY,
+  readSectionCollapsed,
+} from "@/lib/threads/section-collapsed";
 import { cn } from "@/lib/utils";
 import { DeleteProfileDialog } from "@/components/blocks/cli/profiles/delete-profile-dialog";
 import { toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
@@ -41,9 +44,13 @@ export function ThreadConnectedClisSection({
   projectAlias,
   compactLayout,
 }: ThreadConnectedClisSectionProps) {
-  const sessions = useQuery(api.cli.sessions.listByProject, { projectId });
   const changesTarget = parseWorktreeChangesTarget(useNavigation().location.search);
-  const { profiles, isLoading: profilesLoading } = useCliProfiles(projectId);
+  const [isOpen, setIsOpen] = useState(
+    () => Boolean(changesTarget) || !readSectionCollapsed(CONNECTED_CLIS_SECTION_STORAGE_KEY, true)
+  );
+  const shouldLoad = isOpen || Boolean(changesTarget);
+  const sessions = useQuery(api.cli.sessions.listByProject, shouldLoad ? { projectId } : "skip");
+  const { profiles, isLoading: profilesLoading } = useCliProfiles(shouldLoad ? projectId : undefined);
   const setupCommands = useMemo(
     () =>
       buildNoProfileSetupCommands({
@@ -55,11 +62,11 @@ export function ThreadConnectedClisSection({
     [projectId, projectName, projectAlias]
   );
 
-  if (sessions === undefined) {
+  if (shouldLoad && sessions === undefined) {
     return null;
   }
 
-  const connectedClis = sessions.filter((agent) => agent.isOnline).sort(byProfileKey);
+  const connectedClis = (sessions ?? []).filter((agent) => agent.isOnline).sort(byProfileKey);
   const onlineProfileIds = new Set(connectedClis.map((agent) => agent.profileId));
   const offlineProfiles = profiles.filter((profile) => !onlineProfileIds.has(profile._id)).sort(byProfileKey);
 
@@ -69,37 +76,42 @@ export function ThreadConnectedClisSection({
       storageKey={CONNECTED_CLIS_SECTION_STORAGE_KEY}
       defaultCollapsed
       reveal={connectedClis.some((agent) => String(agent.profileId) === changesTarget?.profileId)}
+      onOpenChange={setIsOpen}
       compactLayout={compactLayout}
     >
-      {/* minmax(0,1fr): the ScrollArea viewport is display:table and would grow to fit long rows. */}
-      <div className={cn("grid grid-cols-[minmax(0,1fr)] pb-1", !compactLayout && "px-2")}>
-        {connectedClis.map((agent) => {
-          const agentProfile = profiles.find((profile) => profile._id === agent.profileId);
-          // The module turns the avatar and the row into the expand toggle for the checkouts list (OS-2036).
-          return (
-            <WorktreeList
-              key={agent.sessionId}
-              profileId={agent.profileId}
-              paths={agentProfile?.paths ?? []}
-              organizationSlug={organizationSlug}
-              projectAlias={projectAlias}
-              compactLayout={compactLayout}
-              avatar={<AgentAvatar agent={agent} />}
-            >
-              {(toggle) => (
-                <AgentListItem
-                  agent={agent}
-                  hideAvatar
-                  onClick={toggle}
-                  profileDetails={agentProfile ? toProfileDetails(agentProfile) : undefined}
-                />
-              )}
-            </WorktreeList>
-          );
-        })}
-        {offlineProfiles.length > 0 && <OfflineProfileRows profiles={offlineProfiles} compactLayout={compactLayout} />}
-        {!profilesLoading && profiles.length === 0 && connectedClis.length === 0 && <NoProfilesRow command={setupCommands.interactiveSetupCommand} compactLayout={compactLayout} />}
-      </div>
+      {shouldLoad ? (
+        /* minmax(0,1fr): the ScrollArea viewport is display:table and would grow to fit long rows. */
+        <div className={cn("grid grid-cols-[minmax(0,1fr)] pb-1", !compactLayout && "px-2")}>
+          {connectedClis.map((agent) => {
+            const agentProfile = profiles.find((profile) => profile._id === agent.profileId);
+            // The module turns the avatar and the row into the expand toggle for the checkouts list (OS-2036).
+            return (
+              <WorktreeList
+                key={agent.sessionId}
+                profileId={agent.profileId}
+                paths={agentProfile?.paths ?? []}
+                organizationSlug={organizationSlug}
+                projectAlias={projectAlias}
+                compactLayout={compactLayout}
+                avatar={<AgentAvatar agent={agent} />}
+              >
+                {(toggle) => (
+                  <AgentListItem
+                    agent={agent}
+                    hideAvatar
+                    onClick={toggle}
+                    profileDetails={agentProfile ? toProfileDetails(agentProfile) : undefined}
+                  />
+                )}
+              </WorktreeList>
+            );
+          })}
+          {offlineProfiles.length > 0 && <OfflineProfileRows profiles={offlineProfiles} compactLayout={compactLayout} />}
+          {!profilesLoading && profiles.length === 0 && connectedClis.length === 0 && (
+            <NoProfilesRow command={setupCommands.interactiveSetupCommand} compactLayout={compactLayout} />
+          )}
+        </div>
+      ) : null}
     </ThreadCollapsibleSection>
   );
 }

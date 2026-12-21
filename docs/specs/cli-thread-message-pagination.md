@@ -6,6 +6,7 @@ This document defines how thread detail loads and reveals older CLI messages.
 
 - `apps/web/lib/threads/hooks/use-cli-messages.ts`
 - `apps/web/convex/cli/messages.ts` (`listLiveEnvelopesByThread`, `listEnvelopesByThread`)
+- `apps/web/convex/cli/messageChunks.ts` (`getThreadBootstrap`, `listWindowByThread`, `listLiveByThread`)
 - `apps/web/components/blocks/thread/workspace/thread-workspace.tsx`
 - `apps/web/components/blocks/thread/thread-view/use-thread-detail-message-visibility.ts`
 
@@ -19,9 +20,17 @@ Envelopes come from two sources, merged into one list keyed by message id
   End). Finished messages before the anchor never change, so they don't sit
   in a live query.
 - **History**, read once with `useConvex().query`, never subscribed:
-  - On open, the newest `ENVELOPE_WINDOW_LIMIT = 50` envelopes
-    (`cli.messages.listEnvelopesByThread`). They place the anchor; those
-    older than it become history.
+  - On open, one one-time `cli.messageChunks.getThreadBootstrap` read returns
+    both the newest chunk window and the bounded newest envelopes under one
+    auth check (OS-3193). When older chunks exist, it reads only enough
+    envelopes to cover the loaded chunk window plus the live end (at least 15,
+    capped at `ENVELOPE_WINDOW_LIMIT = 50`, widening to 50 if a loaded chunk's
+    envelope or the latest processed user message sits deeper). They place the
+    anchor, seed the initial live end so first paint does not wait for
+    `listLiveEnvelopesByThread`, and store the finished messages before the
+    anchor as history. `ThreadRoutePreloader` starts this read from
+    `OrganizationLayout` as soon as auth is ready and hands the in-flight
+    promise to `useCliMessages`.
   - Each older page: the chunk window before the chunk cursor
     (`listWindowByThread` with `before`), then envelope pages down from the
     oldest loaded envelope (`listEnvelopesByThread` with `upTo`, 50 each)
@@ -56,9 +65,11 @@ Envelopes come from two sources, merged into one list keyed by message id
   50 envelopes (OS-1719), and a message older than the 50 could not be
   reached at all (OS-1600). A chunk flush writes no message doc (OS-1729), so
   the live end re-runs once per message write.
-- The client then loads the newest historical chunk window through
-  `api.cli.messageChunks.listWindowByThread`, subscribed until it delivers a
-  row: a chunkless thread's first rows arrive there.
+- Initial chunks come from the same one-time `getThreadBootstrap` read, so
+  `listWindowByThread` is never subscribed on open (only called one-time for
+  older pages). Live streaming subscribes directly to
+  `api.cli.messageChunks.listLiveByThread` from the latest known chunk cursor,
+  or `after: null` on a chunkless thread so its first rows arrive there.
 - The client requests chunk rows in batches of 50. The message-aligned backend
   window extends that batch until it covers 10 complete messages (subject to
   its bounded chunk-read budget), for both the initial load and each older

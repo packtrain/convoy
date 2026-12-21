@@ -29,6 +29,7 @@ import { ThreadSidebar } from "@/components/blocks/thread/thread-sidebar";
 import { NoProfilesState } from "@/components/blocks/thread/no-profiles-state";
 import { NoAccess } from "@/components/blocks/no-access";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ComposerCatalogProvider } from "@/components/blocks/thread/composer-catalog-context";
 import { ThreadReadStateProvider } from "@/components/blocks/thread/thread-read-state-context";
 import { ThreadDraftProvider } from "@/components/blocks/thread/thread-draft-provider";
 import {
@@ -315,9 +316,14 @@ export default function ThreadLayout({
 
   const org = useQuery(api.organizations.core.getBySlug, isAuthenticated ? { slug: organizationSlug } : "skip");
 
-  const project = useQuery(api.projects.core.getByAlias, org ? { organizationId: org._id, alias: projectAlias } : "skip");
+  const project = useQuery(
+    api.projects.core.getByAlias,
+    isAuthenticated ? { organizationSlug, alias: projectAlias } : "skip"
+  );
   // Viewers have no threads area at all (docs/specs/read-only-viewer-ux.md#threads-workflow-runs-and-worktrees-slice-5-os-1545).
-  const { canUseThreads, isLoading: roleLoading } = useProjectPermissions(project?._id ?? null);
+  const { canUseThreads, isLoading: roleLoading } = useProjectPermissions(project?._id ?? null, undefined, {
+    myRole: project?.myRole,
+  });
   const isViewOnly = Boolean(project) && !roleLoading && !canUseThreads;
 
   // Keyboard shortcut: "N" to create a new thread
@@ -382,8 +388,17 @@ export default function ThreadLayout({
     [clearSuppressionIfMatches, suppressedAutoReadThreadId]
   );
 
-  // Loading state
-  if (!isLoaded || convexAuthLoading || (isSignedIn && !isAuthenticated) || org === undefined || project === undefined || profilesLoading) {
+  // Loading state: on a direct thread URL, do not block mounting the workspace on
+  // `cli/profiles:listByProject` since `!hasProfiles` never renders `NoProfilesState`
+  // when `currentRouteThreadId` is set (OS-3193).
+  if (
+    !isLoaded ||
+    convexAuthLoading ||
+    (isSignedIn && !isAuthenticated) ||
+    org === undefined ||
+    project === undefined ||
+    (!currentRouteThreadId && profilesLoading)
+  ) {
     return <ThreadLayoutSkeleton />;
   }
 
@@ -462,11 +477,13 @@ export default function ThreadLayout({
                 segment added later still shows up. */}
             <div className={cn("flex h-full min-h-0 flex-1 overflow-hidden", isMobileListScreen && "max-md:hidden")}>
               {org ? (
-                <ThreadWorkspaceHost
-                  project={project}
-                  organizationId={org._id}
-                  onSidebarHighlightChange={setWorkspaceHighlight}
-                />
+                <ComposerCatalogProvider organizationId={org._id} projectId={project._id}>
+                  <ThreadWorkspaceHost
+                    project={project}
+                    organizationId={org._id}
+                    onSidebarHighlightChange={setWorkspaceHighlight}
+                  />
+                </ComposerCatalogProvider>
               ) : null}
               {children}
             </div>

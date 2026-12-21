@@ -767,3 +767,86 @@ describe("normalized Codex narrative identity", () => {
     ]));
   });
 });
+
+describe("getThreadBootstrap and empty-thread listLiveByThread (OS-3193)", () => {
+  test("returns chunks and bounded envelopes in one query, and safely returns empty for invalid ids", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const thread = await ctx.cliThread(user._id, project._id, profile._id);
+
+    const invalid = await asUser.query(api.cli.messageChunks.getThreadBootstrap, {
+      threadId: "not-a-thread-id",
+    });
+    expect(invalid).toEqual({
+      page: [],
+      nextOlderCursor: null,
+      hasMore: false,
+      envelopes: [],
+      hasOlderEnvelopes: false,
+    });
+
+    // 30 messages with 1 chunk each; a 2-chunk batch returns 10 complete messages
+    // and bounds envelopes instead of reading all 30.
+    for (let index = 0; index < 30; index++) {
+      const role = index % 2 === 0 ? "user" : "assistant";
+      const message = await ctx.cliMessage(thread._id, profile._id, {
+        role,
+        content: [],
+        status: "completed",
+        processedAt: role === "user" ? 1000 * (index + 1) : undefined,
+      });
+      await ctx.cliMessageChunks(message._id, thread._id, profile._id, [
+        textChunk(`msg-${index + 1}`, 1000 * (index + 1)),
+      ]);
+    }
+
+    const bootstrap = await asUser.query(api.cli.messageChunks.getThreadBootstrap, {
+      threadId: thread._id,
+      limit: 2,
+    });
+    expect(bootstrap.hasMore).toBe(true);
+    expect(bootstrap.page).toHaveLength(10);
+    expect(bootstrap.envelopes.length).toBeGreaterThanOrEqual(15);
+    expect(bootstrap.envelopes.length).toBeLessThan(30);
+    expect(bootstrap.hasOlderEnvelopes).toBe(true);
+    const envelopeIds = new Set(bootstrap.envelopes.map((e) => e._id));
+    for (const row of bootstrap.page) {
+      expect(envelopeIds.has(row.messageId)).toBe(true);
+    }
+  });
+
+  test("listLiveByThread with after: null delivers the first chunks of a chunkless thread", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const thread = await ctx.cliThread(user._id, project._id, profile._id);
+
+    const empty = await asUser.query(api.cli.messageChunks.listLiveByThread, {
+      threadId: thread._id,
+      after: null,
+    });
+    expect(empty).toEqual({ page: [], nextCursor: null, resetRequired: false });
+
+    const message = await ctx.cliMessage(thread._id, profile._id, {
+      role: "assistant",
+      content: [],
+      status: "streaming",
+    });
+    await ctx.cliMessageChunks(message._id, thread._id, profile._id, [
+      textChunk("first", 1000),
+      textChunk("second", 2000),
+    ]);
+
+    const live = await asUser.query(api.cli.messageChunks.listLiveByThread, {
+      threadId: thread._id,
+      after: null,
+    });
+    expect(live.resetRequired).toBe(false);
+    expect(live.page.map((row) => row.event)).toEqual([
+      { kind: "text", text: "first" },
+      { kind: "text", text: "second" },
+    ]);
+    expect(live.nextCursor?.createdAt).toBe(2000);
+  });
+});

@@ -144,16 +144,18 @@ describe("ThreadConnectedClisSection", () => {
     expect(container.textContent).toBe("");
   });
 
-  test("is collapsed by default and persists expanding", () => {
+  test("is collapsed by default, skips session queries while collapsed, and persists expanding", () => {
     window.localStorage.clear();
     useQueryMock.mockReturnValue([session({})]);
 
     renderSection();
     expect(screen.queryByText("Online Agent")).toBeNull();
+    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), "skip");
 
     fireEvent.click(screen.getByRole("button", { name: /Connected CLIs/ }));
 
     expect(screen.getByText("Online Agent")).toBeDefined();
+    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), { projectId: "project_1" });
     expect(window.localStorage.getItem(CONNECTED_CLIS_SECTION_STORAGE_KEY)).toBe("0");
   });
 

@@ -88,6 +88,7 @@ import { AppLink, appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
 import { useArtifactMentions, type ArtifactMentions } from "./artifact-mentions";
+import { useOptionalComposerCatalog } from "./composer-catalog-context";
 import { ComposerTray, TOP_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
 /**
@@ -430,26 +431,85 @@ function ThreadComposerTiptapInput({ projectId, organizationId, attachedTaskId, 
   );
 }
 
+function hasSlashInitialContent(
+  initialInput?: string,
+  initialComposerContent?: ThreadComposerTiptapInputProps["initialComposerContent"]
+): boolean {
+  if (initialInput?.includes("/")) {
+    return true;
+  }
+  if (!isTiptapDocJsonContent(initialComposerContent)) {
+    return false;
+  }
+  const serialized = JSON.stringify(initialComposerContent);
+  return serialized.includes("slashCommand") || serialized.includes("/");
+}
+
 function ThreadComposerTiptapInputWithCatalog({
   projectId,
   organizationId,
   attachedTaskId,
   onSelectArtifact,
   attachedArtifactIds,
+  onInputChange,
   ...props
 }: Omit<ThreadComposerTiptapInputProps, "organizationId"> & {
   organizationId: Id<"organizations">;
 }) {
-  const slashCommands = useQuery(api.slashCommands.core.listComposerCatalog, {
-    organizationId,
-    ...(projectId ? { projectId } : {}),
-  });
+  const sharedCatalog = useOptionalComposerCatalog();
+  const useSharedCatalog =
+    sharedCatalog !== null &&
+    sharedCatalog.organizationId === organizationId &&
+    sharedCatalog.projectId === projectId;
+  const shouldActivateInitially = Boolean(
+    props.autoFocus || hasSlashInitialContent(props.initialInput, props.initialComposerContent)
+  );
+  const [localActivated, setLocalActivated] = useState(shouldActivateInitially);
+
+  useEffect(() => {
+    if (shouldActivateInitially && useSharedCatalog) {
+      sharedCatalog.activate();
+    }
+  }, [sharedCatalog, shouldActivateInitially, useSharedCatalog]);
+
+  const activateCatalog = useCallback(() => {
+    if (useSharedCatalog) {
+      sharedCatalog.activate();
+    } else {
+      setLocalActivated(true);
+    }
+  }, [sharedCatalog, useSharedCatalog]);
+
+  const handleInputChange = useCallback(
+    (value: string) => {
+      if (value.includes("/")) {
+        activateCatalog();
+      }
+      onInputChange?.(value);
+    },
+    [activateCatalog, onInputChange]
+  );
+
+  const shouldQueryLocal = !useSharedCatalog && localActivated;
+  const slashCommands = useQuery(
+    api.slashCommands.core.listComposerCatalog,
+    shouldQueryLocal
+      ? {
+          organizationId,
+          ...(projectId ? { projectId } : {}),
+        }
+      : "skip"
+  );
   // The project's Skills join the same `/` menu (docs/specs/skills.md#composer-mentions).
-  const skills = useQuery(api.skills.core.listByProject, projectId ? { projectId } : "skip");
-  const catalog = useMemo(
+  const skills = useQuery(
+    api.skills.core.listByProject,
+    shouldQueryLocal && projectId ? { projectId } : "skip"
+  );
+  const localCatalog = useMemo(
     () => [...(slashCommands ?? []), ...buildSkillComposerItems(skills ?? [])],
     [skills, slashCommands]
   );
+  const catalog = useSharedCatalog ? sharedCatalog.catalog : localCatalog;
   // Both queries are already subscribed by the sidebar, so these add no reads.
   const orgRoute = useOptionalCurrentOrgProject();
   const orgRole = useQuery(api.organizations.members.getMyRole, { organizationId });
@@ -471,13 +531,16 @@ function ThreadComposerTiptapInputWithCatalog({
   const artifactMentions = useArtifactMentions({ projectId, organizationId, taskId: attachedTaskId, onSelect: onSelectArtifact, attachedIds: attachedArtifactIds });
 
   return (
-    <ThreadComposerTiptapInputBase
-      {...props}
-      slashCommands={catalog}
-      getPromptEditHref={getPromptEditHref}
-      pullRequestMentions={pullRequestMentions}
-      artifactMentions={artifactMentions}
-    />
+    <div className="w-full" onFocusCapture={activateCatalog}>
+      <ThreadComposerTiptapInputBase
+        {...props}
+        onInputChange={handleInputChange}
+        slashCommands={catalog}
+        getPromptEditHref={getPromptEditHref}
+        pullRequestMentions={pullRequestMentions}
+        artifactMentions={artifactMentions}
+      />
+    </div>
   );
 }
 

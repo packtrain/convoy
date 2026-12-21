@@ -22,6 +22,7 @@ import type {
 } from "@/lib/cli-stream-ui";
 import { compareChunkOrder } from "@/convex/cli/lib/chunks/chunkOrder";
 import { findLatestRowMessage, rendersFromEnvelope } from "@/lib/threads/message-rows";
+import { consumeThreadBootstrap } from "@/lib/threads/thread-bootstrap-cache";
 import type { CliModel } from "@/lib/threads/types";
 import type { ThreadComposerDocument } from "@/lib/slash-commands/composer";
 import {
@@ -165,6 +166,8 @@ type StreamState = {
   latestContextWindow: ContextWindowSnapshot | null;
   latestUsageLimits: UsageLimitUsage[];
   bootstrapLoaded: boolean;
+  /** Incremented on `resetRequired` to trigger a fresh one-time bootstrap read. */
+  bootstrapGeneration: number;
   nextOlderCursor: ChunkCursor | null;
   hasOlderChunks: boolean;
   historyRequest: HistoryRequest | null;
@@ -186,7 +189,14 @@ type StreamState = {
 
 type StreamAction =
   | { type: "reset"; threadId: string | undefined }
-  | { type: "firstPage"; envelopes: MessageEnvelope[]; hasOlderEnvelopes: boolean }
+  | {
+      type: "bootstrap";
+      rows: NormalizedChunkRow[];
+      nextOlderCursor: ChunkCursor | null;
+      hasMore: boolean;
+      envelopes: MessageEnvelope[];
+      hasOlderEnvelopes: boolean;
+    }
   | { type: "requestOlder" }
   | {
       type: "window";
@@ -217,6 +227,7 @@ const INITIAL_STREAM_STATE: StreamState = {
   latestContextWindow: null,
   latestUsageLimits: [],
   bootstrapLoaded: false,
+  bootstrapGeneration: 0,
   nextOlderCursor: null,
   hasOlderChunks: false,
   historyRequest: null,
@@ -303,17 +314,54 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
     case "reset":
       return { ...INITIAL_STREAM_STATE, threadId: action.threadId };
 
-    case "firstPage": {
-      if (state.anchor !== null) {
-        return state;
-      }
-      // A thread with no messages yet starts its live end at the beginning.
-      const anchor = liveEndStart(action.envelopes) ?? 0;
+    case "bootstrap": {
+      const baseStore = state.pendingRebootstrap
+        ? { rows: [], dedupKeys: new Set<string>(), cursor: null }
+        : state.eventStore;
+      const { state: eventStore } = applyDeltaPage(baseStore, {
+        page: action.rows,
+        nextCursor: null,
+        resetRequired: false,
+      });
+      const composer = initComposerFromStore(eventStore);
+      const orderedLoadedMessageIds = deriveOrderedMessageIds(eventStore.rows);
+      const hasOlderChunks = action.hasMore && action.nextOlderCursor !== null;
+
+      // Seed both the live end and history on the first bootstrap so first paint
+      // does not wait for `listLiveEnvelopesByThread` to make a second round trip.
+      const isInitialAnchor = state.anchor === null;
+      const anchor = isInitialAnchor ? (liveEndStart(action.envelopes) ?? 0) : state.anchor;
+      const liveEnvelopes = isInitialAnchor
+        ? action.envelopes.filter((envelope) => envelope.createdAt >= anchor!)
+        : state.liveEnvelopes;
+      const history = isInitialAnchor
+        ? mergeHistory([], action.envelopes, anchor!)
+        : state.history;
+
       return {
         ...state,
+        eventStore,
+        composer,
+        orderedLoadedMessageIds,
+        latestContextWindow:
+          deriveLatestContextWindow(eventStore.rows, state.latestContextWindow?.maxTokens) ??
+          state.latestContextWindow,
+        latestUsageLimits: mergeUsageLimits(
+          state.latestUsageLimits,
+          deriveLatestUsageLimits(eventStore.rows)
+        ),
+        bootstrapLoaded: true,
+        nextOlderCursor: action.nextOlderCursor,
+        hasOlderChunks,
+        historyRequest: null,
+        isLoadingOlderChunks: false,
+        olderPagesLoaded: 0,
+        olderHistoryPaused: false,
+        pendingRebootstrap: false,
         anchor,
-        history: mergeHistory([], action.envelopes, anchor),
-        hasOlderEnvelopes: action.hasOlderEnvelopes,
+        liveEnvelopes,
+        history,
+        hasOlderEnvelopes: isInitialAnchor ? action.hasOlderEnvelopes : state.hasOlderEnvelopes,
       };
     }
 
@@ -519,6 +567,7 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
           ...state,
           eventStore: { ...state.eventStore, cursor: null },
           bootstrapLoaded: false,
+          bootstrapGeneration: state.bootstrapGeneration + 1,
           pendingRebootstrap: true,
           olderPagesLoaded: 0,
           olderHistoryPaused: false,
@@ -631,7 +680,6 @@ export function useCliMessages(
   });
 
   // Weak, so a retired page's rows can be collected once the store releases them (OS-3176).
-  const lastWindowRef = useRef<WeakRef<WindowQueryResult> | undefined>(undefined);
   const lastLiveRef = useRef<WeakRef<LiveQueryResult> | undefined>(undefined);
   const migratedThreadRef = useRef<Id<"cliThreads"> | undefined>(undefined);
   const convex = useConvex();
@@ -642,21 +690,38 @@ export function useCliMessages(
   }
 
   useEffect(() => {
-    lastWindowRef.current = undefined;
     lastLiveRef.current = undefined;
     migratedThreadRef.current = undefined;
     dispatch({ type: "reset", threadId });
   }, [threadId]);
 
-  // The newest envelopes, read once: they place the live end, and the finished ones are history.
+  // Single-query bootstrap (OS-3193): reads the newest chunk window and bounded envelopes
+  // once (reusing any in-flight promise from `ThreadRoutePreloader` on initial load).
+  const bootstrapGeneration = stream.bootstrapGeneration;
   useEffect(() => {
     if (!threadId) {
       return;
     }
     let cancelled = false;
-    convex.query(api.cli.messages.listEnvelopesByThread, { threadId }).then(
-      (page) => {
-        if (!cancelled) dispatch({ type: "firstPage", envelopes: page.envelopes, hasOlderEnvelopes: page.hasOlderEnvelopes });
+    const promise =
+      bootstrapGeneration === 0
+        ? consumeThreadBootstrap(convex, threadId, WINDOW_LIMIT)
+        : convex.query(api.cli.messageChunks.getThreadBootstrap, {
+            threadId,
+            limit: WINDOW_LIMIT,
+          });
+    promise.then(
+      (result) => {
+        if (!cancelled) {
+          dispatch({
+            type: "bootstrap",
+            rows: toChunkRows(result.page),
+            nextOlderCursor: toChunkCursor(result.nextOlderCursor),
+            hasMore: result.hasMore,
+            envelopes: result.envelopes,
+            hasOlderEnvelopes: result.hasOlderEnvelopes,
+          });
+        }
       },
       (error: unknown) => {
         if (!cancelled) setReadError(error);
@@ -665,7 +730,7 @@ export function useCliMessages(
     return () => {
       cancelled = true;
     };
-  }, [convex, threadId]);
+  }, [bootstrapGeneration, convex, threadId]);
 
   const liveFrom = stream.anchor;
   const liveEnvelopeResult = useQuery(
@@ -807,32 +872,11 @@ export function useCliMessages(
     });
   }, [backfillThreadMutation, canWrite, newestFirstEnvelopes, threadId]);
 
-  // Subscribed until it delivers a row: a chunkless thread's first rows arrive here.
-  const windowResult = useQuery(
-    api.cli.messageChunks.listWindowByThread,
-    threadId && !stream.bootstrapLoaded ? { threadId, limit: WINDOW_LIMIT } : "skip"
-  );
-
-  useEffect(() => {
-    if (!windowResult || windowResult === lastWindowRef.current?.deref()) {
-      return;
-    }
-
-    lastWindowRef.current = new WeakRef(windowResult);
-
-    dispatch({
-      type: "window",
-      older: false,
-      rows: toChunkRows(windowResult.page),
-      nextOlderCursor: toChunkCursor(windowResult.nextOlderCursor),
-      hasMore: windowResult.hasMore,
-    });
-  }, [windowResult]);
-
+  // Live chunks subscribe directly after bootstrap; `after: null` handles empty/chunkless threads (OS-3193).
   const liveCursor = stream.eventStore.cursor as ChunkCursor | null;
   const liveResult = useQuery(
     api.cli.messageChunks.listLiveByThread,
-    threadId && liveCursor
+    threadId && stream.bootstrapLoaded
       ? { threadId, after: liveCursor, limit: LIVE_LIMIT }
       : "skip"
   );
@@ -843,9 +887,6 @@ export function useCliMessages(
     }
 
     lastLiveRef.current = new WeakRef(liveResult);
-    if (liveResult.resetRequired) {
-      lastWindowRef.current = undefined;
-    }
 
     dispatch({
       type: "live",
@@ -1083,9 +1124,7 @@ export function useCliMessages(
     // flipping back to loading would swap the whole thread for a skeleton.
     isLoading:
       newestFirstEnvelopes === undefined ||
-      (!stream.bootstrapLoaded &&
-        stream.eventStore.rows.length === 0 &&
-        windowResult === undefined),
+      (!stream.bootstrapLoaded && stream.eventStore.rows.length === 0),
     hasOlderChunks: stream.hasOlderChunks || stream.hasOlderEnvelopes,
     hasOlderEnvelopes: stream.hasOlderEnvelopes,
     isLoadingOlderChunks: stream.isLoadingOlderChunks,
