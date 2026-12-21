@@ -1127,7 +1127,7 @@ provider turns each table into a union of complete discriminated objects.
 | `integrationRepositoryLinks` | A project's authorized link to one repository: status (`active` or `disconnected`), `generation`, installation identity, retention deadline. A project has up to 100 active links |
 | `integrationRepositories` | Repository metadata and sync state (lease token, import page, last success, error, the running and last finished reconciliation pass, closed-history coverage and the page on its way), plus open and closed PR counts, shared by the links of one organization |
 | `integrationPullRequests` | Normalized PR metadata, one row per repository and number, with the REST `stack`, `archived`, the last known `conflicts`, and the sidebar's `mergeStatus` with its claim and stale mark. Indexed by head SHA and state too, for check events |
-| `integrationSetups` | A 10-minute connect flow bound to one user and project |
+| `integrationSetups` | A 10-minute connect flow bound to one user and project, with the app page to return to (`returnTo`) when Connections started it |
 | `integrationLinkedAccounts` | A member's Linked GitHub account in one organization: GitHub user id, login, avatar, encrypted access and refresh tokens, the access token's expiry, a refresh lease, and status (`active` or `reconnect`) |
 | `integrationPullRequestGuides` | A project's Guide of one PR revision: requester, run thread, status (writing, ready, failed), base and head, runtime and model, a failed Guide's `failureReason`, and a follow-up's `base` and `changes` counts. Indexed by project, repository, number, and `createdAt` (the menu order, which a Retry restamps), and by thread |
 | `integrationPullRequestGuideSteps` | A ready Guide's steps (a follow-up's with their `change` and `whatChanged`) and a follow-up's `removedStepTitles`, up to 800 KB, one row per Guide, indexed by Guide. Kept apart so the Guide menu reads 20 small rows, not 20 sets of steps; deleted with the Guide |
@@ -1136,7 +1136,8 @@ provider turns each table into a union of complete discriminated objects.
 
 ### Connecting
 
-Development admins who enable Connections preview reach the same GitHub page from the [Connections directory](connectors.md).
+Development admins who enable Connections preview manage each installation from
+the [Connections directory](connectors.md#github) instead. A setup started there returns there.
 Elsewhere Settings → Integrations is an index with one GitHub row. Its badge reads
 Not set up, Not connected, "N repositories connected", or Disconnected, and
 the row opens `settings/integrations/github`. Other providers get rows when
@@ -1190,8 +1191,14 @@ manage it.
    adds repositories to it. The App's Setup URL is the callback page (with
    Redirect on update on), which says the install is done and closes its tab
    when the browser allows; returning to the Convoy tab reloads the list.
-   With repositories listed, a Refresh icon reloads them too; with none yet,
-   Manage access on GitHub is the dialog's only action.
+   With repositories listed, a search box filters them by full name and a
+   Refresh icon reloads them; checked repositories stay checked through both.
+   A search miss says no repositories match. Each page returns the
+   installation IDs the user reaches, so with none listed the dialog says
+   either to install the App or to give it more repositories. Then Manage
+   access on GitHub is its only action. Each candidate carries its
+   `installationId`, and an optional `installationId` argument lists only that
+   installation's repositories.
 4. **Save repositories** applies the selection in one transaction: it
    disconnects the connected repositories the user unchecked (a Convoy check
    only, so a repository the user no longer administers on GitHub, or cannot

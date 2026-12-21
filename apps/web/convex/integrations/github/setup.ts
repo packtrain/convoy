@@ -35,6 +35,7 @@ import {
   toUserError,
 } from "./lib/github";
 import { list, num, record, str } from "./lib/parsers";
+import { isAppPath } from "./lib/invariants";
 
 // The connect flow: authorize with GitHub, pick repositories, connect them (docs/specs/github-integration.md).
 
@@ -50,7 +51,8 @@ function randomState(): string {
 
 
 export const beginSetup = mutation({
-  args: { projectId: v.id("projects") },
+  /** `returnTo` is the app page the callback opens the picker on; the GitHub page when absent. */
+  args: { projectId: v.id("projects"), returnTo: v.optional(v.string()) },
   returns: v.object({ setupId: v.id("integrationSetups"), authorizeUrl: v.string(), expiresAt: v.number() }),
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx);
@@ -62,6 +64,7 @@ export const beginSetup = mutation({
       projectId: args.projectId,
       provider: "github",
       stateHash: await hashState(state),
+      returnTo: args.returnTo !== undefined && isAppPath(args.returnTo) ? args.returnTo : undefined,
     });
     await ctx.scheduler.runAfter(SETUP_TTL_MS, internal.integrations.github.setup.expireSetup, { setupId });
     return { setupId, authorizeUrl: githubAuthorizeUrl(config, state), expiresAt };
@@ -92,16 +95,23 @@ async function requireOwnedSetup(ctx: MutationCtx, setup: Doc<"integrationSetups
 }
 
 /** Single-use: the callback claims the setup before exchanging GitHub's code. */
+const claimedSetupValidator = v.object({
+  setupId: v.id("integrationSetups"),
+  organizationSlug: v.string(),
+  projectAlias: v.string(),
+  returnTo: v.optional(v.string()),
+});
+
 export const claimSetup = internalMutation({
   args: { state: v.string() },
-  returns: v.object({ setupId: v.id("integrationSetups"), organizationSlug: v.string(), projectAlias: v.string() }),
+  returns: claimedSetupValidator,
   handler: async (ctx, args) => {
     const stateHash = await hashState(args.state);
     const { setup, access } = await requireOwnedSetup(ctx, await getSetupByStateHash(ctx, "github", stateHash));
     ensure(setup.status).eq("pending", errors.SETUP_ALREADY_USED);
     await updateSetup(ctx, setup._id, { status: "claimed" });
     const organization = await ensure(getActiveOrganizationById(ctx, access.project.organizationId)).notNull(errors.SETUP_NOT_FOUND);
-    return { setupId: setup._id, organizationSlug: organization.slug, projectAlias: access.project.alias };
+    return { setupId: setup._id, organizationSlug: organization.slug, projectAlias: access.project.alias, returnTo: setup.returnTo };
   },
 });
 
@@ -240,8 +250,8 @@ export const expireSetup = internalMutation({
 
 export const completeSetup = action({
   args: { state: v.string(), code: v.string() },
-  returns: v.object({ setupId: v.id("integrationSetups"), organizationSlug: v.string(), projectAlias: v.string() }),
-  handler: async (ctx, args): Promise<{ setupId: Id<"integrationSetups">; organizationSlug: string; projectAlias: string }> => {
+  returns: claimedSetupValidator,
+  handler: async (ctx, args): Promise<Infer<typeof claimedSetupValidator>> => {
     const config = requireConfig();
     const claimed = await ctx.runMutation(internal.integrations.github.setup.claimSetup, { state: args.state });
     const { accessToken } = await exchangeCode(config, args.code);
@@ -260,34 +270,41 @@ async function userToken(ctx: ActionCtx, config: GithubAppConfig, setupId: Id<"i
 
 const candidateValidator = v.object({
   providerRepositoryId: v.number(),
+  installationId: v.number(),
   fullName: v.string(),
   isPrivate: v.boolean(),
   isAdmin: v.boolean(),
 });
 
-const candidatePageValidator = v.object({ repositories: v.array(candidateValidator), nextCursor: v.union(v.string(), v.null()) });
+/** `installationIds` are the App installations the user reaches, so an empty list can say why. */
+const candidatePageValidator = v.object({
+  repositories: v.array(candidateValidator),
+  nextCursor: v.union(v.string(), v.null()),
+  installationIds: v.array(v.number()),
+});
 
-/** Repositories the admin's GitHub account reaches through App installations, one page at a time. */
+/** Repositories the admin's GitHub account reaches through App installations, or only `installationId`'s, one page at a time. */
 export const listSetupRepositories = action({
-  args: { setupId: v.id("integrationSetups"), cursor: v.optional(v.string()) },
+  args: { setupId: v.id("integrationSetups"), cursor: v.optional(v.string()), installationId: v.optional(v.number()) },
   returns: candidatePageValidator,
   handler: async (ctx, args): Promise<Infer<typeof candidatePageValidator>> => {
     const config = requireConfig();
     const token = await userToken(ctx, config, args.setupId);
-    return listInstallationRepositories(token, args.cursor).catch((error: unknown) => {
+    return listInstallationRepositories(token, args.cursor, args.installationId).catch((error: unknown) => {
       throw toUserError(error);
     });
   },
 });
 
-async function listInstallationRepositories(token: string, cursor: string | undefined) {
+async function listInstallationRepositories(token: string, cursor: string | undefined, only: number | undefined) {
   const match = /^(\d+):(\d+)$/.exec(cursor ?? "0:1");
   if (!match) throw new ConvexError(errors.CURSOR_INVALID);
   const [index, page] = [Number(match[1]), Number(match[2])];
-  const installations = await listUserInstallationIds(token);
+  const installationIds = await listUserInstallationIds(token);
+  const installations = only === undefined ? installationIds : installationIds.filter((id) => id === only);
   const installationId = installations[index];
   if (installationId === undefined) {
-    return { repositories: [], nextCursor: null };
+    return { repositories: [], nextCursor: null, installationIds };
   }
   const body = record(
     await githubFetch(`/user/installations/${installationId}/repositories?per_page=${PAGE_SIZE}&page=${page}`, { token })
@@ -296,6 +313,7 @@ async function listInstallationRepositories(token: string, cursor: string | unde
     const repo = record(raw);
     return {
       providerRepositoryId: num(repo.id),
+      installationId,
       fullName: str(repo.full_name),
       isPrivate: repo.private === true,
       isAdmin: record(repo.permissions ?? {}).admin === true,
@@ -303,7 +321,7 @@ async function listInstallationRepositories(token: string, cursor: string | unde
   });
   const nextCursor =
     page * PAGE_SIZE < num(body.total_count) ? `${index}:${page + 1}` : index + 1 < installations.length ? `${index + 1}:1` : null;
-  return { repositories, nextCursor };
+  return { repositories, nextCursor, installationIds };
 }
 
 async function listUserInstallationIds(token: string): Promise<number[]> {

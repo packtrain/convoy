@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
-import { ArrowLeft, Bot, ChevronRight, Ellipsis, Eye, Pencil, RefreshCw, Unplug } from "lucide-react";
+import { Bot, Ellipsis, Eye, Pencil, RefreshCw, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -11,15 +11,15 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { showConvexErrorToast } from "@/lib/errors";
-import { AppLink, type RouteTarget } from "@/lib/navigation";
-import { group, Health, Mark, row, Switcher, type Account } from "./presentation";
+import { type RouteTarget } from "@/lib/navigation";
+import { DetailHeader, group, row, type Account, type Entry } from "./presentation";
 
 type Props = {
   projectId: Id<"projects">;
   account: Account;
-  accounts: Account[];
+  accounts: Entry[];
   back: RouteTarget;
-  choose: (account: Account) => void;
+  choose: (account: Entry) => void;
   add: () => void;
   disconnected: () => void;
   tab: string | null;
@@ -65,74 +65,43 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
   }
   return (
     <>
-      <nav aria-label="Connection" className="mb-5 flex items-center gap-2 text-xs text-muted-foreground">
-        <AppLink className="flex shrink-0 items-center gap-2 hover:text-foreground" href={back}>
-          <ArrowLeft className="size-3.5" />
-          Connections
-        </AppLink>
-        <ChevronRight className="size-3 shrink-0" />
-        <span className="hidden sm:inline">{provider.name}</span>
-        <ChevronRight className="hidden size-3 sm:block" />
-        <Switcher items={accounts} current={account} available={available} choose={choose} add={add} />
-      </nav>
-      <section className="relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border p-4 sm:gap-5 sm:p-7">
-        <div
-          aria-hidden
-          className={`pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10 ${provider.tint}`}
-        >
-          <svg
-            className="absolute top-1/2 right-0 hidden -translate-y-1/2 opacity-25 sm:block"
-            width="300"
-            height="180"
-            viewBox="0 0 300 180"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          >
-            {Array.from({ length: 18 }, (_, index) => (
-              <path key={index} d={`M${index * 15 - 80} 0l170 180`} />
-            ))}
-          </svg>
-        </div>
-        <Mark large provider={provider} />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl" title={account.name}>
-            {account.name}
-          </h1>
-          <p className="mt-0.5 text-muted-foreground">
-            {provider.name} · {account.identity}
-          </p>
-          <div className="mt-2 flex">
-            <Health account={account} />
-          </div>
-        </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button className="self-start bg-background" variant="outline" size="icon-sm" aria-label="Connection actions" disabled={busy}>
-              <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              disabled={!available}
-              onSelect={() => {
-                setName(account.name);
-                show("rename");
-              }}
-            >
-              <Pencil />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!available} onSelect={() => show("rotate")}>
-              <RefreshCw />
-              Rotate credential
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onSelect={() => show("disconnect")}>
-              <Unplug />
-              Disconnect
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </section>
+      <DetailHeader
+        back={back}
+        account={account}
+        accounts={accounts}
+        choose={choose}
+        add={add}
+        available={available}
+        actions={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button className="self-start bg-background" variant="outline" size="icon-sm" aria-label="Connection actions" disabled={busy}>
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                disabled={!available}
+                onSelect={() => {
+                  setName(account.name);
+                  show("rename");
+                }}
+              >
+                <Pencil />
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!available} onSelect={() => show("rotate")}>
+                <RefreshCw />
+                Rotate credential
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => show("disconnect")}>
+                <Unplug />
+                Disconnect
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
       {account.health === "Expired" && (
         <p className="mt-5 rounded-lg border border-warning/40 bg-warning-soft p-4 text-warning-foreground">
           Access expired. Reconnect this account to resume reads.

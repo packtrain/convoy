@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "convex/react";
-import { Check, ChevronDown, ChevronRight, Folder, Github, Plus, Plug, Search, Unplug } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, Plug, Search, Unplug } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
@@ -13,13 +13,15 @@ import { EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/emp
 import { cn } from "@/lib/utils";
 import { ConnectionDetail } from "./connection-detail";
 import { availableServices, ServicePicker, type Services } from "./pickers";
-import { group, Health, Mark, present, reference, row, SearchBox, type Account } from "./presentation";
+import { useGithubSetup } from "../github/github-connection";
+import { GithubDetail, installationOf, presentGithub } from "./github";
+import { group, Health, Mark, present, reference, row, SearchBox, type Entry } from "./presentation";
 import { ReferenceSetup, ReferenceSites } from "./reference";
 
-type Props = { projectId: Id<"projects"> | null; organizationSlug: string; projectAlias: string; projectName?: string };
+type Props = { projectId: Id<"projects"> | null; organizationSlug: string; projectAlias: string; projectName?: string; showIssues?: boolean };
 const filters = ["All connections", "Native viewing on", "Agent reads on"];
 
-export function ConnectorsSection({ projectId, organizationSlug, projectAlias, projectName }: Props) {
+export function ConnectorsSection({ projectId, organizationSlug, projectAlias, projectName, showIssues = false }: Props) {
   const settings = useQuery(api.integrations.connectors.settings, projectId ? { projectId } : "skip");
   const navigation = useNavigation();
   const params = new URLSearchParams(navigation.location.search);
@@ -38,26 +40,35 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
       q: query,
       filter: filter === filters[0] ? undefined : filter,
     });
-  const choose = (item: Account) =>
+  const choose = (item: Entry) =>
     navigation.push(detail(item.connectionId, tab === "agent" && item.agent !== null ? "agent" : undefined));
-  if (!projectId || !settings) return <Loading detail={id !== null} agent={tab === "agent"} />;
+  // The picker closes back to the page it opened on.
+  const leave = () => navigation.replace(id === null ? directory() : detail(id, tab ?? undefined));
+  const { status, start, connecting, picker } = useGithubSetup(projectId ?? undefined, params.get("setup"), leave, installationOf(id));
+  if (!projectId || !settings || status === undefined) return <Loading detail={id !== null} agent={tab === "agent"} />;
   const { sites } = settings;
-  const accounts = settings.accounts.flatMap((item) => present(item, !!sites));
-  const current = accounts.find((item) => item.connectionId === id);
+  const repositories = presentGithub(status);
+  const references = settings.accounts.flatMap((item) => present(item, !!sites));
+  const accounts: Entry[] = [...repositories, ...references];
+  const current = references.find((item) => item.connectionId === id);
+  const installation = repositories.find((item) => item.connectionId === id);
   const results = accounts.filter(
     (item) =>
-      [item.name, item.service.name, item.identity, ...item.resources].join(" ").toLowerCase().includes(query.trim().toLowerCase()) &&
+      [item.name, item.service.name, item.identity, ...item.resources, ...(item.keywords ?? [])].join(" ").toLowerCase().includes(query.trim().toLowerCase()) &&
       (filter === filters[0] || (filter === filters[1] ? item.native : item.agent))
   );
   const project = projectName ?? projectAlias;
   const close = () => show(null);
   const add = () => show("reference");
   const services = availableServices({
-    count: accounts.filter((item) => item.service === reference).length,
+    count: references.length,
+    githubCount: repositories.length,
     reference: sites ? add : undefined,
+    // GitHub's own page explains a deployment without the App, or a member who cannot manage it.
     github: () => {
       close();
-      navigation.push(github);
+      if (status?.configured && status.canManage) void start(directory());
+      else navigation.push(github);
     },
   });
   const addButton = (
@@ -69,7 +80,22 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
   return (
     <div className="min-w-0 text-sm">
       {id !== null ? (
-        current ? (
+        installation && status ? (
+          <GithubDetail
+            key={installation.connectionId}
+            projectId={projectId}
+            status={status}
+            account={installation}
+            accounts={accounts}
+            back={directory()}
+            self={detail(installation.connectionId)}
+            choose={choose}
+            start={(returnTo) => void start(returnTo)}
+            connecting={connecting}
+            showIssues={showIssues}
+            organizationSlug={organizationSlug}
+          />
+        ) : current ? (
           <ConnectionDetail
             key={current.connectionId}
             projectId={projectId}
@@ -130,11 +156,7 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
             </div>
           )}
           {results.length > 0 ? (
-            <section className="mt-6">
-              <h2 className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-                <Folder className="size-3.5" />
-                Project connections <span>{results.length}</span>
-              </h2>
+            <section className="mt-6" aria-label="Connections">
               <div className={group}>
                 {results.map((item) => (
                   <AppLink
@@ -184,15 +206,9 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
               action={addButton}
             />
           )}
-          {results.length > 0 && (
-            <AppLink href={github} className="mt-6 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground">
-              <Github className="size-4" />
-              Manage GitHub repositories
-              <ChevronRight className="size-4" />
-            </AppLink>
-          )}
         </>
       )}
+      {picker}
       {dialog === "catalog" && <ServicePicker project={project} services={services} close={close} />}
       {dialog === "reference" && sites && (
         <ReferenceSetup

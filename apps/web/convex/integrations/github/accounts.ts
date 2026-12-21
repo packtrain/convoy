@@ -31,6 +31,7 @@ import {
 } from "./lib/integrationLinkedAccountsRepo";
 import { num, record, str } from "./lib/parsers";
 import type { IssueWriteFields, NumberKind } from "./lib/validators";
+import { isAppPath } from "./lib/invariants";
 
 // Linked GitHub accounts and user-to-server tokens (docs/specs/github-integration.md → GitHub accounts and permissions).
 
@@ -135,10 +136,6 @@ async function verifyState(config: GithubAppConfig, state: string): Promise<Link
   return link;
 }
 
-/** An app path only, so the callback can never send the browser to another site. */
-function isAppPath(path: string): boolean {
-  return path.length <= 2048 && /^\/(?![/\\])/.test(path);
-}
 
 /** Starts GitHub's App authorization for the caller in one organization; GitHub returns to the callback, then `returnTo`. */
 export const beginLink = mutation({

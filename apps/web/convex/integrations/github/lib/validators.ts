@@ -318,6 +318,8 @@ export const connectionValidator = v.object({
   repositoryLinkId: v.id("integrationRepositoryLinks"),
   repositoryId: v.id("integrationRepositories"),
   status: repositoryLinkStatusValidator,
+  /** Groups links into one Connections row per App installation. */
+  installationId: v.number(),
   accountLogin: v.string(),
   connectedAt: v.number(),
   deleteAfter: v.optional(v.number()),
@@ -350,6 +352,7 @@ export function toConnection(link: Doc<"integrationRepositoryLinks">, repository
     repositoryLinkId: link._id,
     repositoryId: link.repositoryId,
     status: link.status,
+    installationId: link.github.installationId,
     accountLogin: link.github.accountLogin,
     connectedAt: link.connectedAt,
     deleteAfter: link.deleteAfter,

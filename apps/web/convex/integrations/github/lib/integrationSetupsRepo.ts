@@ -29,7 +29,7 @@ export async function getSetupByStateHash(
 /** Starting a setup replaces the user's earlier setups for this project. */
 export async function replaceSetup(
   ctx: MutationCtx,
-  props: { userId: Id<"users">; projectId: Id<"projects">; provider: IntegrationProvider; stateHash: string }
+  props: { userId: Id<"users">; projectId: Id<"projects">; provider: IntegrationProvider; stateHash: string; returnTo?: string }
 ): Promise<{ setupId: Id<"integrationSetups">; expiresAt: number }> {
   const earlier = await ctx.db
     .query("integrationSetups")

@@ -184,6 +184,7 @@ export function ProjectSettingsPageContent({
           organizationSlug={organizationSlug}
           projectAlias={projectAlias}
           projectName={project?.name}
+          showIssues={project?.showIssues === true}
         />
       );
     }
