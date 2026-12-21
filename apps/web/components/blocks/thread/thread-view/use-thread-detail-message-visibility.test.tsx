@@ -79,7 +79,7 @@ describe("useThreadDetailMessageVisibility", () => {
 
     expect(ids(result.current.visibleMessages)).toEqual(range(92, 101));
     expect(result.current.showOlderMessagesCut).toBe(true);
-    expect(result.current.showOlderMessagesLabel).toBe("Show more messages");
+    expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
   });
 
   test("keeps a large reply visible after a short send", () => {
@@ -232,13 +232,31 @@ describe("useThreadDetailMessageVisibility", () => {
     expect(result.current.visibleMessages).toHaveLength(50);
   });
 
+  // Committed later, the jump paints its rows empty for a frame.
+  test("a scroll's far rows are committed in the frame that places them", () => {
+    const { result, scroller, showMore, state } = readerSetup();
+    showMore(3);
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    state.following = false;
+    act(() => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+
+    frames.shift()?.(0);
+
+    expect(result.current.farRowHeights.size).toBeGreaterThan(0);
+  });
+
   test("rows arriving while the reader is away are placed too", () => {
-    const { result, rerender, scroll, showMore, state, measure } = readerSetup();
+    const { result, rerender, scroll, showMore, state, measure, deferFrames } = readerSetup();
     showMore(3);
     scroll(false);
 
+    const flush = deferFrames();
     state.messages = createMessages(52);
     rerender({ messages: state.messages, measure });
+    flush();
 
     expect(result.current.farRowHeights.has("message_52")).toBe(true);
     expect(result.current.visibleMessages).toHaveLength(52);
@@ -514,14 +532,14 @@ describe("useThreadDetailMessageVisibility", () => {
     rerender({ messages: createMessages(1), hasOlderChunks: true, loadedChunkCount: 100, isLoadingOlderChunks: false });
 
     expect(result.current.showOlderMessagesPlaceholder).toBe(false);
-    expect(result.current.showOlderMessagesLabel).toBe("Show more");
+    expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
   });
 
   test("shows the generic cut when older chunk pages remain", () => {
     const { result } = renderVisibility({ messages: createMessages(1), hasOlderChunks: true });
 
     expect(result.current.showOlderMessagesCut).toBe(true);
-    expect(result.current.showOlderMessagesLabel).toBe("Show more");
+    expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
   });
 
   test("clears the placeholder when older history is exhausted", () => {
@@ -572,7 +590,7 @@ describe("useThreadDetailMessageVisibility", () => {
       })
     );
 
-    expect(result.current.showOlderMessagesLabel).toBe("Show more");
+    expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
     expect(result.current.isOlderMessagesCutActionable).toBe(true);
   });
 

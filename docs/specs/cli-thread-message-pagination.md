@@ -242,7 +242,18 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   the view, then the next message row. Descending only into a row that
   straddles the top stopped at the reply when its first row started just
   below it, and the reader jumped by the whole page.
-- It is picked on each scroll the reader makes. When the content resizes, or
+- It is picked on each scroll the reader makes. A key, find or programmatic
+  scroll moves `scrollTop` a frame before its scroll event, so a correction
+  keeps whatever the reader scrolled since the anchor was measured and makes
+  up only the rows' shift. Correcting the whole shift reverted Home, End and
+  PageUp mid-animation once far rows existed (UX review, round 1). A drop
+  to the end of the scroller is the browser clamping after rows above shrank
+  the content, so it is not counted as the reader's. A correction that
+  included the reader's scroll picks the anchor again where the reader is,
+  since its scroll event then reads as the correction's own. The
+  scroller sets `overflow-anchor: none` while this runs: the correction covers
+  every shift, as in WKWebView, and Chromium's own adjustment would look like
+  a reader scroll. When the content resizes, or
   the list's rows or far rows change (a row leaving above and one joining
   below keep the content's size), the scroller moves by the anchor's shift.
   The row read keeps its target, and its fallbacks are measured again, so
@@ -262,7 +273,7 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   same-reply page: prepended tool rows render at their 32 px estimate, then
   settle at 20. On the OS-3174 600-tool fixture the reader moved 228 px
   (180 px at 390×844), and 20–268 px while the reply streamed. A correction
-  is read after layout, so where the browser already anchored, the shift is 0.
+  is read after layout, before paint.
 - OS-3182's 30,000–41,000 px figures were the harness, not the app: it set
   `scrollTop` while a stream resized the content, which doesn't escape the
   stick-to-bottom lock, and it tracked an element whose top stays put while
@@ -291,11 +302,19 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   Each scroll re-places them in the next frame, and again 2 ms later, after
   stick-to-bottom updates its lock. A content resize while away (a group
   collapsing) re-places them too.
+- A row back from far keeps its far height as its `content-visibility`
+  placeholder (`contain-intrinsic-size: auto <height>`), not 240 px. With
+  240 px, rows coming back above the reader grew, the anchor corrected, the
+  next reader pass sent them far again and they shrank: a jump into revealed
+  history flipped between two positions every frame (UX review, round 2).
+  Heights are kept only for shown rows.
 - A far row's height is its placeholder's, possibly a stale or 240 px
   `content-visibility` one, so the live window sizing treats it as never
   measured and measures it again once it renders.
-- Known costs: find-in-page, select-all and copy can't see far rows, and a
-  scrollbar drag or Home can show empty rows for a frame before they render.
+- The reader pass commits its far rows in the frame that placed them
+  (`flushSync`), before it paints; left to React's scheduler, a jump of more
+  than a viewport painted its rows empty for a frame.
+- Known costs: find-in-page, select-all and copy can't see far rows.
 - The fork prefix (cli-thread-fork.md) is outside this bound: it renders
   only while the host shows its whole loaded history, is read once, and
   grows only by its own Show more.
@@ -344,12 +363,25 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   hook keeps `isLoadingOlderChunks` true throughout the continuation, so an
   intermediate same-message page does not remove the skeleton.
 - Top cut labels:
-  - `Show more messages` when only already loaded rows are hidden by the live window
-  - `Show more` when older chunk pages are available
+  - `Show earlier messages` when loaded rows are hidden by the live window, or
+    older chunk pages are available. Reveal and fetch share the label: to the
+    reader it is one control. The fork prefix's cut uses it too.
   - `Beginning of loaded history` at the envelope-window edge — nothing left to
     fetch or reveal, but the thread is longer than the window. This label
     renders as a **static marker, not a button** (clicking it could do
     nothing); the hook reports this as `isOlderMessagesCutActionable: false`.
+- Focus follows the cut: a focused button that turns into the skeleton moves
+  focus to it (`role="status"`, "Loading earlier messages"), and back to the
+  button or to the end marker when the page lands, without scrolling. When
+  the last page leaves no cut, the first row of the cut's own list takes focus
+  (`tabIndex=-1` until it loses it), so a fork prefix keeps it too. The count
+  is the rows now above the row that was first when the click came, so a turn
+  arriving during the load, or a page that only extends a reply, isn't
+  counted. When the fork prefix walks to the next ancestor, the new list's
+  cut doesn't announce: the old list keeps focus on its first row. The rows
+  a click showed are announced politely ("10 earlier messages shown"). Focus
+  stays on the button after a reveal, above the viewport, so the next Tab
+  reaches the oldest revealed row.
 
 ## Streaming Re-render Rule
 

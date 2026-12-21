@@ -1103,6 +1103,67 @@ describe("ThreadMessageList embedded fork prefix (OS-1397)", () => {
   });
 });
 
+// Closest: "older rows load above the viewport…" below clicks the cut too, but it checks scroll, not focus.
+describe("ThreadMessageList history cut (OS-3176)", () => {
+  test("keyboard focus stays on the cut while its page loads, and the rows it showed are announced", () => {
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+    expect(document.activeElement).toBe(screen.getByRole("status", { name: "Loading earlier messages" }));
+
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show earlier messages" }));
+    expect(screen.getByText("1 earlier message shown")).toBeTruthy();
+  });
+
+  test("focus moves to the end marker when the last page leaves nothing to load", () => {
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesLabel="Beginning of loaded history" isOlderMessagesCutActionable={false} />);
+    expect(document.activeElement).toBe(screen.getByText("Beginning of loaded history").parentElement);
+  });
+
+  test("focus moves to the first row when the last page leaves no cut", () => {
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut={false} />);
+    expect(document.activeElement).toBe(document.querySelector("[data-thread-message-row]"));
+  });
+
+  test("in a fork prefix, focus moves to the prefix's first row when the last page leaves no cut", () => {
+    const { props, rerender } = renderList({ embedded: true, showOlderMessagesCut: true });
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut={false} />);
+    expect(document.activeElement).toBe(document.querySelector("[data-thread-message-row]"));
+  });
+
+  test("a turn arriving while the page loads isn't counted as an earlier message", () => {
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    const arrived = createUserMessage({ _id: "arrived" as Id<"cliMessages"> });
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages, arrived]} />);
+    expect(screen.getByText("1 earlier message shown")).toBeTruthy();
+  });
+});
+
 describe("ThreadMessageList keeps the reader's row in place (OS-2170, OS-3177)", () => {
   // Row tops in content coordinates; the scroller's viewport starts at 0.
   let rowTops: Record<string, [number, number]> = {};
@@ -1135,7 +1196,7 @@ describe("ThreadMessageList keeps the reader's row in place (OS-2170, OS-3177)",
     const { props, rerender } = renderList({ showOlderMessagesCut: true });
     readAway(300);
 
-    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
     rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
     const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
     rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
@@ -1152,6 +1213,61 @@ describe("ThreadMessageList keeps the reader's row in place (OS-2170, OS-3177)",
     rowTops = { older: [0, 372], [USER_MESSAGE_ID]: [372, 400], [ASSISTANT_MESSAGE_ID]: [772, 2000] };
     resizeCallbacks.forEach((notify) => notify());
     expect(scroller.scrollTop).toBe(672);
+  });
+
+  // A key or find scroll moves scrollTop a frame before its scroll event; a resize in between must not undo it.
+  test("a scroll whose event hasn't arrived yet keeps its position when rows change", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { [USER_MESSAGE_ID]: [0, 400], [ASSISTANT_MESSAGE_ID]: [400, 600] };
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    readAway(300);
+
+    scroller.scrollTop = 100;
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(100);
+
+    // Rows load above in the same frame: only their height is made up.
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    scroller.scrollTop = 50;
+    rowTops = { older: [0, 200], [USER_MESSAGE_ID]: [200, 400], [ASSISTANT_MESSAGE_ID]: [600, 600] };
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    expect(scroller.scrollTop).toBe(250);
+  });
+
+  // The combined scroll event is the correction's, so the correction re-picks the row the reader moved to.
+  test("a scroll past a row boundary before its event, then a page above, anchors the row scrolled to", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { [USER_MESSAGE_ID]: [0, 400], [ASSISTANT_MESSAGE_ID]: [400, 600] };
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    readAway(300);
+
+    scroller.scrollTop = 500;
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    rowTops = { older: [0, 200], [USER_MESSAGE_ID]: [200, 400], [ASSISTANT_MESSAGE_ID]: [600, 600] };
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    expect(scroller.scrollTop).toBe(700);
+    fireEvent.scroll(scroller);
+
+    // The row left behind grows: the row being read now is below it.
+    rowTops = { older: [0, 200], [USER_MESSAGE_ID]: [200, 500], [ASSISTANT_MESSAGE_ID]: [700, 600] };
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(800);
+  });
+
+  // The browser clamps scrollTop when rows above shrink the content below the view: not a reader scroll.
+  test("rows above that shrink the content past the view's bottom still keep the reader's row", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { older: [0, 1600], [USER_MESSAGE_ID]: [1600, 400], [ASSISTANT_MESSAGE_ID]: [2000, 1000] };
+    renderList({ showOlderMessagesCut: true });
+    readAway(1700);
+
+    // Settled from 1,600 to 400 px: the content is 1,800 px tall, so the browser clamps scrollTop to 800.
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 1800 });
+    rowTops = { older: [0, 400], [USER_MESSAGE_ID]: [400, 400], [ASSISTANT_MESSAGE_ID]: [800, 1000] };
+    scroller.scrollTop = 800;
+    resizeCallbacks.forEach((notify) => notify());
+
+    expect(scroller.scrollTop).toBe(500);
   });
 
   // The case above corrects once; here the revealed row straddles the top after it, then settles.
@@ -1305,5 +1421,13 @@ describe("ThreadMessageList keeps the reader's row in place (OS-2170, OS-3177)",
     expect(document.querySelector(`[data-message-id="${ASSISTANT_MESSAGE_ID}"]`)).toBe(row);
     expect(row.style.height).toBe("");
     expect(screen.getByTestId("assistant-message")).toBeTruthy();
+    // Skipped offscreen, it keeps that height instead of the 240 px placeholder, so rows above the reader don't jump.
+    expect(row.style.containIntrinsicSize).toBe("auto 480px");
+
+    // Out of the shown rows, its height is dropped.
+    rerender(<ThreadMessageList {...props} farRowHeights={new Map()} visibleMessages={[createUserMessage()]} />);
+    rerender(<ThreadMessageList {...props} farRowHeights={new Map()} />);
+    const back = document.querySelector(`[data-message-id="${ASSISTANT_MESSAGE_ID}"]`) as HTMLElement;
+    expect(back.style.containIntrinsicSize).toBe("240px");
   });
 });

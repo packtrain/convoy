@@ -121,7 +121,8 @@ describe("ThreadForkHistory", () => {
     expect(screen.getByTestId("prefix-list").textContent).toBe("2 earlier");
     expect(screen.queryByRole("button", { name: /earlier messages/ })).toBeNull();
     const listProps = listPropsMock.mock.calls.at(-1)?.[0];
-    expect(listProps).toMatchObject({ embedded: true, userMessageResponseMap, showOlderMessagesCut: true, showOlderMessagesLabel: "Show more" });
+    expect(listProps).toMatchObject({ embedded: true, userMessageResponseMap, showOlderMessagesCut: true });
+    expect(listProps?.showOlderMessagesLabel).toBeUndefined();
     expect(listProps).not.toHaveProperty("onSubmitEditLast");
     expect(listProps.onBranchFromHere).toBeUndefined();
     expect(listProps.transcriptDivider).toBeUndefined();

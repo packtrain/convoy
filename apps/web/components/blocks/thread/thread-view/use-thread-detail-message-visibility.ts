@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ConversationHandle } from "@/components/ai-elements/conversation";
 import { holdsRow } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
 import { rendersAsOwnRow } from "@/lib/threads/message-rows";
@@ -9,6 +10,8 @@ import { rendersAsOwnRow } from "@/lib/threads/message-rows";
 const LIVE_MIN_ROWS = 10;
 const LIVE_MAX_ROWS = 30;
 const SHOW_MORE_ROWS = 10;
+/** One label for revealing loaded rows and fetching a page: the reader can't tell them apart. */
+const SHOW_EARLIER = "Show earlier messages";
 /** A row never measured counts as a short one (84–92 px in OS-3174). */
 const UNMEASURED_ROW_PX = 84;
 const NO_FAR_ROWS: ReadonlyMap<string, number> = new Map();
@@ -392,7 +395,8 @@ export function useThreadDetailMessageVisibility<
       if (latest.threadId !== sizingRef.current.threadId) return;
       const far = placeReader(sizingRef.current, latest);
       // Applied to the current window, so a slide not yet committed isn't undone.
-      if (far) setWindow((current) => (current.threadId === latest.threadId ? { ...current, far } : current));
+      // Committed before this frame paints: later, a jump shows its rows empty for a frame.
+      if (far) flushSync(() => setWindow((current) => (current.threadId === latest.threadId ? { ...current, far } : current)));
       scheduleSizing();
     });
   }, [scheduleSizing]);
@@ -494,12 +498,12 @@ export function useThreadDetailMessageVisibility<
    */
   const olderMessagesCut =
     hiddenCount > 0
-      ? { label: "Show more messages", actionable: true }
+      ? { label: SHOW_EARLIER, actionable: true }
       : hasOlderChunks
         ? {
             label: olderHistoryPaused
               ? "More history remains. Continue loading"
-              : "Show more",
+              : SHOW_EARLIER,
             actionable: true,
           }
         : // Nothing left to fetch, but the thread is longer than the envelope

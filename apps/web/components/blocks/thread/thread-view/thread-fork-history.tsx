@@ -120,7 +120,6 @@ export function ThreadForkHistory({ forkedFrom, organizationSlug, projectAlias, 
           isSubmitting={false}
           showOlderMessagesCut={index === 0 && prefix.hasOlder}
           showOlderMessagesPlaceholder={index === 0 && prefix.isLoadingOlder}
-          showOlderMessagesLabel="Show more"
           isLoadingMessages={prefix.status === "loading"}
           visibleMessages={segment.messages}
           userTextById={prefix.userTextById}
