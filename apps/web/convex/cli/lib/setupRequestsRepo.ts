@@ -38,6 +38,13 @@ export async function listSetupRequestsByUserAndProject(ctx: Ctx, userId: Id<"us
     .take(MAX_REQUESTS);
 }
 
+export async function listSetupRequestsByUser(ctx: Ctx, userId: Id<"users">): Promise<Doc<"setupRequests">[]> {
+  return ctx.db
+    .query("setupRequests")
+    .withIndex("by_userId_and_projectId", (q) => q.eq("userId", userId))
+    .take(MAX_REQUESTS);
+}
+
 export async function insertSetupRequest(
   ctx: MutationCtx,
   props: Pick<Doc<"setupRequests">, "environmentId" | "userId" | "projectId" | "profileKey" | "folder" | "source" | "cloneUrl" | "executionKind">

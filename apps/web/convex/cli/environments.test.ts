@@ -888,6 +888,11 @@ describe("team environments slice 3: the agent uses Convoy as the agent for the 
       // Moving takes the credential too, over MCP and `convoy tasks move` (CR pre-PR round 2 #4).
       expect(tools.map((tool) => tool.name)).toContain("move_task");
       await t.mutation(api.tasks.core.move.toPosition, { taskIds: [task._id], parentId: null, apiKey: run.credential });
+      // Into a section by name, as MCP and `convoy tasks move --section` resolve it (CR pre-PR round 3 #3).
+      const sectionId = await asUser.mutation(api.tasks.sections.create, { projectId: task.projectId, name: "Doing" });
+      expect((await t.query(api.tasks.sections.list, { projectId: task.projectId, apiKey: run.credential })).map((section) => section._id)).toEqual([sectionId]);
+      await ctx.mcpCall(run.credential, "move_task", { taskId: task._id, section: "Doing" });
+      expect(await asUser.query(api.tasks.core.getById, { id: task._id })).toMatchObject({ sectionId });
       // auto-merge is neither offered nor described (CR pre-PR round 2 #6).
       const watch = tools.find((tool) => tool.name === "watch_pull_request")!;
       expect(watch.inputSchema.properties).not.toHaveProperty("autoMerge");
@@ -1192,7 +1197,12 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       const pendingKey = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: pending });
       await asUser.mutation(api.organizations.members.remove, { organizationId: org._id, userId: alice.user._id });
       // Only projects where the member has a Space get a job, not every project of the organization (CR pre-PR round 2 #2).
-      await ctx.project(org._id, user._id);
+      const third = await ctx.project(org._id, user._id);
+      // A personal environment's setup there is no team Space (CR pre-PR round 3 #2).
+      const personal = await enroll(t, bob.asUser);
+      await t.run(async (db) => {
+        await db.db.insert("setupRequests", { environmentId: personal.environmentId as Id<"environments">, userId: bob.user._id, projectId: third._id, profileKey: "own", source: "clone", status: "pending" });
+      });
       const jobs = async (userId: Id<"users">) => (await t.run(async (db) => db.db.system.query("_scheduled_functions").collect()))
         .filter((job) => job.name.includes("removeMemberSpaces") && job.state.kind === "pending" && (job.args[0] as { userId: string }).userId === userId)
         .map((job) => (job.args[0] as { projectId: string }).projectId).sort();

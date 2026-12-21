@@ -78,7 +78,7 @@ it("enroll --env prints the container's renewal line on its own line after the e
 });
 
 describe("enroll --token (docs/specs/cli-team-environments.md#enrolling-the-machine)", () => {
-  const managed = (mode: "shared" | "isolated", version = "0.262.2") => ({ schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version, deployment: "d", domains: "", mode });
+  const managed = (mode: "shared" | "isolated", version = "0.262.3") => ({ schema: 1 as const, name: "dev", owner: "00000000-0000-4000-8000-000000000000", daemon: "unix:///d", version, deployment: "d", domains: "", mode });
 
   it("refuses a shared machine or managed environment before calling the backend", async () => {
     const home = enrolledHome();
@@ -178,9 +178,9 @@ describe("enroll --token (docs/specs/cli-team-environments.md#enrolling-the-mach
     } finally { log.mockRestore(); }
   });
 
-  // `main` was at 0.261.0 with none of it; 0.262.0 and 0.262.1 were never published (CR pre-PR round 1 #6).
-  it("refuses a managed container older than 0.262.2, the first published CLI that keeps the scope, runs member workspaces and clones", async () => {
-    await expect(enrollManaged(managed("isolated", "0.261.0"), { url: URL_A, token: "c.v" })).rejects.toThrow("needs CLI 0.262.2 or newer");
+  // `main` was at 0.261.0 with none of it; 0.262.0–0.262.2 were never published (CR pre-PR round 1 #6).
+  it("refuses a managed container older than 0.262.3, the first published CLI that keeps the scope, runs member workspaces and clones", async () => {
+    await expect(enrollManaged(managed("isolated", "0.261.0"), { url: URL_A, token: "c.v" })).rejects.toThrow("needs CLI 0.262.3 or newer");
     expect(docker).not.toHaveBeenCalled();
   });
 

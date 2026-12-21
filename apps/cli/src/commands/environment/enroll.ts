@@ -179,8 +179,8 @@ async function stopIdleService(home: string) {
 /** The first CLI whose isolated service heartbeats, runs set-up requests, re-mints worker keys and clones from the web. */
 const ISOLATED_ENROLL_VERSION = "0.198.0";
 
-/** The first published CLI with team enrollment: `main` had none of it at 0.261.0, and 0.262.0–0.262.1 were never published. */
-const TEAM_ENROLL_VERSION = "0.262.2";
+/** The first published CLI with team enrollment: `main` had none of it at 0.261.0, and 0.262.0–0.262.2 were never published. */
+const TEAM_ENROLL_VERSION = "0.262.3";
 
 /** Enrolls a managed container from the host: the host shows the code, the key goes in over stdin. */
 export async function enrollManaged(environment: Environment, options: { url?: string; token?: string }) {

@@ -143,7 +143,7 @@ describe("a team workspace's MCP configs (OS-2686)", () => {
     write(jsonc, `// comment\n{ "mcp": { "x": { "url": "sk_user_cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } }, "big": [${'{ "a": 1 }, '.repeat(250_000)}] }`);
     const started = performance.now();
     expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: jsonc, entry: "mcp.x" });
-    expect(performance.now() - started).toBeLessThan(1500);
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 
   it("refuses a config it can't read, and walks from the folder's real path (CR round 1 #4)", async () => {

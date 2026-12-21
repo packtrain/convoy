@@ -119,8 +119,7 @@ export async function removeMembershipWithProjectCleanup(
     }
   }
   // One job per project where the member has a Space or a setup, each within a transaction's limits.
-  const orgProjectIds = new Set(orgProjects.map((project) => project._id));
-  for (const projectId of await listProjectsWithMemberSpaces(ctx, membership.userId)) {
-    if (orgProjectIds.has(projectId)) await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: membership.userId, projectId, removedBy });
+  for (const projectId of await listProjectsWithMemberSpaces(ctx, membership.userId, membership.organizationId)) {
+    await ctx.scheduler.runAfter(0, internal.cli.environments.removeMemberSpaces, { userId: membership.userId, projectId, removedBy });
   }
 }

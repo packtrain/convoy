@@ -2,6 +2,8 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { EnvironmentMode } from "../../lib/contracts/validators";
 import { getApiKeyById } from "../../apiKeys/lib/apiKeysRepo";
+import { listActiveProfilesByUser } from "./cliProfilesRepo";
+import { listSetupRequestsByUser } from "./setupRequestsRepo";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -148,9 +150,16 @@ export async function sweepOfflineEnvironments(ctx: MutationCtx, before: number,
   }
 }
 
-/** Projects where `userId` has an environment's profile or a setup request: where removing them has Spaces to remove. */
-export async function listProjectsWithMemberSpaces(ctx: Ctx, userId: Id<"users">): Promise<Id<"projects">[]> {
-  const profiles = await ctx.db.query("cliProfiles").withIndex("by_user_and_isDeleted_and_createdAt", (q) => q.eq("userId", userId).eq("isDeleted", false)).collect();
-  const requests = await ctx.db.query("setupRequests").withIndex("by_userId_and_projectId", (q) => q.eq("userId", userId)).collect();
-  return [...new Set([...profiles.filter((profile) => profile.environmentId !== undefined), ...requests].map((row) => row.projectId))];
+/**
+ * Projects where `userId` has a Space or a setup request on one of the organization's team environments: what
+ * `removeMemberSpaces` (`cli/lib/profiles/lifecycle.ts`) removes, so the two must read the same sources.
+ */
+export async function listProjectsWithMemberSpaces(ctx: Ctx, userId: Id<"users">, organizationId: Id<"organizations">): Promise<Id<"projects">[]> {
+  const rows = [...(await listActiveProfilesByUser(ctx, userId)), ...(await listSetupRequestsByUser(ctx, userId))];
+  const teamEnvironments = new Set<Id<"environments">>();
+  for (const environmentId of new Set(rows.flatMap((row) => (row.environmentId ? [row.environmentId] : [])))) {
+    const environment = await getEnvironmentById(ctx, environmentId);
+    if (environment?.scope === "team" && !environment.isDeleted && environment.organizationId === organizationId) teamEnvironments.add(environmentId);
+  }
+  return [...new Set(rows.filter((row) => row.environmentId && teamEnvironments.has(row.environmentId)).map((row) => row.projectId))];
 }

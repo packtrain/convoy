@@ -454,6 +454,18 @@ describe("worktree cleanup saves and restores changes (real git)", () => {
     expect(await save(created.path, "feat/sub")).toEqual({ kept: expect.stringContaining("submodule") });
   });
 
+  // Closest is the test above; there git keeps the repository in modules/, here it lives in the checkout (CR pre-PR round 3 #1).
+  it("keeps a worktree with a committed gitlink whose repository is in the checkout", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/embedded", baseRef: "main" });
+    const nested = join(created.path, "nested");
+    await mkdir(nested);
+    await runGit(nested, ["init", "-q", "-b", "main"]);
+    await git(nested, ["commit", "-q", "--allow-empty", "-m", "only here"]);
+    await git(created.path, ["add", "nested"]);
+    await git(created.path, ["commit", "-qm", "embed"]);
+    expect(await save(created.path, "feat/embedded")).toEqual({ kept: expect.stringContaining("submodule") });
+  });
+
   it("measures changes before staging them, and reports the size over the cap", async () => {
     const created = await createWorktree({ parentPath: repo, branch: "feat/big", baseRef: "main" });
     await writeFile(join(created.path, "big.txt"), "x".repeat(5000));

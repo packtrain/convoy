@@ -323,11 +323,18 @@ async function hidesChanges(path: string): Promise<boolean> {
   return flags.stdout.split("\0").some((entry) => /^[a-z]|^S /.test(entry));
 }
 
-/** A submodule's repository lives in the worktree's own git folder, even after deinit, so removal would take its commits. */
+/**
+ * Removal would take a submodule's commits: its repository is in the worktree's own git folder (kept there after
+ * deinit too), or, for a gitlink committed over a clone, in the checkout. An unreadable folder counts as one.
+ */
 async function holdsSubmoduleRepositories(path: string): Promise<boolean> {
-  const modules = (await runGit(path, ["rev-parse", "--path-format=absolute", "--git-path", "modules"])).stdout.trim();
+  const modules = nativeGitPath((await runGit(path, ["rev-parse", "--path-format=absolute", "--git-path", "modules"])).stdout);
   const entries = await readdir(modules).catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? [] : null));
-  return entries === null || entries.length > 0;
+  if (entries === null || entries.length > 0) return true;
+  const staged = await runGit(path, ["ls-files", "--stage", "-z"], { timeoutMs: CAPTURE_TIMEOUT_MS });
+  const gitlinks = staged.stdout.split("\0").filter((entry) => entry.startsWith("160000 ")).map((entry) => entry.slice(entry.indexOf("\t") + 1));
+  for (const gitlink of gitlinks) if ((await lstat(join(path, gitlink, ".git")).catch(() => null)) !== null) return true;
+  return false;
 }
 
 /**
