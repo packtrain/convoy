@@ -1,1 +1,1 @@
-export { BackgroundTasksCard } from "./background-tasks-card";
+export { BackgroundTasksStatus } from "./background-tasks-status";

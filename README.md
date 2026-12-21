@@ -53,7 +53,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Team environments | Share a machine that the whole team's agents run on, for unattended work. | Next |
 | Skills, prompts and workflows packs | Bundle reusable skills, prompts and workflows. | Next |
 | Mobile app | Access Convoy from a dedicated mobile app. | Next |
-| Live background jobs | See running Claude and Codex jobs at the end of the response, alongside file changes. | Available |
+| Live background jobs | See how many Claude and Codex jobs are running on the response's Working line, and open the list. | Available |
 | Scheduled thread messages | Schedule a thread message for later from the CLI or MCP, so an agent can wake itself up to check its work. Optionally continue a thread once a Claude or Codex usage limit resets. | Available |
 | Thread subscriptions | An agent that starts a thread with `convoy threads create --subscribe` hears when it finishes, fails, or is stopped, with its last reply, so a coordinator can keep going without you relaying results. | Available |
 | Automations | Set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, when a task is created or changes status, or when checks fail on a branch, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other through tasks and pull requests stop after three rounds. | Available |
