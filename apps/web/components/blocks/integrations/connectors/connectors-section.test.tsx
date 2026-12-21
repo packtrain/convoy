@@ -4,7 +4,13 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConnectorsSection } from "./connectors-section";
 import { MobileNavBarProvider, useMobileNavBarState } from "@/components/blocks/mobile/mobile-nav-context";
 
-const { save, settings } = vi.hoisted(() => ({ save: vi.fn(), settings: vi.fn() }));
+const { save, settings, github, mine, list } = vi.hoisted(() => ({
+  save: vi.fn(),
+  settings: vi.fn(),
+  github: vi.fn(),
+  mine: vi.fn(),
+  list: vi.fn(() => Promise.resolve({ repositories: [], nextCursor: null, installationIds: [77, 88] })),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/o/acme/OS/settings/integrations" }));
 const section = () => <ConnectorsSection projectId={"project" as never} organizationSlug="acme" projectAlias="OS" />;
 beforeEach(() => {
@@ -19,10 +25,25 @@ beforeEach(() => {
   );
   Element.prototype.scrollIntoView = vi.fn();
 });
-vi.mock("convex/react", () => ({
-  useMutation: () => save,
-  useQuery: settings,
-}));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  const { api } = await import("@/convex/_generated/api");
+  const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
+  return {
+    useMutation: () => save,
+    useAction: (fn: Parameters<typeof getFunctionName>[0]) => (name(fn) === name(api.integrations.github.setup.listSetupRepositories) ? list : save),
+    useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) =>
+      name(fn) === name(api.integrations.github.core.get)
+        ? github(args)
+        : name(fn) === name(api.integrations.github.accounts.listMine)
+          ? mine()
+          : settings(fn, args),
+  };
+});
+beforeEach(() => {
+  github.mockReturnValue(null);
+  mine.mockReturnValue({ organizations: [] });
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -142,4 +163,136 @@ test("only supported permissions appear and a native result disappears on revoca
   expect(screen.queryByText("Floating navigation")).toBeNull();
   fireEvent.click(within(screen.getByRole("dialog")).getByText("Reference"));
   expect(screen.getByRole("dialog", { name: "Connect Reference" }).getAttribute("data-vaul-drawer-direction")).toBe("bottom");
+});
+
+const link = (id: number, installationId: number, owner: string, name: string, status = "active", sync = {}) => ({
+  repositoryLinkId: `link_${id}`,
+  repositoryId: `repo_${id}`,
+  status,
+  installationId,
+  accountLogin: owner,
+  connectedAt: 1,
+  deleteAfter: status === "active" ? undefined : 2,
+  repository: { providerRepositoryId: id, owner, name, isPrivate: false, htmlUrl: "", syncStatus: "synced", lastSuccessAt: 1, ...sync },
+});
+const githubStatus = (setup: unknown = null) => ({
+  configured: true,
+  installUrl: "https://github.com/apps/convoy/installations/new",
+  canManage: true,
+  connections: [link(1, 77, "acme", "web"), link(2, 77, "acme", "api"), link(3, 88, "convoy-labs", "cli"), link(4, 99, "gone", "old", "disconnected")],
+  setup,
+});
+
+test("each GitHub installation is its own row and detail, isolated from the others", async () => {
+  settings.mockReturnValue({ accounts: [], sites: null });
+  github.mockReturnValue(githubStatus());
+  save.mockReset().mockResolvedValue(null);
+  const { rerender } = render(section());
+  expect(screen.queryByRole("region", { name: "No project connections yet" })).toBeNull();
+  expect(screen.queryByText("Manage GitHub repositories")).toBeNull();
+  expect(screen.getByText("2 repositories")).toBeTruthy();
+  expect(screen.getByText("Disconnected")).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "gone/old" } });
+  expect(screen.getByText("gone")).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "cli" } });
+  expect(screen.queryByText("acme")).toBeNull();
+  fireEvent.click(screen.getByText("convoy-labs"));
+  expect(location.search).toBe("?connection=github-88&q=cli");
+  const repositories = () => within(screen.getByRole("list", { name: "Repositories" }));
+  expect(repositories().getByText("convoy-labs/cli")).toBeTruthy();
+  expect(repositories().queryByText("acme/web")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Switch connection: convoy-labs"));
+  fireEvent.click(await screen.findByText("acme"));
+  expect(location.search).toBe("?connection=github-77&q=cli");
+  expect(repositories().queryByText("convoy-labs/cli")).toBeNull();
+  fireEvent.pointerDown(screen.getByRole("button", { name: "acme/web actions" }));
+  fireEvent.click(await screen.findByText("Disconnect repository"));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Disconnect" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", repositoryLinkId: "link_1" });
+  save.mockReset().mockReturnValue(new Promise(() => {}));
+  fireEvent.click(screen.getByRole("button", { name: /Add repositories/ }));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", returnTo: "/o/acme/OS/settings/integrations?connection=github-77&q=cli" });
+  fireEvent.click(screen.getByText("Connections"));
+  expect(screen.getByDisplayValue("cli")).toBeTruthy();
+  window.history.replaceState(null, "", "?connection=github-12");
+  rerender(section());
+  expect(screen.getByRole("region", { name: "Connection unavailable" })).toBeTruthy();
+});
+
+test("a mixed project lists both services, and a returned GitHub setup opens the picker over the directory", async () => {
+  settings.mockReturnValue({
+    accounts: [{ connectionId: "id", provider: "reference", name: "Team", kind: "oauth", resources: ["north"], native: false, agent: null }],
+    sites: { oauth: [], apiKey: [] },
+  });
+  github.mockReturnValue(githubStatus({ setupId: "setup_1", status: "authorized", expiresAt: 3 }));
+  window.history.replaceState(null, "", "?setup=setup_1&q=a");
+  render(section());
+  expect(github).toHaveBeenLastCalledWith({ projectId: "project", setupId: "setup_1" });
+  expect(screen.getByText("Team")).toBeTruthy();
+  expect(screen.getByText("acme")).toBeTruthy();
+  const picker = within(await screen.findByRole("dialog", { name: "Choose repositories" }));
+  expect(await picker.findByRole("checkbox", { name: /acme\/web/ })).toBeTruthy();
+  save.mockReset().mockResolvedValue(null);
+  fireEvent.click(picker.getByRole("button", { name: "Cancel" }));
+  expect(location.search).toBe("?q=a");
+  save.mockReset().mockReturnValue(new Promise(() => {}));
+  fireEvent.click(screen.getByText("Add connection"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("GitHub"));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", returnTo: "/o/acme/OS/settings/integrations?q=a" });
+});
+
+test("a setup returned to an installation's page edits only that installation, then closes back to it", async () => {
+  settings.mockReturnValue({ accounts: [], sites: null });
+  github.mockReturnValue(githubStatus({ setupId: "setup_1", status: "authorized", expiresAt: 3 }));
+  save.mockReset().mockResolvedValue(null);
+  list.mockClear();
+  window.history.replaceState(null, "", "?connection=github-88&q=c&setup=setup_1");
+  render(section());
+  const picker = within(await screen.findByRole("dialog", { name: "Choose repositories" }));
+  expect(await picker.findByRole("checkbox", { name: /convoy-labs\/cli/ })).toBeTruthy();
+  expect(list).toHaveBeenCalledExactlyOnceWith({ setupId: "setup_1", cursor: undefined, installationId: 88 });
+  expect(picker.queryByText(/acme\/web/)).toBeNull();
+  fireEvent.click(picker.getByRole("button", { name: "Cancel" }));
+  expect(location.search).toBe("?connection=github-88&q=c");
+});
+
+test("without the App configured, an installation is Unavailable and keeps only Convoy-side actions", () => {
+  settings.mockReturnValue({ accounts: [], sites: null });
+  const status = githubStatus();
+  github.mockReturnValue({
+    ...status,
+    configured: false,
+    installUrl: null,
+    connections: [link(1, 77, "acme", "web", "active", { syncStatus: "error", error: "Sync failed" }), link(2, 77, "acme", "api")],
+  });
+  mine.mockReturnValue({ organizations: [{ organizationId: "org", organizationSlug: "acme", organizationName: "Acme", account: null }] });
+  window.history.replaceState(null, "", "?connection=github-77");
+  render(section());
+  expect(screen.queryByRole("button", { name: "Sync again" })).toBeNull();
+  expect(screen.queryByRole("img", { name: "Connected" })).toBeNull();
+  expect(screen.queryByText("Your GitHub account")).toBeNull();
+  expect(screen.getByText("Unavailable")).toBeTruthy();
+  expect(screen.getByText(/GitHub isn’t set up on this deployment/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Add repositories/ })).toBeNull();
+  expect(screen.queryByText("Manage on GitHub")).toBeNull();
+  expect(screen.getByRole("button", { name: "acme/web actions" })).toBeTruthy();
+});
+
+test("the sync line counts only importing repositories, and a failed first import says so", () => {
+  settings.mockReturnValue({ accounts: [], sites: null });
+  const status = githubStatus();
+  github.mockReturnValue({
+    ...status,
+    connections: [
+      link(1, 77, "acme", "web", "active", { importedCount: 100 }),
+      link(2, 77, "acme", "api", "active", { syncStatus: "importing", importedCount: 2, lastSuccessAt: undefined }),
+      link(3, 88, "convoy-labs", "cli", "active", { syncStatus: "error", lastSuccessAt: undefined }),
+    ],
+  });
+  window.history.replaceState(null, "", "?connection=github-77");
+  const { rerender } = render(section());
+  expect(screen.getByText("Importing open pull requests… 2 so far")).toBeTruthy();
+  window.history.replaceState(null, "", "?connection=github-88");
+  rerender(section());
+  expect(screen.getByText("Sync failed before the first import finished")).toBeTruthy();
 });

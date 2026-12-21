@@ -52,7 +52,8 @@ Expired when the provider requires reauthorization, never for routine refresh.
 Keep setup short. Put repository
 sync, pipelines or ticket previews on the page, like `ReferenceSites` in
 `reference.tsx`. Use `Permission` for supported grants only. GitHub needs no
-synthetic tools. Native display, Convoy agent tools and event subscriptions
+synthetic tools. Its rows come from existing repository links in `github.tsx`,
+with its own `GithubDetail`, not from connector accounts. Native display, Convoy agent tools and event subscriptions
 each need their own checks. Never put Convoy UI or policy in the portable package.
 
 Test two named accounts per service, deep links through `appRoute.projectConnections`,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
@@ -11,6 +11,8 @@ import { errors } from "@/convex/integrations/github/errors";
 import type { Id } from "@/convex/_generated/dataModel";
 import { EmptyState } from "@/components/custom/empty-state";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -26,7 +28,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { showConvexErrorToast } from "@/lib/errors";
-import { appRoute, useNavigation } from "@/lib/navigation";
+import { appRoute, href, useNavigation, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { useLeavingForGithub, YourGithubAccountSection } from "./linked-github-account";
 import { RepositoryPickerDialog } from "./repository-picker-dialog";
@@ -45,30 +47,65 @@ function groupByAccount(connections: Connection[]): { account: string; connectio
 
 type GithubConnectionProps = { projectId: Id<"projects"> | undefined; organizationSlug: string; projectAlias: string };
 
-/** The GitHub settings card: connected accounts, their repositories, and the connect flow. */
-export function GithubConnection({ projectId, organizationSlug, projectAlias }: GithubConnectionProps) {
-  const navigation = useNavigation();
-  const setupId = new URLSearchParams(navigation.location.search).get("setup");
+/**
+ * The project's GitHub status, `start` (leaves for GitHub's authorization, then back to `returnTo`), and the
+ * repository picker once a returned `setupId` is authorized, limited to `installationId` if set. `leave` drops the setup from the URL.
+ */
+export function useGithubSetup(projectId: Id<"projects"> | undefined, setupId: string | null, leave: () => void, installationId?: number) {
   const status = useIntegrationStatus(projectId, setupId ?? undefined);
   const beginSetup = useMutation(api.integrations.github.setup.beginSetup);
-  const disconnect = useMutation(api.integrations.github.core.disconnect);
   const [connecting, setConnecting] = useLeavingForGithub();
-  const [confirmDisconnect, setConfirmDisconnect] = useState<string | null>(null);
-
   // Set once the picker closes on purpose, so its own setup deletion is not reported as expiry.
   const closedSetup = useRef(false);
-  const clearSetup = () => {
-    closedSetup.current = true;
-    navigation.replace(appRoute.projectGithubIntegration(organizationSlug, projectAlias));
-  };
   const setupExpired = Boolean(setupId && status && !status.setup);
 
   useEffect(() => {
     if (!setupExpired || closedSetup.current) return;
     closedSetup.current = true;
     toast.error(errors.SETUP_EXPIRED);
-    navigation.replace(appRoute.projectGithubIntegration(organizationSlug, projectAlias));
-  }, [navigation, organizationSlug, projectAlias, setupExpired]);
+    leave();
+  }, [leave, setupExpired]);
+
+  // Every add, manage, and reconnect goes through GitHub's authorization, then the picker.
+  const start = async (returnTo?: RouteTarget) => {
+    if (!projectId) return;
+    setConnecting(true);
+    try {
+      const { authorizeUrl } = await beginSetup(returnTo ? { projectId, returnTo: href(returnTo) } : { projectId });
+      window.location.assign(authorizeUrl);
+    } catch (error) {
+      setConnecting(false);
+      showConvexErrorToast(error, "Could not start the GitHub connection");
+    }
+  };
+  const picker =
+    status?.setup?.status === "authorized" ? (
+      <RepositoryPickerDialog
+        setupId={status.setup.setupId}
+        installUrl={status.installUrl}
+        connections={status.connections}
+        installationId={installationId}
+        onClose={() => {
+          closedSetup.current = true;
+          leave();
+        }}
+      />
+    ) : null;
+  return { status, start, connecting, picker };
+}
+
+/** The GitHub settings card: connected accounts, their repositories, and the connect flow. */
+export function GithubConnection({ projectId, organizationSlug, projectAlias }: GithubConnectionProps) {
+  const navigation = useNavigation();
+  const setupId = new URLSearchParams(navigation.location.search).get("setup");
+  const leave = useCallback(
+    () => navigation.replace(appRoute.projectGithubIntegration(organizationSlug, projectAlias)),
+    [navigation, organizationSlug, projectAlias]
+  );
+  const { status, start, connecting, picker } = useGithubSetup(projectId, setupId, leave);
+  const startConnect = () => void start();
+  const disconnect = useMutation(api.integrations.github.core.disconnect);
+  const [confirmDisconnect, setConfirmDisconnect] = useState<string | null>(null);
 
   if (status === undefined || !projectId) {
     return <Skeleton className="h-20 w-full rounded-lg" aria-label="Loading integrations" />;
@@ -87,17 +124,6 @@ export function GithubConnection({ projectId, organizationSlug, projectAlias }: 
     );
   }
 
-  // Every add, manage, and reconnect goes through GitHub's authorization, then the picker.
-  const startConnect = async () => {
-    setConnecting(true);
-    try {
-      const { authorizeUrl } = await beginSetup({ projectId });
-      window.location.assign(authorizeUrl);
-    } catch (error) {
-      setConnecting(false);
-      showConvexErrorToast(error, "Could not start the GitHub connection");
-    }
-  };
   const accounts = groupByAccount(status.connections);
   const disconnecting = accounts.find((group) => group.account === confirmDisconnect);
 
@@ -157,14 +183,7 @@ export function GithubConnection({ projectId, organizationSlug, projectAlias }: 
 
       <YourGithubAccountSection organizationSlug={organizationSlug} returnTo={appRoute.projectGithubIntegration(organizationSlug, projectAlias)} />
 
-      {status.setup?.status === "authorized" ? (
-        <RepositoryPickerDialog
-          setupId={status.setup.setupId}
-          installUrl={status.installUrl}
-          connections={status.connections}
-          onClose={clearSetup}
-        />
-      ) : null}
+      {picker}
 
       <AlertDialog open={Boolean(disconnecting)} onOpenChange={(open) => !open && setConfirmDisconnect(null)}>
         <AlertDialogContent>
@@ -216,10 +235,6 @@ function AccountCard({
   const active = connections.filter((connection) => connection.status === "active");
   const importing = active.filter((connection) => connection.repository.syncStatus === "importing");
   const failed = active.some((connection) => connection.repository.syncStatus === "error");
-  const synced = active.map((connection) => connection.repository.lastSuccessAt);
-  // The account is only as fresh as its least recently synced repository.
-  const oldestSync = synced.every((at) => at !== undefined) && synced.length ? Math.min(...(synced as number[])) : null;
-  const retainedUntil = Math.min(...connections.map((connection) => connection.deleteAfter ?? Infinity));
 
   const [dot, state] = !active.length
     ? ["bg-muted-foreground", "Disconnected"]
@@ -271,18 +286,38 @@ function AccountCard({
           <RepositoryRow key={connection.repositoryLinkId} projectId={projectId} connection={connection} canManage={canManage} />
         ))}
       </ul>
-      <p className="px-4 py-3 text-xs text-muted-foreground">
-        {!active.length
-          ? `Pull requests are hidden.${Number.isFinite(retainedUntil) ? ` They'll be deleted on ${new Date(retainedUntil).toLocaleDateString()} unless you reconnect.` : ""}`
-          : oldestSync !== null
-            ? `PR metadata last synced ${formatDistanceToNow(oldestSync, { addSuffix: true })}`
-            : `Importing open pull requests… ${importing.reduce((sum, connection) => sum + (connection.repository.importedCount ?? 0), 0)} so far`}
-      </p>
+      <p className="px-4 py-3 text-xs text-muted-foreground">{syncSummary(connections)}</p>
     </section>
   );
 }
 
-function RepositoryRow({ projectId, connection, canManage }: { projectId: Id<"projects">; connection: Connection; canManage: boolean }) {
+/** One account's sync line: its least recently synced repository, the import progress, or the retention date. */
+export function syncSummary(connections: Connection[]): string {
+  const active = connections.filter((connection) => connection.status === "active");
+  const synced = active.map((connection) => connection.repository.lastSuccessAt);
+  const oldestSync = synced.every((at) => at !== undefined) && synced.length ? Math.min(...(synced as number[])) : null;
+  const retainedUntil = Math.min(...connections.map((connection) => connection.deleteAfter ?? Infinity));
+  if (!active.length)
+    return `Pull requests are hidden.${Number.isFinite(retainedUntil) ? ` They'll be deleted on ${new Date(retainedUntil).toLocaleDateString()} unless you reconnect.` : ""}`;
+  if (oldestSync !== null) return `PR metadata last synced ${formatDistanceToNow(oldestSync, { addSuffix: true })}`;
+  const importing = active.filter((connection) => connection.repository.syncStatus === "importing");
+  if (!importing.length) return "Sync failed before the first import finished";
+  const imported = importing.reduce((sum, connection) => sum + (connection.repository.importedCount ?? 0), 0);
+  return `Importing open pull requests… ${imported} so far`;
+}
+
+/** `configured` false hides what needs the GitHub App (Sync again, the synced check); disconnect and Delete now stay. */
+export function RepositoryRow({
+  projectId,
+  connection,
+  canManage,
+  configured = true,
+}: {
+  projectId: Id<"projects">;
+  connection: Connection;
+  canManage: boolean;
+  configured?: boolean;
+}) {
   const retrySync = useMutation(api.integrations.github.core.retrySync);
   const deleteRetained = useMutation(api.integrations.github.core.deleteRetained);
   const disconnect = useMutation(api.integrations.github.core.disconnect);
@@ -318,7 +353,7 @@ function RepositoryRow({ projectId, connection, canManage }: { projectId: Id<"pr
           <RetentionHelp repository={fullName} deleteAfter={connection.deleteAfter} reason={connection.error} />
         </span>
       ) : null}
-      {active && repository.syncStatus === "error" && canManage ? (
+      {active && repository.syncStatus === "error" && canManage && configured ? (
         <Button
           variant="outline"
           size="sm"
@@ -331,7 +366,7 @@ function RepositoryRow({ projectId, connection, canManage }: { projectId: Id<"pr
           Sync again
         </Button>
       ) : null}
-      {active && repository.syncStatus !== "error" ? (
+      {active && repository.syncStatus !== "error" && configured ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <span tabIndex={0} role="img" aria-label="Connected" className="shrink-0 text-muted-foreground">
@@ -432,5 +467,38 @@ function RetentionHelp({ repository, deleteAfter, reason }: { repository: string
         back. On {new Date(deleteAfter).toLocaleDateString()} they are deleted. Delete now removes them sooner.
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Turns the Issues page and sidebar link on for the project (docs/specs/github-issues.md#turning-issues-on). */
+export function IssuesSwitch({ projectId, checked }: { projectId: Id<"projects"> | undefined; checked: boolean }) {
+  const canManage = useIntegrationStatus(projectId)?.canManage === true;
+  const update = useMutation(api.projects.core.update);
+  const [isSaving, setIsSaving] = useState(false);
+  const handleChange = async (showIssues: boolean) => {
+    if (!projectId) return;
+    setIsSaving(true);
+    try {
+      await update({ id: projectId, showIssues });
+    } catch (error) {
+      showConvexErrorToast(error, "Failed to save");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="space-y-1">
+        <Label>Show Issues</Label>
+        <p className="text-sm text-muted-foreground">Adds an Issues page to the project sidebar for the connected repositories&apos; GitHub issues.</p>
+      </div>
+      <Switch
+        aria-label="Show Issues"
+        checked={checked}
+        onCheckedChange={(value) => void handleChange(value)}
+        disabled={!canManage || isSaving}
+        className="shrink-0 cursor-pointer"
+      />
+    </div>
   );
 }

@@ -2193,6 +2193,8 @@ export default defineSchema({
     expiresAt: v.number(),
     status: integrationSetupStatusValidator,
     github: v.object({ encryptedToken: v.optional(v.string()) }),
+    /** The app page to reopen the picker on, checked by `isAppPath`. */
+    returnTo: v.optional(v.string()),
   })
     .index("by_provider_and_stateHash", ["provider", "stateHash"])
     .index("by_provider_and_userId_and_projectId", ["provider", "userId", "projectId"]),

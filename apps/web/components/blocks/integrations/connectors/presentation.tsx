@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Check, ChevronDown, Globe, Plus, Search } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Globe, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useMobileNavBarHidden } from "@/components/blocks/mobile/mobile-nav-context";
+import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import type { ManagedConnection } from "@/convex/integrations/lib/validators";
 
@@ -32,11 +33,17 @@ export const reference: Service = {
   agent: "Allow project agents to read selected site counts through Convoy CLI and MCP.",
 };
 
-export type Account = ManagedConnection & {
+/** One directory row, of any provider. */
+export type Entry = Pick<ManagedConnection, "name" | "resources" | "native" | "agent"> & {
+  connectionId: string;
   service: Service;
   identity: string;
-  health: "Connected" | "Unavailable" | "Expired";
+  health: string;
+  /** Extra search terms beyond `resources`. */
+  keywords?: string[];
 };
+
+export type Account = ManagedConnection & Entry & { health: "Connected" | "Unavailable" | "Expired" };
 
 export function present(item: ManagedConnection, configured: boolean): Account[] {
   if (!["reference", "reference-native", "reference-tools"].includes(item.provider)) return [];
@@ -63,10 +70,11 @@ export function Mark({ large = false, provider }: { large?: boolean; provider: S
     </span>
   );
 }
-export function Health({ account }: { account: Account }) {
+export function Health({ account }: { account: Entry }) {
+  const dot = account.health === "Connected" ? "bg-success" : account.health === "Disconnected" ? "bg-muted-foreground" : "bg-warning";
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <span className={cn("size-1.5 rounded-full", account.health === "Connected" ? "bg-success" : "bg-warning")} />
+      <span className={cn("size-1.5 rounded-full", dot)} />
       {account.health}
     </span>
   );
@@ -93,9 +101,9 @@ export function Switcher({
   add,
   available,
 }: {
-  current: Account;
-  items: Account[];
-  choose: (item: Account) => void;
+  current: Entry;
+  items: Entry[];
+  choose: (item: Entry) => void;
   available: boolean;
   add: () => void;
 }) {
@@ -179,5 +187,72 @@ export function Switcher({
         {picker}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The breadcrumb with its account switcher, then the tinted hero with the service mark and `actions`. */
+export function DetailHeader({
+  back,
+  account,
+  accounts,
+  choose,
+  add,
+  available,
+  actions,
+}: {
+  back: RouteTarget;
+  account: Entry;
+  accounts: Entry[];
+  choose: (item: Entry) => void;
+  add: () => void;
+  available: boolean;
+  actions: ReactNode;
+}) {
+  const provider = account.service;
+  return (
+    <>
+      <nav aria-label="Connection" className="mb-5 flex items-center gap-2 text-xs text-muted-foreground">
+        <AppLink className="flex shrink-0 items-center gap-2 hover:text-foreground" href={back}>
+          <ArrowLeft className="size-3.5" />
+          Connections
+        </AppLink>
+        <ChevronRight className="size-3 shrink-0" />
+        <span className="hidden sm:inline">{provider.name}</span>
+        <ChevronRight className="hidden size-3 sm:block" />
+        <Switcher items={accounts} current={account} available={available} choose={choose} add={add} />
+      </nav>
+      <section className="relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border p-4 sm:gap-5 sm:p-7">
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10 ${provider.tint}`}
+        >
+          <svg
+            className="absolute top-1/2 right-0 hidden -translate-y-1/2 opacity-25 sm:block"
+            width="300"
+            height="180"
+            viewBox="0 0 300 180"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          >
+            {Array.from({ length: 18 }, (_, index) => (
+              <path key={index} d={`M${index * 15 - 80} 0l170 180`} />
+            ))}
+          </svg>
+        </div>
+        <Mark large provider={provider} />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl" title={account.name}>
+            {account.name}
+          </h1>
+          <p className="mt-0.5 text-muted-foreground">
+            {provider.name} · {account.identity}
+          </p>
+          <div className="mt-2 flex">
+            <Health account={account} />
+          </div>
+        </div>
+        {actions}
+      </section>
+    </>
   );
 }

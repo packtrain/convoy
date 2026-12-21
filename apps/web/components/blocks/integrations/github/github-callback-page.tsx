@@ -43,8 +43,10 @@ export function GithubCallbackPage() {
     // Connect GitHub (a Linked GitHub account) returns to where it started; a repository setup opens the picker.
     const finished = state.startsWith(ACCOUNT_STATE_PREFIX)
       ? completeLink({ state, code }).then(({ returnTo }) => navigation.replace(targetFromHref(returnTo)))
-      : completeSetup({ state, code }).then(({ setupId, organizationSlug, projectAlias }) =>
-          navigation.replace(appRoute.projectGithubIntegration(organizationSlug, projectAlias, setupId))
+      : completeSetup({ state, code }).then(({ setupId, organizationSlug, projectAlias, returnTo }) =>
+          navigation.replace(
+            returnTo ? withSetup(returnTo, setupId) : appRoute.projectGithubIntegration(organizationSlug, projectAlias, setupId)
+          )
         );
     finished.catch((caught: unknown) => setFailure(getErrorMessage(caught, "Could not finish connecting GitHub")));
   }, [code, completeLink, completeSetup, isAuthenticated, navigation, state]);
@@ -82,4 +84,11 @@ export function GithubCallbackPage() {
       />
     </Centered>
   );
+}
+
+/** The page the setup started on, with `?setup=` so it opens the picker (docs/specs/connectors.md#github). */
+function withSetup(returnTo: string, setupId: string) {
+  const url = new URL(returnTo, "https://convoy.local");
+  url.searchParams.set("setup", setupId);
+  return targetFromHref(url.pathname + url.search);
 }

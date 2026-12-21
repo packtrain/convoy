@@ -163,3 +163,8 @@ export function validateGuide(input: { headSha: string; steps: unknown[] }, revi
     followUp: { removedStepTitles, changes: { unchanged: count("unchanged"), updated: count("updated"), added: count("new"), removed: removedStepTitles.length } },
   };
 }
+
+/** An app path only, so the callback can never send the browser to another site. */
+export function isAppPath(path: string): boolean {
+  return path.length <= 2048 && /^\/(?![/\\])/.test(path);
+}
