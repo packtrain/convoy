@@ -4,6 +4,8 @@ import { format } from "date-fns";
 import type { FunctionArgs } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { MERGE_STATUS_LEASE_MS, MERGE_STATUS_REQUEST_MAX } from "@/convex/lib/contracts/github";
+import type { PullRequestSummary } from "./types";
 import type { IntegrationStatus } from "./use-integration-status";
 
 type ListOptions = Omit<FunctionArgs<typeof api.integrations.github.pullRequests.list>, "projectId" | "paginationOpts">;
@@ -109,4 +111,34 @@ export function useClosedHistory(
       if (closed && exhausted && !complete) void requestHistory({ projectId, repositoryId, more: true });
     },
   };
+}
+
+/**
+ * Asks for the merge status of the loaded open rows that are missing or expired, in batches, and
+ * wakes for the next one due. The server skips rows another viewer just asked for.
+ */
+export function useMergeStatusRefresh(projectId: Id<"projects">, rows: PullRequestSummary[]) {
+  const request = useMutation(api.integrations.github.mergeStatuses.request);
+  // When this viewer last asked for each row and for which due time, so a read in flight isn't asked for again.
+  const asked = useRef(new Map<string, { at: number; dueAt: number }>());
+  const [wake, setWake] = useState(0);
+  useEffect(() => {
+    const now = Date.now();
+    const nextAsk = ({ _id, mergeStatusDueAt: dueAt }: PullRequestSummary) => {
+      if (dueAt === undefined) return Infinity;
+      const last = asked.current.get(_id);
+      // A stored read moves the due time, so the next ask needn't wait out the lease.
+      return last?.dueAt === dueAt ? Math.max(dueAt, last.at + MERGE_STATUS_LEASE_MS) : dueAt;
+    };
+    const due = rows.filter((row) => nextAsk(row) <= now);
+    for (const row of due) asked.current.set(row._id, { at: now, dueAt: row.mergeStatusDueAt! });
+    for (let index = 0; index < due.length; index += MERGE_STATUS_REQUEST_MAX) {
+      // A failed ask is asked again once its lease runs out.
+      void request({ projectId, pullRequestIds: due.slice(index, index + MERGE_STATUS_REQUEST_MAX).map((row) => row._id) }).catch(() => undefined);
+    }
+    const next = Math.min(...rows.map(nextAsk));
+    if (next === Infinity) return;
+    const timer = setTimeout(() => setWake((count) => count + 1), Math.max(next - now, 1000));
+    return () => clearTimeout(timer);
+  }, [projectId, request, rows, wake]);
 }

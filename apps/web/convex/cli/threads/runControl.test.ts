@@ -2237,7 +2237,7 @@ describe("service cancellation", () => {
     expect(failed).toHaveLength(1);
     // No actor: an actor equal to the owner would mute the owner's notification.
     expect(failed[0]?.actorUserId).toBeUndefined();
-    expect(failed[0]?.payload).toEqual({ messageId: message._id, stoppedByAgent: true });
+    expect(failed[0]?.payload).toEqual({ messageId: message._id, stoppedByAgent: true, stopped: true, stoppedByThreadId: source._id });
   });
 
   test("an agent's stop of a run still waiting for pickup records the stopping thread on the synthetic reply (OS-2875)", async () => {
@@ -2251,7 +2251,7 @@ describe("service cancellation", () => {
     expect(assistants).toEqual([expect.objectContaining({ status: "failed", errorMessage: "Response stopped by user", stoppedBy })]);
     const failed = (await readEvents(t)).filter(event => event.type === "thread.failed");
     expect(failed[0]?.actorUserId).toBeUndefined();
-    expect(failed[0]?.payload).toEqual({ messageId: assistants[0]?._id, stoppedByAgent: true });
+    expect(failed[0]?.payload).toEqual({ messageId: assistants[0]?._id, stoppedByAgent: true, stopped: true, stoppedByThreadId: source._id });
   });
 
   test("refuses a stopping thread from another project before stopping anything (OS-2875)", async () => {

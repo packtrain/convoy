@@ -6,7 +6,7 @@ import { requireAuthorizedProject } from "../../lib/access/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { ProjectPermission } from "../../../lib/authz/permissions";
-import { cliThreadStatusValidator } from "../../lib/contracts/validators";
+import { cliThreadStatusValidator, threadSubscriptionEventValidator } from "../../lib/contracts/validators";
 import { attachedPullRequestValidator } from "../../lib/contracts/github";
 import { getViewableThread } from "../lib/permissions";
 import { getCliProfileById } from "../lib/cliProfilesRepo";
@@ -17,7 +17,7 @@ import {
 } from "./lib/cliThreadsRepo";
 import { hasUnreadThreadActivity, isThreadDone, requiresThreadAttention } from "../lib/watchStatus";
 import { createThreadArgs } from "./lib/validators";
-import { createThreadCore, resolveGroupContainer, spawnedAutomationRounds } from "./lib/lifecycle";
+import { createThreadCore, resolveCallerThread, resolveGroupContainer, spawnedAutomationRounds } from "./lib/lifecycle";
 import { attributionTokenArgs } from "../../lib/access/threadContext";
 
 /**
@@ -36,6 +36,8 @@ export const addThreadToGroup = mutation({
     ...attributionTokenArgs,
     // Re-checked below, since the caller resolved it a transaction ago (OS-1629).
     expectedContainerId: v.optional(v.id("cliThreads")),
+    /** Subscribe the caller's thread, named by `attributionToken`, to these events (docs/specs/thread-subscriptions.md). */
+    subscribe: v.optional(v.array(threadSubscriptionEventValidator)),
     apiKey: v.optional(v.string()),
   },
   returns: v.object({
@@ -66,12 +68,14 @@ export const addThreadToGroup = mutation({
     const containerId = await resolveGroupContainer(ctx, user._id, source);
 
     // Container membership does not enroll a manual thread in the workflow.
-    const { attributionToken, ...threadArgs } = args;
+    const { attributionToken, subscribe, ...threadArgs } = args;
+    const caller = await resolveCallerThread(ctx, access.principal, attributionToken);
     const { threadId } = await createThreadCore(ctx, access, threadArgs, {
       parentThreadId: containerId,
       spawnedByThreadId: args.spawnedByThreadId,
+      ...(subscribe ? { subscribe: { events: subscribe, caller } } : {}),
       // A spawn that names its group came from the member it resolved to.
-      automationRounds: await spawnedAutomationRounds(ctx, access.principal, attributionToken, spawner?.kind === "group" ? source : spawner),
+      automationRounds: spawnedAutomationRounds(caller, spawner?.kind === "group" ? source : spawner),
     });
     return { containerId, threadId };
   },

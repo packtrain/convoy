@@ -184,7 +184,7 @@ describe.skipIf(!hasBash)("script runner (OS-1886)", () => {
     expect(existsSync(join(dir, "started"))).toBe(false);
   });
 
-  it("shutdown after repeated aborts returns once the script's children are gone", async () => {
+  it.each(["repeated aborts", "iterator return"])("shutdown after %s returns once the script's children are gone", async (stop) => {
     const runner = createScriptRunner();
     const script = `sleep 30 & echo ${LAST_PID}; wait`;
     const execution = runner.execute(process.cwd(), script, { cliType: "claude-code", threadId: "t", scriptRequest: { script, timeoutMs: 60_000 } });
@@ -195,8 +195,12 @@ describe.skipIf(!hasBash)("script runner (OS-1886)", () => {
       output += next.value.data;
     }
     const child = Number(/^\d+$/m.exec(output)![0]);
-    runner.abort();
-    runner.abort();
+    if (stop === "iterator return") {
+      await execution.return({});
+    } else {
+      runner.abort();
+      runner.abort();
+    }
     await runner.shutdown();
     // Windows' helper waits for each process; POSIX SIGKILLs the group and waits for its leader only.
     if (process.platform === "win32") expect(isRunning(child)).toBe(false);
@@ -242,17 +246,20 @@ describe.skipIf(!hasBash)("script runner (OS-1886)", () => {
     child.emit("exit", 0, null);
     await new Promise((resolve) => setTimeout(resolve, 20));
     child.stdout.write("late line\n");
+    let next = await first;
+    expect(child.stdout.isPaused()).toBe(true);
     child.stdout.end();
     child.stderr.end();
     child.emit("close", 0, null);
     const chunks: ContentChunk[] = [];
-    let next = await first;
     while (!next.done) {
       chunks.push(next.value);
       next = await execution.next();
     }
     expect(chunks.map((chunk) => chunk.data).join("")).toContain("late line\n");
     expect(next.value.scriptResult?.outputTail).toBe("late line\n");
+    expect(child.stdout.listenerCount("data")).toBe(0);
+    expect(child.stderr.listenerCount("data")).toBe(0);
   });
 
   it("a TERM-resistant descendant does not outlive the timeout", async () => {

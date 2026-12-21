@@ -2,9 +2,9 @@ import { ConvexError, v, type Infer } from "convex/values";
 import { action } from "../../_generated/server";
 import { errors } from "./errors";
 import { writeAs } from "./accounts";
-import { GithubError, githubFetch } from "./lib/github";
-import { record } from "./lib/parsers";
-import { mergeMethodValidator } from "./lib/validators";
+import { GithubError, githubFetch, githubGraphql } from "./lib/github";
+import { record, str } from "./lib/parsers";
+import { mergeMethodValidator, type MergeMethod } from "./lib/validators";
 
 // Merge and Update branch, written as the member's Linked GitHub account (ADR 0012).
 // Spec: docs/specs/github-integration.md → Merge and update branch.
@@ -145,6 +145,51 @@ export const updateBranch = action({
         ),
       { refused: errors.PULL_REQUEST_WRITE_REFUSED, refresh: true }
     );
+    return null;
+  },
+});
+
+const ENABLE_AUTO_MERGE = `mutation($id: ID!, $method: PullRequestMergeMethod!, $head: GitObjectID!) {
+  enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $head }) { clientMutationId } }`;
+const DISABLE_AUTO_MERGE = `mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }`;
+
+/**
+ * GitHub's auto-merge, GraphQL only: on, it merges the PR at `headSha` once branch protection is met; null turns it off.
+ * GitHub's refusals (422) read by name; 403 and 404 are left for the caller.
+ */
+export async function setAutoMerge(token: string, repository: string, number: number, on: { method: MergeMethod; headSha: string } | null): Promise<void> {
+  const pr = record(await githubFetch(`${repository}/pulls/${number}`, { token }));
+  const write = on
+    ? githubGraphql(token, ENABLE_AUTO_MERGE, { id: str(pr.node_id), method: on.method.toUpperCase(), head: on.headSha })
+    : githubGraphql(token, DISABLE_AUTO_MERGE, { id: str(pr.node_id) });
+  await write.catch((error: unknown) => {
+    if (!(error instanceof GithubError) || error.rateLimited || error.status !== 422) throw error;
+    if (/auto.?merge is not allowed/i.test(error.detail ?? "")) throw new ConvexError(errors.AUTO_MERGE_NOT_ALLOWED);
+    // Nothing required is pending, so it can merge now; unstable means a check that isn't required fails.
+    if (/clean status/i.test(error.detail ?? "")) throw new ConvexError(errors.autoMergeClean(number));
+    if (/unstable status/i.test(error.detail ?? "")) throw new ConvexError(errors.autoMergeUnstable(number));
+    throw new ConvexError(withDetail(errors.AUTO_MERGE_FAILED, error.detail));
+  });
+}
+
+/** Merge when ready: GitHub merges the PR with `method` once its required checks and reviews are in. */
+export const enableAutoMerge = action({
+  args: { projectId: v.id("projects"), repositoryId: v.string(), number: v.number(), method: mergeMethodValidator, headSha: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { method, headSha, ...args }): Promise<null> => {
+    await writeAs(ctx, args, (token, repository) => setAutoMerge(token, repository, args.number, { method, headSha }), {
+      refused: errors.PULL_REQUEST_WRITE_REFUSED,
+    });
+    return null;
+  },
+});
+
+/** Cancels auto-merge, whoever turned it on. */
+export const disableAutoMerge = action({
+  args: { projectId: v.id("projects"), repositoryId: v.string(), number: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => {
+    await writeAs(ctx, args, (token, repository) => setAutoMerge(token, repository, args.number, null), { refused: errors.PULL_REQUEST_WRITE_REFUSED });
     return null;
   },
 });

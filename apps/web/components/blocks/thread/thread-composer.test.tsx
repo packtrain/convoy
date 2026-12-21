@@ -8,18 +8,6 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { ThreadComposer, type ThreadComposerControllerApi } from "./thread-composer";
 
-test("shows live background tasks beside the composer meters", () => {
-  render(<ThreadComposer
-    onSubmit={vi.fn()}
-    textareaPlaceholder="Ask"
-    backgroundTasks={{ messageId: "message_1" as Id<"cliMessages">, totalCount: 1,
-      tasks: [{ id: "task-1", type: "local_bash", description: "Run integration tests" }] }}
-    selectorsProps={{ profiles: [], profileId: "", pathId: "", cliType: "claude-code", mode: "agent", cliModel: undefined, onModeChange: vi.fn(), hideWorkingDirectory: true }}
-  />);
-  fireEvent.click(screen.getByRole("button", { name: "1 job running" }));
-  expect(screen.getByText("Run integration tests")).toBeTruthy();
-});
-
 test.each([
   [[{ name: "goal" }], true],
   [[{ name: "compact" }], false],
@@ -662,6 +650,16 @@ describe("ThreadComposer", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Why Send is disabled" }));
     expect(screen.getByText("Connect a Convoy CLI 0.240.0 or later to send artifacts.")).toBeTruthy();
+  });
+
+  // CR OS-3074 round 1 #4. Closest: the test above, which never re-renders; the artifact sidebar's pill follows a rename.
+  test("locked artifact pills follow a rename of the same artifact", () => {
+    const props = { projectId: "project_1" as Id<"projects">, onSubmit: vi.fn(), textareaPlaceholder: "Ask", isAttachedArtifactsRemovable: false, selectorsProps: selectorsWithCli("0.250.0") };
+    const { rerender } = render(<ThreadComposer {...props} initialAttachedArtifacts={[{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }]} />);
+    rerender(<ThreadComposer {...props} initialAttachedArtifacts={[{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec v2" }]} />);
+
+    expect(screen.getByText("Spec v2")).toBeTruthy();
+    expect(screen.queryByText("Spec")).toBeNull();
   });
 
   test("a removed pull request is not sent", async () => {

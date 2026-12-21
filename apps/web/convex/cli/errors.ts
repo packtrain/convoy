@@ -138,6 +138,12 @@ export const errors = {
   FORK_GROUP_TARGET_IS_CONTAINER: "Branch into a tab from a thread, not a thread group",
   // thread groups (OS-1474)
   ADD_TO_GROUP_SOURCE_IS_CONTAINER: "Use a member thread when adding to a plain group",
+  // docs/specs/thread-subscriptions.md
+  SUBSCRIBE_CONTEXT_DISABLED: "Subscribing needs signed thread contexts, which this Convoy deployment has off. Set THREAD_CONTEXT_SECRET on the backend.",
+  SUBSCRIBE_NEEDS_THREAD_CONTEXT: "Subscribe from an agent's run in a Convoy thread: Convoy names the subscriber from the run's signed thread context. Over MCP that needs Convoy CLI 0.201.0 or later, so upgrade an older CLI.",
+  SUBSCRIBE_CROSS_PROJECT: "A thread can subscribe only to threads in its own project",
+  SUBSCRIBE_FROM_WORKFLOW_LANE: "A workflow's step thread can't subscribe: a message would start a run between its steps",
+  SUBSCRIBE_EVENTS_REQUIRED: "Name at least one event to subscribe to",
   ADD_TO_GROUP_CROSS_PROJECT: "A thread group cannot span projects — the target profile must be in the source thread's project",
   ADD_TO_GROUP_SOURCE_MOVED: "The source thread left the group while the new thread was being added. Retry.",
   THREAD_NOT_IN_GROUP: "Thread is not in a group",

@@ -113,14 +113,20 @@ function failedBranchHints(eventName: string, payload: unknown, headSha: string)
   return branches.length >= STATUS_BRANCHES_MAX && typeof fallback === "string" ? [...new Set([...heads, fallback])] : heads;
 }
 
-/** A new review, review comment, or comment on a PR, for Pull request watches; edits and deletes are no news. */
+/** A new review, review comment, or comment on a PR, for Pull request watches; edits and deletes are no news. A dismissed review only touches the merge status. */
 function parseCommentsEvent(eventName: string, payload: unknown, installationId: number): VerifiedEvent | null {
   const repositoryId = field(field(payload, "repository"), "id");
+  if (eventName === "pull_request_review" && field(payload, "action") === "dismissed") {
+    const number = field(field(payload, "pull_request"), "number");
+    return typeof repositoryId === "number" && typeof number === "number"
+      ? { provider: "github", github: { kind: "reviewDismissed", installationId, repositoryId, number } }
+      : null;
+  }
   if (field(payload, "action") !== (eventName === "pull_request_review" ? "submitted" : "created")) return null;
   const subject = eventName === "issue_comment" ? field(payload, "issue") : field(payload, "pull_request");
   const number = field(subject, "number");
   return typeof repositoryId === "number" && typeof number === "number"
-    ? { provider: "github", github: { kind: "comments", installationId, repositoryId, number } }
+    ? { provider: "github", github: { kind: "comments", installationId, repositoryId, number, ...(eventName === "pull_request_review" ? { reviewed: true as const } : {}) } }
     : null;
 }
 

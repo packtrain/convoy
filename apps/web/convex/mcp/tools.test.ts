@@ -66,6 +66,7 @@ describe("MCP tools", () => {
     expect(toolNames).toContain("move_tasks_to_list");
     expect(toolNames).toContain("delete_task");
     expect(toolNames).toContain("run_recurring_task");
+    expect(tools.find((tool) => tool.name === "run_recurring_task")?.inputSchema.properties).toHaveProperty("skipPrecheck");
     expect(toolNames).toContain("list_task_artifacts");
     expect(toolNames).toContain("get_task_artifact");
     expect(toolNames).toContain("create_task_artifact");

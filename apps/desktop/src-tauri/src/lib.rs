@@ -187,6 +187,30 @@ pub fn run() {
             set_tray_menu,
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let mut paused = false;
+                    loop {
+                        let (pressure, limit) = supervisor::memory_limits();
+                        let state = handle.state::<supervisor::AgentProcesses>();
+                        if pressure != paused {
+                            paused = pressure;
+                            let message = if pressure {
+                                "macOS reports memory pressure. New runs will wait until it clears."
+                            } else {
+                                "Memory pressure cleared. Pending runs can start again."
+                            };
+                            let _ = handle.emit("memory-warning", message);
+                        }
+                        if let Some(message) = supervisor::check_memory(&state, limit) {
+                            let _ = handle.emit("memory-warning", message);
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(5));
+                    }
+                });
+            }
             // Native tray menu (OS-1237): the webview replaces this baseline
             // via set_tray_menu once its Convex subscriptions deliver data.
             TrayIconBuilder::with_id("main")

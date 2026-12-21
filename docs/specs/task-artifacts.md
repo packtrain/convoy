@@ -30,7 +30,7 @@ artifacts: {
   projectId: Id<"projects">; // the task's project
   taskId: Id<"tasks">;
   name: string;
-  fileName: string; // generated, unique per task, extension follows contentType (.md / .html)
+  fileName: string; // generated from name, not unique; extension follows contentType (.md / .html)
   contentType: "markdown" | "html"; // defaults to markdown on create; immutable after create
   source: "user" | "agent";
   runId?: string; // optional provenance from agent run
@@ -43,9 +43,6 @@ artifacts: {
 
 Indexes:
 - `by_task_and_updatedAt` on `taskId`, `updatedAt`
-- `by_project_and_task_and_fileName` on `projectId`, `taskId`, `fileName`
-  (project artifacts have no `taskId`; see
-  [Project artifacts](project-artifacts.md#artifacts))
 
 The markdown or HTML source lives in `artifactContents { artifactId, content }`
 (index `by_artifact`), one row per artifact, so list reads don't load bodies.
@@ -54,8 +51,9 @@ The markdown or HTML source lives in `artifactContents { artifactId, content }`
 
 - `name` is user-visible title.
 - `fileName` is generated from `name` with an extension derived from `contentType` (`.md` for markdown, `.html` for html).
-- `fileName` is unique within a task.
-- On collisions, suffixes are added: `plan.md`, `plan-2.md`, `plan-3.md`, etc. (same for `.html`).
+- `fileName` is not unique. Convoy finds artifacts by ID, so two "Plan" artifacts both get `plan.md`, in one task or one project, private or Team, whoever created them. No lookup runs and no suffix is added, so a name can't hint at a private artifact.
+- A rename regenerates `fileName`; a move or a visibility switch leaves it unchanged.
+- Downloads use `fileName`; the browser handles a collision in the local folder.
 - `contentType` is immutable after creation; renames keep the original extension. Switching type means creating a new artifact.
 
 ## Permissions
@@ -90,9 +88,8 @@ copy: the artifact leaves the source task.
 - A target task in another project is rejected (`Tasks must be in the same
   project`) — comments carry a task-scoped permission anchor.
 - The move is a no-op when the artifact already belongs to the target task.
-- `fileName` is unique per task, so the move reallocates it against the target's
-  filenames using the same collision suffixes as create (`plan.md` →
-  `plan-2.md`). `name` never changes.
+- `fileName` and `name` stay unchanged, even when the target has an artifact
+  with the same file name.
 - Every comment on the artifact has its denormalized `taskId` re-anchored to the
   target task. Comment permissions resolve through the artifact's `projectId`
   ([Project artifacts → Permissions](project-artifacts.md#permissions)).
@@ -129,7 +126,7 @@ copy: the artifact leaves the source task.
 - Html artifacts are render-only in-app: the panel renders the content in a sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`, via `srcDoc`) instead of the editor. Content edits happen via MCP/CLI; the name remains renamable in the panel header.
 - All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactNameAutosave` hook), including the comments rail toggle and the `...` menu. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
 - In full-page mode the header's "Open full page" and close buttons are replaced by a "Back to task" button (in the same header position) that navigates to the artifact opened over the task details sidebar on the project view — `/o/<orgSlug>/<projectAlias>?task=<taskRef>&artifact=<artifactId>` (plus `archived=true` for archived tasks). The button is hidden until the owning task has loaded. Once it has, the owning task's ref follows the artifact name (`Release plan ‹ ABC-42`) and links to the task page (`appRoute.task`). The full page never wraps in the mobile drawer; it is its own viewport.
-- The panel header keeps the visibility menu, Open full page (or Back to task), pin, comments, and close as buttons. Everything else sits in its `...` menu (**More actions**): Markdown source / Rich text, Full width / Narrow width, Version history, a **Download** submenu, Copy link, and, for members on a project artifact, Delete….
+- The panel header keeps the visibility menu, Open full page (or Back to task), pin, comments, and close as buttons. Everything else sits in its `...` menu (**More actions**): Markdown source / Rich text, Full width / Narrow width, Version history, a **Download** submenu, Copy link, and, for members on a project artifact, Delete…. Version history can compare two versions ([Comparing versions](project-artifacts.md#comparing-versions)).
 - All artifacts show the Download submenu, including in compact, mobile, and read-only panels. Its first item ("Markdown" or "HTML") downloads the currently loaded source using the artifact's canonical filename (`.md` for Markdown, `.html` for HTML). Its "PDF" item opens the print dialog ([Download as PDF](#download-as-pdf)).
 - On the full-page artifact route, the owning project stays highlighted as active in the app sidebar (the route resolves to the `artifacts` project section in sidebar route state, like `threads`).
 - Raw artifact html is never served on the app origin; rendering always goes through the sandboxed iframe.

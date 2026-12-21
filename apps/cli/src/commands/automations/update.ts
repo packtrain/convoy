@@ -18,6 +18,7 @@ export const updateAutomationCommand = addGlobalOptions(
     )
       // After --where, so its default stays undefined: neither flag keeps the stored conditions.
       .option("--no-where", "Drop every condition")
+      .option("--no-check-script", "Remove the precheck")
       .option("--no-outside-authors", "Issue triggers: run only for issues from the repository's people")
       .option("--no-task-type", "--do task: drop the new task's type")
       .option("--no-label", "--do task: drop the new task's label")
@@ -32,7 +33,7 @@ export const updateAutomationCommand = addGlobalOptions(
     const agentId =
       typeof options.agent === "string" ? await resolveProjectAgentId(client, stored.projectId, options.agent) : options.agent === false ? null : undefined;
     const targets = await resolveTaskTargets(client, stored.projectId, options);
-    const actions = buildActions(options, stored.actions, { agentId, ...targets }, stored.runAs);
+    const actions = buildActions(options, stored.actions, { agentId, ...targets }, stored.runAs) ?? (options.checkScript ? stored.actions : undefined);
     // --where replaces the stored conditions, --no-where drops them, and neither keeps them.
     const parsed = options.where === undefined ? undefined : await parseWheres(client, stored.projectId, options.where || []);
     const conditions = parsed?.conditions ?? stored.trigger.conditions;
@@ -46,6 +47,7 @@ export const updateAutomationCommand = addGlobalOptions(
       ...(triggerChanged ? { trigger: options.on ? parseTrigger(options.on, conditions, outsideAuthors) : { ...stored.trigger, conditions, outsideAuthors } } : {}),
       ...(actions ? { actions } : {}),
       ...(runAs ? { runAs } : {}),
+      ...(options.checkScript ? { authorizePrecheck: options.checkPath ?? [] } : {}),
     });
     const updated = await requireAutomation(client, automationId);
     const names = await conditionNamesFor(client, [updated], resolveOutputMode(options), mergeNames(parsed?.names, targets.names));

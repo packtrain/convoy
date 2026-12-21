@@ -82,6 +82,9 @@ describe("automations commands", () => {
     });
     expect(output()).toContain("Rule: When a pull request opens, start a thread");
     mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Review", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", checkScript: "exit 1", checkPath: ["acme/web=/repo"], skipReason: "No work" });
+    expect(mutation.mock.lastCall?.[1]).toMatchObject({ authorizePrecheck: ["acme/web=/repo"], actions: [{ checkScript: "exit 1", skipReason: "No work" }] });
+    mutation.mockResolvedValueOnce("auto_1");
     await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", workspace: "local" });
     expect(mutation.mock.lastCall?.[1].actions).toEqual([
       { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "local" }, background: true },
@@ -113,6 +116,15 @@ describe("automations commands", () => {
       automationId: "auto_1",
       actions: [{ kind: "start_thread", composer: { prompt: composer.prompt, profileId: "profile_1", pathId: "path_1", cliType: "claude-code" }, background: true }],
     });
+    const checked = { ...stored.actions[0], checkScript: "true", skipReason: "No work" };
+    query.mockResolvedValue({ ...stored, actions: [checked], lastRun: { at: 1, outcome: "skipped", reason: "precheck_failed" } });
+    await invoke(getAutomationCommand, {}, ["auto_1"]);
+    expect(output()).toContain('Reason when skipped: "No work"');
+    expect(output()).toContain("The last precheck failed");
+    await invoke(updateAutomationCommand, { checkScript: "true", checkPath: ["acme/web=/repo"], checkTimeout: 180 }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1]).toMatchObject({ actions: [{ ...checked, checkTimeoutSeconds: 180 }], authorizePrecheck: ["acme/web=/repo"] });
+    await invoke(updateAutomationCommand, { checkScript: false }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions).toEqual(stored.actions);
   });
 
   // Closest: "create needs --name, --on, --do…", which sends one Start a thread; this is the other Action and its pair.

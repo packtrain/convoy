@@ -248,8 +248,11 @@ are never touched. Every diff the CLI produces for the web pins its format
 no color, no external diff, no renames) so user git config cannot change the
 `a/`/`b/` headers the web parser keys on. Results are capped by serialized
 size, not characters: `capFileOpText` trims the text so the JSON result stays
-under 700 kB (`MAX_FILE_OP_BYTES`), shared with `readFile`/`diffFile`; rows
-use the 10-minute file-op TTL. A distinct kind: a CLI older than 0.77.0 has
+under 700 kB (`MAX_FILE_OP_BYTES`), shared with `readFile`/`diffFile`.
+If `git diff` exceeds the CLI's 10 MiB output buffer, Changes still shows
+the start of the patch with `truncated: true`. This applies to comparisons
+against HEAD or a selected base, including large untracked files.
+Rows use the 10-minute file-op TTL. A distinct kind: a CLI older than 0.77.0 has
 no handler for it and completes the op with `Unsupported operation … update
 @useconvoy/cli`, and the web does not enqueue it at all when the profile's
 reported `appVersion` is older. The web never caches the result: the working

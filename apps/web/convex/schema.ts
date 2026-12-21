@@ -30,6 +30,7 @@ import {
   cliMessageRoleValidator,
   cliMessageSentByValidator,
   cliMessageThreadSenderValidator,
+  threadSubscriberValidator,
   cliScheduledMessageSenderValidator,
   cliRunDiffSummaryValidator,
   cliScriptRequestValidator,
@@ -69,7 +70,7 @@ import {
 import { attributionValidator } from "./lib/contracts/attribution";
 import { threadAgentFilesValidator } from "./lib/contracts/agentFiles";
 import { taskExternalLinkValidator } from "./lib/contracts/taskExternalLinks";
-import { occurrenceOfValidator, recurrenceLastRunValidator, recurrenceRuleValidator, recurrenceThreadValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
+import { occurrenceOfValidator, recurrenceLastRunValidator, recurrencePrecheckFields, recurrenceRuleValidator, recurrenceThreadValidator, taskRecurrenceSummaryValidator } from "./lib/contracts/recurrences";
 import { agentThreadWorkEntryValidator } from "./lib/contracts/agentThreadWork";
 import { codexUsageCursorValidator, costModelUsageValidator } from "./lib/contracts/costUsage";
 import { projectAgentAutomationValidator } from "./lib/contracts/projectAgentAutomation";
@@ -92,6 +93,7 @@ import {
 } from "./lib/contracts/taskActivity";
 import { appEventValidator, eventSubjectValidator } from "./lib/contracts/appEvents";
 import {
+  automationPrecheckValidator,
   automationActionValidator,
   automationLastRunValidator,
   automationMissingValidator,
@@ -107,7 +109,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { integrationProviderValidator, integrationSetupStatusValidator } from "./lib/contracts/integrations";
+import { credentialKind, integrationProviderValidator, integrationSetupStatusValidator, sealedCredential } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -115,6 +117,7 @@ import {
   guideChangesValidator,
   guideStatusValidator,
   guideStepValidator,
+  mergeStatusValidator,
   normalizedPullRequestValidator,
   normalizedIssueValidator,
   trackedTaskValidator,
@@ -147,6 +150,23 @@ const environmentFields = {
 };
 
 export default defineSchema({
+  connectorConnections: defineTable({
+    owner: v.union(
+      v.object({ kind: v.literal("project"), projectId: v.id("projects") }),
+      v.object({ kind: v.literal("organization"), organizationId: v.id("organizations") }),
+      v.object({ kind: v.literal("personal"), userId: v.id("users") }),
+    ),
+    projectId: v.id("projects"), provider: v.string(), name: v.string(),
+    kind: credentialKind, resources: v.array(v.string()), sealed: sealedCredential,
+    native: v.optional(v.boolean()), agent: v.optional(v.boolean()),
+  }).index("by_project", ["projectId"]),
+  connectorAudit: defineTable({
+    projectId: v.id("projects"), connectionId: v.id("connectorConnections"),
+    userId: v.id("users"), operation: v.string(), resourceId: v.optional(v.string()),
+    outcome: v.optional(v.union(v.literal("success"), v.literal("denied"), v.literal("credential"), v.literal("unknown"), v.literal("provider"))),
+    added: v.optional(v.array(v.string())), removed: v.optional(v.array(v.string())),
+    attribution: v.optional(attributionValidator),
+  }).index("by_project", ["projectId"]),
   // Users (synced from Clerk)
   users: defineTable({
     // Clerk only. Convex Auth users are matched by id (docs/specs/auth-adapters.md).
@@ -755,6 +775,7 @@ export default defineSchema({
 
   // One row per Recurring task (docs/specs/recurring-tasks.md).
   taskRecurrences: defineTable({
+    ...recurrencePrecheckFields,
     projectId: v.id("projects"),
     taskId: v.id("tasks"),
     rule: recurrenceRuleValidator,
@@ -835,7 +856,6 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_task_and_updatedAt", ["taskId", "updatedAt"])
-    .index("by_project_and_task_and_fileName", ["projectId", "taskId", "fileName"])
     // The project list, one per sort key (docs/specs/project-artifacts.md#artifacts).
     .index("by_project_and_visibility_and_updatedAt", ["projectId", "visibility", "updatedAt"])
     .index("by_project_and_visibility_and_createdAt", ["projectId", "visibility", "createdAt"])
@@ -921,6 +941,8 @@ export default defineSchema({
     runAs: automationRunAsValidator,
     trigger: automationTriggerValidator,
     actions: v.array(automationActionValidator),
+    revision: v.optional(v.number()),
+    precheckTargets: v.optional(v.array(v.object({ id: v.string(), path: v.string(), repository: v.optional(v.string()) }))),
     // How many `automationRuns` rows are kept, so the oldest goes past the cap.
     runCount: v.optional(v.number()),
     // The run limit's current hour (docs/specs/automations.md#the-run-limit).
@@ -934,6 +956,9 @@ export default defineSchema({
   // One row per run of an Automation, skipped ones included; the newest 100 are kept.
   automationRuns: defineTable({
     automationId: v.id("automations"),
+    eventId: v.optional(v.id("events")),
+    precheck: v.optional(automationPrecheckValidator),
+    exitCode: v.optional(v.number()),
     projectId: v.id("projects"),
     about: automationRunAboutValidator,
     // "acme/web#482 Fix the login redirect", so the row reads after the pull request is gone.
@@ -952,6 +977,7 @@ export default defineSchema({
     queued: v.optional(automationQueuedEventValidator),
   })
     .index("by_automationId", ["automationId"])
+    .index("by_automationId_and_eventId", ["automationId", "eventId"])
     .index("by_automationId_and_outcome", ["automationId", "outcome"])
     .index("by_projectId_and_outcome", ["projectId", "outcome"]),
 
@@ -1354,6 +1380,8 @@ export default defineSchema({
     // honest (the index has no `userId`). Not a resolvability guarantee: the spawner can be
     // soft-deleted later, so readers must tolerate a dangling pointer.
     spawnedByThreadId: v.optional(v.id("cliThreads")),
+    // Threads told about this one's status changes (docs/specs/thread-subscriptions.md). Set at creation by the spawner.
+    subscribers: v.optional(v.array(threadSubscriberValidator)),
     // Parent run this thread was branched from (OS-1397). Set once at creation;
     // `threadId` may dangle after the parent is deleted. Spec: cli-thread-fork.md.
     forkedFrom: v.optional(cliThreadForkedFromValidator),
@@ -1389,6 +1417,8 @@ export default defineSchema({
     attachedPullRequest: v.optional(attachedPullRequestValidator),
     // The first Issue sent or attached; never replaced (docs/specs/github-issues.md#attached-issues).
     attachedIssue: v.optional(attachedIssueValidator),
+    // The first artifact a message carried; never replaced (docs/specs/project-artifacts.md#artifact-sidebar).
+    attachedArtifactId: v.optional(v.id("artifacts")),
     // A Pull request checks run (OS-2400): its results belong to `attachedPullRequest` at this head, set at creation.
     pullRequestChecks: v.optional(pullRequestChecksRunValidator),
     // Marks a Guide run (OS-2412), set at creation; its `integrationPullRequestGuides` row is found by thread. The head is the one requested.
@@ -1506,6 +1536,7 @@ export default defineSchema({
     .index("by_user_project_task_deleted_lastActivity", ["userId", "projectId", "associatedTaskId", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedPullRequestRef_deleted_lastActivity", ["projectId", "attachedPullRequest.ref", "isDeleted", "lastActivityAt"])
     .index("by_project_attachedIssueRef_deleted_lastActivity", ["projectId", "attachedIssue.ref", "isDeleted", "lastActivityAt"])
+    .index("by_project_attachedArtifactId_deleted_lastActivity", ["projectId", "attachedArtifactId", "isDeleted", "lastActivityAt"])
     // A pull request event's thread: the newest working on its branch (docs/specs/automations.md#the-round-limit).
     .index("by_project_executionBranch_deleted", ["projectId", "git.executionBranch", "isDeleted"])
     .index("by_profile_pending_deleted_lastActivityAt", ["profileId", "hasPendingUserMessages", "isDeleted", "lastActivityAt"])
@@ -1730,6 +1761,27 @@ export default defineSchema({
     .index("by_thread_and_status_and_expiresAt", ["threadId", "status", "expiresAt"])
     .index("by_session_and_status", ["sessionId", "status"])
     .index("by_thread_and_requestId", ["threadId", "requestId"]),
+
+  cliPrechecks: defineTable({
+    awaitingIssue: v.optional(v.boolean()),
+    source: v.union(
+      v.object({ kind: v.literal("automation"), id: v.id("automationRuns") }),
+      v.object({ kind: v.literal("recurrence"), id: v.id("taskRecurrences"), requestId: v.string() }),
+    ),
+    profileId: v.id("cliProfiles"),
+    userId: v.id("users"),
+    projectId: v.id("projects"),
+    pathId: v.string(),
+    path: v.string(),
+    script: v.string(),
+    checkTimeoutSeconds: v.optional(v.number()),
+    env: v.record(v.string(), v.string()),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+    sessionId: v.optional(v.id("cliSessions")),
+  })
+    .index("by_source", ["source"])
+    .index("by_profile_and_session", ["profileId", "sessionId"]),
 
   // Filesystem git-worktree operations the web asks a connected CLI to run
   // outside any thread (rescan refs/worktrees, remove a worktree). The web
@@ -1987,6 +2039,8 @@ export default defineSchema({
     issueCountedThroughNumber: v.optional(v.number()),
     issueHistory: v.optional(v.object({ nextPage: v.number(), coveredThrough: v.number(), complete: v.boolean() })),
     issueHistoryRequest: v.optional(v.object({ page: v.number(), requestedAt: v.number() })),
+    // GitHub's rate limit asked the sidebar's merge status reads to wait until then (docs/specs/github-integration.md#merge-status-in-the-sidebar).
+    mergeStatusNotBefore: v.optional(v.number()),
   })
     .index("by_provider_and_host_and_providerRepositoryId_and_organizationId", [
       "provider",
@@ -1999,8 +2053,14 @@ export default defineSchema({
     repositoryId: v.id("integrationRepositories"),
     ...normalizedPullRequestValidator.fields,
     syncedAt: v.number(),
+    // Sidebar merge status (docs/specs/github-integration.md#merge-status-in-the-sidebar): the last read, when a read
+    // was last asked for (a lease against duplicate reads), and when an event last made it stale.
+    mergeStatus: v.optional(mergeStatusValidator),
+    mergeStatusRequestedAt: v.optional(v.number()),
+    mergeStatusStaleAt: v.optional(v.number()),
   })
     .index("by_repositoryId_and_number", ["repositoryId", "number"])
+    .index("by_repositoryId_and_headSha_and_state", ["repositoryId", "headSha", "state"])
     .index("by_repositoryId_and_state_and_providerUpdatedAt", ["repositoryId", "state", "providerUpdatedAt"])
     .index("by_repositoryId_and_state_and_providerCreatedAt", ["repositoryId", "state", "providerCreatedAt"])
     .index("by_repositoryId_and_stackId", ["repositoryId", "stack.id"]),
@@ -2126,6 +2186,8 @@ export default defineSchema({
     seenIds: v.optional(v.array(v.string())),
     // Messages in a row with only comments; the tenth ends the watch.
     commentOnlyWakes: v.optional(v.number()),
+    // GitHub's auto-merge was on at the last read, so turning it off is news.
+    autoMerge: v.optional(v.literal(true)),
   })
     .index("by_threadId", ["threadId"])
     .index("by_repositoryId_and_number", ["repositoryId", "number"])

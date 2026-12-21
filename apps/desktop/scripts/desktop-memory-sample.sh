@@ -36,13 +36,16 @@ fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
 CSV="${HOME}/convoy-memory-${STAMP}.csv"
 
-echo "sample,epoch,iso_time,pid,ppid,role,rss_kib,vsz_kib,footprint_kib,cpu_pct,etime,swap_used_mib,command" >"$CSV"
+echo "sample,epoch,iso_time,pid,ppid,role,rss_kib,vsz_kib,footprint_kib,cpu_pct,etime,swap_used_mib" >"$CSV"
 
 # Classify a PID so the CSV can be grouped without re-parsing command lines.
 # The three heaps behave very differently and must not be summed blindly.
 classify() {
   local command="$1"
   case "$command" in
+    */commands/service/service-entrypoint.*) echo "cli-service" ;;
+    */commands/project/worker.*) echo "cli-worker" ;;
+    */codex|*/codex\ *|*/claude|*/claude\ *|*/opencode*|*/cursor-agent*|*/antigravity*|codex\ *|claude\ *|opencode\ *|cursor-agent\ *|antigravity\ *) echo "assistant" ;;
     *convoy*connect*) echo "cli-node" ;;
     *WebKit.WebContent*) echo "webkit-content" ;;
     *WebKit.Networking*) echo "webkit-network" ;;
@@ -76,7 +79,7 @@ BUNDLE_HINT="${CONVOY_BUNDLE_HINT:-Convoy}"
 # healthy 21 MiB while the machine was actually being driven into swap.
 find_main_pid() {
   # Newest match wins if a stale build is somehow still around.
-  pgrep -f 'Convoy\.app/Contents/MacOS/Convoy|target/debug/convoy-desktop|target/release/convoy-desktop' 2>/dev/null \
+  pgrep -f 'Convoy\.app/Contents/MacOS/(Convoy|convoy-desktop)|target/debug/convoy-desktop|target/release/convoy-desktop' 2>/dev/null \
     | tail -1
 }
 
@@ -208,8 +211,9 @@ while :; do
     descendants_of "$MAIN_PID"
     webkit_helper_pids
     dev_toolchain_pids
-    # Any convoy connect child, wherever the supervisor put it.
-    pgrep -f 'convoy.*connect' 2>/dev/null
+    for root in ${CONVOY_MEMORY_ROOTS:-}; do
+      [[ "$root" =~ ^[1-9][0-9]+$ ]] && descendants_of "$root"
+    done
   } | sort -un | tr '\n' ' ')"
 
   # One ps call, then filter — matches how the app's own supervisor reads the
@@ -228,25 +232,14 @@ while :; do
 
     footprint_kib="$(read_footprint "$pid")"
 
-    # Quote the command: it contains spaces and would break CSV columns.
-    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
+    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
       "$sample" "$epoch" "$iso" "$pid" "$ppid" "$role" \
-      "$rss" "$vsz" "${footprint_kib:-}" "$cpu" "$etime" "${swap_now:-}" \
-      "${command//\"/\'}" >>"$CSV"
+      "$rss" "$vsz" "${footprint_kib:-}" "$cpu" "$etime" "${swap_now:-}" >>"$CSV"
 
     total_rss=$((total_rss + rss))
     [[ -n "$footprint_kib" ]] && total_footprint=$((total_footprint + footprint_kib))
     rows=$((rows + 1))
 
-    # Flag a runaway live, rather than only in the post-hoc report: >64 GiB of
-    # address space in one process is the shape that ends up as a TB-scale
-    # figure in Activity Monitor.
-    if [[ "$vsz" -gt 67108864 ]]; then
-      printf '  !! pid %s (%s) VSZ %.1f GiB, RSS %.1f MiB — address space runaway\n' \
-        "$pid" "$role" \
-        "$(awk -v v="$vsz" 'BEGIN { print v / 1024 / 1024 }')" \
-        "$(awk -v r="$rss" 'BEGIN { print r / 1024 }')"
-    fi
   done < <(ps -axo pid=,ppid=,rss=,vsz=,%cpu=,etime=,command= \
     | awk -v pids="$TREE_PIDS" '
         BEGIN { split(pids, list, " "); for (i in list) wanted[list[i]] = 1 }
@@ -259,12 +252,8 @@ while :; do
   else
     printf '[%s] sample %-4s %s procs  rss=%s MiB' \
       "$iso" "$sample" "$rows" "$((total_rss / 1024))"
-    [[ "$total_footprint" -gt 0 ]] && printf '  footprint=%s MiB' "$((total_footprint / 1024))"
-    # System-wide swap is the metric that actually predicts the "out of
-    # application memory" dialog, and it is cheap to read. A leak that shows up
-    # nowhere else still shows up here.
-    swap_used="$(sysctl -n vm.swapusage 2>/dev/null | sed -n 's/.*used = \([0-9.]*\)M.*/\1/p')"
-    [[ -n "${swap_used:-}" ]] && printf '  swap_used=%.0f MiB' "$swap_used"
+    [[ "$total_footprint" -gt 0 ]] && printf '  observed_footprint=%s MiB' "$((total_footprint / 1024))"
+    [[ -n "${swap_now:-}" ]] && printf '  swap_used=%.0f MiB' "$swap_now"
     printf '\n'
   fi
 

@@ -52,6 +52,47 @@ drift apart.
 - DOM ids and the radio-group `name` come from `buildQuestionKey(promptId,
   questionIndex)` — see Multi-Prompt Isolation below.
 
+## Option Previews (OS-3132)
+
+Claude's `AskUserQuestion` options can carry a `preview`: a mockup, code
+snippet or comparison. Both parsers keep it, and `QuestionOptionList` draws it,
+so both surfaces show it.
+
+- When any option in a question has a preview, one box renders **below** the
+  list, after the `Other…` row on the interaction card and after the custom
+  answer on the tool part. A question with no previews has no box.
+- The box shows the hovered option, else the focused one, else the most
+  recently picked one (selection order, not list order), else the first
+  option. When the mouse leaves the list, the box goes back to the focused or
+  selected option. Hovering or focusing the `Other…` row or custom answer
+  falls through to the selected option.
+- While keyboard focus is inside the box, the box keeps that preview whatever
+  the pointer does, so focus never ends up inside a hidden preview. Focus
+  leaving the question resets the focused option.
+- The header names the option and why it is shown (`Hovered`, `Focused`,
+  `Selected` or `Nothing picked yet`). An option without a preview shows
+  "No preview for this option."
+- The preview renders through `MessageResponse` in a monospace box, with
+  `whitespace-pre` on paragraphs so unfenced ASCII mockups keep their spaces
+  and line breaks. Markdown strips a line's leading spaces, so before
+  rendering, leading spaces outside fences become no-break spaces. That also
+  turns a 4-space-indented block into plain text. Fenced blocks are left as
+  they are.
+- Every preview is mounted in the same grid cell and only the shown one is
+  visible, so the box keeps the tallest preview's height (each capped at
+  `max-h-72`, then it scrolls) and the actions below don't move on hover.
+  Hidden previews are `aria-hidden` and out of the tab order.
+- The box sits outside the radio group, so arrow keys move only between
+  options. The visible preview's scroller takes one Tab stop for keyboard
+  scrolling.
+- Wide previews scroll horizontally inside the box, so the card still shrinks
+  inside the mini preview (`cli-thread-embeddable-view.md`).
+- Format: Convoy leaves `toolConfig.askUserQuestion.previewFormat` unset, so
+  Claude writes the SDK default, `markdown`. `html` would need sanitizing
+  before rendering.
+- No CLI command: this only displays what the agent sent (rule 19). The CLI
+  already forwards `input.questions` unchanged.
+
 ## Tabbed Questions (OS-1456)
 
 Applies to both renderers: the mid-run interaction card

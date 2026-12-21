@@ -29,20 +29,38 @@ to them.
   to draw: there's no view mode and no pencil to click. Other files, videos,
   GIFs and SVGs, and every image in a view without a composer, open today's
   `AttachmentLightbox`.
-- The annotator is an overlay with the lightbox's black look. It has no swipe or
-  zoom, because they fight drawing. The toolbar sits in a band at the top, with
+- The annotator is an overlay with the lightbox's black look. With a mouse it
+  has no swipe, because it fights drawing; touch gets it
+  ([Touch screens](#touch-screens-os-3124)). The toolbar sits in a band at the top, with
   Save at its end. The bottom band shows "N/M" (when the message has
-  more than one such image), the file name, and the caption. An X in the
-  top-right corner closes the annotator. Clicking or tapping the black backdrop
+  more than one such image) and the file name in a card, with the caption
+  under them in the same card. The caption shows two lines; a longer one gets
+  More, which grows the card upward over the image, and Less. An X in the
+  top-right corner closes the annotator. A Download button to its left
+  (OS-3167) saves the image the viewer shows under its file name, without the
+  marks; a failed download shows a toast. Thread images open here instead of
+  the lightbox, so this is the reader's only way to save one. Clicking or tapping the black backdrop
   around the image, toolbar, or file name does the same.
   Save stays dimmed until the marks differ from the last save. Closing with
   unsaved marks asks "Discard changes?" first: Keep editing or Discard.
 - Arrows at the sides (and ← →) move to the message's other images that can be
   annotated. While the current image has unsaved marks they're disabled: save
-  or undo first, so nothing is lost by moving on.
+  or undo first, so nothing is lost by moving on. Add to message and Save
+  return focus to the open thread viewer so ← and → work immediately.
 - A composer image pill opens the annotator directly.
-- An image more than twice as tall as it is wide is shown at a readable width
-  (up to 48rem) and scrolls. Other images fit the overlay.
+- Every image fits the overlay whole, a tall one too; you zoom in to read it.
+  ⌘ or Ctrl with the mouse wheel, or a trackpad pinch, zooms around the
+  cursor, up to 4× or the image's natural size, whichever is more. The plain
+  wheel pans a zoomed image, and Shift + wheel pans it sideways; zooming back
+  out to 1× resets it.
+- A mouse without a trackpad gets zoom controls too (OS-3167). The toolbar has
+  Zoom out, the zoom level (100% is the fitted image; clicking it fits the
+  image again) and Zoom in, after Undo and Delete. Each click, and each
+  `+`/`=` or `-` key, zooms 1.5× around the image's center; `0` fits it. A
+  narrow screen leaves the buttons out: there, fingers pinch.
+- Dragging pans a zoomed image with Select. With any other tool, hold Space and
+  drag; the drag draws nothing. The cursor shows a grab hand while a drag
+  would pan.
 - Tools, each with a key: Select (V), Note (N), Arrow (A), Rectangle (R),
   Filled rectangle (F), Draw (D). Undo (⌘Z), Delete (⌫).
   - Each tool is an icon button with its key in small type in the bottom-right
@@ -65,11 +83,29 @@ to them.
     white dot with an ink ring, radius 7.7 and ring 2.8 at 1200px wide. The arrowhead's tip sits exactly on its end point.
   - Marks can't leave the image: a drag stops at the edge, and a new note is
     pulled in so its whole dot shows.
-  - While you drag near the top or bottom of a scrolling image, it scrolls.
-    After the drag, the view scrolls so the mark's whole crop is on screen.
   - Drawing tools show a crosshair cursor. Select shows the default one.
-  - On touch, a swipe scrolls a tall image with Select. A drawing tool draws,
-    and a mark always drags.
+  - On touch, a drawing tool draws, and a mark always drags.
+
+### Touch screens (OS-3124)
+
+Every finger used to drop a note: the annotator opened with Note, so a pinch
+or a swipe left a trail of dots and never zoomed or moved on.
+
+- On a touch screen the annotator opens in Select, and you pick a tool to
+  mark something.
+- Two fingers pinch to zoom (as far as the wheel does) and pan, whatever the tool. A second
+  finger cancels the mark the first one started, so a pinch never leaves a
+  dot or a stroke behind. Pinching back to about 1× resets the view.
+- One finger that doesn't draw or drag a mark (Select, or the black margin
+  around the image) swipes sideways to the previous or next image. On a
+  zoomed image it pans instead. Unsaved marks
+  block the swipe, like the arrows. The side arrows and the key letters
+  on the tool buttons are hidden on touch.
+- On a screen narrower than 640px the toolbar moves to the bottom, under the
+  file name's card, with the tools, Undo and Delete spread across its full
+  width at about 44px each. The top band holds the X on the left, Save on the
+  right, and Send whole image (for a tall image) between them, so Save never
+  scrolls out of view.
 - An image that can't load says so, with Close, instead of a spinner.
 - Esc closes an open comment box or drops the selection first, then closes the
   viewer like the X does, asking first when marks are unsaved.
@@ -332,6 +368,6 @@ Thin wiring points outside it:
 
 ## Keyboard
 
-The viewer's keys (V, N, A, R, F, D, ⌘Z, ⌫, ← →, Esc) only work while no comment box has
+The viewer's keys (V, N, A, R, F, D, ⌘Z, ⌫, + − 0, Space, ← →, Esc) only work while no comment box has
 focus. They're listed in
 [keyboard-navigation.md](keyboard-navigation.md) and the shortcuts sheet.

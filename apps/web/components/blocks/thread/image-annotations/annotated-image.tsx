@@ -38,7 +38,6 @@ export function AnnotatedImage({
   draft,
   selectedId,
   svgRef,
-  drawing = false,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -50,8 +49,6 @@ export function AnnotatedImage({
   draft?: Shape | null;
   selectedId?: string | null;
   svgRef?: Ref<SVGSVGElement>;
-  /** A drawing tool is active: touch draws instead of scrolling. Otherwise a swipe scrolls a tall image. */
-  drawing?: boolean;
   onPointerDown?: (e: ReactPointerEvent<SVGSVGElement>) => void;
   onPointerMove?: (e: ReactPointerEvent<SVGSVGElement>) => void;
   onPointerUp?: (e: ReactPointerEvent<SVGSVGElement>) => void;
@@ -65,7 +62,7 @@ export function AnnotatedImage({
     <svg
       ref={svgRef}
       viewBox={`0 0 ${width} ${height}`}
-      className={cn("block h-auto w-full select-none", drawing ? "touch-none" : "touch-pan-y")}
+      className="block h-auto w-full touch-none select-none"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -177,12 +174,13 @@ export function CropFrames({ size, frames, onEdgeDown }: { size: ImageSize; fram
 }
 
 /** The comment box above its number (below it near the top edge), like the thread comment input without attachments or mentions. */
-export function NotePopover({ size, note, onChange, onDone }: { size: ImageSize; note: Extract<Shape, { kind: "note" }>; onChange: (comment: string) => void; onDone: () => void }) {
+/** `zoom`: the touch zoom on the image, undone here so the box keeps its size. */
+export function NotePopover({ size, note, zoom = 1, onChange, onDone }: { size: ImageSize; note: Extract<Shape, { kind: "note" }>; zoom?: number; onChange: (comment: string) => void; onDone: () => void }) {
   const below = note.at.y < size.height * 0.12;
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      style={{ left: `${(note.at.x / size.width) * 100}%`, top: `${(note.at.y / size.height) * 100}%` }}
+      style={{ left: `${(note.at.x / size.width) * 100}%`, top: `${(note.at.y / size.height) * 100}%`, scale: 1 / zoom, transformOrigin: below ? "50% 0" : "50% 100%" }}
       className={cn(
         "absolute z-10 flex w-80 max-w-[90vw] -translate-x-1/2 items-end gap-2 rounded-xl border border-border bg-popover py-2 pr-2 pl-3 text-popover-foreground shadow-lg",
         below ? "mt-6" : "-mt-6 -translate-y-full"

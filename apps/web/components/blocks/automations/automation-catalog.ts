@@ -184,6 +184,7 @@ export function automationProblem(automation: {
   const { lastRun } = automation;
   // The List is back, so the next run works: its last skip is no warning.
   if (lastRun?.reason === "unavailable" && lastRun.missing && lastRun.missing !== "list") return missingText(lastRun.missing, automation.actingUser.name);
+  if (lastRun?.reason === "precheck_failed") return "The last precheck failed";
   if (lastRun?.reason === "failed") return "The last run failed";
   if (lastRun?.reason === "round_limit") return "Round limit reached";
   return null;

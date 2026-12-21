@@ -262,6 +262,12 @@ nothing.
   that stop keeps the owner as actor and stays muted. An
   unattributed stop keeps the owner as actor and stays muted, as the Stop
   button's does. A parked or idle stop emits nothing either way.
+- Every stop's `thread.failed` carries `stopped: true`, so a
+  [thread subscription](thread-subscriptions.md) reports a stop, not a crash.
+  `stoppedByThreadId` names the stopping thread: `stoppedBy`, else the
+  caller's signed thread context (`attributionToken`, which `convoy threads
+  stop` and MCP `stop_thread` send). The context changes nothing else.
+  `stoppedByUser` marks a stop made without an API key, a person in the app.
 - A group or workflow run container is rejected with `errors.STOP_CONTAINER`
   ("Groups and workflow runs cannot be stopped"). It has no run of its own, so
   a stop there would report success while every member kept running. The error
@@ -273,7 +279,7 @@ nothing.
 ## Runtime shutdown confirmation, OS-2046
 
 For Claude and Codex, Stop still cancels the run and releases its claim
-immediately. The composer separately shows "Stopping…" until the CLI confirms
+immediately. The stopped response shows "Stopping…" until the CLI confirms
 runtime shutdown. Last-known job descriptions stay available in that indicator,
 labelled as last-known rather than running or confirmed stopped.
 
@@ -285,10 +291,10 @@ send does not create a new stop record. Stops before an assistant exists use the
 existing pending-run cancellation behavior; no runtime has started to acknowledge.
 
 A scheduled mutation changes `stopping` to `unconfirmed` after 15 seconds, guarded
-by run ID and request time. The composer then shows "Couldn't confirm stopped"
-and explains that the CLI may be disconnected. Old CLIs that cannot acknowledge
+by run ID and request time. The jobs toggle then reads "Couldn't confirm stopped";
+its list explains that the CLI may be disconnected. Old CLIs that cannot acknowledge
 also reach this state. Matching late acknowledgments change it to `stopped`.
-The composer shows only one jobs/stop pill. Current live jobs take precedence
+The thread shows only one jobs toggle. Current live jobs take precedence
 over a previous stop notice. "Runtime stopped" disappears five seconds after
 `acknowledgedAt`, including when the thread is reopened. Stopping and unconfirmed
 notices do not auto-dismiss. The stored record remains available and never changes
@@ -316,7 +322,7 @@ cancellation remain outside this feature.
 
 Regression coverage includes both providers, repeated Stop, retained snapshots,
 timeouts, a disconnected CLI, wrong-session acknowledgments, late acknowledgment
-during a newer run, process-exit waits, and composer feedback with and without jobs.
+during a newer run, process-exit waits, and response feedback with and without jobs.
 
 ## Context after Stop (OS-1613)
 

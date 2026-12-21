@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { launchAgentPlist, printRunResult, printServiceEvent, systemdUserUnit } from "./formatters.js";
+import { launchAgentPlist, printRunResult, printServiceEvent, systemdUserUnit, windowsLoginJob } from "./formatters.js";
 afterEach(() => vi.restoreAllMocks());
 it("prints plain run rows with identifiers and pagination guidance", () => {
   const out = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -70,4 +70,12 @@ it("renders a systemd user unit with quoted, specifier-safe arguments", () => {
   expect(unit).toContain("[Install]\nWantedBy=default.target\n");
   expect(unit).not.toContain("Restart");
   expect(unit).toContain("KillMode=mixed\n");
+});
+// Closest: the systemd unit test above; the launcher reads lines, not unit syntax.
+it("renders the Windows login job: the program, its quoted arguments, then the saved variables (OS-2783)", () => {
+  const job = windowsLoginJob(["C:\\Program Files\\node.exe", "C:\\a b\\convoy.js", "service", "start"], { PATH: "C:\\x y;C:\\z", CODEX_HOME: "C:\\c" });
+  expect(job).toBe('C:\\Program Files\\node.exe\r\n"C:\\a b\\convoy.js" service start\r\nPATH=C:\\x y;C:\\z\r\nCODEX_HOME=C:\\c\r\n');
+  // One line each: a line break would shift what the launcher reads.
+  expect(() => windowsLoginJob(["C:\\node.exe", "a\nb"], {})).toThrow("line break");
+  expect(() => windowsLoginJob(["C:\\node.exe"], { PATH: "a\r\nb" })).toThrow("line break");
 });

@@ -3,6 +3,9 @@ import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import type { GenericDatabaseWriter, PaginationResult, WithoutSystemFields } from "convex/server";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { nextSlotAfter } from "@/lib/tasks/recurrence/rule";
+import type { RecurrenceLastRun } from "../../../lib/contracts/recurrences";
+import type { Attribution } from "../../../lib/contracts/attribution";
+import { errors } from "../../errors";
 
 // `db` only, so `patchTask`'s raw writer can call these too.
 type ReadCtx = Pick<QueryCtx, "db">;
@@ -11,6 +14,30 @@ type TaskLifecycle = Pick<Doc<"tasks">, "status" | "isArchived" | "isDeleted">;
 
 export type RecurrenceInsertFields = Omit<WithoutSystemFields<Doc<"taskRecurrences">>, "createdAt" | "updatedAt">;
 export type RecurrencePatch = Partial<Omit<RecurrenceInsertFields, "projectId" | "taskId">>;
+
+type History = Pick<Doc<"taskRecurrences">, "lastRun" | "recentRuns">;
+
+export function historyOf(row: History): NonNullable<History["recentRuns"]> {
+  return row.recentRuns ?? (row.lastRun ? [{ run: row.lastRun }] : []);
+}
+
+export function recordRun(row: History, run: RecurrenceLastRun, attribution?: Attribution): History {
+  const recentRuns = historyOf(row).slice();
+  const index = run.requestId ? recentRuns.findIndex((entry) => entry.run.requestId === run.requestId) : -1;
+  if (index === -1) recentRuns.unshift({ run, attribution });
+  else recentRuns[index] = { run };
+  let remaining = run.precheck === "pending" ? 10 : 9;
+  const kept = recentRuns.filter((entry) => entry.run === run || entry.run.precheck === "pending" || remaining-- > 0);
+  return { lastRun: kept[0].run, recentRuns: kept };
+}
+
+export function cancelPending(row: History): History {
+  if (!row.recentRuns?.some(({ run }) => run.precheck === "pending")) return {};
+  const recentRuns = row.recentRuns.map((entry) => entry.run.precheck !== "pending" ? entry : {
+    run: { ...entry.run, precheck: "failed" as const, message: errors.RECURRENCE_CHECK_STALE },
+  });
+  return { recentRuns: recentRuns.slice(0, 10), lastRun: recentRuns[0].run };
+}
 
 export async function getRecurrenceByTaskId(ctx: ReadCtx, taskId: Id<"tasks">): Promise<Doc<"taskRecurrences"> | null> {
   return ctx.db
@@ -68,9 +95,9 @@ export async function syncNextFireAt(db: GenericDatabaseWriter<DataModel>, befor
   const isOpen = isTaskOpenForSlots(after);
   if (isTaskOpenForSlots(before) === isOpen) return;
   const row = await getRecurrenceByTaskId({ db }, before._id);
-  if (!row || row.paused) return;
-  const nextFireAt = isOpen ? nextSlotAfter(row.rule, row.timezone, row.firstSlotAt, Date.now()) : undefined;
-  await patchRecurrence({ db }, row._id, { nextFireAt });
+  if (!row) return;
+  const nextFireAt = isOpen && !row.paused ? nextSlotAfter(row.rule, row.timezone, row.firstSlotAt, Date.now()) : undefined;
+  await patchRecurrence({ db }, row._id, { nextFireAt, ...cancelPending(row) });
 }
 
 // ponytail: reads every row of the project; add a by_projectId_and_paused index if projects hold hundreds.

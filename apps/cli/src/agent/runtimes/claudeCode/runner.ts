@@ -1474,7 +1474,9 @@ export function createClaudeCodeRunner(
             liveSpawnedCount(false) === 0
               ? null
               : (backgroundWaitDeadline ?? Date.now() + BACKGROUND_AGENT_WAIT_MS);
-          if (liveSpawnedCount(true) === 0) shellWaitDeadline = null;
+          // A resumed foreground ends the hold; the next result starts a new one.
+          const foregroundResumed = message.type === "assistant" && record.parent_tool_use_id == null;
+          if (liveSpawnedCount(true) === 0 || foregroundResumed) shellWaitDeadline = null;
           else if (message.type === "result" && shellWaitDeadline === null) {
             shellWaitDeadline = Date.now() + BACKGROUND_SHELL_WAIT_MS;
           }

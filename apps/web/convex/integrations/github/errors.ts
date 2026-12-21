@@ -64,6 +64,14 @@ export const errors = {
   MERGE_HEAD_CHANGED: "The pull request has new commits. Refresh and review them before merging.",
   MERGE_IN_PROGRESS: "GitHub is already merging this pull request. It shows as merged here once it's done.",
   UPDATE_BRANCH_FAILED: "GitHub could not update the branch.",
+  AUTO_MERGE_FAILED: "GitHub could not change auto-merge for this pull request.",
+  AUTO_MERGE_NOT_ALLOWED: 'This repository doesn\'t allow auto-merge. Turn on "Allow auto-merge" in its settings on GitHub, or merge the pull request once it\'s ready.',
+  AUTO_MERGE_ACCOUNT_REQUIRED: "Auto-merge acts as your GitHub account. Connect GitHub in Convoy first.",
+  autoMergeClean: (number: number) => `Pull request #${number} can be merged now: nothing it needs is pending, so GitHub won't turn on auto-merge. Merge it instead.`,
+  autoMergeUnstable: (number: number) =>
+    `Pull request #${number} can be merged now, but a check that isn't required doesn't pass, so GitHub won't turn on auto-merge. Look at the checks before merging it.`,
+  autoMergeLeftOn: (number: number) =>
+    `Auto-merge is on for #${number}, so GitHub merges it once its requirements are met. Cancel it in Convoy's Merge status or on GitHub if that isn't wanted.`,
   GUIDE_NOT_FOUND: "The guide was deleted.",
   GUIDE_NOT_FOR_THREAD: "This thread is not writing a guide. Start one with Generate guide on the pull request's Guide tab.",
   GUIDE_ALREADY_SUBMITTED: "This guide was already submitted. Use New guide to write another one.",

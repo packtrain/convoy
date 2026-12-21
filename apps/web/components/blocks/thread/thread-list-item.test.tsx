@@ -570,6 +570,24 @@ describe("ThreadListItem", () => {
     }
   });
 
+  // The PR, Issue, and artifact lists show teammates' shared threads (docs/specs/project-artifacts.md#artifact-sidebar).
+  test("a teammate's thread names its owner in the compact row (OS-3074)", () => {
+    const chat = {
+      _id: "thread_1" as Id<"cliThreads">,
+      title: "Review the plan",
+      ownerName: "Lena Ortiz",
+      status: "completed" as const,
+      cliType: "codex" as const,
+      hasUnread: false,
+      requiresAttention: false,
+      pullRequestChecksRunning: false,
+      lastActivityAt: Date.now(),
+    };
+    render(<ThreadListItem chat={chat} isActive={false} compactLayout organizationSlug="contoso" projectAlias="OS" showActions={false} />);
+
+    expect(screen.getByText("Lena Ortiz")).toBeDefined();
+  });
+
   test("an Attached pull request that is also the branch's PR shows once (OS-2193)", () => {
     const chat = {
       _id: "thread_1" as Id<"cliThreads">,

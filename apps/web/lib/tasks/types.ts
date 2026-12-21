@@ -385,20 +385,6 @@ export interface TaskAttachment {
   url: string | null;
 }
 
-export interface TaskArtifact {
-  _id: string;
-  taskId: string;
-  name: string;
-  fileName: string;
-  content: string;
-  source: "user" | "agent";
-  runId?: string;
-  createdBy: string;
-  updatedBy: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
 export interface UploadProgress {
   id: string; // Unique ID for React key (supports duplicate filenames)
   fileName: string;
@@ -488,7 +474,7 @@ export type ActivityChangeDetails =
   | { type: "description"; oldValue?: string; newValue?: string }
   | { type: "comment"; commentId: string }
   | { type: "attachment"; fileName: string }
-  | { type: "artifact"; fileName: string }
+  | { type: "artifact"; fileName: string; artifactId?: string }
   | { type: "tags"; added: string[]; removed: string[] }
   | {
       type: "task_type";

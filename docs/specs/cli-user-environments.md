@@ -59,6 +59,10 @@ for `enroll` it is optional.
 - `convoy run --env <name>` never enrolls. It talks only to Docker and can run
   with nobody at the keyboard to approve a code. On an unenrolled environment
   it prints the enroll command and carries on.
+- On native Windows (CLI 0.260.0, OS-2782) only this machine enrolls, always
+  shared; `--env` refuses before the browser step, and the records holding
+  keys pass the service state's ACL checks first
+  ([cli-windows.md](cli-windows.md#enrollment)).
 - `enroll` starts the service, so an enrolled environment is always listening
   until the machine reboots. On a Linux VM nothing restarts it yet; until
   OS-2466 adds a systemd user unit, the user runs `convoy service start -b`
@@ -77,8 +81,8 @@ for `enroll` it is optional.
 Shared environments enrolled first (OS-2297) and isolated ones from OS-2668, so `enroll --env` builds on
 [shared Docker environments](cli-shared-environments.md#shared-managed-docker-environments)
 (OS-2251), which land first. After a reboot, `convoy service enable` brings
-the service back: at login on a Mac (OS-2255), and at boot on a Linux VM with
-lingering on (OS-2466; see
+the service back: at login on a Mac (OS-2255), at sign-in on Windows
+(OS-2783), and at boot on a Linux VM with lingering on (OS-2466; see
 [start at boot on Linux](cli-shared-environments.md#start-at-boot-on-linux)).
 
 Enrollment runs the browser device-code flow of

@@ -159,12 +159,50 @@ describe("integrations.github.merges.updateBranch", () => {
   });
 });
 
+describe("integrations.github.merges auto-merge", () => {
+  const enable = (setup: Awaited<ReturnType<typeof linkedProject>>, headSha = setup.pr(1).headSha) =>
+    setup.asUser.action(api.integrations.github.merges.enableAutoMerge, { ...setup.target(1), method: "squash", headSha });
+
+  test("turns GitHub's auto-merge on as the member for a blocked PR, the Overview shows it, and Cancel turns it off", async () => {
+    const setup = await linkedProject();
+    setup.pr(1).mergeableState = "blocked";
+    await enable(setup);
+    expect(setup.pr(1).autoMerge).toEqual({ method: "squash", login: "maya" });
+    const read = () => setup.asUser.action(api.integrations.github.pullRequests.readOverview, { ...setup.target(1), baseSha: "base", headSha: "head-1" });
+    expect(await read()).toMatchObject({ autoMerge: { method: "squash", enabledBy: "maya" }, mergeSettings: { autoMergeAllowed: true } });
+    // The reader's re-read while checks run carries it too, so a Cancel on GitHub shows.
+    const readStatus = () => setup.asUser.action(api.integrations.github.pullRequests.readMergeStatus, { ...setup.target(1), baseSha: "base", headSha: "head-1" });
+    expect(await readStatus()).toMatchObject({ autoMerge: { method: "squash", enabledBy: "maya" } });
+
+    await setup.asUser.action(api.integrations.github.merges.disableAutoMerge, setup.target(1));
+    expect(setup.pr(1).autoMerge).toBeNull();
+    expect(await read()).toMatchObject({ autoMerge: null });
+    expect(await readStatus()).toMatchObject({ autoMerge: null });
+  });
+
+  test("names each refusal: the repository's setting is off, nothing is pending, the head moved, or no write access", async () => {
+    const setup = await linkedProject();
+    await expect(enable(setup)).rejects.toThrow(errors.autoMergeClean(1));
+    // Mergeable with a check that doesn't pass: not the same as "can merge now".
+    setup.pr(1).mergeableState = "unstable";
+    await expect(enable(setup)).rejects.toThrow(errors.autoMergeUnstable(1));
+    setup.pr(1).mergeableState = "blocked";
+    await expect(enable(setup, "old-head")).rejects.toThrow(`${errors.AUTO_MERGE_FAILED} Pull request head ref has changed`);
+    setup.github.state.mergeSettings.autoMergeAllowed = false;
+    await expect(enable(setup)).rejects.toThrow(errors.AUTO_MERGE_NOT_ALLOWED);
+    expect(setup.pr(1).autoMerge).toBeUndefined();
+
+    const triage = await linkedProject([fakePullRequest(1, { mergeableState: "blocked" })], { pull: true, triage: true });
+    await expect(enable(triage)).rejects.toThrow(errors.PULL_REQUEST_WRITE_REFUSED);
+  });
+});
+
 describe("integrations.github.pullRequests.readOverview merge settings", () => {
   test("reads the repository's allowed methods and GitHub's branch-rule block", async () => {
     const { asUser, target, github, pr } = await linkedProject();
-    github.state.mergeSettings = { mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: true, deleteBranchOnMerge: true };
+    github.state.mergeSettings = { mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: true, deleteBranchOnMerge: true, autoMergeAllowed: false };
     pr(1).mergeableState = "blocked";
     const overview = await asUser.action(api.integrations.github.pullRequests.readOverview, { ...target(1), baseSha: "base", headSha: "head-1" });
-    expect(overview).toMatchObject({ mergeSettings: { methods: ["squash", "rebase"], deleteBranchOnMerge: true }, mergeBlock: "blocked" });
+    expect(overview).toMatchObject({ mergeSettings: { methods: ["squash", "rebase"], deleteBranchOnMerge: true, autoMergeAllowed: false }, mergeBlock: "blocked", autoMerge: null });
   });
 });

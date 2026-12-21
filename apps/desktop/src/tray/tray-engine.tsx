@@ -262,6 +262,9 @@ export function TrayEngine() {
   toggleAgentRef.current = toggleAgent;
 
   useEffect(() => {
+    const unlistenMemory = listen<string>("memory-warning", ({ payload }) => {
+      void notify("Convoy memory usage", payload);
+    });
     const unlisten = listen<string>("tray-menu-action", (event) => {
       const id = event.payload;
       if (id.startsWith("toggle-agent:")) {
@@ -277,6 +280,7 @@ export function TrayEngine() {
       }
     });
     return () => {
+      void unlistenMemory.then((fn) => fn());
       void unlisten.then((fn) => fn());
     };
   }, []);

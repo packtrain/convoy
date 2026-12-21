@@ -25,9 +25,9 @@ export function coalesceSubject(
     case "description_edited":
     case "name_edited":
       return eventType;
-    // Per-file, and the row renders the name — so it keys the burst.
+    // Per artifact; file names repeat, and the row renders the name, so a rename ends the burst.
     case "artifact_updated":
-      return changeDetails?.type === "artifact" ? `artifact_updated:${changeDetails.fileName}` : null;
+      return changeDetails?.type === "artifact" ? `artifact_updated:${changeDetails.artifactId}:${changeDetails.fileName}` : null;
     default:
       return null;
   }

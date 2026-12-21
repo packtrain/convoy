@@ -1,6 +1,7 @@
 import { mutation, query } from "../_generated/server";
 import { listAutomationsByProject, patchAutomation, pauseByHand } from "../automations/lib/automationsRepo";
 import { internal } from "../_generated/api";
+import { deleteConnection, listConnections, purgeAuditBatch } from "../integrations/lib/connectorConnectionsRepo";
 import { v } from "convex/values";
 import type { Id, Doc } from "../_generated/dataModel";
 import { AGENT, getAuthenticatedUser,
@@ -483,6 +484,10 @@ export const remove = mutation({
       convexErrorMessage: errors.PROJECT_DELETE_FORBIDDEN,
     });
     await softDeleteProject(ctx, args.id, user._id);
+    for (const row of await listConnections(ctx, args.id)) await deleteConnection(ctx, row._id);
+    if (await purgeAuditBatch(ctx, args.id)) {
+      await ctx.scheduler.runAfter(0, internal.integrations.connectors.purgeAudit, { projectId: args.id });
+    }
     await ctx.scheduler.runAfter(0, internal.integrations.github.core.disconnectProject, { projectId: args.id });
     await ctx.scheduler.runAfter(0, internal.automations.core.removeProject, { projectId: args.id });
 

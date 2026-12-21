@@ -21,6 +21,7 @@ import {
   buildQuestionKey,
   QuestionOptionList,
   QuestionOptionRow,
+  type QuestionOptionItem,
 } from "@/components/blocks/thread/question-option-list";
 import { isRecord } from "@/lib/type-guards";
 import { McpElicitationCard } from "./mcp-elicitation-card";
@@ -37,14 +38,13 @@ function parsePayload(request: InteractionRequest): Record<string, unknown> {
   return isRecord(parsed) ? parsed : {};
 }
 
-type QuestionOption = { label: string; description?: string };
 type Question = {
   id?: string;
   isOther?: boolean;
   isSecret?: boolean;
   question: string;
   header?: string;
-  options: QuestionOption[];
+  options: QuestionOptionItem[];
   multiSelect?: boolean;
 };
 
@@ -64,6 +64,7 @@ function parseQuestions(payload: Record<string, unknown>): Question[] {
           label: typeof option.label === "string" ? option.label : "",
           description:
             typeof option.description === "string" ? option.description : undefined,
+          preview: typeof option.preview === "string" && option.preview ? option.preview : undefined,
         }))
       : [],
   }));

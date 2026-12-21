@@ -77,7 +77,7 @@ other runtime has its own runner under `apps/cli/src/agent/runtimes/`.
   - The snapshot is also the Claude runner's **run-lifecycle gate** (OS-1661). Background agents run *in-process*, so ending the turn at its first `result` kills them: their output is lost, and because every follow-up turn resumes with `resume + forkSession`, Claude's orphan scan then synthesizes a `task_notification` with `status: "failed"` ("was running when the previous Claude Code process exited") against the **next** turn — a failure card for work the previous turn silently killed. So a run with a live in-process background task must not end at that `result`: it holds its input open, and the agent's completion notification wakes a fresh turn that streams the result normally. The snapshot empties to `[]` before that turn's own `result`, so the gate clears itself.
     - Membership is the intersection of the snapshot with the ids this turn spawned, tracked from the typed `task_started` edge events (only tool-spawned tasks carry a `tool_use_id`). The snapshot payload is undeclared in the SDK's types and is emitted by the separately-installed `claude` binary (observed on `@anthropic-ai/claude-code` 2.1.224), which `apps/cli` resolves from `PATH`/`CONVOY_CLAUDE_EXECUTABLE` and does not pin — so `task_type` alone must not decide the turn boundary. In particular the CLI registers its own backgrounded main session as a `local_agent` and the projection strips the `agentType` that would distinguish it; requiring a `task_started` means such an entry can never hold a turn open. Only `remote_agent` is excluded because it outlives the process. Spawned `local_bash` jobs must hold the turn open too. Closing the process at the foreground answer kills those jobs and produces orphaned-task notices on resume. Unknown task types also hold. A snapshot whose `tasks` is not an array is "unknown", not "empty": prior state stands and it is logged, because treating it as empty would clear the gate and restore the bug.
     - The wait is bounded by `BACKGROUND_AGENT_WAIT_MS` (1 hour default since OS-2285, was 30 min; override `CONVOY_BACKGROUND_AGENT_WAIT_MS`), checked **once per loop iteration** — not only at a `result`. A running agent emits `task_progress`, which keeps the loop consuming, so a result-only check never fires and the bound would not exist. While holding, the wait re-arms the idle deadline (as an interaction parked on the user does); on expiry the turn ends with an `convoy.background_wait_timeout` chunk — a first-class Convoy notice, not an impersonated `task_notification`, whose text would otherwise be dropped for generic "Claude reported task_notification." boilerplate.
-    - Shell-only holds use `CONVOY_BACKGROUND_SHELL_WAIT_MS` (milliseconds; 30 minutes by default), starting at the first foreground result while shell jobs remain. Before that result they do not impose a new foreground execution limit. A live spawned agent takes precedence and retains the existing agent ceiling; when only shells remain, the shell deadline applies. Silent waits wake at the applicable deadline. Shell expiry emits `convoy.background_wait_timeout` with `taskKind: "shell"`, the configured duration, and an explicit shell-jobs-stopped notice. A persistent dev server or watch process can be ended with this turn; this bounded wait does not detach or preserve it. Run persistent services outside the agent turn or stop them before answering. Orphan notices are not suppressed.
+    - Shell-only holds use `CONVOY_BACKGROUND_SHELL_WAIT_MS` (milliseconds; 30 minutes by default), starting at the first foreground result while shell jobs remain. Before that result they do not impose a new foreground execution limit. A foreground assistant message after that result ends the hold and clears the deadline; the next result starts a fresh one. Without the reset, a turn woken by a background agent after a long hold ended mid-work, closing a pending AskUserQuestion before the user saw it. A live spawned agent takes precedence and retains the existing agent ceiling; when only shells remain, the shell deadline applies. Silent waits wake at the applicable deadline. Shell expiry emits `convoy.background_wait_timeout` with `taskKind: "shell"`, the configured duration, and an explicit shell-jobs-stopped notice. A persistent dev server or watch process can be ended with this turn; this bounded wait does not detach or preserve it. Run persistent services outside the agent turn or stop them before answering. Orphan notices are not suppressed.
     - A resume after such a stop replays the orphan `task_notification` as its own no-model turn (`num_turns: 0`) ahead of the prompt. Its `result` must not end the run, or the prompt is never answered. The runner stamps each prompt frame with a `uuid` and ends only at a `result` whose `user_message_uuids` contains one of them; a `task_notification` for a task this run never saw start counts as one pending orphan turn, and the next `result` without the prompt's uuid is skipped. CLIs that don't stamp `user_message_uuids` fall back to that count alone (OS-2094).
     - A held turn occupies one of `DEFAULT_MAX_CONCURRENT_CHATS` (5) worker slots while producing nothing, so the ceiling trades a thread's slot against losing the agent's work. An explicit abort/shutdown ends the turn at the next `result` without waiting — otherwise the graceful interrupt that preserves the continuation id is stranded until the 5s hard-abort fallback (OS-1463).
 - Failure-ish variants of those events must surface as inline runtime notices: failed/blocking `hook_response` (`claude-hook-failed`) and authenticating `auth_status` (`claude-auth-status`).
@@ -190,6 +190,13 @@ Delta transport protocol (CLI → Convex):
   the resends run out the run fails with the last error. Stopping the buffer
   cancels a pending resend. Other mutations of a run (`startRunResponse`,
   `complete`, `fail`, notices) are not resent.
+- CLI 0.259.1 limits each run's unsent backlog to 8 MiB of UTF-8 data or
+  8192 chunks, including held redaction fragments. This is separate from the
+  batch already in flight. On overflow or permanent upload failure the CLI
+  discards the backlog, aborts the producer even if it has gone quiet, and
+  reports the upload failure. The script runner pauses each pipe until its
+  consumer asks for more output and closes both pipes when it finishes.
+  Returning the iterator early also stops a still-running script tree.
 - Coalescing stops once the merged chunk reaches 32KB; the next delta starts a
   new chunk (OS-1521). Without the cap, deltas accumulating behind a stalled
   send (network hiccup, Convex reconnect) could grow one chunk past the
@@ -386,6 +393,14 @@ and Chrome that way).
 
 ## Reliability Expectations
 
+On macOS the CLI checks the kernel memory pressure level before taking work
+and before starting another run on a claim. At warning or critical pressure it
+leaves work pending and retries after five seconds. A missing pressure reading
+does not block work. Registration failure closes the WebSocket client before
+the next connection attempt. A run shares one outstanding claim renewal
+between the timer and the stream so a stalled connection cannot accumulate
+heartbeat requests.
+
 Claude runs (Agent SDK):
 
 - The Agent SDK owns the `claude` child process; cancellation uses the run's
@@ -512,18 +527,18 @@ part of automated validation.
 
 ## Live background tasks, OS-1443
 
-The composer shows a compact "N jobs" pill beside the usage and
-context indicators while Claude or Codex has live jobs. Clicking it opens a
-scrollable popover with descriptions and task-type icons. The popover header
-says "Background tasks" without repeating the count. Use "1 job" for a single
-job. The accessible name is "N jobs running", including the visible label. In narrow composers,
-the trigger keeps the activity glyph and count, with the full accessible label.
-Descriptions wrap;
-unknown types use a generic icon. The open list updates as snapshots arrive.
-An empty snapshot hides the pill and closes its popover. Escape closes the
-popover and returns focus to the trigger. The activity glyph respects reduced
-motion. There are no per-task cancellation controls or completed-task history
-in this popover; results remain in the existing conversation cards.
+Claude and Codex add live jobs to the active reply's "Working" line:
+"Working · Running 2 jobs ›". Use "Running 1 job" for a single job. The line
+appears even before the first text arrives. The job count is a collapsed
+toggle, so jobs starting and finishing change only that text, not the layout.
+Clicking it opens a bordered list below the line. Each row shows the job's
+icon, up to three lines of description and the job type. Hovering over the
+description shows the full reported text. Unknown types use a generic icon.
+Long lists scroll within the list. When the last job ends, the toggle and list
+go away and "Working" stays. While a stop is pending, the toggle reads
+"Stopping…" after the snake spinner, which reduced motion hides. Results stay in the existing conversation cards.
+This presentation change adds no CLI command, job controls or completed-job
+history.
 
 ### State and lifecycle
 
@@ -553,8 +568,8 @@ clears the projection through the thread repository's lifecycle write path.
 Completion, failure, stop, and watchdog recovery share those paths. Stop first
 copies the last-known jobs into a separate shutdown confirmation record. Its
 indicator remains available while waiting and after a 15-second timeout.
-Confirmed shutdown disappears five seconds after acknowledgment. The composer
-shows only one jobs/stop pill, with current live jobs taking precedence. See [runtime shutdown confirmation](cli-thread-cancel-processing.md#runtime-shutdown-confirmation-os-2046). Late
+Confirmed shutdown disappears five seconds after acknowledgment. The thread
+shows only one jobs toggle, with current live jobs taking precedence. See [runtime shutdown confirmation](cli-thread-cancel-processing.md#runtime-shutdown-confirmation-os-2046). Late
 chunks from a previous run cannot repopulate it. A Claude `result` chunk alone
 does not clear it: the runner keeps the process alive for spawned background
 agents and shell jobs. The shell-job wait policy is included in CLI 0.80.1.
@@ -567,7 +582,7 @@ Escaping counts toward that budget. Text truncation preserves surrogate pairs.
 IDs over 512 characters are omitted from the display list. `total_count` retains
 the full valid unique count separately from that list, including omitted entries.
 The normalizer validates that count and applies its own entry/text caps.
-The popover reports how many entries are shown when fewer than the total fit.
+The list reports how many entries are shown when fewer than the total fit.
 No data migration is needed; absent snapshots render nothing.
 
 Metadata comparisons use Convex's canonical JSON encoding so object key order
@@ -576,8 +591,10 @@ rather than mutating it. The UI retains active-message and streaming guards.
 
 ### Module boundary and verification
 
-`components/blocks/background-tasks/index.ts` exports only `BackgroundTasksPill`.
-ThreadView passes current thread state through ThreadComposer to this module.
+`components/blocks/background-tasks/index.ts` exports only `BackgroundTasksStatus`,
+which also renders the reply's "Working" label. ThreadView passes the snapshot
+and shutdown state to ThreadMessageList, which hands them to the matching
+assistant message.
 Backend entities stay in the shared validators, Claude normalizer, chunk fold,
 and owning thread repository. The UI does not correlate task lifecycle edges
 or reuse the runner's filtered set for deciding whether a turn can end.
@@ -585,7 +602,7 @@ or reuse the runner's filtered set for deciding whether a turn can end.
 Tests cover snapshot replacement and empty sets, malformed and child payloads,
 unknown task types, count and text bounds, init ordering, stream completion,
 failure, claim release/replacement, new-run isolation, query serialization,
-composer mounting, live popover updates, and Escape focus restoration.
+response placement, live updates and shutdown feedback.
 
 ### Codex jobs
 

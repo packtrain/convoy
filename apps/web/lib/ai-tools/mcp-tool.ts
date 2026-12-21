@@ -31,6 +31,8 @@ const CONVOY_SERVER_PATTERN = /convoy/i;
 // errors when this drifts from the catalog in convex/mcp/tools.ts.
 const CONVOY_TOOL_NAMES = {
   list_projects: true,
+  list_connectors: true,
+  run_connector: true,
   list_task_types: true,
   list_task_lists: true,
   create_task_list: true,
@@ -111,6 +113,7 @@ const CONVOY_TOOL_NAMES = {
   send_thread_message: true,
   mark_thread_done: true,
   stop_thread: true,
+  unsubscribe_thread: true,
   attach_task_to_thread: true,
   attach_pull_request_to_thread: true,
   attach_issue_to_thread: true,

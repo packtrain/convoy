@@ -7,6 +7,8 @@ import { isRecord } from "@/lib/type-guards";
 export type AskUserQuestionOption = {
   label: string;
   description?: string;
+  /** Markdown shown while the option is focused (OS-3132). */
+  preview?: string;
 };
 
 export type AskUserQuestionQuestion = {
@@ -76,7 +78,12 @@ function toQuestionOption(value: unknown): AskUserQuestionOption | null {
   }
 
   const description = getString(value, "description");
-  return description ? { label, description } : { label };
+  const preview = getString(value, "preview");
+  return {
+    label,
+    ...(description && { description }),
+    ...(preview && { preview }),
+  };
 }
 
 function toQuestion(value: unknown): AskUserQuestionQuestion | null {

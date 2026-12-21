@@ -99,12 +99,32 @@ const GRAPHQL_ERROR_STATUS: Record<string, number> = { FORBIDDEN: 403, NOT_FOUND
 export async function githubGraphql(token: string, query: string, variables: Record<string, unknown>): Promise<unknown> {
   const body = record(await githubFetch("/graphql", { token }, { method: "POST", body: { query, variables } }));
   const [error] = list(body.errors ?? []);
-  if (error !== undefined) {
-    const type = record(error).type;
-    const rateLimited = type === "RATE_LIMITED";
-    throw new GithubError(rateLimited ? 403 : (GRAPHQL_ERROR_STATUS[String(type)] ?? 422), `GitHub GraphQL returned ${String(type)}`, rateLimited);
-  }
+  if (error !== undefined) throw graphqlError(error);
   return body.data;
+}
+
+/**
+ * GraphQL that keeps the data beside field errors, with each error's path, so a batch drops only the
+ * fields that failed. A rate limit, an error without a path, or no data at all still throws.
+ */
+export async function githubGraphqlPartial(
+  token: string,
+  query: string,
+  variables: Record<string, unknown>
+): Promise<{ data: Record<string, unknown>; errorPaths: string[][] }> {
+  const body = record(await githubFetch("/graphql", { token }, { method: "POST", body: { query, variables } }));
+  const errors = list(body.errors ?? []).map(record);
+  const fatal = errors.find((error) => error.type === "RATE_LIMITED" || !Array.isArray(error.path)) ?? (body.data ? undefined : (errors[0] ?? {}));
+  if (fatal !== undefined) throw graphqlError(fatal);
+  return { data: record(body.data), errorPaths: errors.map((error) => list(error.path).map(String)) };
+}
+
+/** A GraphQL error as REST would answer it. */
+function graphqlError(error: unknown): GithubError {
+  const { type, message } = record(error);
+  const rateLimited = type === "RATE_LIMITED";
+  const status = rateLimited ? 403 : (GRAPHQL_ERROR_STATUS[String(type)] ?? 422);
+  return new GithubError(status, `GitHub GraphQL returned ${String(type)}`, rateLimited, null, typeof message === "string" && message ? message : null);
 }
 
 // --- App and installation credentials ---

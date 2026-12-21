@@ -159,10 +159,6 @@ export function loadRememberedNewThreadCliModels(): RememberedNewThreadCliModels
   return loadRememberedNewThreadCliSelection().modelsByCliType;
 }
 
-export function loadRememberedNewThreadCliEfforts(): RememberedNewThreadCliEfforts {
-  return loadRememberedNewThreadCliSelection().effortsByCliType;
-}
-
 const selectionListeners = new Set<() => void>();
 
 /** Notifies on every `rememberNewThreadCliModel`, so mounted composers follow sends made elsewhere. */

@@ -1,8 +1,9 @@
 import { ConvexError } from "convex/values";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, renewWorkerKey, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
 import { readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
 import { projectIdentity } from "../project/validators.js";
@@ -26,9 +27,11 @@ it("keeps one private enrollment per backend and the record's mode", () => {
   const record = readLocalEnvironment(home)!;
   expect(record.mode).toBe("shared");
   expect(record.enrollments?.map(item => [item.url, item.apiKey])).toEqual([[URL_A, "key-a2"], [URL_B, "key-b"]]);
-  expect(statSync(join(home, ".convoy/environment.json")).mode & 0o777).toBe(0o600);
+  // POSIX mode bits; Windows checks the record's ACL instead (paths-windows.test.ts).
+  if (process.platform !== "win32") expect(statSync(join(home, ".convoy/environment.json")).mode & 0o777).toBe(0o600);
 });
 
+const ON_WINDOWS = process.platform === "win32";
 const instancesFile = (home: string) => join(home, "instances.json");
 
 it("withholds a backend's key until its first heartbeat is accepted, then maps keys per backend", async () => {
@@ -56,6 +59,27 @@ it("withholds a backend's key until its first heartbeat is accepted, then maps k
     { url: URL_A, environmentId: "env-a", state: "online", name: "Laptop" },
     { url: URL_B, environmentId: "env-b", state: "online", name: "Box" },
   ]);
+});
+
+// OS-2782 CR1 #5: an unsafe record must not read as "not enrolled", which would move registrations to their own keys.
+it.skipIf(process.platform === "win32")("refuses keys for an unreadable record, so reconcile keeps its workers and logs why", async () => {
+  const home = enrolledHome();
+  const monitor = new EnrollmentMonitor(home, vi.fn(async () => ({ status: "ok" as const, environmentId: "env", name: "Laptop" })), instancesFile(home));
+  chmodSync(join(home, ".convoy", "environment.json"), 0o644);
+  expect(() => monitor.keys()).toThrow("Unsafe environment record");
+  chmodSync(join(home, ".convoy", "environment.json"), 0o600);
+  expect(monitor.keys().size).toBe(2);
+});
+
+// OS-2782 CR3 #4: a deletion the heartbeat confirmed stays known while the record can't be read.
+it.skipIf(process.platform === "win32")("keeps a confirmed revocation when the record becomes unreadable", async () => {
+  const home = enrolledHome();
+  const monitor = new EnrollmentMonitor(home, vi.fn(async (_url: string, apiKey: string) => apiKey === "key-b"
+    ? { status: "unauthorized" as const } : { status: "ok" as const, environmentId: "env", name: "Laptop" }), instancesFile(home));
+  await monitor.beat();
+  expect([monitor.revoked(URL_A), monitor.revoked(URL_B)]).toEqual([false, true]);
+  chmodSync(join(home, ".convoy", "environment.json"), 0o644);
+  expect([monitor.revoked(URL_A), monitor.revoked(URL_B)]).toEqual([false, true]);
 });
 
 it("names the accepted service to the next one without writing the identity file", async () => {
@@ -139,16 +163,46 @@ it("holds one setup subscription per accepted enrollment and runs each request o
   expect(closed).toEqual(["key-a", "key-t"]);
 });
 
+// OS-2782 CR1 #10: on Windows a leading / means the drive root, where other accounts may create folders.
+it("refuses a Windows setup folder outside the profile before adding anything", async () => {
+  stubPlatform("win32");
+  const add = vi.fn(async () => {}), report = vi.fn(async () => {});
+  expect(await runSetupRequest(URL_A, "key-a", { ...pending("r1"), folder: "/code/app" }, { add, report, root: "C:\\Users\\me", mode: "shared" })).toBe(false);
+  expect(add).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledWith(URL_A, "key-a", "r1", expect.stringContaining("start with ~/"));
+  // CR2 #3: the spelling isn't enough; the resolved folder must stay inside the profile.
+  const root = mkdtempSync(join(tmpdir(), "cv-setup-root-"));
+  try {
+    // CR3 #3: and a rooted or drive-qualified suffix, which join and resolve expand differently.
+    for (const folder of ["~/../outside", "~/a/../../b", "~//outside", "~/C:/outside", "~/a\\..\\..\\b"]) {
+      expect(await runSetupRequest(URL_A, "key-a", { ...pending("r1"), folder }, { add, report, root, mode: "shared" })).toBe(false);
+    }
+    expect(add).not.toHaveBeenCalled();
+    // CR4 #3: a component Convoy can't resolve proves nothing, so a dangling link or a locked folder refuses.
+    symlinkSync(join(tmpdir(), "cv-gone-target"), join(root, "dangling"), "junction");
+    const blocked = ["~/dangling/app"];
+    if (process.getuid?.() !== 0 && !ON_WINDOWS) { mkdirSync(join(root, "locked", "inner"), { recursive: true }); chmodSync(join(root, "locked"), 0); blocked.push("~/locked/inner/app"); }
+    try {
+      for (const folder of blocked) expect(await runSetupRequest(URL_A, "key-a", { ...pending("r1"), folder }, { add, report, root, mode: "shared" })).toBe(false);
+    } finally { if (blocked.length > 1) chmodSync(join(root, "locked"), 0o700); }
+    expect(add).not.toHaveBeenCalled();
+    expect(await runSetupRequest(URL_A, "key-a", { ...pending("r1"), folder: "~/convoy/os" }, { add, report, root, mode: "shared" })).toBe(true);
+    expect(add).toHaveBeenLastCalledWith(join(root, "convoy", "os"), expect.anything(), expect.anything());
+    // CR2 #8: isolated setups name their folder by profile key, so the rule is shared mode's.
+    expect(await runSetupRequest(URL_A, "key-a", { ...pending("r2"), folder: undefined }, { add, report, root, mode: "isolated", profiles: () => ({}), launcher: async () => ({ capabilities: [] }) })).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 it("a setup runs the shared project add with the request's values, ~ expanded to the home folder", async () => {
   const add = vi.fn(async () => {});
   expect(await runSetupRequest(URL_A, "key-a", pending("r1"), { add, report: vi.fn(), root: "/home/me" })).toBe(true);
-  expect(add).toHaveBeenCalledWith("/home/me/convoy/os", expect.objectContaining({ url: URL_A, apiKey: "key-a", project: "p1", profileKey: "os", nonInteractive: true, mode: "shared" }), expect.anything());
+  expect(add).toHaveBeenCalledWith(join("/home/me", "convoy/os"), expect.objectContaining({ url: URL_A, apiKey: "key-a", project: "p1", profileKey: "os", nonInteractive: true, mode: "shared" }), expect.anything());
   expect(add.mock.calls[0]).not.toHaveProperty("1.clone");
 
   // Clone from URL (OS-2299): the same path, cloning into the folder.
   const clone = { ...pending("r2"), source: "clone", cloneUrl: "https://github.com/acme/os.git" } as unknown as PendingSetup;
   expect(await runSetupRequest(URL_A, "key-a", clone, { add, report: vi.fn(), root: "/home/me" })).toBe(true);
-  expect(add).toHaveBeenLastCalledWith("/home/me/convoy/os", expect.objectContaining({ clone: "https://github.com/acme/os.git", mode: "shared" }), expect.anything());
+  expect(add).toHaveBeenLastCalledWith(join("/home/me", "convoy/os"), expect.objectContaining({ clone: "https://github.com/acme/os.git", mode: "shared" }), expect.anything());
 
   // Isolated (OS-2668): no folder; the key names it under the launcher's workspace root, never reused.
   const isolated = { _id: "r3", projectId: "p1", profileKey: "os", source: "empty" } as unknown as PendingSetup;

@@ -16,6 +16,128 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-20",
+    title: "Windows PCs run web threads",
+    summary:
+      "Enroll a Windows PC as a personal environment and start threads on it from the web. Its service comes back each time you sign in.",
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "`convoy environment enroll` makes a Windows PC a personal environment. It shows as Online in Settings → Environments.",
+          "`convoy service enable` starts the service each time you sign in to Windows.",
+          "`convoy keys` adds, rotates and removes managed provider keys for the PC's projects.",
+          "Claude and Codex jobs show in a card at the end of the response that started them, instead of in the composer.",
+          "The pull request sidebar shows each open pull request's merge status. Hover the icon to see why.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "The image annotator has a Download button and zoom controls, with `+`, `-` and `0` as shortcuts.",
+          "A full-page artifact's details panel has a Properties header. Drag its left edge to resize it.",
+          "The agent menu widens to fit long favorite model names.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed the desktop app's memory use growing until macOS ran out. New runs now wait when memory is low.",
+          "Fixed Changes failing to load a very large diff. It now shows the diff cut short.",
+          "Fixed threads showing a model switch that never happened.",
+          "Fixed a table column not moving while you drag its border in a task or artifact.",
+          "Fixed the lightbox arrows no longer moving between images after you saved notes.",
+          "Fixed task type icons shrinking in task chips with long names.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-19",
+    title: "Compare artifact versions",
+    summary:
+      "Version history can now compare any two versions of an artifact. You see what changed down to the letter, in one read-only document.",
+    image: {
+      src: "/images/changelog/2026-12-19-compare-versions.png",
+      alt: "The Q1 2027 roadmap artifact comparing two versions, with deleted text in red, inserted text in green, a new table row and Version history open beside it",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Click Compare in Version history to see two versions as one document, with deletions in red and insertions in green.",
+          "Step through the changes with the arrows by the change count. Source shows the raw Markdown, so a change that renders the same still shows.",
+          "Recurring tasks and Automations can run a Bash precheck on your machine first. Exit 0 starts the work, 1 skips it.",
+          "A full-page artifact has a details panel. Its composer starts a thread with the artifact attached, and it lists the threads about it.",
+          "The settings menu in the mobile thread list opens Shared threads and Background threads.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Each run in an Automation's Runs list links to its pull request, issue or commit.",
+          "On a phone, the image annotator opens in Select, pinches to zoom, and keeps its tools at the bottom and Save at the top.",
+          "Hold ⌘ or Ctrl and scroll, or pinch on a trackpad, to zoom in the image annotator.",
+          "The image annotator shows an image's full caption, with More and Less for a long one.",
+          "On touch screens, Add to chat sits below the selection, where the copy menu can't cover it.",
+          "Two artifacts can have the same name, so a new one no longer gets `-2` because a teammate has a private one.",
+          "An issue's state is the first row of its sidebar.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed tall images opening cropped in the image annotator. Every image now fits.",
+          "Fixed a Claude Code question never reaching you late in a long turn with background agents.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-18",
+    title: "Automations for tasks and issues",
+    summary:
+      "Automations can now start from tasks, GitHub issues and failed checks. New Actions create a task or write a PR Guide.",
+    image: {
+      src: "/images/changelog/2026-12-18-automation-triggers.png",
+      alt: "The New automation form in Lumen Web's project settings, with the Trigger picker open on Task, GitHub Issues and Checks triggers",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Task created and Task status changed set off an Automation. Conditions narrow it by List, type, label or status.",
+          "Issue opened, Issue closed and Label added to an issue react to GitHub issues. Create a task turns the issue into a task, with a thread if you want one.",
+          "Checks failed on a branch runs when a check fails on a branch's newest commit.",
+          "Generate a PR Guide writes a Guide for each pull request, from the project's Guide prompt or your own.",
+          "The Convoy CLI runs on native Windows, without WSL. Codex and Claude Code threads, worktrees and setup scripts work there.",
+          "Type @ in the composer to attach an artifact to your message.",
+          "Every Fix button on a pull request page has a menu that sends the draft to one of your threads on it.",
+          "The image annotator has Rectangle and Filled rectangle tools. A filled rectangle hides what's under it from the agent.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "An Automation runs at most 3 times in a row on work it started, so Automations can't keep setting each other off.",
+          "An agent's questions now fill the thread pane instead of a short box above the composer.",
+          "Comments on a project artifact send you a notification.",
+          "The Artifacts toolbar puts layout, type, owner and sort in one filter menu.",
+          "A Markdown project artifact shows its name as a large title above the document.",
+          "The MCP artifact tools drop `task` from their names, as in `create_artifact`. The old names still work.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a Claude Code thread losing its conversation when you sent a message after Stop.",
+          "Fixed worktree threads failing to start when an agent asked to branch from `origin/main`.",
+          "Fixed clicks outside the image annotator not closing it.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-17",
     title: "Artifacts for the whole project",
     summary:
@@ -37,6 +159,7 @@ export const changelog: ChangelogEntry[] = [
           "An Automation's page lists its recent runs. Runs per hour pauses one that fires too often.",
           "A recurring task can run each occurrence in a background thread. Turn on Run in a background thread under Start a thread.",
           "`convoy tasks move` takes `--after`, `--before` or `--first` to place tasks in their list. The MCP `move_task` tool can too.",
+          "Delete a project artifact from the actions menu in its header, which also has Copy link.",
         ],
       },
       {
@@ -46,6 +169,7 @@ export const changelog: ChangelogEntry[] = [
           "When Send is blocked, a warning icon in the composer says why, such as a Convoy CLI that needs updating.",
           "Automation and recurring task composers have the Work locally / New worktree picker, and show model and mode names.",
           "On mobile, Automation pickers open as bottom drawers.",
+          "The image annotator closes from an X in its corner. Save stays dimmed until you mark something, and closing asks before discarding marks.",
         ],
       },
     ],

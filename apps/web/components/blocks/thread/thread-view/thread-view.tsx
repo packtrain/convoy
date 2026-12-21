@@ -625,6 +625,15 @@ export function ThreadView({
     [forkThread, onBranchedIntoTab, threadId]
   );
 
+  // A subscription message's badge unsubscribes this thread, not whoever a copied message named (docs/specs/thread-subscriptions.md).
+  const unsubscribe = useMutation(api.cli.threads.subscriptions.unsubscribe);
+  const handleUnsubscribe = useCallback((childThreadId: Id<"cliThreads">) => {
+    unsubscribe({ threadId: childThreadId, subscriberThreadId: threadId }).then(
+      (removed) => toast.success(removed ? "Unsubscribed. Convoy won't message this thread about that one again." : "This thread isn't subscribed to that one."),
+      (error: unknown) => toast.error(getErrorMessage(error, "Could not unsubscribe"))
+    );
+  }, [unsubscribe, threadId]);
+
   // "Send now" on a held queue (OS-1374): release the hold so the queued
   // messages run as-is, without composing a new message.
   const releaseQueueHold = useMutation(api.cli.threads.runControl.releaseQueueHold);
@@ -829,10 +838,6 @@ export function ThreadView({
         goal: chat.metadata?.goal,
         onClearGoal: () => void handleClearGoal(),
         onCompact: () => void handleCompact(),
-        stopConfirmation: chat.metadata?.stopConfirmation,
-        backgroundTasks: (chat.cliType === "claude-code" || chat.cliType === "codex") && chat.processingState === "streaming" &&
-          chat.metadata?.backgroundTasks?.messageId === chat.activeAssistantMessageId
-          ? chat.metadata?.backgroundTasks : undefined,
         readOnlyAgent: chat.agent,
         readOnlyWorkspace: { kind: chatWorkspaceKind, branch: chat.branch, repoBranches: chat.repoBranches, changesHref: worktreeChangesHref },
         pullRequests: threadPullRequests({ pullRequest: chat.pullRequest, repoPullRequests: chat.repoPullRequests }),
@@ -886,11 +891,6 @@ export function ThreadView({
       isThreadProcessing,
       contextWindowUsage,
       usageLimits,
-      chat.cliType,
-      chat.processingState,
-      chat.activeAssistantMessageId,
-      chat.metadata?.backgroundTasks,
-      chat.metadata?.stopConfirmation,
       chat.metadata?.goal,
       handleClearGoal,
       handleCompact,
@@ -975,6 +975,7 @@ export function ThreadView({
         onContinueFailedSession: handleContinueFailedSession,
         onRetry: handleRetry,
         onRetryWithoutConfirm: handleRetryNow,
+        onUnsubscribe: handleUnsubscribe,
         onBranchFromHere: canBranch ? handleBranchFromHere : undefined,
         onBranchIntoTab: canBranchIntoTab ? handleBranchIntoTab : undefined,
         // A copying fork's transcript is still arriving, as for Branch.
@@ -991,11 +992,18 @@ export function ThreadView({
     chatHasPendingUserMessages &&
     // A held queue is parked — nothing is coming until the next send.
     !isQueueHeld;
+  const backgroundTasks =
+    (chat.cliType === "claude-code" || chat.cliType === "codex") &&
+    chat.processingState === "streaming" &&
+    chat.metadata?.backgroundTasks?.messageId === chat.activeAssistantMessageId
+      ? chat.metadata?.backgroundTasks : undefined;
   const pendingAssistantLabel = CLI_TYPE_MAP[chat.cliType] ?? "CLI";
 
   return (
     <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
       <ThreadMessageList
+        backgroundTasks={backgroundTasks}
+        stopConfirmation={chat.metadata?.stopConfirmation}
         threadId={chat._id}
         availableClis={activeProfileClis}
         keyUsageLimits={activeProfile?.keyUsageLimits}
@@ -1009,6 +1017,7 @@ export function ThreadView({
         isOlderMessagesCutActionable={isOlderMessagesCutActionable}
         isLoadingMessages={isLoadingMessages}
         visibleMessages={visibleMessages}
+        loadedMessages={cliMessages.envelopes}
         hasPendingAssistantPlaceholder={hasPendingAssistantPlaceholder}
         pendingAssistantLabel={pendingAssistantLabel}
         isCliOffline={isCliOffline}

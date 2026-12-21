@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
 
@@ -53,10 +53,8 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   vi.spyOn(console, "log").mockImplementation(() => {});
-  directory = mkdtempSync(join(tmpdir(), "key-routing-"));
-  mkdirSync(join(directory, "real"));
-  symlinkSync(join(directory, "real"), join(directory, "home"));
-  mocks.directory = join(directory, "home", "config");
+  directory = mkdtempSync(join(homedir(), "key-routing-"));
+  mocks.directory = join(directory, "config");
   mocks.remove.mockReturnValue(true);
   mocks.profiles = [];
   mocks.keys = [];
@@ -72,7 +70,11 @@ async function run(...args: string[]) {
   const { keysCommand } = await import("./command.js");
   await keysCommand.exitOverride().parseAsync(args, { from: "user" });
 }
-it("lists Claude providers under a symlinked HOME without a managed store", async () => {
+// Windows won't follow a junction a standard user made, so there the store refuses one (store.test.ts, OS-2784).
+it.skipIf(process.platform === "win32")("lists Claude providers under a symlinked HOME without a managed store", async () => {
+  mkdirSync(join(directory, "real"));
+  symlinkSync(join(directory, "real"), join(directory, "home"));
+  mocks.directory = join(directory, "home", "config");
   await run("list");
   expect(mocks.mutate).not.toHaveBeenCalled();
 });

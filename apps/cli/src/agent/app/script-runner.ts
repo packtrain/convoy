@@ -152,7 +152,7 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
         throw new RunnerExecutionError("Script runner needs a script request");
       }
 
-      const queue: ContentChunk[] = [];
+      const queue: { stream: Readable; data: string }[] = [];
       let wake: (() => void) | null = null;
       let exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
       let closed = false;
@@ -165,11 +165,18 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
         wake = null;
       };
       const pump = (stream: Readable | null) => {
-        stream?.setEncoding("utf8");
-        stream?.on("data", (data: string) => {
-          queue.push({ type: SCRIPT_OUTPUT_CHUNK_TYPE, data });
+        if (!stream) return;
+        stream.setEncoding("utf8");
+        const receive = (data: string) => {
+          stream.pause();
+          queue.push({ stream, data });
           notify();
-        });
+        };
+        stream.on("data", receive);
+        return () => {
+          stream.off("data", receive);
+          stream.destroy();
+        };
       };
 
       // The run's context: a Space's git credential helper and `convoy` need it (docs/specs/cli-team-environments.md#git-in-a-space).
@@ -186,8 +193,8 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
         : spawnScript(bash, request.script, workingDirectory, env);
       const { child } = spawned;
       active = spawned;
-      pump(child.stdout);
-      pump(child.stderr);
+      const closeOutput = pump(child.stdout);
+      const closeError = pump(child.stderr);
       child.on("error", (error) => {
         spawnError = error;
         notify();
@@ -212,9 +219,10 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
       try {
         while (true) {
           while (queue.length > 0) {
-            const chunk = queue.shift()!;
-            outputTail = appendTail(outputTail, chunk.data);
-            yield chunk;
+            const { stream, data } = queue.shift()!;
+            outputTail = appendTail(outputTail, data);
+            yield { type: SCRIPT_OUTPUT_CHUNK_TYPE, data };
+            stream.resume();
           }
           if ((exit && closed) || spawnError) {
             break;
@@ -234,9 +242,12 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
         return { scriptResult };
       } finally {
         clearTimeout(timer);
-        clearTimeout(drainTimer);
+        if (!closed && !spawnError) await kill(spawned);
+        closeOutput?.();
+        closeError?.();
         // The run ends only once its kill has finished, so a stopped script leaves nothing holding its folder.
         await spawned.cleanup;
+        clearTimeout(drainTimer);
         active = null;
       }
     },

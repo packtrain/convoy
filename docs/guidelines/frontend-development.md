@@ -28,6 +28,13 @@ The goal is not to make every UI identical. The goal is to make repeated product
 
 ## Designing a surface
 
+For integration settings, follow [Connections V3](../agents/connectors.md#add-a-provider).
+Reuse the project directory and detail shell. Put provider-specific controls
+inside the page, not in another settings section or a long setup dialog.
+Use bottom drawers for service and resource pickers on phones. Keep the
+desktop service picker height stable as results change. Give empty states
+a next step and a direct action to take it.
+
 Before building a component, popup or page, write down:
 
 1. **The user's goal**, in one line: "set up this project on my Mac".
@@ -67,6 +74,14 @@ Page titles, section content, and form actions should usually share the same con
 When validation messages appear, fields in the same row should stay top-aligned. `FormItem` handles this itself (`grid content-start`); a hand-rolled `grid gap-2` field needs `self-start`. Prefer grid defaults, `items-start`, or `self-start` over vertical centering for mixed-height form rows.
 
 An icon beside text that can wrap sits on the first line, not centered on the block. Use `items-start` on the row and give the icon box the text's line height (`h-5` for `text-sm`), with the icon centered inside it. `items-center` only looks right while the text fits on one line; a long path or a two-line subject then leaves the icon floating between lines. `ThreadPopoverValueRow` in `components/blocks/thread/thread-list-item.tsx` is the reference.
+
+### Narrow layouts
+
+When a screen gets too narrow for a side panel, move the panel behind a header button. The button opens it as a drawer, or switches the view to it, the way a mobile nav opens a menu instead of printing the links at the bottom of the page. Never stack the panel under the main content. Under a long document, properties, comments, threads, or a table of contents end up a long scroll away, and the reader loses the content while using them.
+
+Stacking is fine in one case. The main content is short, and the panel continues it rather than describing it. A task's description followed by its activity is the example: you read down into the activity.
+
+Wide screens dock the panel and the same button hides it. Use `Sheet` for a side drawer and `MobileSheet` for a bottom sheet on touch. The artifact sidebar mockup (`app/playground/artifact-sidebar`) does this.
 
 ### Cards
 
@@ -555,7 +570,12 @@ The reference is Watch Tower's empty state (`watch-tower-page.tsx`).
   drop the toolbar's create button while the list is empty. Other content
   the empty state needs, such as a command to copy or templates to import,
   also goes in `action`; size it with `actionClassName`.
-- Do not wrap it in a card, a bordered box or a dashed box.
+- Do not wrap it in a card, a bordered box or a dashed box. The one framed
+  form is `variant="panel"`: a bordered gradient panel with the icon in a
+  dotted tile, labelled as a region. Use it when the empty state offers
+  shortcuts below its actions, and put them in `children` as an
+  `EmptySection` (a labelled divider) of `EmptyShortcut` buttons. Reference:
+  Settings → Connections (`connectors-section.tsx`).
 - When the empty state is the whole page body, pass `fill` to center it
   vertically in the space below the page header. Every ancestor up to the
   page's flex column needs `flex flex-1 flex-col`; settings pages already

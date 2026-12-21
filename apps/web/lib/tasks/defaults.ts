@@ -1,9 +1,7 @@
 import { LexoRank } from "lexorank";
-import type { Id } from "@/convex/_generated/dataModel";
 import {
   Status,
   type AssigneeFilter,
-  type FilterKey,
   type LocalTask,
   type StatusFilterKey,
   type Task,
@@ -67,31 +65,6 @@ export function createDefaultTaskFromInput(
     }),
     ...overrides,
   });
-}
-
-export function getFilterDefaults(
-  filter: FilterKey,
-  currentUserId?: string
-): Partial<Omit<Task, "_id" | "clientId">> {
-  switch (filter) {
-    case "done":
-      return { status: Status.DONE };
-    case "assigned":
-      return currentUserId
-        ? {
-            assignee: {
-              type: "user",
-              userId: currentUserId as Id<"users">,
-              name: null,
-              avatarUrl: null,
-            },
-          }
-        : { assignee: null };
-    case "active":
-    case "all":
-    default:
-      return {};
-  }
 }
 
 export function getFilterDefaultsFromFilters(

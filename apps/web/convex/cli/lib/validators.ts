@@ -47,6 +47,12 @@ export const cliResumeHandleValidator = v.object({
 });
 export type CliResumeHandle = Infer<typeof cliResumeHandleValidator>;
 
+export const precheckResultValidator = v.object({
+  exitCode: v.optional(v.number()),
+  error: v.optional(v.string()),
+});
+export type PrecheckResult = Infer<typeof precheckResultValidator>;
+
 export const cliWorkspaceNoticeValidator = v.object({
   previousPath: v.string(),
   path: v.string(),

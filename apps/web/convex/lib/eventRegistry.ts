@@ -3,6 +3,7 @@ import type { Id } from "../_generated/dataModel";
 import type { AppEventOf, AppEventType } from "./contracts/appEvents";
 import { notificationsFanout } from "../notifications/fanout";
 import { automationsHandler } from "../automations/fanout";
+import { threadSubscriptionsFanout } from "../cli/threads/subscriptions";
 
 /**
  * An ingested event as seen by handlers: the emitted event plus its row id.
@@ -35,8 +36,8 @@ const registry: { readonly [T in AppEventType]?: readonly HandlerSlot<T>[] } = {
   "task.deleted": [notificationsFanout],
   "task.archived": [notificationsFanout],
   "task.comment_added": [notificationsFanout],
-  "thread.completed": [notificationsFanout],
-  "thread.failed": [notificationsFanout],
+  "thread.completed": [notificationsFanout, threadSubscriptionsFanout],
+  "thread.failed": [notificationsFanout, threadSubscriptionsFanout],
   "thread.waiting_input": [notificationsFanout],
   "pull_request.opened": [automationsHandler],
   "pull_request.merged": [automationsHandler],

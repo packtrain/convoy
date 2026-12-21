@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { ServiceStartupError } from "./errors.js";
 import { homedir } from "node:os";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { api } from "../../convex/_generated/api.js";
 import type { FunctionReturnType } from "convex/server";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { readLocalEnvironment } from "../environment/paths.js";
 import { mutateConfig, readConfig } from "../../lib/config/toml.js";
@@ -53,13 +54,22 @@ export class EnrollmentMonitor {
   constructor(private home = homedir(), private send: HeartbeatSend = sendHeartbeat,
     private instancesFile = join(home, ".convoy", "service", "environment-instances.json")) {}
 
+  /** Why the last read failed; heartbeats then send nothing. */
+  private unreadable?: Error;
+
+  /** The last enrollments read, so a confirmed revocation survives a record that later can't be read. */
+  private trusted: Enrollment[] = [];
+
   private read(): Enrollment[] {
-    try { return readLocalEnvironment(this.home)?.enrollments ?? []; } catch { return []; }
+    try { const enrollments = readLocalEnvironment(this.home)?.enrollments ?? []; this.unreadable = undefined; this.trusted = enrollments; return enrollments; }
+    catch (error) { this.unreadable = error instanceof Error ? error : new Error("Cannot read the environment record."); return []; }
   }
 
   /** Backend URL → key for its shared registrations; null keeps them stopped (not yet accepted, deleted, or in use elsewhere). */
   keys(): Map<string, string | null> {
     const enrollments = this.refresh();
+    // An unreadable record keeps the running workers, and reconcile logs why, instead of moving them to their own keys.
+    if (this.unreadable) throw new ServiceStartupError(this.unreadable.message);
     // A team key runs no registrations yet; leftovers from a user enrollment stay stopped.
     return new Map(enrollments.map(item => [normalizeConvexUrl(item.url), this.states.get(item.apiKey)?.state === "online" && item.scope !== "team" ? item.apiKey : null]));
   }
@@ -87,7 +97,8 @@ export class EnrollmentMonitor {
 
   /** Deleted or in use elsewhere: this backend's running workers stop now. Awaiting a first heartbeat only withholds new ones. */
   revoked(url: string): boolean {
-    const enrollment = this.read().find(item => normalizeConvexUrl(item.url) === normalizeConvexUrl(url));
+    const enrollments = this.read();
+    const enrollment = (this.unreadable ? this.trusted : enrollments).find(item => normalizeConvexUrl(item.url) === normalizeConvexUrl(url));
     const state = enrollment && this.states.get(enrollment.apiKey)?.state;
     return state === "deleted" || state === "conflict";
   }
@@ -245,6 +256,33 @@ function popupError(message: string, profileKey: string, team = false): string {
   return message;
 }
 
+/**
+ * Windows: a web setup folder is `~/` and plain names, and resolves inside the profile with links followed. Checked on
+ * the same `join` the setup then uses. Spec: docs/specs/cli-windows.md#projects
+ */
+function insideProfile(folder: string | undefined, root: string): boolean {
+  if (!folder?.startsWith("~/")) return false;
+  const suffix = folder.slice(2);
+  if (/^[\\/]/.test(suffix) || suffix.split(/[\\/]/).some(part => part === "." || part === ".." || part.includes(":"))) return false;
+  const base = resolvedPath(root), target = resolvedPath(join(root, suffix));
+  if (!base || !target) return false;
+  const step = relative(base, target);
+  return Boolean(step) && step !== ".." && !step.startsWith(`..${sep}`) && !isAbsolute(step);
+}
+
+/** Links resolved through the deepest existing ancestor; undefined when a component is there but can't be resolved. */
+function resolvedPath(target: string): string | undefined {
+  const missing: string[] = [];
+  for (let existing = target; ; existing = dirname(existing)) {
+    try { return join(realpathSync.native(existing), ...missing); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(existing) === existing) return undefined;
+      // A dangling link is there, but resolves nowhere.
+      try { if (lstatSync(existing, { throwIfNoEntry: false })) return undefined; } catch { return undefined; }
+      missing.unshift(basename(existing));
+    }
+  }
+}
+
 /** What a request's `~/` means: the account's home, or `/workspace` in a shared managed Docker environment. */
 export function setupRoot(mounts = managedMounts(), home = homedir()): string {
   return mounts ? "/workspace" : home;
@@ -290,6 +328,9 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
   } else if (mode === "shared" && !request.folder) {
     // The backend reads the mode from the environment row, the CLI from this machine.
     failure = new Error("This setup has no folder, but this environment is shared. Delete the environment in Convoy and enroll it again.");
+  } else if (process.platform === "win32" && mode === "shared" && !insideProfile(request.folder, root)) {
+    // A leading / is the drive root, where other accounts may create folders. Spec: docs/specs/cli-windows.md#projects
+    failure = new Error("On Windows, the project folder must start with ~/, inside your profile. Retry with a folder such as ~/convoy/app.");
   } else {
     const requested = mode === "isolated" ? request.profileKey : request.folder ?? "";
     const folder = mode === "shared" && requested.startsWith("~/") ? join(root, requested.slice(2)) : requested;

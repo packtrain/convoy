@@ -6,7 +6,7 @@ import { serviceBridge } from "./bridge.js";
 import { exitAfterFlush } from "../../lib/connect-events.js";
 import { ServiceOutput, ServiceOutputError } from "./output.js";
 import { requestSchema } from "./validators.js";
-import { ServiceTransportError } from "./errors.js";
+import { ServiceEndpointError, ServiceTransportError } from "./errors.js";
 
 function integerArgument(value: string, min: number, max: number, message: string): number {
   const number = Number(value);
@@ -25,13 +25,15 @@ export const attachCommand = new Command("attach").description("Watch the local 
     let stopped = false;
     let client: ServiceClient | undefined;
     const output = new ServiceOutput(error => client?.close(error));
-    const stop = () => { stopped = true; client?.close(); };
+    // Aborts an open still connecting or authenticating, too.
+    const abort = new AbortController();
+    const stop = () => { stopped = true; abort.abort(); client?.close(); };
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, stop);
     let epoch: string | undefined, after: number | undefined, connected = false;
     try {
       while (!stopped) {
         try {
-          client = await ServiceClient.open(serviceEndpoint());
+          client = await ServiceClient.open(serviceEndpoint(), abort.signal);
           connected = true;
           if (stopped) { client.close(); break; }
           await client.subscribe({ profile: options.profile, epoch, after }, event => {
@@ -44,7 +46,7 @@ export const attachCommand = new Command("attach").description("Watch the local 
           if (stopped) break;
           // Invalid selection and incompatible protocol need user correction.
           // A transport that never connected (SSH auth, host key, missing CLI) needs user correction too.
-          if (error instanceof ServiceTransportError && !connected) throw error;
+          if ((error instanceof ServiceTransportError && !connected) || error instanceof ServiceEndpointError) throw error;
           if (error instanceof Error && /Unknown service profile|Invalid service response|Negotiate|Incompatible running service|Terminal output/.test(error.message)) throw error;
           console.error(`${error instanceof ServiceTransportError ? error.message : "Service unavailable."} Waiting to reconnect; Ctrl+C detaches.`);
         } finally { client?.close(); }
@@ -56,7 +58,11 @@ export const attachCommand = new Command("attach").description("Watch the local 
 
 export function addServiceClients(command: Command): void {
   command.command("bridge").description("Internal validated stdin/stdout transport to the local service")
-    .action(() => report(() => serviceBridge(servicePaths(undefined, false).socket)));
+    .action(() => report(async () => {
+      // A Linux target's end of the SSH transport; Windows is never a Convoy SSH target (OS-2665).
+      if (process.platform === "win32") throw new Error("convoy service bridge runs on Linux SSH targets only.");
+      await serviceBridge(servicePaths(undefined, false).socket);
+    }));
   command.command("outcome <requestId>").requiredOption("--epoch <epoch>", "Service epoch reported with the request")
     .action((requestId: string, options: { epoch: string }) => report(async () => {
       const client = await ServiceClient.open(serviceEndpoint());

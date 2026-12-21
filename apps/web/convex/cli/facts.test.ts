@@ -139,6 +139,46 @@ describe("cliRuntimeFacts", () => {
     ]);
   });
 
+  // OS-2712: separate from the test above because the init and the inventory
+  // arrive in separate flushes and across runs, which that single batch can't show.
+  test("an init with the stored names writes nothing; a report or a new name writes", async () => {
+    const { t, session, apiKeyResult, started } = await setupClaimedRun();
+    const inventory = [
+      { name: "compact", description: "Compact the conversation" },
+      { name: "review", description: "Review a PR", argumentHint: "[pr-number]" },
+      { name: "docs", description: "Write a doc" },
+    ];
+    const flush = (chunk: { type: string; data: string }) =>
+      t.mutation(api.cli.messages.appendRunContent, {
+        messageId: started.assistantMessageId,
+        sessionId: session._id,
+        chunks: [chunk],
+        apiKey: apiKeyResult.key,
+      });
+    const storedCommands = () =>
+      t.run(async (runCtx) => {
+        const facts = await runCtx.db.query("cliRuntimeFacts").collect();
+        expect(facts).toHaveLength(1);
+        return (JSON.parse(facts[0]?.payload ?? "{}") as { commands: unknown }).commands;
+      });
+
+    // Init namespaces claude.ai skills; supportedCommands() names them bare.
+    await flush(claudeInitChunk(["compact", "review", "anthropic-skills:docs"]));
+    await flush(claudeInventoryChunk(inventory));
+    expect(await storedCommands()).toEqual(inventory);
+
+    // Next run, same commands in another order: the init must not drop the descriptions.
+    await flush(claudeInitChunk(["anthropic-skills:docs", "review", "compact"]));
+    expect(await storedCommands()).toEqual(inventory);
+
+    // Only the init is skipped: the runner's own report replaces the row even with names only.
+    await flush(claudeInventoryChunk([{ name: "compact" }, { name: "review" }]));
+    expect(await storedCommands()).toEqual([{ name: "compact" }, { name: "review" }]);
+
+    await flush(claudeInitChunk(["compact", "review", "new-command"]));
+    expect(await storedCommands()).toEqual([{ name: "compact" }, { name: "review" }, { name: "new-command" }]);
+  });
+
   // Rows written before the payload widened hold bare names.
   test("getThreadRuntimeCommands reads a legacy names-only fact payload", async () => {
     const { asUser, t, chat } = await setupClaimedRun();

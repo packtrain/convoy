@@ -3,6 +3,11 @@ export const DEV_SETTING_DISABLED_VALUE = "0";
 export const DEV_SETTINGS_STORAGE_EVENT = "convoy:dev-settings-change";
 
 export const DEV_SETTINGS = {
+  connectionsPreview: {
+    label: "Connections preview",
+    description: "Show Connections instead of Integrations in projects you manage.",
+    storageKey: "convoy.dev-setting.connections-preview",
+  },
   extraProjectSettings: {
     label: "Extra project settings",
     description:

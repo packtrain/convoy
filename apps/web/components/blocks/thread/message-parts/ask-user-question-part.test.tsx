@@ -25,7 +25,7 @@ const basePart = {
         header: "Testing",
         multiSelect: true,
         options: [
-          { label: "Vitest", description: "Fast Vite-native tests" },
+          { label: "Vitest", description: "Fast Vite-native tests", preview: "vitest mockup" },
           { label: "Jest", description: "Popular ecosystem" },
         ],
       },
@@ -69,6 +69,11 @@ describe("AskUserQuestionPart", () => {
     fireEvent.change(screen.getByPlaceholderText("Other"), {
       target: { value: "Also contract tests with Pact" },
     });
+    // OS-3132: the custom answer stays with the options, above the preview.
+    const preview = screen.getByRole("region", { name: "Preview of Vitest" });
+    expect(
+      screen.getByPlaceholderText("Other").compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByLabelText("Moderate"));
     fireEvent.click(screen.getByRole("button", { name: "Submit answers" }));

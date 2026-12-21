@@ -1,1 +1,1 @@
-export { BackgroundTasksPill } from "./background-tasks-pill";
+export { BackgroundTasksStatus } from "./background-tasks-status";

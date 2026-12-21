@@ -194,10 +194,10 @@ describe("IssueReader", () => {
     expect(screen.getByText("sam reopened this")).toBeTruthy();
 
     const sidebar = screen.getByRole("complementary", { name: "Issue properties" });
-    // GitHub's order, then Convoy's own rows; the state shows beside the title, not here.
-    expect(within(sidebar).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Assignees", "Labels", "Milestone", "Task", "Threads", "Pull requests"]);
-    expect(within(sidebar).queryByText("Open")).toBeNull();
-    expect(screen.getByText("Open")).toBeTruthy();
+    // The state first, so a narrow page shows it right under the title; then GitHub's order, then Convoy's own rows.
+    expect(within(sidebar).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["State", "Assignees", "Labels", "Milestone", "Task", "Threads", "Pull requests"]);
+    expect(within(sidebar).getByText("Open")).toBeTruthy();
+    expect(screen.getAllByText("Open")).toHaveLength(1);
     expect(within(sidebar).getByText("maya")).toBeTruthy();
     expect(within(sidebar).getByText("bug")).toBeTruthy();
     expect(within(sidebar).getByRole("link", { name: "v2" })).toBeTruthy();
@@ -558,8 +558,8 @@ describe("IssueReader", () => {
     renderReader();
     expect(screen.getByLabelText("Loading issue")).toBeTruthy();
     expect(await screen.findByRole("heading", { name: /Closed long ago/ })).toBeTruthy();
-    expect(screen.getByText("Closed as completed")).toBeTruthy();
-    expect(within(screen.getByRole("complementary", { name: "Issue properties" })).queryByText("Closed as completed")).toBeNull();
+    expect(within(screen.getByRole("complementary", { name: "Issue properties" })).getByText("Closed as completed")).toBeTruthy();
+    expect(screen.getAllByText("Closed as completed")).toHaveLength(1);
   });
 
   test("a failed Refresh of an issue Convoy never stored keeps its copy and offers Retry inline", async () => {

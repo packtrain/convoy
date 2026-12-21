@@ -9,7 +9,7 @@ export type AutomationRunInsert = Omit<Doc<"automationRuns">, "_id" | "_creation
  * Records a run and deletes the oldest until the cap holds; returns the new count to store on the Automation. A queued run
  * is the only copy of its event, so it stays, as does the new run (docs/specs/automations.md#run-as-project).
  */
-export async function insertAutomationRun(ctx: MutationCtx, run: AutomationRunInsert, runCount: number): Promise<number> {
+export async function insertAutomationRun(ctx: MutationCtx, run: AutomationRunInsert, runCount: number) {
   const runId = await ctx.db.insert("automationRuns", run);
   let count = runCount + 1;
   // At most the cap of queued rows sit among them, so this reads at most twice the cap.
@@ -19,7 +19,19 @@ export async function insertAutomationRun(ctx: MutationCtx, run: AutomationRunIn
     await ctx.db.delete("automationRuns", row._id);
     count--;
   }
-  return count;
+  return { runId, runCount: count };
+}
+
+export async function findEventRun(ctx: MutationCtx, automationId: Id<"automations">, eventId: Id<"events">) {
+  return ctx.db.query("automationRuns").withIndex("by_automationId_and_eventId", (query) => query.eq("automationId", automationId).eq("eventId", eventId)).first();
+}
+
+export async function getAutomationRun(ctx: MutationCtx, runId: Id<"automationRuns">) {
+  return ctx.db.get("automationRuns", runId);
+}
+
+export async function finishAutomationRun(ctx: MutationCtx, runId: Id<"automationRuns">, result: Partial<AutomationRunInsert>) {
+  await ctx.db.patch("automationRuns", runId, { ...result, precheck: undefined });
 }
 
 /** How many of the Automation's runs wait for the project's Space, counting up to `limit`. */

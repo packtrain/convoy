@@ -2,7 +2,8 @@ import { chmodSync, mkdtempSync, mkdirSync, realpathSync, rmSync, existsSync, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { claimLocalEnvironment, readLocalEnvironment, realFolder, resolveMounts, saveLocalEnvironment, withEnvironmentLock } from "./paths.js";
+import { claimLocalEnvironment, readImageRecord, readLocalEnvironment, realFolder, resolveMounts, saveLocalEnvironment, withEnvironmentLock } from "./paths.js";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 it("cancels a pending lock without running the action or releasing another owner's lock", async () => {
   vi.useFakeTimers();
   const directory = mkdtempSync(join(tmpdir(), "convoy-lock-"));
@@ -18,7 +19,8 @@ it("cancels a pending lock without running the action or releasing another owner
   } finally { vi.useRealTimers(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-it("reads and writes the private Local environment record, never replacing a saved one", () => {
+// POSIX mode bits; paths-windows.test.ts covers the Windows record.
+it.skipIf(process.platform === "win32")("reads and writes the private Local environment record, never replacing a saved one", () => {
   const home = mkdtempSync(join(tmpdir(), "convoy-mode-"));
   try {
     expect(readLocalEnvironment(home)).toBeUndefined();
@@ -33,7 +35,20 @@ it("reads and writes the private Local environment record, never replacing a sav
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-it("lets no other command save a mode while one installs isolated mode", () => {
+// OS-2782: off Linux /etc/convoy-environment.json is C:\etc\…, a folder any account may create, so a planted record must not move setups.
+it.each(["win32", "darwin"] as const)("reads no managed image record on %s", platform => {
+  const dir = mkdtempSync(join(tmpdir(), "convoy-image-")), file = join(dir, "convoy-environment.json");
+  try {
+    writeFileSync(file, JSON.stringify({ mode: "shared", mounts: ["/planted"] }));
+    stubPlatform("linux");
+    expect(readImageRecord(file)).toEqual({ mode: "shared", mounts: ["/planted"] });
+    stubPlatform(platform);
+    expect(readImageRecord(file)).toBeUndefined();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Saves an isolated record, which Windows refuses to read (OS-2782).
+it.skipIf(process.platform === "win32")("lets no other command save a mode while one installs isolated mode", () => {
   const home = mkdtempSync(join(tmpdir(), "convoy-claim-")), claim = join(home, ".convoy/environment.claim");
   try {
     mkdirSync(join(home, ".convoy"), { mode: 0o700 });

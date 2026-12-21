@@ -100,7 +100,7 @@ the same key, the new one is dropped: no row, and no handler sees it.
 | `automation.paused` | `{ runs, actingUserId }`: the runs it had in the hour, and who it ran as | `automations/runs.ts` `run`, when [the run limit](automations.md#the-run-limit) pauses an Automation |
 | `automation.list_unavailable` | `{ actingUserId }`: who it ran as | `automations/runs.ts` `run`, on the first skip for a [gone List](automations.md#a-list-an-automation-uses-is-archived-or-deleted) |
 | `artifact.commented` | `{ commentId }`: the new root or reply | `artifacts/artifactComments.ts` `create` and `reply`, project artifacts only ([notifications](notifications.md#artifact-comments)) |
-| `thread.failed` | `{ messageId? }` | `cli/messages.ts` `fail`, `cli/threads/runControl.ts` `failStreamingChat` (claim release, watchdog, session disconnect, thread delete) and `cancelProcessing` — only when the thread lands in `failed` (not requeued as `pending`) |
+| `thread.failed` | `{ messageId?, stoppedByAgent?, stopped?, stoppedByThreadId?, stoppedByUser? }`: `stopped` marks a stop, not a crash; `stoppedByThreadId` is the thread that asked for it, from `stoppedBy` or the caller's thread context; `stoppedByUser` a Stop pressed in the app ([thread subscriptions](thread-subscriptions.md)) | `cli/messages.ts` `fail`, `cli/threads/runControl.ts` `failStreamingChat` (claim release, watchdog, session disconnect, thread delete) and `cancelProcessing` — only when the thread lands in `failed` (not requeued as `pending`) |
 
 `messageId` is the run's assistant message (`cliMessages`): the notifications
 fan-out reads its tail chunks for the reply excerpt, pinned to the emitting
@@ -119,7 +119,9 @@ Events from outside Convoy go through the bus too
 ([ADR 0021](../adr/0021-trigger-events-arrive-on-the-internal-event-bus.md)).
 The GitHub sync emits pull request and issue events where it writes the
 stored rows, with the `pull_request` and `issue` subject kinds, and Automations
-is registered as the second handler (`automations/fanout.ts`).
+is registered as the second handler (`automations/fanout.ts`). Thread
+subscriptions (`cli/threads/subscriptions.ts`) handle `thread.completed` and
+`thread.failed` next to notifications ([thread subscriptions](thread-subscriptions.md)).
 `pull_request.opened`, `.merged`, and `.closed`, and `issue.opened`, `.closed`,
 and `.labeled` are built; the other types are listed in
 [Automations → GitHub transitions](automations.md#github-transitions).

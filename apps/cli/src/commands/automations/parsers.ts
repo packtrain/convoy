@@ -12,7 +12,7 @@ export type Condition = { field: string; operator: "any_of" | "all_of" | "contai
 export const TEXT_SIGNS = { "~": "contains", "^=": "starts_with", "$=": "ends_with" } as const;
 type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS]; conditions: Condition[]; outsideAuthors?: boolean };
 type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path" | "list" | "workspace" | "grant";
-type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed";
+type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed" | "precheck" | "precheck_failed";
 export type StartThreadAction = {
   kind: "start_thread";
   composer: {
@@ -27,6 +27,9 @@ export type StartThreadAction = {
   };
   projectAgentId?: Id<"projectAgents">;
   background: boolean;
+  checkScript?: string;
+  checkTimeoutSeconds?: number;
+  skipReason?: string;
 };
 export type CreateTaskAction = { kind: "create_task"; listKey: string; taskTypeKey?: string; labelId?: Id<"projectLabels"> };
 /** Its prompt is the Guide run's, built when it runs, so the stored one is empty; `guidePrompt` replaces the project's Guide prompt. */
@@ -53,7 +56,7 @@ export type AutomationRun = {
   at: number;
   aboutLabel: string;
   // `queued`: a project run waiting for the project's workspace.
-  outcome: "ran" | "skipped" | "queued";
+  outcome: "ran" | "skipped" | "queued" | "pending";
   reason?: SkipReason;
   missing?: Missing;
   error?: string;
@@ -249,6 +252,10 @@ export interface AutomationFlags extends Omit<ThreadComposerFlags, "prompt"> {
   agent?: string | false;
   // true for --foreground, false for --no-foreground.
   foreground?: boolean;
+  checkScript?: string | false;
+  checkTimeout?: number;
+  checkPath?: string[];
+  skipReason?: string;
   // Repeated --where; false for --no-where.
   where?: string[] | false;
   // true for --outside-authors, false for --no-outside-authors.
@@ -278,7 +285,7 @@ export async function resolveTaskTargets(
 }
 
 /** The flags that change a thread: on a Create a task automation they need `--start-thread` or a stored thread. */
-const THREAD_FLAGS = ["prompt", "promptFile", "profileId", "pathId", "cliType", "cliModel", "cliEffort", "cliMode", "workspace", "agent", "foreground"] as const;
+const THREAD_FLAGS = ["prompt", "promptFile", "profileId", "pathId", "cliType", "cliModel", "cliEffort", "cliMode", "workspace", "agent", "foreground", "checkScript", "checkTimeout", "skipReason"] as const;
 const TASK_FLAGS = ["list", "taskType", "label", "startThread"] as const;
 const anySet = (flags: AutomationFlags, names: readonly (keyof AutomationFlags)[]) => names.some((name) => flags[name] !== undefined);
 
@@ -316,6 +323,7 @@ export function buildActions(
     }
   }
   if (kind === "generate_pr_guide") {
+    if (flags.checkScript !== undefined || flags.checkTimeout !== undefined || flags.skipReason !== undefined) throw new Error("Prechecks need a Start a thread action.");
     if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");
     // --no-agent and --no-foreground ask for what a Guide already is.
     if (typeof flags.agent === "string" || flags.foreground === true) {
@@ -414,12 +422,19 @@ export function buildStartThreadAction(
   // An Automation's composer has no workflow, so none comes back.
   const composer = buildThreadComposer(composerFlags, stored?.composer ?? null).thread ?? stored?.composer;
   if (!composer) throw new Error("--profile-id and --path-id are required.");
-  if (composer === stored?.composer && projectAgentId === undefined && flags.foreground === undefined) return undefined;
+  if (flags.checkTimeout !== undefined && !flags.checkScript) throw new Error("Pass --check-timeout with --check-script and --check-path.");
+  if (composer === stored?.composer && projectAgentId === undefined && flags.foreground === undefined && flags.checkScript === undefined && flags.skipReason === undefined) return undefined;
+  const checkTimeoutSeconds = flags.checkTimeout ?? stored?.checkTimeoutSeconds;
+  const checkScript = flags.checkScript ?? stored?.checkScript;
+  if (typeof checkScript === "string" && !checkScript.trim()) throw new Error("Pass Bash to --check-script or remove it with --no-check-script.");
+  if (!checkScript && flags.skipReason !== undefined) throw new Error("--skip-reason needs a precheck.");
+  const skipReason = flags.skipReason ?? stored?.skipReason;
   const agentId = projectAgentId === undefined ? stored?.projectAgentId : (projectAgentId ?? undefined);
   return {
     kind: "start_thread",
     composer,
     ...(agentId ? { projectAgentId: agentId } : {}),
     background: flags.foreground === undefined ? (stored?.background ?? true) : !flags.foreground,
+    ...(checkScript ? { checkScript, checkTimeoutSeconds, ...(skipReason ? { skipReason } : {}) } : {}),
   };
 }

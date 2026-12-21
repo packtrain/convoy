@@ -11,8 +11,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
-
-export { automationEventSubjectValidator, type AutomationEventSubject } from "../../lib/contracts/automations";
+export { automationEventSubjectValidator, type AutomationEventSubject, type AutomationPrecheck } from "../../lib/contracts/automations";
 
 /** An Automation as the settings list, its page, and the CLI read it. */
 export const automationReturnValidator = v.object({
@@ -68,6 +67,7 @@ export const automationRunReturnValidator = v.object({
   reason: v.optional(automationSkipReasonValidator),
   missing: v.optional(automationMissingValidator),
   error: v.optional(v.string()),
+  exitCode: v.optional(v.number()),
   threadId: v.optional(v.id("cliThreads")),
   /** The task Create a task made or found, and its ref as of the run. */
   taskId: v.optional(v.id("tasks")),
@@ -88,6 +88,7 @@ export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users"
     ...(row.reason ? { reason: row.reason } : {}),
     ...(row.missing ? { missing: row.missing } : {}),
     ...(row.error && (readsSetupError || row.missing !== "workspace") ? { error: row.error } : {}),
+    ...(row.exitCode !== undefined ? { exitCode: row.exitCode } : {}),
     ...(row.threadId && row.actingUserId === viewerId ? { threadId: row.threadId } : {}),
     ...(row.taskId ? { taskId: row.taskId } : {}),
     ...(row.taskRef ? { taskRef: row.taskRef } : {}),

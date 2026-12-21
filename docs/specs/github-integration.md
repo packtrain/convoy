@@ -432,7 +432,9 @@ Delivered in the slice order below:
 - Reviews: inline comments on diff lines, approve, request changes, comment,
   and requesting reviewers.
 - Editing title, description, and labels.
-- Auto-merge, merge queue, and revert (`revertPullRequest`).
+- Merge when ready: GitHub's auto-merge, turned on and canceled from
+  Convoy ([Merge when ready](#merge-when-ready)).
+- Merge queue and revert (`revertPullRequest`).
 - Creating a PR from Convoy.
 
 ## Guides
@@ -1124,7 +1126,7 @@ provider turns each table into a union of complete discriminated objects.
 | --- | --- |
 | `integrationRepositoryLinks` | A project's authorized link to one repository: status (`active` or `disconnected`), `generation`, installation identity, retention deadline. A project has up to 100 active links |
 | `integrationRepositories` | Repository metadata and sync state (lease token, import page, last success, error, the running and last finished reconciliation pass, closed-history coverage and the page on its way), plus open and closed PR counts, shared by the links of one organization |
-| `integrationPullRequests` | Normalized PR metadata, one row per repository and number, with the REST `stack`, `archived`, and the last known `conflicts` |
+| `integrationPullRequests` | Normalized PR metadata, one row per repository and number, with the REST `stack`, `archived`, the last known `conflicts`, and the sidebar's `mergeStatus` with its claim and stale mark. Indexed by head SHA and state too, for check events |
 | `integrationSetups` | A 10-minute connect flow bound to one user and project |
 | `integrationLinkedAccounts` | A member's Linked GitHub account in one organization: GitHub user id, login, avatar, encrypted access and refresh tokens, the access token's expiry, a refresh lease, and status (`active` or `reconnect`) |
 | `integrationPullRequestGuides` | A project's Guide of one PR revision: requester, run thread, status (writing, ready, failed), base and head, runtime and model, a failed Guide's `failureReason`, and a follow-up's `base` and `changes` counts. Indexed by project, repository, number, and `createdAt` (the menu order, which a Retry restamps), and by thread |
@@ -1134,7 +1136,8 @@ provider turns each table into a union of complete discriminated objects.
 
 ### Connecting
 
-Settings → Integrations is an index with one GitHub row. Its badge reads
+Development admins who enable Connections preview reach the same GitHub page from the [Connections directory](connectors.md).
+Elsewhere Settings → Integrations is an index with one GitHub row. Its badge reads
 Not set up, Not connected, "N repositories connected", or Disconnected, and
 the row opens `settings/integrations/github`. Other providers get rows when
 they exist, not as "Coming soon" placeholders.
@@ -1298,10 +1301,11 @@ compact), and the reader's header, tab row, and Overview.
   Repository (shown only with more than one connected), then Author and
   Assignee ([You filters](#you-filters)). Filters are shared with the list page.
 - **Browser rows** are drawn like thread cards: `#number`, title, and
-  updated time, then the head branch with the conflicts icon and stack badge
+  updated time, then the head branch with the stack badge and, at the
+  line's right end, the [merge status icon](#merge-status-in-the-sidebar)
   (the repository leads that line when more than one is connected). Compact
   layout draws them like compact thread rows instead: one flat line of
-  `#number`, title, conflicts icon, stack badge, and a short time ("4d"),
+  `#number`, title, stack badge, merge status icon, and a short time ("4d"),
   with the branch in the row's tooltip. The choice is the server-stored user
   preference `pullRequestCompactLayout`, on by default and separate from
   the thread list's. There is no state icon, since the group already names
@@ -1426,10 +1430,11 @@ compact), and the reader's header, tab row, and Overview.
   never stored (closed history not imported yet) are missing from the map.
 - **Archived** comes from the REST PR object's `archived` flag.
 - **Conflicts mark.** Only a single-PR read carries `mergeable`, so the row's
-  `conflicts` is set by webhook refreshes and kept when a list page or a
-  still-computing `null` has no answer. GitHub sends no event when
-  mergeability settles, or when the base moves, so the mark can be stale;
-  `readOverview` schedules a refresh when it sees a different answer.
+  `conflicts` is set by webhook refreshes and the sidebar's merge status
+  reads, and kept when a list page or a still-computing `null` has no answer.
+  GitHub sends no event when mergeability settles, or when the base moves, so
+  the mark can be stale; `readOverview` schedules a refresh when it sees a
+  different answer.
 - **Referenced Tasks.** `referencedTasks` scans the stored title, head
   branch, and labels for `<alias>-<number>` (an alias as in
   `REF_QUERY_REGEX`, not inside a longer word or number), up to 10 refs,
@@ -1437,6 +1442,87 @@ compact), and the reader's header, tab row, and Overview.
   (active, then archived) only when the caller has task view on that
   project. Nothing is stored. A PR without a stored row (a search result)
   has no referenced Tasks yet.
+
+### Merge status in the sidebar
+
+Each open row in the reader's PR browser ends its branch line with one icon
+for whether the PR can merge. Hover or keyboard focus shows why. Full checks,
+reviews, merge methods, and the Merge button stay in the reader's Merge
+status. No CLI command: this is a display of data the reader already shows,
+and `convoy` has no PR list to put it in.
+
+- **What it shows.** The icon follows the reader's header button, through
+  the same `mergeTone`: red when the branch conflicts, branch rules block it
+  (`BLOCKED` or `BEHIND`), or checks failed; the pending circle while
+  mergeability is recomputing or checks are running; green when a read came
+  back clean. A clean draft shows the draft icon instead of green. A review
+  blocks only through branch rules, so "Review required" or "Changes
+  requested" appear only beside a branch-rules block. Rebase conflicts
+  depend on the picked merge method, so the sidebar leaves them to the
+  reader. The tooltip lists every reason, worst first, like "Conflicts with
+  main · Checks failed".
+- **Unknown is never green.** Before the first read, after a push (the
+  stored read was for another head or base), or when GitHub gave no full
+  answer, the icon is a faint circle reading "Loading merge status" or
+  "Couldn't read the merge status from GitHub". A GraphQL error on a PR's
+  path (a check rollup GitHub refused, say), a PR without a head commit, or
+  an answer that doesn't parse counts as no answer for that PR alone. A
+  `mergeStateStatus` of `UNKNOWN`, a missing one, or one GitHub never
+  documented reads as mergeability being checked. `UNSTABLE` (a commit
+  status that hasn't passed) reads as checks running when the rollup doesn't
+  say worse. An explicit `CONFLICTING` stays red while the merge state
+  recomputes, and while mergeability reads unknown the stored Conflicts mark
+  stands in, beside any other reason. GitHub's `isDraft` shows the draft icon
+  even before the stored row has caught up. Closed rows and search hits show
+  no icon.
+- **Only what someone sees.** The browser asks only while its pane shows
+  (from `md` up) and only for the loaded rows of the Open and Drafts groups
+  that are expanded. A collapsed group unmounts its rows, and opening it asks
+  for them at once.
+- **One request per installation.** The row carries the last read
+  (`mergeStatus`) and when it is due again (`mergeStatusDueAt`), so the list
+  renders at once from `pullRequests.list` with no GitHub call. The browser
+  sends the due rows to `mergeStatuses.request`, up to 100 at a time. That
+  mutation checks project view and that each row's repository is one of the
+  project's active links, then claims each due row by stamping
+  `mergeStatusRequestedAt`. A claim holds 45 seconds, past GitHub's timeouts
+  for a token and a query, so a second viewer asking meanwhile adds nothing.
+  It schedules `mergeStatuses.fetch` with the claim time. The action reads
+  only rows that claim still holds, mints one read token per installation,
+  and asks GraphQL for up to 50 PRs per request by repository alias and PR
+  number: `headRefOid`, `isDraft`, `mergeable`, `mergeStateStatus`,
+  `reviewDecision`, and the head commit's `statusCheckRollup.state`. Thirty visible PRs in one
+  installation cost one token and one GraphQL request; a fresh cache costs
+  none.
+- **Storing.** `mergeStatuses.store` writes each answer only while the row
+  is still open, its claim is the one the read ran for, its head and base are
+  the ones the read was asked for, and its link and generation are
+  unchanged. A later claim's read wins, whichever finishes first. A head
+  GitHub has that the row lacks is a missed push: the answer stores as
+  unknown, and up to 3 such rows per repository and read are synced at once.
+  Reconciliation repairs the rest, so a webhook outage can't turn one batch
+  into a REST read per row. A failed request (rate limit, outage, lost
+  access) stores the whole batch as failed. A known `mergeable` also updates
+  the row's Conflicts mark.
+- **When it is read again.** A settled read expires after 5 minutes, for
+  changes no webhook reports, such as the base branch moving. A read with
+  mergeability unknown or failed retries after 10 seconds, doubling up to 5
+  minutes. A rate limit holds every row of the repositories in that batch
+  until GitHub's `Retry-After` or primary reset, whatever happens to the
+  rows meanwhile (`integrationRepositories.mergeStatusNotBefore`, checked by
+  `mergeStatuses.request`). GraphQL's own `RATE_LIMITED` answer comes with a
+  200 and no headers to read, so it waits a minute. A check run, check
+  suite, or status on a head marks every open row with that head stale,
+  watched or not, a fork's too (GitHub lists no PR numbers for a fork). A
+  `pull_request` event, a submitted review, and a dismissed review mark
+  their PR stale; a comment doesn't. A dismissal reaches no Pull request
+  watch. A stale row keeps its icon and is read again 10 seconds after its
+  last read. An event writes the stale mark only if none landed since the
+  last read or claim, so a burst of check events costs one write per row,
+  while an event during a claimed read still counts. The read stores its
+  claim time as `checkedAt`, so any event after the claim leaves the row
+  stale, even one that landed before the read started.
+  Nothing polls PRs nobody has open.
 
 ### Closed history and search
 
@@ -2057,6 +2143,63 @@ Slice 8 (OS-2185).
   <branch>` title over the same body. The title is sent only when it differs
   from GitHub's default; a cleared body leaves GitHub's. While merging, Confirm reads Merging… and Cancel and the close
   button hide; GitHub's answer closes it with a toast.
+
+### Merge when ready
+
+OS-3151. GitHub's auto-merge merges a PR on GitHub's servers once branch
+protection is met: the required checks pass and the required approvals are
+in. No agent turn and no CLI host are involved, so a host that went offline or
+a thread marked Done can't hold the merge. GitHub holds the state. The PR
+row stores nothing for it; a watch keeps only whether it was on at its last
+read, to notice it turning off.
+
+- **Reading it.** `readOverview` adds `autoMergeAllowed` to the merge
+  settings (the repository's "Allow auto-merge", in the same GraphQL read) and
+  `autoMerge`, `{ method, enabledBy }` or null, from the PR's REST
+  `auto_merge`. `readMergeStatus`, the reader's re-read while checks run,
+  returns `autoMerge` too, so a Cancel on GitHub shows without Refresh. A
+  re-read that began before a Merge when ready or Cancel in this reader keeps
+  the reader's newer state.
+- **Writing it.** `merges.enableAutoMerge` and `merges.disableAutoMerge` run
+  through `accounts.writeAs`. GitHub has no REST endpoint for them, only
+  GraphQL: `enablePullRequestAutoMerge(pullRequestId, mergeMethod,
+  expectedHeadOid)` with the displayed head, and
+  `disablePullRequestAutoMerge`. Neither resyncs the stored PR, since the row
+  holds no auto-merge state.
+- **Refusals**, each by name from GitHub's GraphQL message:
+  - The repository's "Allow auto-merge" is off: "This repository doesn't
+    allow auto-merge. Turn on "Allow auto-merge" in its settings on GitHub, or
+    merge the pull request once it's ready."
+  - Nothing required is pending (GitHub's "clean status"): "Pull request
+    #482 can be merged now: nothing it needs is pending, so GitHub won't turn
+    on auto-merge. Merge it instead."
+  - Mergeable, but a check that isn't required doesn't pass (GitHub's
+    "unstable status"): "Pull request #482 can be merged now, but a check
+    that isn't required doesn't pass, so GitHub won't turn on auto-merge.
+    Look at the checks before merging it." It gets its own message because
+    "can be merged" is not "every check passed".
+  - Anything else GitHub refuses (a moved head, a method the repository
+    doesn't allow) reads "GitHub could not change auto-merge for this pull
+    request." with GitHub's reason. A 403 or 404 reads as any refused write.
+- **UI.** In the Merge status popover, the merge button reads "Merge when
+  ready" when the only thing in the way is the base branch's rules
+  (`mergeBlock` is `blocked`), the repository allows auto-merge, and the PR is
+  not in a stack. With Rebase and merge picked on a branch that can't be
+  rebased, the button stays disabled for the rebase conflict and the method
+  menu stays open. While auto-merge is on, the conflicts row follows its
+  method, not the member's pick. It keeps the method menu, and a click turns auto-merge on
+  with the picked method, without the confirm popup: GitHub writes its default
+  commit message. While auto-merge is on, the popover ends with "Auto-merge on
+  (squash) · alice" and Cancel in place of the merge button, and the header
+  button reads "Auto-merge on". Cancel needs write access, like Merge. Both
+  writes patch the held Overview with the new state, so neither reads GitHub
+  again.
+- **Agents.** `convoy threads watch-pr --auto-merge` turns it on with the
+  watch
+  ([Pull request watch](pull-request-watch.md#turning-a-watch-on-and-off)),
+  and the watch reports it when it turns off.
+- A stack merges through `merge-async`, which auto-merge doesn't cover. Merge
+  queue stays out of scope (OS-2188).
 
 ### Reviews
 

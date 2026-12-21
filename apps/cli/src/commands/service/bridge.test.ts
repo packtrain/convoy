@@ -2,9 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { serviceBridge } from "./bridge.js";
 import { serviceServer } from "./server.js";
+
+// The bridge is a Linux target's end of the SSH transport; Windows is never a Convoy SSH target (OS-2665).
+describe.skipIf(process.platform === "win32")("service bridge", () => {
 
 it("relays only validated frames and leaves the service alive after stdin closes", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cv-bridge-")); const path = join(directory, "s");
@@ -103,4 +106,5 @@ it("reports a stopped service instead of a generic bridge failure", async () => 
   const directory = mkdtempSync(join(tmpdir(), "cv-bridge-absent-"));
   try { await expect(serviceBridge(join(directory, "missing"), new PassThrough(), new PassThrough())).rejects.toThrow(/^Service unavailable\.$/); }
   finally { rmSync(directory, { recursive: true, force: true }); }
+});
 });

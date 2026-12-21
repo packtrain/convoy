@@ -14,7 +14,6 @@ import { EmptyValue } from "@/components/blocks/tasks/task-table/badges";
 import { TaskLabelChip } from "@/components/blocks/tasks/task-label-picker";
 import { TaskTitleEditor } from "@/components/blocks/tasks/task-title-editor";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -116,15 +115,6 @@ const LoadingRows = () => (
 /** GitHub's markdown headings sit near the title's size; here they drop to body size so the title stays the one big line. */
 const QUIET_HEADINGS =
   "[&_:is(h1,h2,h3,h4,h5,h6)]:mt-5! [&_:is(h1,h2,h3,h4,h5,h6)]:mb-1.5! [&_:is(h1,h2,h3,h4,h5,h6)]:text-sm! [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold!";
-
-function StatusChip({ state }: { state: IssueView["state"] }) {
-  return (
-    <span className={cn(badgeVariants({ variant: "outline" }), "flex h-7 shrink-0 items-center gap-1.5 px-2.5 text-sm")}>
-      <IssueStateIcon state={state} className="size-3.5" />
-      {ISSUE_STATES[state].label}
-    </span>
-  );
-}
 
 /** The title, edited in place; it shows the saved text until GitHub answers. */
 function IssueTitle({ issue, blocker, onSave }: { issue: IssueView; blocker: string | null; onSave: (title: string) => Promise<void> }) {
@@ -297,11 +287,15 @@ export function IssueOverviewPane({
   return (
     // Narrow: title, properties, body in one column. From 48rem the properties take the right column beside both.
     <div className="mx-auto grid w-full max-w-6xl gap-x-8 gap-y-6 px-4 pt-4 pb-6 @xl:px-8 @xl:pt-12 @3xl:grid-cols-[minmax(0,1fr)_16rem] @3xl:grid-rows-[auto_1fr] @4xl:gap-x-12">
-      <div className="flex min-w-0 flex-col items-start gap-2 @md:flex-row @md:justify-between @md:gap-3">
-        <IssueTitle issue={issue} blocker={editBlocker} onSave={(title) => edit({ title })} />
-        <StatusChip state={issue.state} />
-      </div>
+      <IssueTitle issue={issue} blocker={editBlocker} onSave={(title) => edit({ title })} />
       <aside aria-label="Issue properties" className="min-w-0 space-y-1 text-sm @max-3xl:border-b @max-3xl:pb-4 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:space-y-6">
+        {/* First, so a narrow page shows it right under the title. */}
+        <Property label="State">
+          <span className="flex h-5 items-center gap-1.5">
+            <IssueStateIcon state={issue.state} />
+            {ISSUE_STATES[issue.state].label}
+          </span>
+        </Property>
         <Property
           label="Assignees"
           action={

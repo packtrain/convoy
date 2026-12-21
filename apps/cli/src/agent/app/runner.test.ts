@@ -488,8 +488,7 @@ describe("agent-runner shutdown lifecycle", () => {
 
     await vi.waitFor(() => {
       expect(createMessageHandlerMock).toHaveBeenCalledTimes(1);
-      // pending threads + interaction answers + worktree ops
-      expect(subscribeMock).toHaveBeenCalledTimes(3);
+      expect(subscribeMock).toHaveBeenCalledTimes(4);
     });
 
     const firstHandlerCall = createMessageHandlerMock.mock.calls[0] as unknown[] | undefined;
@@ -507,7 +506,7 @@ describe("agent-runner shutdown lifecycle", () => {
     await runPromise;
 
     expect(closeMock).toHaveBeenCalledTimes(1);
-    expect(unsubscribeMock).toHaveBeenCalledTimes(3);
+    expect(unsubscribeMock).toHaveBeenCalledTimes(4);
 
     await runner.stop();
   });
@@ -561,7 +560,9 @@ describe("agent-runner shutdown lifecycle", () => {
       const failure = await runner.run().catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(ConnectDiagnosticError);
       expect(failure).toMatchObject({ reason, message: expect.stringMatching(message) });
+      expect(closeMock).toHaveBeenCalledOnce();
     } finally { await runner.stop(); }
+    expect(closeMock).toHaveBeenCalledOnce();
   });
 
   // OS-2551: the heartbeat is one Convex mutation over the WebSocket client.
@@ -613,6 +614,7 @@ describe("agent-runner shutdown lifecycle", () => {
     expireOnce(() => ({ ok: false, status: 409, json: async () => ({ code: "SESSION_CONFLICT", error: "taken" }) }) as Response);
     const { events } = await runHeartbeat();
     expect(events).toContainEqual(expect.objectContaining({ status: "failed", message: "Session was replaced or its profile deleted" }));
+    expect(unsubscribeMock).toHaveBeenCalledBefore(vi.mocked(exitAfterFlush));
     expect(exitAfterFlush).toHaveBeenCalledWith(EXIT_SESSION_REPLACED);
   });
 
@@ -635,6 +637,7 @@ describe("agent-runner shutdown lifecycle", () => {
     mutationMock.mockResolvedValue("unauthorized");
     const { events } = await runHeartbeat();
     expect(events).toContainEqual(expect.objectContaining({ status: "failed", reason: "auth-rejected" }));
+    expect(unsubscribeMock).toHaveBeenCalledBefore(vi.mocked(exitAfterFlush));
     expect(exitAfterFlush).toHaveBeenCalledWith(EXIT_FATAL);
   });
 

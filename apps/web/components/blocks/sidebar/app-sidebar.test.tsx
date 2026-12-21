@@ -86,6 +86,7 @@ vi.mock("next/link", () => ({
 }));
 
 vi.mock("@/lib/environment/config", () => ({
+  APP_ENVIRONMENT: "dev",
   getEnvironmentConfig: () => ({
     label: "Development",
     description: "You are on the dev environment",

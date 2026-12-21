@@ -7,12 +7,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { AutomationRunReturn } from "@/convex/automations/lib/validators";
 import { formatRelativeTime } from "@/lib/format-relative-time";
-import { AppLink, appRoute } from "@/lib/navigation";
+import { AppLink, appRoute, type RouteTarget } from "@/lib/navigation";
 import { missingText } from "./automation-catalog";
 
 const PAGE_SIZE = 10;
 
-const OUTCOME_LOOK: Record<"ran" | "queued" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
+const OUTCOME_LOOK: Record<"ran" | "pending" | "queued" | NonNullable<AutomationRunReturn["reason"]>, { icon: typeof CircleCheck; className: string }> = {
+  pending: { icon: Clock, className: "text-muted-foreground" },
+  precheck: { icon: CircleSlash, className: "text-muted-foreground" },
+  precheck_failed: { icon: CircleX, className: "text-destructive" },
   ran: { icon: CircleCheck, className: "text-muted-foreground" },
   queued: { icon: Clock, className: "text-muted-foreground" },
   failed: { icon: CircleX, className: "text-destructive" },
@@ -25,10 +28,27 @@ const OUTCOME_LOOK: Record<"ran" | "queued" | NonNullable<AutomationRunReturn["r
 function outcomeText(run: AutomationRunReturn): string {
   if (run.outcome === "ran") return "Ran";
   if (run.outcome === "queued") return "Queued: waiting for the project's workspace";
+  if (run.outcome === "pending") return "Precheck pending";
+  if (run.reason === "precheck") return `Skipped: ${run.error ?? "Precheck returned exit 1"}`;
+  if (run.reason === "precheck_failed") return `Precheck failed: ${run.error ?? "the check did not finish"}`;
   if (run.reason === "unavailable") return run.missing ? `Skipped: ${missingText(run.missing, run.actingUserName)}` : "Skipped";
   if (run.reason === "run_limit") return "Skipped: Runs per hour reached, so the automation paused";
   if (run.reason === "round_limit") return "Skipped: round limit reached";
   return `Failed: ${run.error ?? "the run did not finish"}`;
+}
+
+/** A pull request or issue opens in Convoy, a commit on GitHub. A task run links its task beside it; a row from before OS-3107 stays text. */
+function aboutLink(about: AutomationRunReturn["about"], organizationSlug: string, projectAlias: string): { href: RouteTarget | string; external: boolean } | null {
+  switch (about.kind) {
+    case "pull_request":
+      return about.repositoryId && about.number !== undefined ? { href: appRoute.projectPullRequest(organizationSlug, projectAlias, about.repositoryId, about.number), external: false } : null;
+    case "issue":
+      return about.repositoryId && about.number !== undefined ? { href: appRoute.projectIssue(organizationSlug, projectAlias, about.repositoryId, about.number), external: false } : null;
+    case "commit":
+      return about.repository ? { href: `https://github.com/${about.repository}/commit/${about.sha}`, external: true } : null;
+    case "task":
+      return null;
+  }
 }
 
 /** The Automation's runs, newest first, a page at a time, with the task a run made. A thread link shows only for the viewer's own threads. */
@@ -50,12 +70,22 @@ export function AutomationRuns({
         {results.map((run) => {
           // A failure reads red, a skip that needs a fix amber, a limit skip muted, as GitHub Actions marks runs.
           const look = OUTCOME_LOOK[run.outcome === "skipped" ? (run.reason ?? "failed") : run.outcome];
+          const about = aboutLink(run.about, organizationSlug, projectAlias);
           return (
             <li key={run._id} className="flex items-start gap-3 px-3 py-2.5">
               <look.icon className={`mt-0.5 size-4 shrink-0 ${look.className}`} aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <div className="truncate">{run.aboutLabel}</div>
-                <div className="text-xs text-muted-foreground">{outcomeText(run)}</div>
+                <div className="truncate">
+                  {about ? (
+                    <AppLink href={about.href} {...(about.external ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="hover:underline hover:underline-offset-4">
+                      {run.aboutLabel}
+                    </AppLink>
+                  ) : (
+                    run.aboutLabel
+                  )}
+                </div>
+                <div className="wrap-anywhere text-xs text-muted-foreground">{outcomeText(run)}</div>
+                {run.exitCode !== undefined && <div className="text-xs text-muted-foreground">Exit {run.exitCode}</div>}
               </div>
               <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
                 {run.taskRef ? (

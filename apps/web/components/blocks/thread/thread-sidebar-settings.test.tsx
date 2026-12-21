@@ -16,12 +16,12 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   ),
   DropdownMenuItem: ({
     children,
-    onSelect,
+    onClick,
   }: {
     children: ReactNode;
-    onSelect?: () => void;
+    onClick?: () => void;
   }) => (
-    <button type="button" onClick={onSelect}>
+    <button type="button" onClick={onClick}>
       {children}
     </button>
   ),

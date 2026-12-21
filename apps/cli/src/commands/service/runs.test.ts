@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { serviceRuns } from "./runs.js";
 import { serviceServer } from "./server.js";
 import { ServiceClient } from "./client.js";
+import { listenTestService, testServiceKey } from "../../__tests__/test-helpers.js";
 import type { ServiceProfile } from "./validators.js";
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -29,9 +30,9 @@ async function fixture() {
     convexUrl: `http://127.0.0.1:${(backend.address() as import("node:net").AddressInfo).port}`,
     apiKey: "private-secret", projectId: "project", organizationId: "org", profileKey: "a",
   } };
-  const dir = mkdtempSync(join(tmpdir(), "cv-runs-")); const path = join(dir, "s");
-  const control = serviceServer(() => ({}), async request => ({ result: await serviceRuns(entry, request) }), () => {});
-  await new Promise<void>(resolve => control.server.listen(path, resolve));
+  const dir = mkdtempSync(join(tmpdir(), "cv-runs-")); const key = testServiceKey();
+  const control = serviceServer(() => ({}), async request => ({ result: await serviceRuns(entry, request) }), () => {}, key);
+  const path = await listenTestService(control.server, dir, key);
   cleanup.push(async () => { control.dispose(); await new Promise<void>(resolve => control.server.close(() => resolve())); await new Promise<void>(resolve => backend.close(() => resolve())); rmSync(dir, { recursive: true, force: true }); });
   return { path, entry, calls, reject: (message: string) => { rejection = message; } };
 }

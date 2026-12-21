@@ -17,6 +17,7 @@ beforeAll(() => {
 afterEach(() => {
   selectionRect = new DOMRect(10, 100, 50, 16);
   clientRects = null;
+  vi.unstubAllGlobals();
   document.getSelection()?.removeAllRanges();
   cleanup();
 });
@@ -100,6 +101,14 @@ describe("QuoteSelectionButton", () => {
     screen.getByTestId("transcript").getBoundingClientRect = () => new DOMRect(0, 100, 800, 600);
     select("Inside the transcript");
     expect(parseFloat(screen.getByRole("button", { name: /Add to chat/ }).style.top)).toBeGreaterThanOrEqual(126);
+  });
+
+  test("on a touch screen goes below the selection handles, clear of the OS copy menu above", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
+    selectionRect = new DOMRect(10, 300, 50, 16);
+    render(<Host onQuote={vi.fn()} />);
+    select("Inside the transcript");
+    expect(parseFloat(screen.getByRole("button", { name: /Add to chat/ }).style.top)).toBeGreaterThanOrEqual(316 + 28);
   });
 
   test("follows the selection on scroll instead of disappearing", () => {

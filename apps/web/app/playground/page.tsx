@@ -29,6 +29,12 @@ interface Demo {
 }
 
 const demos: Demo[] = [
+  { topic: "projects", slug: "connectors", title: "Connectors · Project & organization", ref: "OS-3164" },
+  { topic: "projects", slug: "connector-layouts", title: "Connectors · Workspace & access matrix", ref: "OS-3164" },
+  { topic: "projects", slug: "connector-directory", title: "Connectors · Directory & detail (V3)", ref: "OS-3164" },
+  { topic: "projects", slug: "connector-overview", title: "Connectors · Organization overview (V3)", ref: "OS-3164" },
+  { topic: "projects", slug: "desktop-onboarding", title: "Convoy Connect · Desktop onboarding" },
+  { topic: "projects", slug: "artifact-sidebar", title: "Artifact sidebar", ref: "OS-3074" },
   { topic: "threads", slug: "image-annotations", title: "Image annotations", ref: "OS-2773" },
   { topic: "projects", slug: "backend-behind", title: "Backend behind the app", ref: "OS-2999" },
   { topic: "workflows", slug: "automations", title: "Automations", ref: "OS-2801" },
@@ -73,6 +79,7 @@ const demos: Demo[] = [
   { topic: "editors", slug: "tiptap-simple", title: "Tiptap simple" },
   { topic: "tasks", slug: "date-time-selector", title: "Date and time selector" },
   { topic: "threads", slug: "ask-question-tabs", title: "AskUserQuestion tabs", ref: "OS-1456" },
+  { topic: "threads", slug: "option-previews", title: "Question option previews", ref: "OS-3132" },
   { topic: "threads", slug: "claude-system-subtypes", title: "Claude system subtypes", ref: "OS-1598" },
   { topic: "cli", slug: "cli-loaders", title: "CLI loaders" },
   { topic: "editors", slug: "components", title: "Components" },

@@ -1,5 +1,7 @@
 "use client";
 
+import { usePrecheckFields } from "@/components/blocks/thread/precheck-fields";
+
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -63,7 +65,6 @@ import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context"
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
 import { ACTION_UI, TRIGGER_UI, automationProblem, problemNextStep, ruleInWords } from "./automation-catalog";
-import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
@@ -164,7 +165,6 @@ function AutomationForm({
   backgroundThreadsHref: ReturnType<typeof appRoute.projectThreadsView>;
 }) {
   const navigation = useNavigation();
-  const isMobile = useIsMobile();
   const { canUseThreads, canEditProject } = useProjectPermissions(projectId);
   // Changes compare against the row as the form opened, so another tab's save never reads as a local edit.
   const [initial] = useState(() => {
@@ -190,6 +190,9 @@ function AutomationForm({
       projectComposer: guide && !("profileId" in guide.composer) ? guide.composer : ({ cliType: DEFAULT_PROJECT_CLI_TYPE } as ProjectRunComposer),
       agentId: thread?.projectAgentId as string | undefined,
       background: thread?.background ?? true,
+      checkScript: thread?.checkScript,
+      skipReason: thread?.skipReason,
+      checkTimeoutSeconds: thread?.checkTimeoutSeconds,
       // Null runs the Guide on the project's Guide prompt.
       guidePrompt: guide?.guidePrompt ?? null,
       task: { listKey: task?.listKey ?? "", taskTypeKey: task?.taskTypeKey, labelId: task?.labelId } as CreateTaskDraft,
@@ -261,11 +264,15 @@ function AutomationForm({
       : "skip"
   );
   const isNew = automation === null;
+  const directory = profiles.find((profile) => profile._id === draftToStore.profileId)?.paths.find((entry) => entry.id === draftToStore.pathId)?.path;
+  const reviewedPaths = onRepository ? checkouts?.flatMap((row) => row.path ? [`${row.repository}=${row.path}`] : []) : directory ? [directory] : undefined;
+  const check = usePrecheckFields(initial, JSON.stringify([draftToStore.profileId, draftToStore.pathId, draftToStore.workspace, about]), reviewedPaths, !canUseThreads);
   // The user's edits, before the fallback above: a path a rescan turned into a folder is no edit.
   // Swapping an unedited default prompt is the server's on a Trigger change too, so the swap alone is no edit.
   const initialDraft = isDefaultPrompt(toStoredComposer(initial.draft).prompt, initial.triggerKind) ? { ...initial.draft, text: TRIGGER_CATALOG[triggerKind].prompt } : initial.draft;
   const storedKey = (value: ThreadDraft) => threadDraftKey(guides ? asGuide(value) : value);
   const threadChanged =
+    (startsThread && check.changed) ||
     storedKey(draft) !== storedKey(initialDraft) ||
     (guides ? customGuidePrompt !== initial.guidePrompt : agentId !== initial.agentId || background !== initial.background);
   const taskChanged = JSON.stringify(task) !== JSON.stringify(initial.task) || startThread !== initial.startThread;
@@ -332,7 +339,7 @@ function AutomationForm({
 
   const threadAction = (): StartThreadAction => {
     // No workflow is picked here, so the stored composer has none.
-    return { kind: "start_thread", composer: toStoredComposer(draftToStore), ...(agentId ? { projectAgentId: agentId as Id<"projectAgents"> } : {}), background };
+    return { kind: "start_thread", composer: toStoredComposer(draftToStore), ...(agentId ? { projectAgentId: agentId as Id<"projectAgents"> } : {}), background, ...check.action };
   };
   // Create a task, then Start a thread on it when the checkbox asks (docs/specs/automations.md#create-a-task).
   const actions = (): AutomationAction[] => {
@@ -371,8 +378,10 @@ function AutomationForm({
     }
     setSaving(true);
     try {
+      const approval = startsThread && check.authorized ? { authorizePrecheck: reviewedPaths } : {};
       if (automation) {
         await update({
+          ...approval,
           automationId: automation._id,
           ...(nameChanged ? { name } : {}),
           ...(triggerChanged ? { trigger } : {}),
@@ -380,7 +389,7 @@ function AutomationForm({
           ...((projectRun ? "project" : "member") !== initial.runAs ? { runAs: projectRun ? ("project" as const) : ("member" as const) } : {}),
         });
       } else {
-        await create({ projectId, name, trigger, actions: actions(), ...(projectRun ? { runAs: "project" as const } : {}) });
+        await create({ projectId, name, trigger, actions: actions(), ...approval, ...(projectRun ? { runAs: "project" as const } : {}) });
       }
       navigation.push(listHref);
     } catch (error) {
@@ -413,7 +422,7 @@ function AutomationForm({
   const problem = automation ? automationProblem(automation) : null;
   const nextStep = automation ? problemNextStep(automation) : null;
   const listsHref = appRoute.projectSettings(organizationSlug, projectAlias, "lists");
-  const lastRunFailed = automation?.lastRun?.reason === "failed" && problem !== null && automation.pauseReason !== "run_limit" && !automation.goneList;
+  const lastRunFailed = (automation?.lastRun?.reason === "failed" || automation?.lastRun?.reason === "precheck_failed") && problem !== null && automation.pauseReason !== "run_limit" && !automation.goneList;
 
   const triggerItems = Object.entries(TRIGGER_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationTriggerKind, label: entry.label, ...TRIGGER_UI[kind as AutomationTriggerKind] }));
   // The fit rule: only the Actions the Trigger gives what they need (docs/specs/automations.md#the-fit-rule).
@@ -712,22 +721,17 @@ function AutomationForm({
               </ul>
             </div>
           ) : null}
+          {startsThread ? check.fields : null}
           {startsThread ? (
             <CheckboxRow label="Background thread" checked={background} onCheckedChange={setBackground} disabled={!canEditRule}>
               Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
               <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
                 Watch Tower
+              </AppLink>{" "}
+              and in{" "}
+              <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
+                Background threads
               </AppLink>
-              {/* The mobile thread list has no Background view to land on. */}
-              {isMobile ? null : (
-                <>
-                  {" "}
-                  and in{" "}
-                  <AppLink href={backgroundThreadsHref} className="underline underline-offset-4 hover:text-foreground">
-                    Background threads
-                  </AppLink>
-                </>
-              )}
               .
             </CheckboxRow>
           ) : null}
@@ -795,7 +799,7 @@ function AutomationForm({
         <Button variant="outline" asChild>
           <AppLink href={listHref}>Cancel</AppLink>
         </Button>
-        <Button disabled={readOnly || saving || unchanged || (usesComposer && (actionChanged || triggerChanged) && profilesLoading)} onClick={() => void save()}>
+        <Button disabled={readOnly || saving || unchanged || (startsThread && check.invalid) || (usesComposer && (actionChanged || triggerChanged) && profilesLoading)} onClick={() => void save()}>
           {automation ? "Save" : "Create automation"}
         </Button>
       </SettingsActions>

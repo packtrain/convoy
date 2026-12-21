@@ -1140,6 +1140,29 @@ describe("message-handler", () => {
     });
   });
 
+  // Unlike shutdown, memory pressure must retain pending work, then retry without a new subscription update.
+  it("pauses claims under memory pressure and resumes only still-pending chats", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let pressure = true;
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { underMemoryPressure: () => pressure });
+    try {
+      const chat = makePendingChat();
+      const canceled = makePendingChat({ _id: "canceled" as PendingChat["_id"] });
+      handler.syncPendingChats([chat, canceled]);
+      handler.syncPendingChats([chat]);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(mockMutation.mock.calls.length).toBe(0);
+      pressure = false;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mockMutation.mock.calls.filter(([, args]) => "leaseMs" in args).map(([, args]) => args.threadId)).toEqual([chat._id]);
+    } finally {
+      vi.useRealTimers();
+      await handler.shutdown();
+    }
+  });
+
   it("skips a chat when claim fails", async () => {
     mockMutation.mockImplementationOnce(async () => false);
 
@@ -1189,6 +1212,38 @@ describe("message-handler", () => {
       ([, args]) => args && "userMessageIds" in args
     );
     expect(startRunCalls).toHaveLength(2);
+  });
+
+  // The setup-script output failure test uses a separate buffer. This runner stays quiet after one chunk.
+  it("aborts a quiet runtime on append failure and closes its iterator", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const mutate = mockMutation.getMockImplementation()!;
+    mockMutation.mockImplementation(async (fn, args) => {
+      if (getFunctionName(fn) === "cli/messages:appendRunContent") throw new ConvexError("append refused");
+      return Reflect.apply(mutate, undefined, [fn, args]);
+    });
+    const closed = vi.fn();
+    const quiet = createDeferred();
+    vi.mocked(mockRunner.abort).mockImplementation(quiet.resolve);
+    vi.mocked(mockRunner.execute).mockImplementationOnce(async function* () {
+      try {
+        yield { type: "assistant", data: "first" };
+        await quiet.promise;
+        return {};
+      } finally {
+        closed();
+      }
+    });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    try {
+      await waitFor(() => expect(mockRunner.abort).toHaveBeenCalled(), { timeout: 1500 });
+      expect(closed).toHaveBeenCalledOnce();
+      await waitFor(() => expect(mockMutation.mock.calls.some(([, args]) => args.errorMessage === "append refused")).toBe(true));
+    } finally {
+      quiet.resolve();
+      await handler.shutdown();
+    }
   });
 
   it("marks failed run and continues with later pending messages", async () => {
@@ -2924,10 +2979,15 @@ describe("message-handler", () => {
       setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
       const mutate = mockMutation.getMockImplementation()!;
       let runStarted = false;
+      const stalled = createDeferred();
+      const renew = vi.fn(async () => {
+        await stalled.promise;
+        return false;
+      });
       mockMutation.mockImplementation(async (fn, args) => {
         runStarted ||= isSameFunction(fn, api.cli.messages.startRunResponse);
         // The lease expired mid-run: the server refuses every renewal from here on.
-        return runStarted && isSameFunction(fn, api.cli.threads.runControl.heartbeatClaim) ? false : mutate(fn, args);
+        return runStarted && isSameFunction(fn, api.cli.threads.runControl.heartbeatClaim) ? renew() : mutate(fn, args);
       });
       (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
         yield* [];
@@ -2942,7 +3002,10 @@ describe("message-handler", () => {
 
       const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
       handler.enqueueChat(makePendingChat());
-      await vi.advanceTimersByTimeAsync(31_000);
+      await vi.advanceTimersByTimeAsync(121_000);
+      stalled.resolve();
+      expect(renew).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1000);
       await waitFor(() => expect(handler.isProcessing()).toBe(false));
 
       const calls = (reference: unknown) => mockMutation.mock.calls.filter(([fn]) => isSameFunction(fn, reference));

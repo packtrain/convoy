@@ -4,10 +4,10 @@ import * as path from "node:path";
 import { confirm } from "@inquirer/prompts";
 import { serviceEndpoint, serviceRequest } from "../service/client.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
-import { leasePath, lockHolder, servicePaths } from "../service/paths.js";
+import { leasePath, lockHolder, servicePaths, verifyPrivateRecord } from "../service/paths.js";
 import { ServiceUnavailableError } from "../service/errors.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "../service/resolution.js";
-import { chooseEnvironmentMode, environmentMode, managedMounts } from "../environment/resolution.js";
+import { chooseEnvironmentMode, environmentMode, managedMounts, refuseSavedOnWindows } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
@@ -17,7 +17,7 @@ import { api } from "../../convex/_generated/api.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { ConvexError } from "convex/values";
 import type { ConfigFile } from "../../lib/config/types.js";
-import { mutateConfig, readConfig } from "../../lib/config/toml.js";
+import { getConfigPath, mutateConfig, readConfig, readRegistrationConfig, requireHonoredOnWindows } from "../../lib/config/toml.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOptions } from "../setup/resolution.js";
 import { promptApiKey, promptProfileKey, promptUrl } from "../setup/prompts.js";
@@ -57,7 +57,7 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
   const log = result ? () => {} : (message: string) => console.log(message);
   const interactive = !options.nonInteractive && Boolean(process.stdin.isTTY);
   const shared = await chooseEnvironmentMode(options.mode, interactive) === "shared";
-  if (shared) requireSharedConfig(readConfig());
+  if (shared) requireSharedConfig(readRegistrationConfig());
   if (shared) assertNoTraversal(directory); else assertChildPath(directory);
   // Async: the service runs this beside its heartbeats, and a busy registry waits up to 10 s.
   const environment = shared ? undefined : await inspectProjectEnvironmentAsync();
@@ -186,8 +186,12 @@ export async function projectRepos(directory: string): Promise<DiscoveredRepo[]>
 }
 
 function overlaps(left: string, right: string): boolean {
-  const a = path.resolve(left), b = path.resolve(right);
-  return a === b || a.startsWith(`${b}${path.sep}`) || b.startsWith(`${a}${path.sep}`);
+  // Windows folders match whatever their case. ponytail: JavaScript's upcase, not NTFS's table; differs on rare letters.
+  const fold = (value: string) => process.platform === "win32" ? path.resolve(value).toUpperCase() : path.resolve(value);
+  // Relative, not a prefix: a root's trailing separator would hide every folder below it.
+  const inside = (child: string, parent: string) => { const step = path.relative(parent, child); return step !== ".." && !step.startsWith(`..${path.sep}`) && !path.isAbsolute(step); };
+  const a = fold(left), b = fold(right);
+  return inside(a, b) || inside(b, a);
 }
 
 function registrationStatus(registration?: ProjectEnvironment["registrations"][number]): string {
@@ -202,7 +206,7 @@ export async function listProjects(json: boolean): Promise<void> {
     return undefined;
   });
   const environment = environmentMode() === "shared" ? { workspace: "", registrations: [] } : inspectProjectEnvironment();
-  const profiles = readConfig().profiles;
+  const profiles = readRegistrationConfig().profiles;
   const rows = Object.entries(profiles).flatMap(([key, profile]) => {
     const identity = registrationIdentity(profile);
     if (!identity) return [];
@@ -238,7 +242,7 @@ export async function removeProject(key: string, yes: boolean, interrupt = false
 
 /** The launcher's private shell, or for a shared registration `$SHELL` in its folder; with a runtime, only its login. */
 export async function openProjectShell(key: string, expectedIdentity?: string, signal?: AbortSignal, login?: LoginRuntime): Promise<void> {
-  const profile = readConfig().profiles[key];
+  const profile = runnableProfile(key);
   const identity = profile && registrationIdentity(profile);
   if (!identity) throw new Error("No registered project with that profile key.");
   if (expectedIdentity && expectedIdentity !== identity) throw new Error("Project registration changed. Inspect status before opening its shell.");
@@ -247,7 +251,7 @@ export async function openProjectShell(key: string, expectedIdentity?: string, s
 
 /** Pause the project in a running service, run only the runtime login, then reload and wait for online. A shared login skips the pause and reload. */
 export async function loginProject(key: string, runtime: LoginRuntime, interrupt: boolean, timeout = 60_000, interval = 1000): Promise<void> {
-  const profile = readConfig().profiles[key];
+  const profile = runnableProfile(key);
   const label = loginRuntimeLabels[runtime];
   if (profile?.project_mode) {
     await sharedShell(profile.paths[0], undefined, runtime);
@@ -286,7 +290,7 @@ export async function loginProject(key: string, runtime: LoginRuntime, interrupt
 
 /** Read-only preconditions of one project; never prints or returns its key. */
 export async function checkProject(key: string): Promise<ProjectCheck> {
-  const profile = readConfig().profiles[key];
+  const profile = runnableProfile(key);
   const identity = profile && registrationIdentity(profile);
   if (!profile || !identity) throw new Error("No registered project with that profile key.");
   if (profile.project_mode) {
@@ -348,6 +352,11 @@ export function saveProjectRegistration(registration: ProjectRegistration, envir
   if (environment === "shared") {
     if (!profile.project_mode || profile.project_isolation || profile.paths.length !== 1 || !path.isAbsolute(profile.paths[0])) {
       throw new Error("Registration changed or preparation is incomplete. Repeat project add.");
+    }
+    // Windows: the folder that will hold the key exists and passes its check before the write. Spec: docs/specs/cli-windows.md#private-records
+    if (process.platform === "win32") {
+      mkdirSync(path.dirname(getConfigPath()), { recursive: true, mode: 0o700 });
+      verifyPrivateRecord(getConfigPath());
     }
     mutateConfig((config) => {
       const existing = validateRegistration(config, registration);
@@ -416,7 +425,7 @@ export async function setProjectConcurrency(key: string, concurrency: number | n
 }
 
 export async function readProjectAccounts(key: string, expectedIdentity: string): Promise<ProjectAccounts> {
-  const profile = readConfig().profiles[key];
+  const profile = runnableProfile(key);
   const identity = profile && registrationIdentity(profile);
   if (!identity || identity !== expectedIdentity) throw new Error("Project registration changed. Refresh before checking accounts.");
   if (!profile.project_mode) return projectAccounts(identity);
@@ -425,7 +434,17 @@ export async function readProjectAccounts(key: string, expectedIdentity: string)
 }
 
 /** Guard: a shared environment never runs isolated registrations. Spec: docs/specs/cli-shared-environments.md#mode */
+/** A registration to run or open; on Windows a saved sandbox or isolated registration refuses before anything runs. */
+function runnableProfile(key: string) {
+  const profile = readRegistrationConfig().profiles[key];
+  if (profile) refuseSavedOnWindows(profile);
+  return profile;
+}
+
+/** `config` from `readRegistrationConfig`, so on Windows it was checked before anything is prepared. */
 function requireSharedConfig(config: ConfigFile): void {
+  // A sandbox Windows can't honor refuses here too, before the backend. Spec: docs/specs/cli-windows.md#enrollment
+  for (const profile of Object.values(config.profiles)) if (profile.project_mode) requireHonoredOnWindows(profile);
   if (Object.values(config.profiles).some(profile => profile.project_isolation)) {
     throw new Error("This environment is shared, but config.toml holds isolated registrations, which need the project launcher. Reinstall the launcher, or remove them with convoy project remove <profile>.");
   }

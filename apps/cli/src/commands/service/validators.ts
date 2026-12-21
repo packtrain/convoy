@@ -32,6 +32,11 @@ export const requestSchema = z.object({
   concurrency: z.number().int().min(1).max(50).nullable().optional(),
 }).strict();
 export type ServiceRequest = z.infer<typeof requestSchema>;
+/** Windows: the service's private record of its pipe, renamed each start, and the key both ends prove they hold. */
+export const pipeEndpointSchema = z.object({
+  pipe: z.string().regex(/^\\\\\.\\pipe\\convoy-service-[0-9a-f]{32}$/), key: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
+export type PipeEndpoint = z.infer<typeof pipeEndpointSchema>;
 export const statusSchema = z.enum(["connecting", "online", "retrying", "blocked", "failed", "stopped"]);
 export type WorkerStatus = z.infer<typeof statusSchema>;
 export const logSchema = z.object({

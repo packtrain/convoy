@@ -76,6 +76,7 @@ import type * as cli_lib_cliMessageChunksRepo from "../cli/lib/cliMessageChunksR
 import type * as cli_lib_cliMessagePendingUploadsRepo from "../cli/lib/cliMessagePendingUploadsRepo.js";
 import type * as cli_lib_cliMessageStreamHeadsRepo from "../cli/lib/cliMessageStreamHeadsRepo.js";
 import type * as cli_lib_cliMessagesRepo from "../cli/lib/cliMessagesRepo.js";
+import type * as cli_lib_cliPrechecksRepo from "../cli/lib/cliPrechecksRepo.js";
 import type * as cli_lib_cliProfilesRepo from "../cli/lib/cliProfilesRepo.js";
 import type * as cli_lib_cliRuntimeCatalogsRepo from "../cli/lib/cliRuntimeCatalogsRepo.js";
 import type * as cli_lib_cliRuntimeFactsRepo from "../cli/lib/cliRuntimeFactsRepo.js";
@@ -163,6 +164,7 @@ import type * as cli_login from "../cli/login.js";
 import type * as cli_loginHttp from "../cli/loginHttp.js";
 import type * as cli_messageChunks from "../cli/messageChunks.js";
 import type * as cli_messages from "../cli/messages.js";
+import type * as cli_prechecks from "../cli/prechecks.js";
 import type * as cli_profiles from "../cli/profiles.js";
 import type * as cli_scheduledMessages from "../cli/scheduledMessages.js";
 import type * as cli_sessions from "../cli/sessions.js";
@@ -179,6 +181,7 @@ import type * as cli_threads_lib_threadAgents from "../cli/threads/lib/threadAge
 import type * as cli_threads_lib_validators from "../cli/threads/lib/validators.js";
 import type * as cli_threads_lists from "../cli/threads/lists.js";
 import type * as cli_threads_runControl from "../cli/threads/runControl.js";
+import type * as cli_threads_subscriptions from "../cli/threads/subscriptions.js";
 import type * as cli_threads_summaries from "../cli/threads/summaries.js";
 import type * as cli_worktreeOps from "../cli/worktreeOps.js";
 import type * as cli_worktreeSetups from "../cli/worktreeSetups.js";
@@ -197,6 +200,8 @@ import type * as events_core from "../events/core.js";
 import type * as events_lib_constants from "../events/lib/constants.js";
 import type * as events_lib_eventsRepo from "../events/lib/eventsRepo.js";
 import type * as http from "../http.js";
+import type * as integrations_connectors from "../integrations/connectors.js";
+import type * as integrations_errors from "../integrations/errors.js";
 import type * as integrations_github_accounts from "../integrations/github/accounts.js";
 import type * as integrations_github_assignees from "../integrations/github/assignees.js";
 import type * as integrations_github_branchChecks from "../integrations/github/branchChecks.js";
@@ -231,6 +236,7 @@ import type * as integrations_github_lib_naming from "../integrations/github/lib
 import type * as integrations_github_lib_parsers from "../integrations/github/lib/parsers.js";
 import type * as integrations_github_lib_permissions from "../integrations/github/lib/permissions.js";
 import type * as integrations_github_lib_validators from "../integrations/github/lib/validators.js";
+import type * as integrations_github_mergeStatuses from "../integrations/github/mergeStatuses.js";
 import type * as integrations_github_merges from "../integrations/github/merges.js";
 import type * as integrations_github_pullRequestWatches from "../integrations/github/pullRequestWatches.js";
 import type * as integrations_github_pullRequests from "../integrations/github/pullRequests.js";
@@ -239,6 +245,9 @@ import type * as integrations_github_setup from "../integrations/github/setup.js
 import type * as integrations_github_states from "../integrations/github/states.js";
 import type * as integrations_github_sync from "../integrations/github/sync.js";
 import type * as integrations_github_trackedIssues from "../integrations/github/trackedIssues.js";
+import type * as integrations_lib_connectorConnectionsRepo from "../integrations/lib/connectorConnectionsRepo.js";
+import type * as integrations_lib_credentials from "../integrations/lib/credentials.js";
+import type * as integrations_lib_validators from "../integrations/lib/validators.js";
 import type * as lib_access_apiKeys from "../lib/access/apiKeys.js";
 import type * as lib_access_auth from "../lib/access/auth.js";
 import type * as lib_access_mintApiKey from "../lib/access/mintApiKey.js";
@@ -281,6 +290,7 @@ import type * as lib_http_registerBody from "../lib/http/registerBody.js";
 import type * as lib_http_responses from "../lib/http/responses.js";
 import type * as lib_interactionPreview from "../lib/interactionPreview.js";
 import type * as lib_notifications_email from "../lib/notifications/email.js";
+import type * as lib_prechecks from "../lib/prechecks.js";
 import type * as lib_projectGrantsRepo from "../lib/projectGrantsRepo.js";
 import type * as lib_shared_appUrl from "../lib/shared/appUrl.js";
 import type * as lib_shared_ensure from "../lib/shared/ensure.js";
@@ -296,6 +306,7 @@ import type * as mcp_handlers_artifacts_artifactComments from "../mcp/handlers/a
 import type * as mcp_handlers_artifacts_artifacts from "../mcp/handlers/artifacts/artifacts.js";
 import type * as mcp_handlers_checks from "../mcp/handlers/checks.js";
 import type * as mcp_handlers_cliProfiles from "../mcp/handlers/cliProfiles.js";
+import type * as mcp_handlers_connectors from "../mcp/handlers/connectors.js";
 import type * as mcp_handlers_context from "../mcp/handlers/context.js";
 import type * as mcp_handlers_index from "../mcp/handlers/index.js";
 import type * as mcp_handlers_integrations_github from "../mcp/handlers/integrations/github.js";
@@ -531,6 +542,7 @@ declare const fullApi: ApiFromModules<{
   "cli/lib/cliMessagePendingUploadsRepo": typeof cli_lib_cliMessagePendingUploadsRepo;
   "cli/lib/cliMessageStreamHeadsRepo": typeof cli_lib_cliMessageStreamHeadsRepo;
   "cli/lib/cliMessagesRepo": typeof cli_lib_cliMessagesRepo;
+  "cli/lib/cliPrechecksRepo": typeof cli_lib_cliPrechecksRepo;
   "cli/lib/cliProfilesRepo": typeof cli_lib_cliProfilesRepo;
   "cli/lib/cliRuntimeCatalogsRepo": typeof cli_lib_cliRuntimeCatalogsRepo;
   "cli/lib/cliRuntimeFactsRepo": typeof cli_lib_cliRuntimeFactsRepo;
@@ -618,6 +630,7 @@ declare const fullApi: ApiFromModules<{
   "cli/loginHttp": typeof cli_loginHttp;
   "cli/messageChunks": typeof cli_messageChunks;
   "cli/messages": typeof cli_messages;
+  "cli/prechecks": typeof cli_prechecks;
   "cli/profiles": typeof cli_profiles;
   "cli/scheduledMessages": typeof cli_scheduledMessages;
   "cli/sessions": typeof cli_sessions;
@@ -634,6 +647,7 @@ declare const fullApi: ApiFromModules<{
   "cli/threads/lib/validators": typeof cli_threads_lib_validators;
   "cli/threads/lists": typeof cli_threads_lists;
   "cli/threads/runControl": typeof cli_threads_runControl;
+  "cli/threads/subscriptions": typeof cli_threads_subscriptions;
   "cli/threads/summaries": typeof cli_threads_summaries;
   "cli/worktreeOps": typeof cli_worktreeOps;
   "cli/worktreeSetups": typeof cli_worktreeSetups;
@@ -652,6 +666,8 @@ declare const fullApi: ApiFromModules<{
   "events/lib/constants": typeof events_lib_constants;
   "events/lib/eventsRepo": typeof events_lib_eventsRepo;
   http: typeof http;
+  "integrations/connectors": typeof integrations_connectors;
+  "integrations/errors": typeof integrations_errors;
   "integrations/github/accounts": typeof integrations_github_accounts;
   "integrations/github/assignees": typeof integrations_github_assignees;
   "integrations/github/branchChecks": typeof integrations_github_branchChecks;
@@ -686,6 +702,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/lib/parsers": typeof integrations_github_lib_parsers;
   "integrations/github/lib/permissions": typeof integrations_github_lib_permissions;
   "integrations/github/lib/validators": typeof integrations_github_lib_validators;
+  "integrations/github/mergeStatuses": typeof integrations_github_mergeStatuses;
   "integrations/github/merges": typeof integrations_github_merges;
   "integrations/github/pullRequestWatches": typeof integrations_github_pullRequestWatches;
   "integrations/github/pullRequests": typeof integrations_github_pullRequests;
@@ -694,6 +711,9 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/states": typeof integrations_github_states;
   "integrations/github/sync": typeof integrations_github_sync;
   "integrations/github/trackedIssues": typeof integrations_github_trackedIssues;
+  "integrations/lib/connectorConnectionsRepo": typeof integrations_lib_connectorConnectionsRepo;
+  "integrations/lib/credentials": typeof integrations_lib_credentials;
+  "integrations/lib/validators": typeof integrations_lib_validators;
   "lib/access/apiKeys": typeof lib_access_apiKeys;
   "lib/access/auth": typeof lib_access_auth;
   "lib/access/mintApiKey": typeof lib_access_mintApiKey;
@@ -736,6 +756,7 @@ declare const fullApi: ApiFromModules<{
   "lib/http/responses": typeof lib_http_responses;
   "lib/interactionPreview": typeof lib_interactionPreview;
   "lib/notifications/email": typeof lib_notifications_email;
+  "lib/prechecks": typeof lib_prechecks;
   "lib/projectGrantsRepo": typeof lib_projectGrantsRepo;
   "lib/shared/appUrl": typeof lib_shared_appUrl;
   "lib/shared/ensure": typeof lib_shared_ensure;
@@ -751,6 +772,7 @@ declare const fullApi: ApiFromModules<{
   "mcp/handlers/artifacts/artifacts": typeof mcp_handlers_artifacts_artifacts;
   "mcp/handlers/checks": typeof mcp_handlers_checks;
   "mcp/handlers/cliProfiles": typeof mcp_handlers_cliProfiles;
+  "mcp/handlers/connectors": typeof mcp_handlers_connectors;
   "mcp/handlers/context": typeof mcp_handlers_context;
   "mcp/handlers/index": typeof mcp_handlers_index;
   "mcp/handlers/integrations/github": typeof mcp_handlers_integrations_github;

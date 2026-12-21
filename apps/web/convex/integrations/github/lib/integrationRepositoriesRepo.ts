@@ -110,6 +110,7 @@ export type RepositorySyncPatch = Partial<
     | "issueCountedThroughNumber"
     | "issueHistory"
     | "issueHistoryRequest"
+    | "mergeStatusNotBefore"
   >
 >;
 

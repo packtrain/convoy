@@ -1,4 +1,5 @@
 import { toRawRunLogRow } from "./lib/chunks/formatters";
+import { recordSubscriptionOutcome } from "./threads/lib/cliThreadsRepo";
 import { requireAttachedIssue, requireAttachedPullRequest, requireRuntimeCommandRunner } from "./lib/messages/invariants";
 import { attachedIssueValidator, attachedPullRequestValidator } from "../lib/contracts/github";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
@@ -119,7 +120,7 @@ import {
 import { getCliProfileById, setProfileKeyUsageLimits } from "./lib/cliProfilesRepo";
 import { clearKeyUsageLimits, recordKeyUsageLimit, tracksKeyUsageLimits } from "./lib/keyUsageLimits";
 import { getRuntimeCatalog } from "./lib/cliRuntimeCatalogsRepo";
-import { RUNTIME_FACT_SLASH_COMMANDS, upsertRuntimeFact } from "./lib/cliRuntimeFactsRepo";
+import { upsertSlashCommandsFact } from "./lib/cliRuntimeFactsRepo";
 import { getSessionById, sessionSupportsSteeringForCliType } from "./lib/cliSessionsRepo";
 import {
   deleteCliMessage,
@@ -771,6 +772,7 @@ export const send = mutation({
       associatedTaskId: associateTask,
       attachedPullRequest: thread.attachedPullRequest === undefined ? pullRequest : undefined,
       attachedIssue: thread.attachedIssue === undefined ? issue : undefined,
+      attachedArtifactId: thread.attachedArtifactId === undefined ? artifacts[0]?.artifactId : undefined,
     });
 
     return userMessageId;
@@ -881,6 +883,14 @@ export const sendForPullRequestWatch = internalMutation({
   args: { threadId: v.id("cliThreads"), content: v.string() },
   returns: v.union(v.id("cliMessages"), v.null()),
   handler: async (ctx, args) => queueAsThreadOwner(ctx, args.threadId, args.content, { kind: "pullRequestWatch" }),
+});
+
+/** A subscribed thread's status change, sent into the subscriber (docs/specs/thread-subscriptions.md); null like the watch's. */
+export const sendForThreadSubscription = internalMutation({
+  args: { threadId: v.id("cliThreads"), childThreadId: v.id("cliThreads"), content: v.string() },
+  returns: v.union(v.id("cliMessages"), v.null()),
+  handler: async (ctx, args) =>
+    queueAsThreadOwner(ctx, args.threadId, args.content, { kind: "threadSubscription", threadId: args.childThreadId }),
 });
 
 /** A scheduled message at its send time (docs/specs/scheduled-thread-messages.md); null like the watch's. */
@@ -2348,12 +2358,11 @@ async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentA
         chunks: args.chunks,
       });
       if (slashCommands !== null) {
-        await upsertRuntimeFact(ctx, {
+        await upsertSlashCommandsFact(ctx, {
           profileId: chat.profileId,
           cliType: message.cliType,
           pathId: chat.pathId,
-          key: RUNTIME_FACT_SLASH_COMMANDS,
-          payload: JSON.stringify({ commands: slashCommands }),
+          ...slashCommands,
           now,
         });
       }
@@ -2552,6 +2561,8 @@ export const complete = mutation({
     // interaction request was announced at its creation — re-emitting would coalesce into
     // a fresh row and toast the owner twice.
     const waitingAlreadyNotified = nextStatus === "waiting_input" && cancelledPendingInteractions > 0;
+    // In run order, before its event: subscriptions count failures as runs settle (docs/specs/thread-subscriptions.md).
+    if (nextStatus === "completed") await recordSubscriptionOutcome(ctx, chat._id, "finished");
     if ((nextStatus === "completed" || nextStatus === "waiting_input") && !waitingAlreadyNotified) {
       await emitEvent(ctx, {
         type: nextStatus === "completed" ? "thread.completed" : "thread.waiting_input",
@@ -2743,6 +2754,7 @@ export const fail = mutation({
 
     // Thread lifecycle event (OS-1243); no actor — CLI acts as the owner.
     if (windDown.emitFailedEvent) {
+      await recordSubscriptionOutcome(ctx, chat._id, "failed");
       await emitEvent(ctx, {
         type: "thread.failed",
         projectId: chat.projectId,

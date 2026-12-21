@@ -1,4 +1,6 @@
 use std::io::Read;
+use std::os::fd::AsRawFd;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -46,7 +48,11 @@ pub fn login_shell() -> String {
 }
 
 pub fn run_login_shell(cmd: &str) -> std::io::Result<Output> {
-    Command::new(login_shell()).arg("-lc").arg(cmd).output()
+    run_captured(
+        Command::new(login_shell()).args(["-lc", cmd]),
+        Duration::from_secs(10),
+        false,
+    )
 }
 
 #[derive(Serialize)]
@@ -130,78 +136,137 @@ fn tail(s: &str, max_bytes: usize) -> String {
     trimmed[start..].to_string()
 }
 
-fn run_install(cmd: &'static str) -> InstallResult {
-    let spawned = Command::new(login_shell())
-        .arg("-lc")
-        .arg(cmd)
+fn run_captured(
+    command: &mut Command,
+    timeout: Duration,
+    keep_tail: bool,
+) -> std::io::Result<Output> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(e) => {
+        .process_group(0)
+        .spawn()?;
+    let mut stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let mut pipes = [stdout.as_raw_fd(), stderr.as_raw_fd()].map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    let readers: [&mut dyn Read; 2] = [&mut stdout, &mut stderr];
+    let mut buffer = [0; 4096];
+    let mut captured = [Vec::new(), Vec::new()];
+    let deadline = Instant::now() + timeout;
+    let mut exited = None;
+    let mut remaining_reads = 256;
+    let status = loop {
+        if exited.is_none() {
+            exited = child.try_wait()?;
+            if exited.is_none() && Instant::now() >= deadline {
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
+                let _ = child.wait();
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+        }
+        let wait_ms = if exited.is_some() { 0 } else { 100 };
+        let ready = unsafe { libc::poll(pipes.as_mut_ptr(), pipes.len() as _, wait_ms) };
+        if let Some(status) = exited {
+            if ready <= 0 || remaining_reads == 0 {
+                break status;
+            }
+            remaining_reads -= 1;
+        }
+        if ready <= 0 {
+            continue;
+        }
+        for (index, pipe) in pipes.iter_mut().enumerate() {
+            if pipe.revents == 0 {
+                continue;
+            }
+            let size = match readers[index].read(&mut buffer) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) | Ok(0) => {
+                    pipe.fd = -1;
+                    continue;
+                }
+                Ok(size) => size,
+            };
+            let bytes = &mut captured[index];
+            if keep_tail {
+                bytes.drain(..(bytes.len() + size).saturating_sub(buffer.len()));
+            }
+            bytes.extend_from_slice(&buffer[..size.min(buffer.len() - bytes.len())]);
+        }
+    };
+    let [stdout, stderr] = captured;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+// Unlike tails_a_large_log_without_reading_it_all, a pipe must keep draining after the cap.
+#[test]
+fn installer_retains_only_a_bounded_tail() {
+    let mut command = Command::new("/bin/sh");
+    command.args([
+        "-c",
+        "printf '1.0\\n'; head -c 1048576 /dev/zero; printf 'last error'",
+    ]);
+    let timeout = Duration::from_secs(5);
+    let output = run_captured(&mut command, timeout, true).unwrap();
+    assert!(output.stdout.ends_with(b"last error"));
+    assert_eq!(output.stdout.len(), 4096);
+    let probe = run_captured(&mut command, timeout, false).unwrap();
+    assert_eq!(probe.stdout.len(), 4096);
+    assert!(probe.stdout.starts_with(b"1.0"));
+}
+
+// The bounded-tail case closes its pipes on exit. This shell leaves a writer behind.
+#[test]
+fn probe_does_not_wait_on_inherited_pipes() {
+    let start = Instant::now();
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "sleep 2 & printf 1.0"]);
+    let probe = run_captured(&mut command, Duration::from_secs(5), false).unwrap();
+    assert_eq!(probe.stdout, b"1.0");
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+fn run_install(cmd: &'static str) -> InstallResult {
+    let mut command = Command::new(login_shell());
+    command.args(["-lc", cmd]);
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = match run_captured(&mut command, INSTALL_TIMEOUT, true) {
+        Ok(output) => output,
+        Err(error) => {
             return InstallResult {
                 ok: false,
-                error: Some(e.to_string()),
+                error: Some(error.to_string()),
             }
         }
     };
-
-    // Drain pipes on threads so a chatty installer can't deadlock the wait loop.
-    let mut stdout_pipe = child.stdout.take();
-    let mut stderr_pipe = child.stderr.take();
-    let stdout_reader = std::thread::spawn(move || {
-        let mut buf = String::new();
-        if let Some(pipe) = stdout_pipe.as_mut() {
-            let _ = pipe.read_to_string(&mut buf);
-        }
-        buf
-    });
-    let stderr_reader = std::thread::spawn(move || {
-        let mut buf = String::new();
-        if let Some(pipe) = stderr_pipe.as_mut() {
-            let _ = pipe.read_to_string(&mut buf);
-        }
-        buf
-    });
-
-    let deadline = Instant::now() + INSTALL_TIMEOUT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return InstallResult {
-                        ok: false,
-                        error: Some("Timed out".to_string()),
-                    };
-                }
-                std::thread::sleep(Duration::from_millis(200));
-            }
-            Err(e) => {
-                return InstallResult {
-                    ok: false,
-                    error: Some(e.to_string()),
-                }
-            }
-        }
-    };
-
-    let stdout = stdout_reader.join().unwrap_or_default();
-    let stderr = stderr_reader.join().unwrap_or_default();
     if status.success() {
         return InstallResult {
             ok: true,
             error: None,
         };
     }
-    let output = if stderr.trim().is_empty() { stdout } else { stderr };
+    let output = if stderr.iter().all(u8::is_ascii_whitespace) {
+        stdout
+    } else {
+        stderr
+    };
     InstallResult {
         ok: false,
-        error: Some(tail(&output, 500)),
+        error: Some(tail(&String::from_utf8_lossy(&output), 500)),
     }
 }
 

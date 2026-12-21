@@ -1,15 +1,17 @@
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { CredentialStore } from "./store.js";
+// On Windows each write runs two PowerShell checks, about 1.5 s (cli-windows.md#managed-keys).
+if (process.platform === "win32") vi.setConfig({ testTimeout: 120_000 });
 import { authDescriptor, connectAuth, launchAuth, launchCapabilities, assertCredentialNames } from "./resolution.js";
 import { credentialStoreSchema, credentialMutationSchema } from "./validators.js";
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 describe("credential resolution", () => {
   it("delivers only the bound credential and keeps descriptors secret-free", () => {
-    const dir = mkdtempSync(join(tmpdir(), "keys-resolve-"));
+    const dir = mkdtempSync(join(homedir(), "keys-resolve-"));
     dirs.push(dir);
     const store = new CredentialStore(dir);
     store.mutate((d) => {
@@ -42,7 +44,7 @@ describe("credential resolution", () => {
 });
 
 it("delivers native restoration as unbound while retaining its status descriptor", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-native-"));
+  const dir = mkdtempSync(join(homedir(), "keys-native-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   store.mutate((data) => {
@@ -54,7 +56,7 @@ it("delivers native restoration as unbound while retaining its status descriptor
 });
 
 it("delivers an AWS entry with its provider and region (OS-2107)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-aws-"));
+  const dir = mkdtempSync(join(homedir(), "keys-aws-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   store.mutate((d) => {
@@ -67,7 +69,7 @@ it("delivers an AWS entry with its provider and region (OS-2107)", () => {
 });
 
 it("delivers Claude Code's binding beside Codex's, one runtime at a time (OS-2108)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-claude-"));
+  const dir = mkdtempSync(join(homedir(), "keys-claude-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   const identity = "a".repeat(64);
@@ -91,7 +93,7 @@ it("delivers Claude Code's binding beside Codex's, one runtime at a time (OS-210
 });
 
 it("delivers an Anthropic entry to Claude Code only (OS-2016)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-anthropic-"));
+  const dir = mkdtempSync(join(homedir(), "keys-anthropic-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   const identity = "a".repeat(64);
@@ -117,7 +119,7 @@ it("names the conflict when an entry is both AWS and Anthropic (OS-2016)", () =>
 });
 
 it("delivers a Cursor entry to Cursor only (OS-2017)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-cursor-"));
+  const dir = mkdtempSync(join(homedir(), "keys-cursor-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   const identity = "a".repeat(64);
@@ -142,7 +144,7 @@ it("delivers a Cursor entry to Cursor only (OS-2017)", () => {
 });
 
 it("delivers each OpenCode slot's key to OpenCode only (OS-2018)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-opencode-"));
+  const dir = mkdtempSync(join(homedir(), "keys-opencode-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   const identity = "a".repeat(64);
@@ -165,7 +167,7 @@ it("delivers each OpenCode slot's key to OpenCode only (OS-2018)", () => {
 });
 
 it("delivers the Bedrock slot's secret and region and needs credentials-opencode-v2 (OS-2205)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-opencode-bedrock-"));
+  const dir = mkdtempSync(join(homedir(), "keys-opencode-bedrock-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   const identity = "a".repeat(64);
@@ -183,7 +185,7 @@ it("delivers the Bedrock slot's secret and region and needs credentials-opencode
 });
 
 it("delivers a Gemini entry to Antigravity only (OS-2476)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-gemini-"));
+  const dir = mkdtempSync(join(homedir(), "keys-gemini-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   const identity = "a".repeat(64);
@@ -208,7 +210,7 @@ it("delivers a Gemini entry to Antigravity only (OS-2476)", () => {
 });
 
 it("delivers a keyless entry to Claude Code and Codex as the instance role, with credentials-iam-v1 (OS-2732, OS-2733)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-iam-"));
+  const dir = mkdtempSync(join(homedir(), "keys-iam-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   const identity = "a".repeat(64);
@@ -231,7 +233,7 @@ it("delivers a keyless entry to Claude Code and Codex as the instance role, with
 });
 
 it("delivers every extra Claude Code key beside the binding, and hands the worker their envs only (OS-2835)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "keys-extra-"));
+  const dir = mkdtempSync(join(homedir(), "keys-extra-"));
   dirs.push(dir);
   const store = new CredentialStore(dir);
   const identity = "a".repeat(64);

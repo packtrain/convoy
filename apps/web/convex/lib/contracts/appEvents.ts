@@ -49,6 +49,11 @@ const threadLifecyclePayload = v.object({
   messageId: v.optional(v.id("cliMessages")),
   /** Another thread's agent stopped the run (OS-2875): the notification reads as a stop. */
   stoppedByAgent: v.optional(v.literal(true)),
+  /** A stop, not a crash, and the thread that asked for it, if any (docs/specs/thread-subscriptions.md). */
+  stopped: v.optional(v.literal(true)),
+  stoppedByThreadId: v.optional(v.id("cliThreads")),
+  /** A person stopped it in the app; an API caller without a thread context is unknown, not a person. */
+  stoppedByUser: v.optional(v.literal(true)),
 });
 
 /**

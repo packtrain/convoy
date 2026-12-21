@@ -16,6 +16,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@convoy/integrations": "workspace:*",
     "@base-ui/react": "^1.0.0",
     "@clerk/nextjs": "^6.36.5",
     "@convex-dev/auth": "2.1.0",

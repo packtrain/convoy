@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import chalk from "chalk";
 import type { Command } from "commander";
 import { getFunctionName, type FunctionReference } from "convex/server";
@@ -45,6 +45,7 @@ import { attachPullRequestToThreadCommand } from "./attach-pr.js";
 import { attachIssueToThreadCommand } from "./attach-issue.js";
 import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
+import { unsubscribeThreadCommand } from "./unsubscribe.js";
 import { rerunChecksCommand } from "./rerun-checks.js";
 import { listScheduledMessagesCommand, unscheduleMessageCommand } from "./scheduled.js";
 import { listThreadChecksCommand } from "./checks.js";
@@ -274,6 +275,34 @@ describe("threads write commands", () => {
         spawnedByThreadId: "thr_1",
       });
       expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("thr_group");
+    });
+
+    it("--subscribe sends every event, or the named ones, with the run's thread context; the server names the subscriber (OS-3031)", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "ctx.sig");
+      onTestFinished(() => vi.unstubAllEnvs());
+      query.mockResolvedValue(threadRow);
+      mutation.mockResolvedValue({ threadId: "thr_new", containerId: "thr_group" });
+      createThreadCommand.setOptionValue("source", "thr_1");
+      createThreadCommand.setOptionValue("content", "Review my work");
+      createThreadCommand.setOptionValue("subscribe", true);
+      await invoke(createThreadCommand, []);
+      expect(mutation).toHaveBeenLastCalledWith(api.cli.threads.groups.addThreadToGroup, expect.objectContaining({
+        sourceThreadId: "thr_1", spawnedByThreadId: "thr_1", subscribe: ["finished", "failed", "stopped"], attributionToken: "ctx.sig",
+      }));
+      expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Subscribed: finished, failed, stopped");
+
+      createThreadCommand.setOptionValue("subscribe", "failed, stopped");
+      await invoke(createThreadCommand, []);
+      expect(mutation).toHaveBeenLastCalledWith(api.cli.threads.groups.addThreadToGroup, expect.objectContaining({ subscribe: ["failed", "stopped"] }));
+    });
+
+    it("--subscribe refuses an unknown event before any call", async () => {
+      createThreadCommand.setOptionValue("content", "Review my work");
+      createThreadCommand.setOptionValue("source", "thr_1");
+      createThreadCommand.setOptionValue("subscribe", "question");
+      await expect(invoke(createThreadCommand, [])).rejects.toThrow("--subscribe takes finished, failed, stopped");
+      expect(query).not.toHaveBeenCalled();
+      expect(mutation).not.toHaveBeenCalled();
     });
 
     it("joins an existing group when --source names a container", async () => {
@@ -856,6 +885,26 @@ describe("threads write commands", () => {
       expect(console.log).toHaveBeenCalledWith("Convoy reports only what changes from now on: fix what already fails, then end your turn.");
     });
 
+    it("--auto-merge turns on auto-merge with --method, squash by default, and --method alone is refused", async () => {
+      const parse = (argv: string[]) => {
+        Reflect.set(watchPullRequestCommand, "optsWithGlobals", () => ({ project: "WEB" }));
+        return watchPullRequestCommand.parseAsync(argv, { from: "user" });
+      };
+      action.mockResolvedValueOnce({ ...started, autoMerge: "rebase" }).mockResolvedValueOnce({ ...started, autoMerge: "squash" });
+      await parse(["thr_1", "--auto-merge", "--method", "rebase"]);
+      expect(action).toHaveBeenLastCalledWith(api.integrations.github.pullRequestWatches.watch, { threadId: "thr_1", autoMerge: "rebase" });
+      expect(console.log).toHaveBeenCalledWith("Auto-merge is on (rebase): GitHub merges it once its required checks and reviews are in.");
+      await parse(["thr_1", "--auto-merge"]);
+      expect(action).toHaveBeenLastCalledWith(api.integrations.github.pullRequestWatches.watch, { threadId: "thr_1", autoMerge: "squash" });
+      watchPullRequestCommand.exitOverride().configureOutput({ writeErr: () => {} });
+      await expect(parse(["thr_1", "--method", "fast-forward"])).rejects.toThrow("Allowed choices are squash, merge, rebase");
+      await expect(parse(["thr_1", "--method", "merge"])).rejects.toThrow("--method needs --auto-merge");
+      expect(action).toHaveBeenCalledTimes(2);
+      // A clean parse resets the shared command's options for the tests after this one.
+      action.mockResolvedValueOnce(started);
+      await parse(["thr_1"]);
+    });
+
     it("watches the attached PR when none is named", async () => {
       action.mockResolvedValueOnce({ ...started, failingChecks: [], runningChecks: [] });
       await invoke(watchPullRequestCommand, ["thr_1", undefined]);
@@ -870,6 +919,17 @@ describe("threads write commands", () => {
       await invoke(unwatchPullRequestCommand, ["thr_1"]);
       expect(mutation).toHaveBeenCalledWith(api.integrations.github.pullRequestWatches.unwatch, { threadId: "thr_1" });
       expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Stopped watching the pull request");
+    });
+  });
+
+  describe("threads unsubscribe", () => {
+    it("stops the subscriptions on the named thread, and says when there was none", async () => {
+      mutation.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      await invoke(unsubscribeThreadCommand, ["thr_1"]);
+      expect(mutation).toHaveBeenCalledWith(api.cli.threads.subscriptions.unsubscribe, { threadId: "thr_1" });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Unsubscribed");
+      await invoke(unsubscribeThreadCommand, ["thr_1"]);
+      expect(console.log).toHaveBeenCalledWith("No subscription to stop");
     });
   });
 
@@ -1034,6 +1094,14 @@ describe("threads write commands", () => {
       expect(mutation.mock.calls[0][1]).toEqual({ threadId: "thr_1" });
       expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Stop requested");
       expect(query).not.toHaveBeenCalled();
+    });
+
+    it("sends the run's thread context, so a subscriber's own stop is known (OS-3031)", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "ctx.sig");
+      mutation.mockResolvedValue(null);
+      await invoke(stopThreadCommand, ["thr_1"]);
+      vi.unstubAllEnvs();
+      expect(mutation.mock.calls[0][1]).toEqual({ threadId: "thr_1", attributionToken: "ctx.sig" });
     });
 
     it("passes --source-thread as the stopping thread", async () => {

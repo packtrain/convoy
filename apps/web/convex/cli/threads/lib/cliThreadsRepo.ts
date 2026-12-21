@@ -15,6 +15,7 @@ import {
   type CliThreadPullRequest,
   type CliThreadRepoPullRequest,
   type CliThreadWatchStatus,
+  type ThreadSubscriber,
 } from "../../../lib/contracts/validators";
 import { getProjectAgentById } from "../../../agents/lib/projectAgentsRepo";
 import { PINNED_THREADS_MAX, TASK_THREADS_MAX } from "../../../../lib/threads/constants";
@@ -256,6 +257,20 @@ export async function listThreadsByAttachedIssue(
     .query("cliThreads")
     .withIndex("by_project_attachedIssueRef_deleted_lastActivity", (q) =>
       q.eq("projectId", args.projectId).eq("attachedIssue.ref", args.ref).eq("isDeleted", false)
+    )
+    .order("desc")
+    .take(TASK_THREADS_MAX);
+}
+
+/** A project's threads attached to one artifact, newest activity first. Every owner's: callers filter by visibility. */
+export async function listThreadsByAttachedArtifact(
+  ctx: Ctx,
+  args: { projectId: Id<"projects">; artifactId: Id<"artifacts"> }
+): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_project_attachedArtifactId_deleted_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedArtifactId", args.artifactId).eq("isDeleted", false)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -713,6 +728,7 @@ export type ThreadInsert = {
   associatedTaskId?: Id<"tasks">;
   attachedPullRequest?: AttachedPullRequest;
   attachedIssue?: AttachedIssue;
+  attachedArtifactId?: Id<"artifacts">;
   /** A Pull request checks run's head revision at launch (OS-2400). Set only here at creation. */
   pullRequestChecks?: { headSha: string };
   /** A Guide run's head revision at launch (OS-2412). Set only here at creation. */
@@ -752,6 +768,8 @@ export type ThreadInsert = {
    * Independent of `parentThreadId` — see the schema comment.
    */
   spawnedByThreadId?: Id<"cliThreads">;
+  /** Set here at creation; `setThreadSubscribers` changes it (docs/specs/thread-subscriptions.md). */
+  subscribers?: ThreadSubscriber[];
   /** The parent run this thread was branched from (OS-1397). Set only here at creation. */
   forkedFrom?: CliThreadForkedFrom;
   /** Run + lane this thread executes for (OS-1868). Set only here at creation. */
@@ -789,6 +807,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     hasPendingUserMessages: !thread.awaitsFirstMessage,
     parentThreadId: thread.parentThreadId,
     spawnedByThreadId: thread.spawnedByThreadId,
+    subscribers: thread.subscribers,
     forkedFrom: thread.forkedFrom,
     workflowRunId: thread.workflowRunId,
     workflowLaneId: thread.workflowLaneId,
@@ -796,6 +815,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     associatedTaskId: thread.associatedTaskId,
     attachedPullRequest: thread.attachedPullRequest,
     attachedIssue: thread.attachedIssue,
+    attachedArtifactId: thread.attachedArtifactId,
     pullRequestChecks: thread.pullRequestChecks,
     pullRequestGuide: thread.pullRequestGuide,
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
@@ -1089,6 +1109,8 @@ type MarkThreadPendingIntent = {
   attachedPullRequest?: AttachedPullRequest;
   /** Set the thread's Attached issue, only when provided. */
   attachedIssue?: AttachedIssue;
+  /** Set the thread's artifact, only when provided. */
+  attachedArtifactId?: Id<"artifacts">;
 };
 
 const clearProposedPlan = (stream: CliThreadStreamMetadata) =>
@@ -1115,6 +1137,7 @@ export async function markThreadPending(ctx: MutationCtx, threadId: Id<"cliThrea
     ...(intent.associatedTaskId !== undefined ? { associatedTaskId: intent.associatedTaskId } : {}),
     ...(intent.attachedPullRequest !== undefined ? { attachedPullRequest: intent.attachedPullRequest } : {}),
     ...(intent.attachedIssue !== undefined ? { attachedIssue: intent.attachedIssue } : {}),
+    ...(intent.attachedArtifactId !== undefined ? { attachedArtifactId: intent.attachedArtifactId } : {}),
   });
   if (intent.associatedTaskId !== undefined) {
     await moveThreadCheckResultsToTask(ctx, threadId, intent.associatedTaskId);
@@ -1704,6 +1727,31 @@ export async function softDeleteThread(ctx: MutationCtx, threadId: Id<"cliThread
   // Deleting a lane thread must reach the run engine like any other lifecycle
   // seam — a merely-queued step has no stream/claim seam to cross.
   await scheduleWorkflowAdvance(ctx, threadId);
+}
+
+/** Replace the thread's subscriber list; an empty list clears the field (docs/specs/thread-subscriptions.md). */
+export async function setThreadSubscribers(ctx: MutationCtx, threadId: Id<"cliThreads">, subscribers: ThreadSubscriber[]): Promise<void> {
+  await patchThreadRow(ctx, threadId, { subscribers: subscribers.length > 0 ? subscribers : undefined });
+}
+
+/** Failed runs in a row that end a subscription; a finished run breaks the streak, a stop leaves it. */
+export const MAX_SUBSCRIPTION_FAILURES = 5;
+
+/**
+ * Count a settled run against the thread's subscriptions, in run order, next to its bus event
+ * (docs/specs/thread-subscriptions.md#when-a-subscription-ends). The fifth failure stamps `endsAt` with this
+ * mutation's time, which is the event's `emittedAt`: Convex freezes `Date.now()` for a mutation.
+ */
+export async function recordSubscriptionOutcome(ctx: MutationCtx, threadId: Id<"cliThreads">, outcome: "finished" | "failed"): Promise<void> {
+  const thread = await getThreadById(ctx, threadId);
+  if (!thread?.subscribers) return;
+  const next = thread.subscribers.map((entry) => {
+    if (entry.endsAt !== undefined) return entry;
+    if (outcome === "finished") return entry.failures ? { threadId: entry.threadId, events: entry.events } : entry;
+    const failures = (entry.failures ?? 0) + 1;
+    return { ...entry, failures, ...(failures >= MAX_SUBSCRIPTION_FAILURES ? { endsAt: Date.now() } : {}) };
+  });
+  if (next.some((entry, index) => entry !== thread.subscribers?.[index])) await setThreadSubscribers(ctx, threadId, next);
 }
 
 /** Pin a thread to the top of the thread list (the `pin` path; OS-1173). */

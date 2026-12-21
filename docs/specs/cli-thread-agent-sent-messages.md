@@ -29,6 +29,9 @@ are implemented; a teammate case widens the predicate rather than reopening the
 visual decision. A Pull request watch's message has the same background, and
 its badge is a GitHub icon with the word "GitHub", not a link. A usage-limit
 continuation gets the same treatment with a `TimerReset` icon and "Usage limit".
+A [thread subscription](thread-subscriptions.md#the-message-badge) message
+(`kind: "threadSubscription"`) has a `BellRing` icon and "Subscription", and
+its badge opens a menu with Unsubscribe.
 
 ## Bubble background
 

@@ -9,8 +9,7 @@ import type { FileUIPart } from "ai";
 import type { JSONContent } from "@tiptap/react";
 import { ChevronDown, Folder, FolderGit2, GitBranch, Laptop, Paperclip, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
-import { BackgroundTasksPill } from "@/components/blocks/background-tasks";
-import type { CliThreadBackgroundTasks, CliStopConfirmation, CliThreadGoal, CliThreadRepoBranch } from "@/convex/lib/contracts/validators";
+import type { CliThreadGoal, CliThreadRepoBranch } from "@/convex/lib/contracts/validators";
 import { folderRepos, isWorktreeParent, MAX_MESSAGE_ARTIFACTS, type CliMessageArtifact } from "@/convex/lib/contracts/validators";
 import {
   PromptInput,
@@ -289,8 +288,6 @@ interface ThreadComposerProps {
   onClearGoal?: () => void;
   /** Sends `/compact` ahead of the queue; offered only when the runtime advertises it (OS-2339). */
   onCompact?: () => void;
-  backgroundTasks?: CliThreadBackgroundTasks;
-  stopConfirmation?: CliStopConfirmation;
   containerClassName?: string;
   contentClassName?: string;
   textareaClassName?: string;
@@ -1233,8 +1230,6 @@ function ThreadComposerContent({
   goal,
   onClearGoal,
   onCompact,
-  backgroundTasks,
-  stopConfirmation,
   containerClassName,
   contentClassName,
   textareaClassName,
@@ -1371,7 +1366,7 @@ function ThreadComposerContent({
   const showReadOnlyAgent = Boolean(readOnlyAgent);
   const showTopBarWorkingDirectory = !selectorsProps.hideWorkingDirectory;
   const showMeters =
-    showContextWindowMeter || Boolean(contextWindowUsage) || Boolean(costThreadId) || Boolean(costTaskId) || usageLimits.length > 0 || Boolean(backgroundTasks?.totalCount) || Boolean(stopConfirmation);
+    showContextWindowMeter || Boolean(contextWindowUsage) || Boolean(costThreadId) || Boolean(costTaskId) || usageLimits.length > 0;
   const showTopBar =
     showTopBarWorkingDirectory ||
     showWorkspaceSelectors ||
@@ -1557,7 +1552,6 @@ function ThreadComposerContent({
       {workflowSelector}
       {showMeters ? (
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <BackgroundTasksPill snapshot={backgroundTasks} stopConfirmation={stopConfirmation} />
           <UsageLimitPills usageLimits={usageLimits} />
           {costTaskId || costThreadId ? (
             <CostIndicator taskId={costTaskId ?? undefined} threadId={costThreadId ?? undefined} />
@@ -1745,6 +1739,14 @@ function ThreadComposerContent({
   );
 }
 
+
+/** Locked pills show the host's current names, so a renamed artifact's pill follows it (CR OS-3074 round 1 #4). */
+function lockedArtifactNames(attached: CliMessageArtifact[], props: Pick<ThreadComposerProps, "initialAttachedArtifacts" | "isAttachedArtifactsRemovable">) {
+  if (props.isAttachedArtifactsRemovable !== false || !props.initialAttachedArtifacts) return attached;
+  const names = new Map(props.initialAttachedArtifacts.map((artifact) => [artifact.artifactId, artifact.name]));
+  return attached.map((artifact) => ({ ...artifact, name: names.get(artifact.artifactId) ?? artifact.name }));
+}
+
 export function ThreadComposer(props: ThreadComposerProps) {
   const draftScopeKey = props.draftScopeKey ?? "default";
   const attachedTaskKey = props.initialAttachedTask?._id ?? "none";
@@ -1771,6 +1773,11 @@ export function ThreadComposer(props: ThreadComposerProps) {
     setArtifactsScopeKey(draftScopeKey);
     setAttachedArtifacts(props.initialAttachedArtifacts ?? []);
   }
+  const { initialAttachedArtifacts, isAttachedArtifactsRemovable } = props;
+  const shownArtifacts = useMemo(
+    () => lockedArtifactNames(attachedArtifacts, { initialAttachedArtifacts, isAttachedArtifactsRemovable }),
+    [attachedArtifacts, initialAttachedArtifacts, isAttachedArtifactsRemovable]
+  );
 
   return (
     <ThreadComposerContent
@@ -1781,7 +1788,7 @@ export function ThreadComposer(props: ThreadComposerProps) {
       setAttachedPullRequest={setAttachedPullRequest}
       attachedIssue={attachedIssue}
       setAttachedIssue={setAttachedIssue}
-      attachedArtifacts={attachedArtifacts}
+      attachedArtifacts={shownArtifacts}
       setAttachedArtifacts={setAttachedArtifacts}
     />
   );

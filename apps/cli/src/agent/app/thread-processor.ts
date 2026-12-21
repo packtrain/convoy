@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { execFileSync } from "node:child_process";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
@@ -67,6 +68,7 @@ export interface MessageHandler {
 }
 
 export interface MessageHandlerOptions {
+  underMemoryPressure?: () => boolean;
   attachmentCacheDir?: string;
   attachmentCacheTtlMs?: number;
   attachmentCacheGcIntervalMs?: number;
@@ -82,6 +84,18 @@ export interface MessageHandlerOptions {
   team?: boolean;
   /** The project's service account's Space: a run sees its own repository only (docs/specs/automations.md#run-as-project). */
   projectRun?: boolean;
+}
+
+function macMemoryPressure(): boolean {
+  if (process.platform !== "darwin") return false;
+  try {
+    const level = execFileSync("/usr/sbin/sysctl", ["-n", "kern.memorystatus_vm_pressure_level"], {
+      encoding: "utf8", timeout: 500, maxBuffer: 1024, stdio: ["ignore", "pipe", "ignore"],
+    });
+    return Number(level) >= 2;
+  } catch {
+    return false;
+  }
 }
 
 function normalizeCliMode(mode: unknown): CliMode | undefined {
@@ -222,6 +236,9 @@ export function createMessageHandler(
       ? configuredMaxConcurrentChats
       : DEFAULT_MAX_CONCURRENT_CHATS;
   const newScriptRunner = options.createScriptRunner ?? createScriptRunner;
+  const underMemoryPressure = options.underMemoryPressure ?? macMemoryPressure;
+  let pressureRetry: NodeJS.Timeout | undefined;
+  let pressureReported = false;
   const queue: PendingChat[] = [];
   const queuedChatIds = new Set<string>();
   const activeChatIds = new Set<string>();
@@ -440,6 +457,10 @@ export function createMessageHandler(
         if (queuedMessages.length === 0 || shuttingDown) {
           break;
         }
+        if (pressureRetry || underMemoryPressure()) {
+          deferredChats.set(chat._id as string, chat);
+          break;
+        }
 
         const pendingMessages = sliceRunMessagesAtSoloRunBoundary(queuedMessages);
         // A script request is always a solo run (the boundary above), executed
@@ -540,10 +561,19 @@ export function createMessageHandler(
         // Serializes steer handling; every link catches, so awaiting it never throws.
         let steerChain: Promise<void> = Promise.resolve();
         let lastHeartbeatAt = Date.now();
+        let renewal: Promise<void> | undefined;
+        const renewClaim = () => {
+          renewal ??= ensureClaimHeartbeat(chat._id).finally(() => {
+            renewal = undefined;
+          });
+          return renewal;
+        };
 
         try {
           claimHeartbeatTimer = setInterval(() => {
-            void ensureClaimHeartbeat(chat._id).catch((error) => {
+            if (renewal || claimHeartbeatError) return;
+            void renewClaim().catch((error) => {
+              if (!claimHeartbeatTimer) return;
               if (!claimHeartbeatError) {
                 claimHeartbeatError = error instanceof Error ? error : new Error(String(error));
               }
@@ -970,7 +1000,7 @@ export function createMessageHandler(
 
           // One in-flight append per message; deltas buffer while a send is in
           // flight and consecutive deltas coalesce per flush window (OS-991).
-          flushBuffer = newFlushBuffer();
+          flushBuffer = newFlushBuffer(abortRun);
 
           let runResult: RunnerExecutionResult = {};
           let endedByShutdown = false;
@@ -986,7 +1016,7 @@ export function createMessageHandler(
                 producedOutput || retriedLaunch || !launchFailed || claimHeartbeatError || claimPollError ||
                 await workingDirectoryExists(workingDirectory)
               ) throw error;
-              await ensureClaimHeartbeat(chat._id);
+              await renewClaim();
               const previousDirectory = workingDirectory;
               checkpointRunId = `${started.runId}-recovered`;
               ({ workingDirectory, executionWorktree, workspaceNotice } = await resolveWorkspace());
@@ -1020,7 +1050,7 @@ export function createMessageHandler(
             }
 
             if (Date.now() - lastHeartbeatAt >= CLAIM_HEARTBEAT_MS) {
-              await ensureClaimHeartbeat(chat._id);
+              await renewClaim();
               lastHeartbeatAt = Date.now();
             }
           }
@@ -1059,7 +1089,7 @@ export function createMessageHandler(
             }
           }
 
-          await ensureClaimHeartbeat(chat._id);
+          await renewClaim();
 
           const completeArgs = {
             messageId: started.assistantMessageId,
@@ -1095,7 +1125,8 @@ export function createMessageHandler(
           // mutation and flipping the message back to "streaming".
           flushBuffer?.stop();
 
-          const errorMessage = error instanceof Error ? error.message : String(error);
+          const errorMessage = flushBuffer?.failure?.message ?? (error instanceof Error ? error.message : String(error));
+          if (flushBuffer?.failure) await execution?.return({}).catch(() => undefined);
 
           // A refused renewal is the server's lease check; the claim query reads no lease (OS-2615).
           // The cast undoes TS narrowing: the heartbeat timer's closure assigns the variable.
@@ -1167,6 +1198,7 @@ export function createMessageHandler(
           await steerChain;
           if (claimHeartbeatTimer) {
             clearInterval(claimHeartbeatTimer);
+            claimHeartbeatTimer = null;
           }
           unsubscribeClaim?.();
           unsubscribeClaim = null;
@@ -1207,10 +1239,23 @@ export function createMessageHandler(
   }
 
   function dispatchQueue(): void {
-    if (shuttingDown) {
+    if (shuttingDown || pressureRetry || !queue.length || activeChatIds.size >= maxConcurrentChats) {
+      return;
+    }
+    if (underMemoryPressure()) {
+      if (!pressureReported) {
+        console.warn("[Memory] macOS reports memory pressure. Pausing new runs until it clears.");
+        pressureReported = true;
+      }
+      pressureRetry = setTimeout(() => {
+        pressureRetry = undefined;
+        dispatchQueue();
+      }, 5000);
+      pressureRetry.unref();
       return;
     }
 
+    pressureReported = false;
     while (activeChatIds.size < maxConcurrentChats && queue.length > 0) {
       const chat = queue.shift();
       if (!chat) {
@@ -1282,6 +1327,13 @@ export function createMessageHandler(
 
     syncPendingChats(chats: PendingChat[]): void {
       const pendingIds = new Set(chats.map((chat) => chat._id as string));
+      for (let index = queue.length - 1; index >= 0; index--) {
+        const threadId = queue[index]!._id as string;
+        if (!pendingIds.has(threadId)) {
+          queue.splice(index, 1);
+          queuedChatIds.delete(threadId);
+        }
+      }
       for (const threadId of deferredChats.keys()) {
         if (!pendingIds.has(threadId)) {
           deferredChats.delete(threadId);
@@ -1315,6 +1367,7 @@ export function createMessageHandler(
 
     async shutdown(): Promise<void> {
       shuttingDown = true;
+      clearTimeout(pressureRetry);
       queue.length = 0;
       queuedChatIds.clear();
       deferredChats.clear();

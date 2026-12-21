@@ -54,6 +54,11 @@ export const recurrenceReturnValidator = v.object({
   // Kept Occurrences that are not archived or deleted, newest first.
   occurrences: v.array(occurrenceSummaryValidator),
   lastRun: v.union(lastRunReturnValidator, v.null()),
+  recentRuns: v.optional(v.array(lastRunReturnValidator)),
+  checkScript: v.optional(v.string()),
+  checkTimeoutSeconds: v.optional(v.number()),
+  skipReason: v.optional(v.string()),
+  checkAuthorized: v.optional(v.boolean()),
   skippedSinceSpawn: v.number(),
   // "Create in"; null is under the task. Ref and name are null once the List is deleted.
   targetList: v.union(v.object({ ref: v.union(v.string(), v.null()), name: v.union(v.string(), v.null()), gone: v.boolean() }), v.null()),
@@ -82,10 +87,16 @@ export type RecurrenceReturn = Infer<typeof recurrenceReturnValidator>;
 
 export function toRecurrence(
   row: Doc<"taskRecurrences">,
-  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun" | "targetList" | "thread" | "agentGone">
+  extra: Pick<RecurrenceReturn, "actingUser" | "occurrences" | "lastRun" | "recentRuns" | "targetList" | "thread" | "agentGone">
 ): RecurrenceReturn {
   return {
     ...extra,
+    ...(row.checkScript ? {
+      checkScript: row.checkScript,
+      checkTimeoutSeconds: row.checkTimeoutSeconds,
+      skipReason: row.skipReason,
+      checkAuthorized: Boolean(extra.thread?.available && extra.thread.path === row.authorizedPath),
+    } : {}),
     _id: row._id,
     taskId: row.taskId,
     rule: row.rule,

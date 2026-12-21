@@ -19,6 +19,7 @@ import { ensure } from "../../lib/shared/ensure";
 import { getThreadById, setThreadAttachedPullRequest, setThreadPullRequestChecksRunning } from "../../cli/threads/lib/cliThreadsRepo";
 import { errors } from "./errors";
 import { withUserToken } from "./accounts";
+import { setAutoMerge } from "./merges";
 import {
   MAX_SYNC_ATTEMPTS,
   RERUN_ATTEMPTS_MAX,
@@ -41,7 +42,7 @@ import {
   toUserError,
 } from "./lib/github";
 import { endWatch, scheduleWatchEvaluation } from "./lib/lifecycle";
-import { NAME_MAX, httpUrl, normalizeChecks, normalizeComment, oneLine, toCheckLines, normalizeMergeability, normalizePullRequest, normalizeReview, normalizeReviewComment, num, record, userId } from "./lib/parsers";
+import { NAME_MAX, httpUrl, normalizeAutoMerge, normalizeChecks, normalizeComment, oneLine, toCheckLines, normalizeMergeability, normalizePullRequest, normalizeReview, normalizeReviewComment, num, record, userId } from "./lib/parsers";
 import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
 import { findLinkedRepository, getRepositoryById } from "./lib/integrationRepositoriesRepo";
 import { findLinkedAccount } from "./lib/integrationLinkedAccountsRepo";
@@ -54,7 +55,7 @@ import {
   patchWatch,
 } from "./lib/integrationPullRequestWatchesRepo";
 import type { GithubAppConfig } from "./lib/constants";
-import { githubCheckStateValidator, pullRequestOverviewValidator, syncContextValidator, toSyncContext, type SyncContext } from "./lib/validators";
+import { githubCheckStateValidator, mergeMethodValidator, pullRequestOverviewValidator, syncContextValidator, toSyncContext, type MergeMethod, type SyncContext } from "./lib/validators";
 
 // Pull request watch (docs/specs/pull-request-watch.md): a thread watches its Attached
 // pull request, and Convoy messages the thread when its checks, conflicts, or comments change, and when it ends.
@@ -80,6 +81,8 @@ const watchedPullRequestValidator = v.object({
   comments: v.array(v.object({ id: v.string(), at: v.number(), authorId: v.union(v.number(), v.null()), line: v.string() })),
   // When the comments read started; absent when they weren't read.
   commentsReadAt: v.optional(v.number()),
+  // The method GitHub's auto-merge will merge with; null while it is off.
+  autoMerge: v.union(mergeMethodValidator, v.null()),
   // A merged PR's merge commit, for the final message.
   ended: v.optional(v.object({ mergeCommitSha: v.union(v.string(), v.null()) })),
 });
@@ -160,7 +163,7 @@ async function readWatchedPullRequest(
   const { state, headSha, baseRef, authorId } = normalizePullRequest(pr);
   if (state !== "open") {
     const mergeCommitSha = typeof pr.merge_commit_sha === "string" ? pr.merge_commit_sha : null;
-    return { state, headSha, baseRef, mergeable: "unknown", checks: [], authorId: authorId ?? null, comments: [], ended: { mergeCommitSha } };
+    return { state, headSha, baseRef, mergeable: "unknown", checks: [], authorId: authorId ?? null, comments: [], autoMerge: null, ended: { mergeCommitSha } };
   }
   const commentsReadAt = commentsAfter === null ? undefined : Date.now();
   const [{ checkRuns, status }, comments] = await Promise.all([
@@ -191,12 +194,14 @@ async function readWatchedPullRequest(
     authorId: authorId ?? null,
     comments,
     commentsReadAt,
+    autoMerge: normalizeAutoMerge(pr)?.method ?? null,
   };
 }
 
 // --- Starting and stopping ---
 
 const watchTargetValidator = v.object({
+  organizationId: v.id("organizations"),
   repositoryLinkId: v.id("integrationRepositoryLinks"),
   generation: v.number(),
   context: syncContextValidator,
@@ -230,7 +235,13 @@ async function requireWatchTarget(ctx: QueryCtx | MutationCtx, args: { threadId:
   const linked = await ensure(findLinkedRepository(ctx, await listActiveRepositoryLinksForProject(ctx, thread.projectId), pullRequest)).notNull(
     errors.WATCH_NOT_CONNECTED
   );
-  return { thread, pullRequest, ...linked };
+  // The thread's one PR is attached for good, so its watch is on that PR.
+  const existing = await getWatchByThreadId(ctx, thread._id);
+  // Checked before `watch` writes auto-merge, and again in `start`.
+  if (!existing && (await listWatchesForPullRequest(ctx, linked.repository._id, pullRequest.number)).length >= WATCHES_PER_PULL_REQUEST_MAX) {
+    throw new ConvexError(errors.WATCH_LIMIT);
+  }
+  return { thread, pullRequest, existing, ...linked };
 }
 
 export const getWatchTarget = internalQuery({
@@ -238,7 +249,7 @@ export const getWatchTarget = internalQuery({
   returns: watchTargetValidator,
   handler: async (ctx, args) => {
     const { pullRequest, link, repository } = await requireWatchTarget(ctx, args);
-    return { repositoryLinkId: link._id, generation: link.generation, context: toSyncContext(link, repository), pullRequest };
+    return { organizationId: link.organizationId, repositoryLinkId: link._id, generation: link.generation, context: toSyncContext(link, repository), pullRequest };
   },
 });
 
@@ -255,18 +266,20 @@ export const start = internalMutation({
     finishOwed: v.boolean(),
     conflicts: v.boolean(),
     checksRunning: v.boolean(),
+    autoMerge: v.boolean(),
   },
   returns: v.object({ alreadyWatching: v.boolean() }),
   handler: async (ctx, args) => {
-    const { thread, pullRequest, link, repository } = await requireWatchTarget(ctx, args);
+    const { thread, pullRequest, link, repository, existing } = await requireWatchTarget(ctx, args);
     if (link.generation !== args.generation) throw new ConvexError(errors.WATCH_NOT_CONNECTED);
     if (!thread.attachedPullRequest) await setThreadAttachedPullRequest(ctx, thread._id, pullRequest);
-    // The thread's one PR is attached for good, so its watch is on that PR.
-    if (await getWatchByThreadId(ctx, thread._id)) {
+    if (existing) {
+      if (args.autoMerge && !existing.autoMerge) {
+        await patchWatch(ctx, existing._id, { autoMerge: true });
+        // Replaces a read under way, which may predate auto-merge and would report it off.
+        if (existing.evaluateAt !== undefined) await scheduleWatchEvaluation(ctx, existing._id, Date.now() + WATCH_EVALUATION_DELAY_MS);
+      }
       return { alreadyWatching: true };
-    }
-    if ((await listWatchesForPullRequest(ctx, repository._id, pullRequest.number)).length >= WATCHES_PER_PULL_REQUEST_MAX) {
-      throw new ConvexError(errors.WATCH_LIMIT);
     }
     const now = Date.now();
     await insertWatch(ctx, {
@@ -280,6 +293,7 @@ export const start = internalMutation({
       passedReported: args.passedReported || undefined,
       finishOwed: args.finishOwed || undefined,
       conflicts: args.conflicts || undefined,
+      autoMerge: args.autoMerge || undefined,
       evaluatedAt: now,
     });
     await setThreadPullRequestChecksRunning(ctx, thread, args.checksRunning);
@@ -299,15 +313,18 @@ const watchResultValidator = v.object({
   conflicts: v.union(v.boolean(), v.null()),
   failingChecks: v.array(checkLineValidator),
   runningChecks: v.array(checkLineValidator),
+  /** The method GitHub's auto-merge will merge with; null while it is off. */
+  autoMerge: v.union(mergeMethodValidator, v.null()),
 });
 
 /**
  * Watch the thread's Attached pull request, attaching `pullRequest` first when it has none.
  * Returns the PR's state at the start, since the watch reports only what changes after it.
+ * `autoMerge` turns GitHub's auto-merge on first, as the caller; a refusal starts no watch.
  */
 export async function watchPullRequest(
   ctx: ActionCtx,
-  args: { threadId: Id<"cliThreads">; pullRequest?: string; apiKey?: string }
+  { autoMerge, ...args }: { threadId: Id<"cliThreads">; pullRequest?: string; apiKey?: string; autoMerge?: MergeMethod }
 ): Promise<Infer<typeof watchResultValidator>> {
   const target: Infer<typeof watchTargetValidator> = await ctx.runQuery(internal.integrations.github.pullRequestWatches.getWatchTarget, args);
   const config = requireConfig();
@@ -324,19 +341,41 @@ export async function watchPullRequest(
     throw toUserError(error, errors.PULL_REQUEST_NOT_FOUND);
   }
   if (read.state !== "open") throw new ConvexError(errors.watchPullRequestEnded(target.pullRequest.number, read.state));
+  if (autoMerge) {
+    const on = { method: autoMerge, headSha: read.headSha };
+    await withUserToken(ctx, target.organizationId, (token) => setAutoMerge(token, repoPath(target.context), target.pullRequest.number, on), args.apiKey).catch(
+      (error: unknown) => {
+        if (error instanceof ConvexError && error.data === errors.GITHUB_ACCOUNT_REQUIRED) throw new ConvexError(errors.AUTO_MERGE_ACCOUNT_REQUIRED);
+        if (error instanceof GithubError && !error.rateLimited && (error.status === 403 || error.status === 404)) {
+          throw new ConvexError(errors.PULL_REQUEST_WRITE_REFUSED);
+        }
+        throw toUserError(error);
+      }
+    );
+  }
+  const autoMergeMethod = autoMerge ?? read.autoMerge;
   const failing = read.checks.filter((check) => check.state === "failure");
   const running = read.checks.filter((check) => check.state === "pending");
   // The start is no news: what already passed, fails, or conflicts is printed instead.
-  const started: { alreadyWatching: boolean } = await ctx.runMutation(internal.integrations.github.pullRequestWatches.start, {
-    ...args,
-    generation: target.generation,
-    headSha: read.headSha,
-    failedChecks: failing.map((check) => check.key),
-    passedReported: read.passed !== undefined,
-    finishOwed: failing.length > 0 && running.length > 0,
-    conflicts: read.mergeable === "conflicting",
-    checksRunning: running.length > 0,
-  });
+  const started: { alreadyWatching: boolean } = await ctx
+    .runMutation(internal.integrations.github.pullRequestWatches.start, {
+      ...args,
+      generation: target.generation,
+      headSha: read.headSha,
+      failedChecks: failing.map((check) => check.key),
+      passedReported: read.passed !== undefined,
+      finishOwed: failing.length > 0 && running.length > 0,
+      conflicts: read.mergeable === "conflicting",
+      checksRunning: running.length > 0,
+      autoMerge: autoMergeMethod !== null,
+    })
+    .catch((error: unknown) => {
+      // A refusal that raced the write (a Done mark, the 50th watch) leaves GitHub's auto-merge on; say so.
+      if (autoMerge && error instanceof ConvexError && typeof error.data === "string") {
+        throw new ConvexError(`${error.data} ${errors.autoMergeLeftOn(target.pullRequest.number)}`);
+      }
+      throw error;
+    });
   const line = ({ name, url }: { name: string; url: string | null }) => ({ name, url });
   return {
     pullRequest: attachedPullRequestName(target.pullRequest),
@@ -347,12 +386,13 @@ export async function watchPullRequest(
     conflicts: read.mergeable === "unknown" ? null : read.mergeable === "conflicting",
     failingChecks: failing.map(line),
     runningChecks: running.map(line),
+    autoMerge: autoMergeMethod,
   };
 }
 
 /** `convoy threads watch-pr`; MCP `watch_pull_request` calls `watchPullRequest`. */
 export const watch = action({
-  args: { threadId: v.id("cliThreads"), pullRequest: v.optional(v.string()), apiKey: v.optional(v.string()) },
+  args: { threadId: v.id("cliThreads"), pullRequest: v.optional(v.string()), apiKey: v.optional(v.string()), autoMerge: v.optional(mergeMethodValidator) },
   returns: watchResultValidator,
   handler: watchPullRequest,
 });
@@ -654,6 +694,9 @@ export const evaluate = internalAction({
 
 type CheckLine = WatchedPullRequest["checks"][number];
 
+const AUTO_MERGE_OFF =
+  "- Auto-merge was turned off, so GitHub won't merge this pull request on its own. Someone canceled it, or a push from an account without write access turned it off. Ask the user before turning it on again.";
+
 /** Sub-items, at most MESSAGE_LINES_MAX, then how many more. */
 function bullets(lines: string[]): string[] {
   const shown = lines.slice(0, MESSAGE_LINES_MAX).map((line) => `  - ${line}`);
@@ -740,6 +783,8 @@ export const applyEvaluation = internalMutation({
     // A re-run that passed is news too, unless "Checks passed" says it now.
     const recovered = settled && failing.length === 0 && !passed;
     const conflicts = read.mergeable === "unknown" ? watch.conflicts === true : read.mergeable === "conflicting";
+    // A Cancel, or a push from an account without write access, turns it off (OS-3151).
+    const autoMergeOff = watch.autoMerge === true && read.autoMerge === null;
     const sha = read.headSha.slice(0, 7);
     // Once every check finished, one list carries every failure, new or not.
     const checkNews = [
@@ -748,6 +793,7 @@ export const applyEvaluation = internalMutation({
       ...(recovered ? [`- Every check finished on ${sha}, and none fail${alreadyPassed ? "" : ", but not every required check has passed"}.`] : []),
       ...(passed ? [`- Every ${read.passed === "required" ? "required " : ""}check passed on ${sha}.`] : []),
       ...(conflicts && !watch.conflicts ? [`- The branch now conflicts with ${read.baseRef}.`] : []),
+      ...(autoMergeOff ? [AUTO_MERGE_OFF] : []),
     ];
     const seen = new Set(watch.seenIds);
     const fresh = read.comments.filter((comment) => !seen.has(comment.id));
@@ -782,6 +828,7 @@ export const applyEvaluation = internalMutation({
         // "Checks finished" is owed from a failure while checks still run, through reruns, until they end.
         finishOwed: running && (failing.length > 0 || (sameHead && watch.finishOwed === true)) ? true : undefined,
         conflicts: conflicts ? true : undefined,
+        autoMerge: read.autoMerge ? true : undefined,
         mergeableRecheck: recheck ? true : undefined,
         readFailures: undefined,
         commentOnlyWakes,

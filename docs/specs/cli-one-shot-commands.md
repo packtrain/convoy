@@ -49,6 +49,7 @@ Commands covered:
 - `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
 - `convoy artifacts delete <artifactId>`
+- `convoy artifacts threads <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks artifacts ...` is an alias that hands its arguments to
   `convoy artifacts` ([project artifacts](project-artifacts.md#cli)).
@@ -75,6 +76,7 @@ Commands covered:
 - `convoy threads attach-pr <threadId> <pullRequest>`
 - `convoy threads watch-pr <threadId> [<pullRequest>]`
 - `convoy threads unwatch-pr <threadId>`
+- `convoy threads unsubscribe <threadId>`
 - `convoy threads submit-guide <threadId> <file|->` or `--failed --note <why>`
 - `convoy threads read-guide <threadId> [--base]`
 - `convoy threads checks <threadId>`
@@ -684,6 +686,15 @@ does not repeat". `--limit` takes a whole number from 1.
 
 - Calls `artifacts.artifacts.deleteTaskArtifact`.
 
+### `artifacts threads`
+
+- Calls `cli.threads.lists.listByAttachedArtifact`: your threads about the
+  artifact and teammates' shared ones, newest activity first
+  ([project-artifacts.md](project-artifacts.md#artifact-sidebar)). Text output
+  prints each thread's ID, status, the owner's name on a teammate's thread,
+  and title. JSON output is the array. An artifact you can't read lists
+  nothing.
+
 ### `tasks create`
 
 - Calls `tasks.create` and uses the returned task reference metadata for output.
@@ -852,7 +863,7 @@ does not repeat". `--limit` takes a whole number from 1.
   [--cli-model <model>] [--cli-effort <effort>]
   --content <text> [--content-file <path>] [--title <title>] [--task <taskId>]
   [--source <threadId|containerId>] [--attach <file...>]
-  [--worktree-branch <branch> [--base-ref <ref>] [--from-origin]]`.
+  [--worktree-branch <branch> [--base-ref <ref>] [--from-origin]] [--subscribe [events]]`.
 - Calls `api.cli.threads.core.create`, or `api.cli.threads.groups.addThreadToGroup` when
   `--source` is given. Returns `{ threadId, containerId, cliModel, cliEffort }` in JSON mode;
   `containerId` is absent for a from-scratch create.
@@ -895,6 +906,13 @@ does not repeat". `--limit` takes a whole number from 1.
   server validates the branch and rejects a parent that is itself a worktree, so
   spawning with `--source` from a worktree thread needs the parent repo's
   `--path-id`. To use an existing worktree, pass its `--path-id` instead.
+- `--subscribe` subscribes the caller's own thread to the new thread's status
+  changes (OS-3031): every event without a value, or a comma-separated list of
+  `finished`, `failed`, `stopped`; an unknown name fails before any call. It is
+  sent as `subscribe` on either create path. The server names the subscriber
+  from `CONVOY_THREAD_CONTEXT`, not `--source`, and refuses a create without
+  one. Text output adds `Subscribed: <events>`, JSON adds `subscribed`. Rules:
+  [thread-subscriptions.md](thread-subscriptions.md#subscribing).
 
 ### `threads send`
 
@@ -1028,6 +1046,14 @@ JSON output is `{ threadId }`; text output confirms success. It requires no
 project lookup. Running targets or containers with running children are rejected
 before any writes. Errors return a nonzero exit without a success message.
 See `cli-thread-read-state.md` for ownership, scope, cascade and activity rules.
+
+### `threads unsubscribe`
+
+`convoy threads unsubscribe <threadId> [--json]` calls
+`api.cli.threads.subscriptions.unsubscribe`. `<threadId>` is the thread
+subscribed to. Prints `✓ Unsubscribed`, or `No subscription to stop`; JSON
+output is `{ threadId, unsubscribed }`. Rules:
+[thread-subscriptions.md](thread-subscriptions.md).
 
 ### `threads stop`
 

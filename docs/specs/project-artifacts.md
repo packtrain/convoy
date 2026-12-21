@@ -102,9 +102,6 @@ Indexes. Each list index exists once per sort key `S`: `updatedAt`,
 - `[projectId, createdBy, visibility, S]`: Private and "Team, by you".
 - "Owned by anyone" (team plus your private) and "Owned by you" (your team plus
   your private) merge two ranges with `mergedStream`, then paginate.
-- `[projectId, taskId, fileName]`: fileName uniqueness, within a task or
-  among the project's own artifacts. `projectId` is already required, so it
-  replaced `by_task_and_fileName`.
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
   `createdBy`, `contentType`: name search, one search per range above. A
   search is a single page: each range's best 100 matches by relevance, your
@@ -215,11 +212,10 @@ artifact's visibility check. Comment rows keep everything else.
   owner have the owner's access. Every other caller gets "not found", never
   "forbidden", so its existence doesn't leak.
 - Only the owner changes visibility.
-- **Known hint:** file names are unique among all of a project's own
-  artifacts, private ones included. A member who creates "Plan" while someone
-  has a private "Plan" gets `plan-2.md`, which tells them some artifact of that
-  name exists, not whose or what it holds. v1 accepts this; scoping private
-  file names to their owner is a follow-up.
+- **No file name hint:** file names aren't unique
+  ([task-artifacts.md](task-artifacts.md#naming-rules)). A member who creates
+  "Plan" while someone has a private "Plan" gets `plan.md` too, so nothing
+  tells them the private one exists.
 - **Pins** are team-wide. Members who can edit a Team artifact
   (`TASK_UPDATE`) pin and unpin it; viewers see pins but get no pin controls,
   as in [read-only viewer UX](read-only-viewer-ux.md). Pinning a List needs
@@ -264,9 +260,9 @@ Rules:
 - Activity log: `artifact_removed` / `artifact_added` on the task, as today.
 - The move is a no-op when the artifact is already there: on that task, or a
   project artifact sent to the project, which keeps its visibility.
-- The file name is reallocated against the target's names: the task's, or the
-  project's own. A move to the project writes `nameSortKey`, which task
-  artifacts from before OS-2860 lack.
+- The file name stays unchanged, even when the target has the same one. A
+  move to the project writes `nameSortKey`, which task artifacts from before
+  OS-2860 lack.
 - A move counts as an edit: `updatedAt` and `updatedBy` are stamped, so the
   artifact rises in "Last updated" (unlike a visibility switch).
 - The dialog's confirm sends the task it was dragged from
@@ -344,11 +340,16 @@ Rules:
   viewed version; where the rail floats (compact and narrow panels), picking a
   version closes it so it doesn't cover the version. A viewed version's banner
   is one line at a fixed height, and a floating rail starts below it, so it
-  never covers Back to current or Restore. The rail stays mounted while you
+  never covers Back to current or Restore. Opening history from the `...`
+  menu moves focus to the rail's selected row, or to the rail itself while
+  rows load and then on to the row: left on the menu, its tooltip would
+  cover Compare. The rail stays mounted while you
   step through versions, so keyboard focus stays on the row. Escape goes back
   to current, ahead of closing the panel or the mobile drawer; focus on the
   banner moves to the rail's rows, or to the header's `...` menu, which
-  opens the rail, when the rail is closed. Picking a version from a floating rail closes it and moves focus to
+  opens the rail, when the rail is closed. On the rail it lands on the
+  selected row, so Exit compare returns focus to the viewed version's row.
+  Picking a version from a floating rail closes it and moves focus to
   the banner's Back to current. The banner leads with the version's time and
   author; on phones its buttons read "Back" and "Restore". While a version
   is viewed, Download, print, and the source and width toggles are off: they
@@ -361,6 +362,173 @@ Rules:
   snapshot from the other one opens a new version. Grouping co-editors into
   one version would need the version to list several authors.
 - v1 keeps every version. Trimming is a follow-up if storage grows.
+
+## Comparing versions
+
+The rail's header has **Compare**, for task and project artifacts alike. It
+is disabled until the artifact has two versions, and the rail says why
+("Compare needs two versions."): a disabled button shows no tooltip.
+
+- Compare starts with the viewed version against Current, or, on Current,
+  the version before it against Current. While comparing, rows pick the pair:
+  the row picked last stays, and the next pick replaces the other side. The
+  pair always reads older → newer, by time, even when its versions sit on a
+  page the rail hasn't loaded. A write that keeps missed typing records two
+  versions at one time. The history's order breaks that tie, and a version
+  the rail hasn't loaded counts as the older. The pair's rows carry **Older**
+  and **Newer** badges and are pressed (`aria-pressed`). A row has one badge,
+  so Current in the pair reads **Newer · Current**. The rail's hint names the
+  side the next pick replaces ("Pick a version to replace Older.").
+- The comparison is read-only, in the version banner's place: one line at
+  h-10 with **Exit compare** ("Exit" on phones). The banner shows each side's
+  clock time ("Dec 18, 7:02 PM", with the year outside this one) and author,
+  each truncated on its own. Today's times have no date, and a date both
+  sides share shows once, on the older side. When both sides fall in one
+  minute the times show seconds: agent writes come in bursts, and relative
+  times ("16m ago") read the same on both sides. A narrow pane leaves the
+  authors to screen readers, so the times keep the room. Escape exits too. Exit returns to what was on
+  screen before, a viewed version or Current. Restore stays in the
+  single-version view. Comments, Download, print, and the source and width
+  toggles stay off, as for a viewed version. Where the rail floats, or on
+  mobile, pressing Compare keeps it open to pick the pair, and any row pick
+  closes it, including a tap on the row that stays. A docked rail that would
+  leave the comparison under 480 px floats while comparing, since a table
+  in a 300 px pane wraps letter by letter. A floating rail has a close
+  button on desktops too, which hands focus to the banner, or to the `...`
+  menu on Current. When a comparison floated the rail and it closed (a pick
+  or its ×), Exit compare docks it again, as it was when Compare started;
+  hiding history from the menu keeps it hidden. Focus goes to its selected
+  row, or to the rail while its rows load.
+- Both sides come from `getTaskArtifact` with a `versionId`, read once each.
+  The newest version reads as the live doc's Markdown at that moment. Every
+  pair change reads both sides again, and a result for an earlier pair is
+  dropped, so switching pairs, or coming back to one, never shows a stale
+  comparison. A side that can't be loaded says so and points back to the rail
+  ("The older version can't be loaded. Pick another one in Version
+  history."), and the rail's next pick replaces that side, for as long as
+  it stays unreadable, also after its row is picked again. Equal content says "No differences. These versions have the
+  same content." Rendered, when only the Markdown spelling differs, it says
+  "No differences in the rendered text. Source shows the Markdown changes."
+- **Markdown** renders as one document: the newer version, parsed once, in
+  the read-only editor, with no live doc, no sync, and no steps written. The
+  editor adds no trailing paragraph after a final code block (it sets
+  `skipTrailingNode` on every transaction). Deleted text shows on red right
+  before inserted text on green, without strikethrough, and long
+  replacements wrap with the text. The colors are the `destructive` and
+  `success` tokens. Inline changes are `<del>` and `<ins>`. Every change is
+  led by a screen-reader label ("Deleted:", "Inserted:"), positioned out of
+  flow, inside the change's first line of text, or before a block with none
+  or whose text is hidden (a Mermaid diagram). Deleted text keeps its own
+  marks, never a neighbor's link. A changed link shows its target on hover
+  (`title`), followed by its own title in parentheses when it has one, on
+  both sides, also inside a block that changed whole. A deleted block renders as itself where it stood,
+  so a deleted list item sits in its list and a deleted row in its table. In
+  an ordered list, a deleted item keeps its old number (`value`), and the
+  item after it its new one, so the numbers on both sides stay true. It
+  is serialized without the editor's node views, so its checkboxes are
+  disabled. A deleted block with no text (an image, a rule) gets a box to
+  hold its label. A changed text block (a heading, paragraph, list,
+  table, quote, or code block) gets the fill only, at any depth. An opaque
+  block, an image or a rendered Mermaid diagram, covers its fill, so it also
+  gets an outline in the same token, outside the block. The fill is important
+  (`!`), because a code block has a fill of its own. Every change highlight
+  has square corners, also on a code block, image, or diagram that is rounded
+  elsewhere, and in the Source diff. A changed block's fill reaches 0.5rem
+  past its text on each side, and a list item's also covers its number or
+  bullet, so the text never touches the fill's edge. The bleed is drawn in
+  box-shadows, so the text sits and wraps exactly as its unchanged
+  neighbors do. Two blocks don't bleed:
+  a code block, whose padded box is already its fill, and a table row or
+  cell, which would break the grid. An image or diagram gets a 0.5rem band
+  of fill all round, with the outline outside it. The active change's ring
+  goes around the bleed. A row's tint goes on each of its cells, because header cells have
+  their own fill. In a code block, deleted lines sit on lines of their own
+  above the new ones, and each added or removed blank line shows a `↵` mark
+  ("blank line" to screen readers), also inside a longer run, since it has
+  no text to tint. Deleted text and blocks keep the editor's white space:
+  ProseMirror's stylesheet would otherwise join a deleted code block's lines. The
+  highlights are recomputed whenever the shown doc changes.
+- The diff runs in the browser on the two parsed docs
+  (`components/blocks/artifacts/artifact-versions/version-diff.ts`):
+  - **Blocks.** Equal top-level blocks anchor. Between anchors, blocks pair
+    by the most total likeness: a pair must have the same type and attributes
+    and be alike (bigram Dice ≥ 0.5), within 8 blocks of its place beyond the
+    count added or removed. With the same count on each side, a block in
+    place also pairs, unless an alike match exists, so a table cell still
+    pairs with its old self. An equal pair is never a change. So a new
+    paragraph in front of an edited one isn't compared with it, even when the
+    two are alike.
+  - **Text.** A paired paragraph, heading, or table cell is compared by
+    grapheme, so an emoji or an accented letter changes whole. Marks count,
+    so a bold-only edit or a new link target shows: the same words twice, old
+    styling on red, new on green. Edits fewer than 5 unchanged characters
+    apart show as one replacement, so a rewrite doesn't read as letter soup.
+  - **Code.** A code block is compared by line. A run of changed lines shows
+    its old lines, then its new ones, as in a unified diff. Runs with an
+    unchanged line between them stay apart.
+  - **Nested blocks.** Lists, list items, tables, rows, cells, and quotes are
+    compared child by child, the same way as top-level blocks. An added or
+    removed item or row shows alone. Of two equal rows, one removed, the
+    other shows unmarked. A checked or unchecked task shows as its old and
+    new item, since the attributes differ. When nothing in a nested block was
+    kept or paired, its old and new versions show whole instead.
+  - **Tables.** A row's cells compare by column, so each value stays under
+    its header. A row whose cell can't be compared in place (another type or
+    alignment, or a structural change inside it) shows as its old and new
+    row. A table whose column count changed shows as its old and new table,
+    since no cell mapping is reliable.
+  - **Whole blocks.** A block added or removed shows whole. So does a block
+    whose type or attributes changed (a heading's level, a code block's
+    language), and a changed Mermaid fence, whose source the code block
+    hides behind its diagram.
+  - **Cost.** Matching has a budget of 10 million compared pairs for the
+    whole comparison and 4 million for one block. Likeness scans count per
+    bigram, and a gap with over a million block pairs isn't paired by
+    likeness. Past the budget, blocks still anchor on equal ends and on
+    blocks found once on each side (patience diff). Unpaired blocks show
+    whole, and text between equal ends shows as one replacement. On a
+    developer machine, a 1,000-paragraph artifact rewritten end to end takes
+    about 160 ms, and a few edits take tens of milliseconds.
+- `prosemirror-changeset` was tried first and dropped. It merges edits fewer
+  than 15 tokens apart, across cell and paragraph boundaries, so a two-digit
+  edit in a table cell marked the whole table as replaced.
+- **HTML** compares its source in a unified diff (`@pierre/diffs`). It never
+  runs. It has no rendered mode.
+- **Source** in the banner (pressed, `aria-pressed`) shows a Markdown pair
+  as source: the two versions' Markdown as read, in the same unified diff as
+  HTML. Between two stored versions, syntax that renders the same (`*a*` and
+  `_a_`) shows here, while the rendered mode says so. Current has no stored
+  text: it is the live doc serialized again, with padded tables and escaped
+  `+`. So against Current the older side is serialized again too, and only
+  real changes show. Both sides end in one newline, so a missing final
+  newline is no change. Switching modes keeps the pair, and a
+  new pair keeps the mode. The line diff gives up after 200 ms, about the
+  rendered comparison's budget. Then every line shows as replaced, in one
+  change: a 6,000-line rewrite otherwise froze the page for 3 s.
+- **Changes.** The banner counts the changes in the shown mode: "7 changes"
+  until one is picked, then "2 of 7", and "No changes" when there are none.
+  Previous and Next scroll the change to the middle of the view and ring it
+  (the `ring` token). Previous is disabled up to the first change, Next on
+  the last, both with no changes. Disabled is `aria-disabled`, so the button
+  keeps focus and a keyboard user stepping onto the last change isn't
+  dropped to the page. A new pair or mode counts again from "7 changes". The banner fits the pane, not the viewport (a container query),
+  since a narrow panel or a docked rail leaves it little room on a desktop.
+  As the pane narrows, "· Read-only", Source's caption, and "compare" drop,
+  the count shows numbers only ("–/7" before a pick, then "2/7"), and the
+  gaps tighten. Previous, Next, and Source have tooltips. Both version
+  labels keep visible text down to a 292 px pane.
+  - Rendered, a change is one changed range: deleted and inserted letters,
+    code lines, or blocks, at one place. Each piece of it carries
+    `data-diff-change` with its index. The plugin reports the count to the
+    banner whenever it redraws. The ring is a style rule on that index, so
+    the editor's DOM is never changed by hand.
+  - Source, a change is one block of deleted and added lines, which the
+    diff selects (`selectedLines`).
+- Nothing is stored and there is no CLI command: agents already read both
+  sides with `get_artifact` (`versionId`) or `convoy artifacts get --version`,
+  and diff them in their own shell.
+- Two Markdown spellings of the same doc (`*a*` and `_a_`, `*` and `-`
+  bullets, a setext heading) parse to equal docs and show no differences.
 
 ## Pins
 
@@ -525,8 +693,92 @@ Storage, the prompt line, pills, and the drop are in
   in the message text.
 - Dropped from this slice: Send to thread from the artifact menu, and sending
   a project artifact's open comments to a thread. The artifact sidebar with
-  its own thread composer and past threads is
-  [OS-3074](/o/opensana/OS?task=OS-3074).
+  its own thread composer and past threads is described
+  [below](#artifact-sidebar).
+
+### Artifact sidebar
+
+OS-3074. The artifact full page gets a details sidebar like the task page's
+Properties: the artifact's details, a composer that starts a thread with the
+artifact attached, and the threads about it. Mockup:
+`/playground/artifact-sidebar`.
+
+**A thread's artifact.** `cliThreads.attachedArtifactId` (optional) names the
+artifact a thread is about. The first message that carries artifacts fills
+it with its first artifact, and nothing replaces it later. Other artifacts in
+that message or later ones stay only in `cliMessages.artifacts`. The send
+mutation that checks `artifactIds` (`requireMessageArtifacts`) sets it, so a
+new thread's first message and a reply in an older thread work the same way.
+A fork copies it, as it copies `attachedPullRequest` and `attachedIssue`. The
+field is optional and nothing is backfilled: threads from before it simply
+don't list. Widening change, no upgrade stop.
+
+The index is `by_project_attachedArtifactId_deleted_lastActivity`
+(`[projectId, attachedArtifactId, isDeleted, lastActivityAt]`), project-led
+like the PR and Issue ones, so it finds every member's threads. A message
+can only reference an artifact of the thread's own project, so `projectId`
+is always the artifact's project.
+
+**Which threads list.** `listByAttachedArtifact` reads the index and filters
+like `listByAttachedPullRequest` (`listVisibleAttachedThreads`): your own
+threads, and teammates' threads shared with you, with the owner's name. A
+shared thread opens read-only. A teammate's thread that isn't shared with you
+doesn't appear, so its title never reaches you. Newest activity first, at
+most 100 rows. The query returns nothing when the caller can't read the
+artifact (`getReadableArtifact`), so a private artifact's threads list only
+for its owner. Unlike the PR and Issue queries it takes `apiKey`, for the CLI.
+A deleted artifact lists nothing; its threads keep the ID.
+
+**Layout.** On a wide page the sidebar is a docked rail beside the
+document with its own scroll. A Properties header row tops it, its bottom
+border level with the editor toolbar's, like the Comments rail. Its left edge
+drags to resize it, 320 to 720px (28rem by default), always leaving the
+document 360px. The page remembers the width (`artifact-details-width` in
+local storage). A Details button in the artifact header hides
+and shows it, and the page remembers the choice (`artifact-details-open` in
+local storage). On a narrow page (mobile) the document fills the page and
+Details opens the same content in a drawer
+([narrow layouts](../guidelines/frontend-development.md#narrow-layouts)).
+This slice is the full page only. The task sidebar's artifact panel, which is
+already narrow, gets the Details button and the drawer later.
+
+**Details.** Label and value rows, like the task's Properties:
+
+- Type: Markdown or HTML.
+- Owner: the creator (`createdBy`).
+- Visibility: project artifacts only. A task artifact is always the team's.
+- Task: task artifacts only, from the task the page already loads.
+- Updated: "2h ago by Pavlo". The name is `updatedBy`, the person, also for
+  an agent's write; which agent wrote it is recorded, not shown
+  ([agent-attribution.md](agent-attribution.md)). An agent write shows the
+  agent avatar, as elsewhere. Clicking the row opens version history.
+
+There is no version count. Nothing stores it, and counting means reading
+every `artifactVersions` row of the artifact, a number that grows with every
+edit. The History button already opens the list.
+
+**Composer.** `TaskThreadComposer` with the artifact's pill locked, as it
+locks a task, PR, or Issue pill. Its draft is keyed `artifact:<id>`. It
+offers no workflows, because a run would drop the artifact. Sending starts
+the thread with the artifact in its first message, which fills
+`attachedArtifactId`, and the new thread tops the list.
+
+**Thread list.** Below the composer, each thread is a card like the threads
+in a task's activity log (`TimelineThreadRowCard`). It shows the status,
+the agent, and the age, plus the owner's name on a teammate's shared thread.
+
+**Reads.** One subscription, `listByAttachedArtifact`. Like the PR list it
+reruns when one of the listed threads changes. Owner, Updated, and the task
+come from the artifact and task the page already subscribes to: the web's
+artifact read (`getTaskArtifactSafe`) adds `createdByUser` and
+`updatedByUser`, one user read each, and the last write's attribution for
+the agent avatar.
+
+**CLI.** `convoy artifacts threads <id>` lists the same threads: ID, status,
+owner name on a teammate's thread, and title, newest first. Starting a thread
+about an artifact needs no new command, because a message names the artifact
+by ID. No MCP tool: an agent with the ID can already read the artifact, and
+nothing so far needs the list without a shell.
 
 ## Agent defaults
 
@@ -584,6 +836,7 @@ alias for existing scripts.
 - `versions <id>`, `restore <id> --version <versionId>` (OS-2864). `get
   --version` prints that version's name and content.
 - `delete <id>`
+- `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
 
 ## MCP
 

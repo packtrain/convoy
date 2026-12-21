@@ -26,8 +26,6 @@ export const DEFAULT_TIMELINE_SOURCES: TimelineSources = {
   threads: true,
 };
 
-export const DEFAULT_TIMELINE_SORT_DIRECTION: TimelineSortDirection = "asc";
-
 /**
  * Only an explicit `"0"` turns a source off.
  *

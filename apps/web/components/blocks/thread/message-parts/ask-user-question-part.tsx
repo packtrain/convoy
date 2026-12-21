@@ -337,33 +337,35 @@ export function AskUserQuestionPart({
                 onToggle={(label) =>
                   toggleOption(questionIndex, label, question.multiSelect)
                 }
-              />
-
-              {isLocked ? (
-                draft.customAnswer.trim() && (
-                  <div className="rounded-md bg-muted/40 px-3 py-2">
-                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                      Custom answer
-                    </p>
-                    <p className="mt-1 text-sm text-foreground">
-                      {draft.customAnswer.trim()}
-                    </p>
-                  </div>
-                )
-              ) : (
-                <Input
-                  value={draft.customAnswer}
-                  disabled={isSubmitting}
-                  placeholder="Other"
-                  onChange={(event) =>
-                    updateCustomAnswer(
-                      questionIndex,
-                      event.target.value,
-                      question.multiSelect
-                    )
-                  }
-                />
-              )}
+              >
+                {/* A child, so it stays with the options, above the preview box (OS-3132). */}
+                {isLocked ? (
+                  draft.customAnswer.trim() && (
+                    <div className="mt-2.5 rounded-md bg-muted/40 px-3 py-2">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Custom answer
+                      </p>
+                      <p className="mt-1 text-sm text-foreground">
+                        {draft.customAnswer.trim()}
+                      </p>
+                    </div>
+                  )
+                ) : (
+                  <Input
+                    className="mt-2.5"
+                    value={draft.customAnswer}
+                    disabled={isSubmitting}
+                    placeholder="Other"
+                    onChange={(event) =>
+                      updateCustomAnswer(
+                        questionIndex,
+                        event.target.value,
+                        question.multiSelect
+                      )
+                    }
+                  />
+                )}
+              </QuestionOptionList>
             </TabsContent>
           );
         })}

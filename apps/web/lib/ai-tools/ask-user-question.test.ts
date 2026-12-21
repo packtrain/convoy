@@ -144,7 +144,7 @@ describe("ask-user-question helpers", () => {
             header: "Testing",
             multiSelect: true,
             options: [
-              { label: "Vitest", description: "Fast tests" },
+              { label: "Vitest", description: "Fast tests", preview: "```ts\ntest()\n```" },
               { label: "Jest" },
             ],
           },
@@ -163,7 +163,7 @@ describe("ask-user-question helpers", () => {
           header: "Testing",
           multiSelect: true,
           options: [
-            { label: "Vitest", description: "Fast tests" },
+            { label: "Vitest", description: "Fast tests", preview: "```ts\ntest()\n```" },
             { label: "Jest" },
           ],
         },

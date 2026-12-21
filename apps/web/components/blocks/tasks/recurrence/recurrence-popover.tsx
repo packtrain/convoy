@@ -8,6 +8,9 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { RecurrenceReturn } from "@/convex/tasks/recurrences/lib/validators";
 import { Button } from "@/components/ui/button";
+import { ChevronDown } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { usePrecheckFields } from "@/components/blocks/thread/precheck-fields";
 import { Switch } from "@/components/ui/switch";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -223,7 +226,7 @@ function RecurrenceEditor({
   const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   // Run now by a member who is not the Acting user asks for their own profile (docs/specs/recurring-tasks.md#run-now).
-  const [pickingMachine, setPickingMachine] = useState(false);
+  const [pickingMachine, setPickingMachine] = useState<{ skipPrecheck: boolean } | null>(null);
   const storedStartThread = recurrence?.startThread ?? false;
   // The composer is left out without a project, so nothing about it is checked then.
   const canEditThread = projectId !== undefined;
@@ -312,7 +315,10 @@ function RecurrenceEditor({
     needsOwnProfile && !profilesLoading && !isOwnTarget(threadDraft, profiles) ? "Pick your CLI profile and path" : null;
   // The gone-profile warning and the connect hint already say what to pick.
   const noProfiles = !profilesLoading && profiles.length === 0;
-  const unchanged = scheduleUnchanged && !createInChanged && !datePrefixChanged && !backgroundThreadChanged && !threadChanged && !startThreadChanged && !agentChanged;
+  const directory = profiles.find((profile) => profile._id === draftToStore.profileId)?.paths.find((entry) => entry.id === draftToStore.pathId)?.path;
+  const check = usePrecheckFields(recurrence, JSON.stringify([draftToStore.profileId, draftToStore.pathId, draftToStore.workspace]), directory ? [directory] : undefined);
+  const checkChanged = canEditThread && startThread && check.changed;
+  const unchanged = scheduleUnchanged && !createInChanged && !datePrefixChanged && !backgroundThreadChanged && !threadChanged && !startThreadChanged && !agentChanged && !checkChanged;
   // A stored rule the CLI accepted may not be valid for its new unit yet; slots would throw.
   const invalid = ruleError(rule);
   // The server keeps the first slot unless the rule or timezone changes, so the preview does too.
@@ -338,6 +344,8 @@ function RecurrenceEditor({
     setSaving(false);
     if (ok) onDone();
   };
+  const run = (skipPrecheck = false) => act(() => runNow({ skipPrecheck, onNeedsProfile: () => setPickingMachine({ skipPrecheck }) }));
+  const script = recurrence?.startThread && !pickingMachine?.skipPrecheck ? recurrence.checkScript : undefined;
   const handleSave = () =>
     act(() =>
       save({
@@ -346,6 +354,8 @@ function RecurrenceEditor({
         ...(createInChanged ? { targetList: createIn?.ref ?? null } : {}),
         ...(datePrefixChanged ? { datePrefix } : {}),
         ...(backgroundThreadChanged ? { backgroundThread } : {}),
+        ...(checkChanged ? check.patch : {}),
+        ...(checkChanged && check.authorized ? { authorizedPath: directory } : {}),
         ...(startThreadChanged ? { startThread } : {}),
         ...(threadChanged ? { thread: toStoredComposer(draftToStore) } : {}),
         ...(agentChanged ? { delegatedToAgentId: agentId ?? null } : {}),
@@ -434,6 +444,7 @@ function RecurrenceEditor({
               ) : threadProblem && !profileGone ? (
                 <p className="text-xs text-destructive">{threadProblem}</p>
               ) : null}
+              {check.fields}
               {/* A Workflow run is not one thread, so it ignores the switch. */}
               {threadDraft.workflow ? null : (
                 <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
@@ -459,8 +470,9 @@ function RecurrenceEditor({
           <RunOnMachinePicker
             projectId={projectId}
             busy={saving}
-            onRun={(target) => act(() => runNow({ target }))}
-            onCancel={() => setPickingMachine(false)}
+            script={script}
+            onRun={(target) => act(() => runNow({ target, skipPrecheck: pickingMachine.skipPrecheck, authorizedScript: script }))}
+            onCancel={() => setPickingMachine(null)}
           />
         </div>
       ) : confirmingRemove ? (
@@ -479,9 +491,21 @@ function RecurrenceEditor({
             <>
               {/* Closing on success would drop an unsaved draft. A disabled button gets no hover, so its wrapper says why. */}
               <span title={busyReason ?? (canRun ? undefined : "Reopen the task to run it")}>
-                <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => act(() => runNow({ onNeedsProfile: () => setPickingMachine(true) }))}>
+                <Button variant="ghost" size="sm" disabled={saving || !unchanged || !canRun} onClick={() => run()}>
                   Run now
                 </Button>
+                {script ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="sm" className="px-1" aria-label="Run options" disabled={saving || !unchanged || !canRun}>
+                        <ChevronDown />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      <DropdownMenuItem onSelect={() => run(true)}>Skip precheck and run now</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
               </span>
               {/* Pausing sends only `paused`, so it waits until the draft is saved. */}
               <span title={busyReason}>
@@ -499,7 +523,7 @@ function RecurrenceEditor({
             size="sm"
             className="ml-auto"
             disabled={
-              saving || (unchanged && !actingUserGone) || invalid !== null || threadProblem !== null || (needsOwnProfile && profilesLoading)
+              saving || (checkChanged && check.invalid) || (unchanged && !actingUserGone) || invalid !== null || threadProblem !== null || (needsOwnProfile && profilesLoading)
             }
             onClick={handleSave}
           >

@@ -20,6 +20,7 @@ const { profilesMock, useQueryMock, agentsQueryMock, setMock, updateMock, remove
   toastMock: { success: vi.fn(), error: vi.fn() },
 }));
 
+const watchQuery = vi.hoisted(() => vi.fn(() => ({ onUpdate: vi.fn<(notify: () => void) => () => void>().mockReturnValue(vi.fn()), localQueryResult: vi.fn() })));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => (getFunctionName(ref).startsWith("agents/") ? agentsQueryMock : useQueryMock)(ref, ...args),
   useMutation: (ref: FunctionReference<"mutation">) => {
@@ -27,7 +28,7 @@ vi.mock("convex/react", () => ({
     if (name === "tasks/core:update") return updateMock;
     return name.endsWith(":remove") ? removeMock : name.endsWith(":runNow") ? runNowMock : setMock;
   },
-  useConvex: () => ({ query: oneShotQueryMock }),
+  useConvex: () => ({ query: oneShotQueryMock, watchQuery }),
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
 // The real composer is a Tiptap editor; here it types a prompt, picks the profile's path and an agent, and shows the seeded prompt.
@@ -251,6 +252,25 @@ describe("RecurrenceFields", () => {
     await click(background);
     await click(screen.getByRole("button", { name: "Save" }));
     expect(setMock).toHaveBeenLastCalledWith({ taskId, rule, timezone: "Asia/Tokyo", backgroundThread: true });
+
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByText("Bash precheck"));
+    fireEvent.change(screen.getByLabelText("Bash script"), { target: { value: "exit 1" } });
+    const timeout = screen.getByLabelText("Timeout (seconds)") as HTMLInputElement;
+    expect(timeout.value).toBe("60");
+    fireEvent.change(timeout, { target: { value: "180" } });
+    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    await click(screen.getByLabelText(/Allow this script/));
+    await click(screen.getByRole("button", { name: "Save" }));
+    expect(setMock.mock.lastCall?.[0]).toMatchObject({ checkScript: "exit 1", checkTimeoutSeconds: 180, authorizedPath: "/code" });
+    useQueryMock.mockReturnValue({ ...stored, startThread: true, thread, checkScript: "exit 1" });
+    rerender(<RecurrenceFields task={recurringTask} projectId={projectId} />);
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    await click(screen.getByLabelText(/Allow this script/));
+    useQueryMock.mockReturnValue({ ...stored, startThread: true, thread, checkScript: "exit 0" });
+    rerender(<RecurrenceFields task={recurringTask} projectId={projectId} />);
+    expect(screen.getByLabelText(/Allow this script/).getAttribute("aria-checked")).toBe("false");
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
 
     // Off: no composer, and only the switch is sent.
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
@@ -498,6 +518,17 @@ describe("RecurrenceFields", () => {
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
     await click(screen.getByRole("button", { name: "Run now" }));
     expect(toastMock.error).toHaveBeenCalledWith("Alice is no longer in this project");
+    cleanup();
+    const lastRun = { outcome: "precheck", precheck: "skipped", message: "No work", slotAt: 1 };
+    useQueryMock.mockReturnValue({ ...stored, startThread: true, checkScript: "exit 1", lastRun, recentRuns: [lastRun] });
+    runNowMock.mockResolvedValue({ ok: true, pending: true, requestId: "req" });
+    render(<RecurrenceFields task={recurringTask} />);
+    expect(screen.getByText(/Skipped: No work/)).toBeTruthy();
+    await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
+    expect(screen.getByText("Recent runs")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Run options" })).toBeTruthy();
+    await click(screen.getByRole("button", { name: "Run now" }));
+    expect(toastMock.success).toHaveBeenLastCalledWith("Precheck pending: req", expect.anything());
   });
 
   test("a gone Acting user is named in the sidebar and the popup, and Save is on without a change", async () => {
@@ -860,6 +891,26 @@ describe("RecurrenceMenuItems", () => {
     const { rerender } = render(<RecurrenceMenuItems task={{ ...recurringTask, status: "Done" }} Item={Item} onRemove={onRemove} />);
     expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
     rerender(<RecurrenceMenuItems task={recurringTask} Item={Item} onRemove={onRemove} />);
+    expect(screen.queryByText("Skip precheck and run now")).toBeNull();
+    rerender(<RecurrenceMenuItems task={{ ...recurringTask, recurrence: { ...recurringTask.recurrence, hasPrecheck: true } }} Item={Item} onRemove={onRemove} />);
+    await click(screen.getByText("Skip precheck and run now"));
+    expect(runNowMock).toHaveBeenCalledWith({ taskId, skipPrecheck: true });
+    for (const requestId of ["first", "second"]) {
+      runNowMock.mockResolvedValueOnce({ ok: true, pending: true, requestId, taskRef: "OS-1" });
+      await click(screen.getByRole("button", { name: "Run now" }));
+    }
+    const watches = watchQuery.mock.results.slice(-2).map(({ value }) => value);
+    expect(watches).toHaveLength(2);
+    for (const watch of watches.reverse()) {
+      watch.localQueryResult.mockReturnValue({ recentRuns: [
+        { requestId: "second", outcome: "created", occurrenceRefId: "OS-3" },
+        { requestId: "first", outcome: "precheck", precheck: "skipped", message: "Nothing ready" },
+      ] });
+      watch.onUpdate.mock.calls[0][0]();
+      expect(watch.onUpdate.mock.results[0].value).toHaveBeenCalled();
+    }
+    expect(toastMock.success).toHaveBeenCalledWith("Created OS-3", expect.objectContaining({ id: "second" }));
+    expect(toastMock.success).toHaveBeenCalledWith("Nothing ready", expect.objectContaining({ id: "first" }));
     await click(screen.getByRole("button", { name: "Run now" }));
     expect(runNowMock).toHaveBeenCalledWith({ taskId });
     await click(screen.getByRole("button", { name: "Pause repeat" }));

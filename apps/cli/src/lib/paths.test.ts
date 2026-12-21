@@ -18,7 +18,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...actual, default: { ...actual, readdir }, readdir };
 });
 
-import { darwinAclProblem, makePrivateTempDir, readWindowsSecurity, removeStaleTempDirs, windowsAccessProblem, type WindowsSecurity } from "./paths.js";
+import { darwinAclProblem, makePrivateTempDir, readWindowsSecurity, removeStaleTempDirs, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
 
 const USER = "S-1-5-21-1-2-3-1002";
 const OTHER = "S-1-5-21-1-2-3-1003";
@@ -60,6 +60,42 @@ describe("windowsAccessProblem", () => {
     expect(windowsAccessProblem(foldersOnly, USER)).toBeUndefined();
     expect(windowsAccessProblem(foldersOnly, USER, true)).toContain("passes no access rules to the files in it");
     expect(windowsAccessProblem(TEMP, USER, true)).toBeUndefined();
+  });
+});
+
+describe("windowsWriteProblem", () => {
+  const rule = (sid: string, mask: number, flags = 0) => ({ type: "AccessAllowed", sid, flags, mask });
+  const FULL = 0x1F01FF, READ = 0x1200A9;
+  // C:\, C:\Users and the profile as the VM reports them (OS-2986).
+  const DRIVE: WindowsSecurity = { owner: "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", dacl: [
+    rule("S-1-5-11", 0x4), rule("S-1-5-11", 0xE0010000 | 0, 11), rule("S-1-5-18", FULL, 3), rule("S-1-5-32-544", FULL, 3), rule("S-1-5-32-545", READ, 3)] };
+  const USERS: WindowsSecurity = { owner: "S-1-5-18", dacl: [rule("S-1-1-0", 0xA0000000 | 0, 11), rule("S-1-1-0", READ), rule("S-1-5-18", FULL, 3), rule("S-1-5-32-544", FULL, 3)] };
+  const PROFILE: WindowsSecurity = { owner: "S-1-5-32-544", dacl: [rule("S-1-5-18", FULL, 3), rule("S-1-5-32-544", FULL, 3), rule(USER, FULL, 3), rule("S-1-15-3-65536-1", 0x100020)] };
+
+  it("accepts the default drive, Users folder and profile: others may read and traverse, and create folders in C:\\", () => {
+    expect(windowsWriteProblem(DRIVE, USER)).toBeUndefined();
+    expect(windowsWriteProblem(USERS, USER)).toBeUndefined();
+    expect(windowsWriteProblem(PROFILE, USER, true)).toBeUndefined();
+  });
+
+  it.each([
+    ["another account owns it", { ...USERS, owner: OTHER }, false, "is owned by another account"],
+    ["another account may delete it", { ...USERS, dacl: [...USERS.dacl!, rule(OTHER, 0x10000)] }, false, `lets ${OTHER} change it`],
+    ["Users may delete what is in it", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-5-32-545", 0x40)] }, false, "lets S-1-5-32-545 change it"],
+    ["Everyone may change its rules", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x40000)] }, false, "lets S-1-1-0 change it"],
+    ["Everyone has full control", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x10000000)] }, false, "lets S-1-1-0 change it"],
+    ["another account may create folders in the profile", { ...PROFILE, dacl: [...PROFILE.dacl!, rule(OTHER, 0x4)] }, true, `lets ${OTHER} change it`],
+    ["the DACL is null", { owner: USER, dacl: null }, false, "has no access rules"],
+    ["a rule carries no mask", { ...USERS, dacl: [{ type: "AccessAllowed", sid: OTHER, flags: 0 }] }, false, "can't check"],
+    ["a conditional rule", { ...USERS, dacl: [{ ...rule("S-1-1-0", READ), type: "AccessAllowedCallback" }] }, false, "can't check (AccessAllowedCallback)"],
+  ])("refuses a folder above service state when %s", (_, security, creates, problem) => {
+    expect(windowsWriteProblem(security as WindowsSecurity, USER, creates)).toContain(problem);
+  });
+
+  it("counts creating folders only where asked, and skips rules only children inherit", () => {
+    const creatable = { ...PROFILE, dacl: [...PROFILE.dacl!, rule(OTHER, 0x4)] };
+    expect(windowsWriteProblem(creatable, USER)).toBeUndefined();
+    expect(windowsWriteProblem({ ...USERS, dacl: [...USERS.dacl!, rule(OTHER, FULL, 11)] }, USER)).toBeUndefined();
   });
 });
 

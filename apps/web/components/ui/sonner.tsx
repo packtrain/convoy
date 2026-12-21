@@ -13,6 +13,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
       closeButton
+      // Sonner's default for a corner is toward that edge only; a swipe to either side should dismiss.
+      swipeDirections={["left", "right", "bottom"]}
       icons={{
         success: (
           <CircleCheckIcon className="size-4" />

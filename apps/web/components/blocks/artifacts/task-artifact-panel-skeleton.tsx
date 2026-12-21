@@ -1,6 +1,9 @@
 import { Fragment } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { readLocalString } from "@/lib/browser/local-storage";
+import { getStoredWidth } from "@/hooks/ui/use-resize-panel";
+import { ARTIFACT_DETAILS_OPEN_STORAGE_KEY, ARTIFACT_DETAILS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
 
 // The wide toolbar's button groups (undo/redo, blocks, marks, insert); "w-9.5" slots are its two dropdowns.
 const TOOLBAR_GROUPS = [["w-8", "w-8"], ["w-9.5", "w-9.5", "w-8", "w-8"], Array<string>(7).fill("w-8"), ["w-8"]];
@@ -34,8 +37,9 @@ export function ArtifactEditorSkeleton({ fullWidth = false, tocPinned = false }:
   );
 }
 
-/** Artifact panel placeholder: the name header row above the editor body. */
-export function TaskArtifactPanelSkeleton() {
+/** Artifact panel placeholder: the name header row above the editor body, and on the full page the docked details rail. */
+export function TaskArtifactPanelSkeleton({ details = false }: { details?: boolean }) {
+  const showRail = details && readLocalString(ARTIFACT_DETAILS_OPEN_STORAGE_KEY) !== "false";
   return (
     <div aria-label="Loading artifact" className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between border-b border-border px-4 py-1">
@@ -52,7 +56,35 @@ export function TaskArtifactPanelSkeleton() {
           ))}
         </div>
       </div>
-      <ArtifactEditorSkeleton />
+      <div className="flex min-h-0 flex-1">
+        <ArtifactEditorSkeleton />
+        {showRail ? <ArtifactDetailsSkeleton /> : null}
+      </div>
+    </div>
+  );
+}
+
+/** The details rail's shape: the Properties header on the toolbar's 44px, four property rows (Type, Owner, Visibility or Task, Updated), then the Threads heading and composer. Mobile keeps it in a drawer. */
+function ArtifactDetailsSkeleton() {
+  return (
+    <div style={{ width: getStoredWidth(ARTIFACT_DETAILS_RESIZE_BOUNDS) }} className="shrink-0 border-l border-border max-md:hidden">
+      <div className="flex h-11 items-center border-b border-border px-5">
+        <Skeleton className="h-4 w-20 rounded-sm" />
+      </div>
+      <div className="space-y-6 p-5">
+        <div className="space-y-1">
+          {Array.from({ length: 4 }, (_, index) => (
+            <div key={index} className="flex min-h-8 items-center gap-4">
+              <Skeleton className="h-4 w-16 rounded-sm" />
+              <Skeleton className="h-4 w-40 rounded-sm" />
+            </div>
+          ))}
+        </div>
+        <div>
+          <Skeleton className="mb-2 h-5 w-16 rounded-sm" />
+          <Skeleton className="h-32 w-full rounded-lg" />
+        </div>
+      </div>
     </div>
   );
 }

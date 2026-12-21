@@ -61,6 +61,8 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 Element.prototype.scrollIntoView ??= () => {};
+// The browser asks for merge status only while its pane shows; jsdom has no media queries.
+window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 const replace = vi.fn();
 // The reader has its own tests; this file checks only what the page hands it.
 vi.mock("./pull-request-reader", async (importActual) => ({

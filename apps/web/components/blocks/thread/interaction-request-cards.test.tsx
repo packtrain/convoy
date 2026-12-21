@@ -365,7 +365,7 @@ describe("QuestionCard tabs", () => {
     expect(screen.getByRole("checkbox", { name: "Multi" })).toBeTruthy();
   });
 
-  test("shows each option's description next to its label", () => {
+  test("shows each option's description and preview", () => {
     pendingRequests = [
       questionRequest([
         {
@@ -375,6 +375,7 @@ describe("QuestionCard tabs", () => {
             {
               label: "Comments",
               description: "Get notified when someone posts a comment.",
+              preview: "Comment mockup",
             },
           ],
         },
@@ -387,6 +388,8 @@ describe("QuestionCard tabs", () => {
     expect(
       screen.getByText("Get notified when someone posts a comment.")
     ).toBeTruthy();
+    // OS-3132: the runtime's `preview` survives parsing.
+    expect(screen.getByRole("region", { name: "Preview of Comments" }).textContent).toContain("Comment mockup");
   });
 
   test("renders long questions and Send in the transcript without a nested scroller", () => {

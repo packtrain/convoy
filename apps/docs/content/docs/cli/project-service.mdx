@@ -7,7 +7,8 @@ The project service keeps registered projects connected after the terminal
 closes. An environment runs its projects in one of two modes:
 
 - **Shared** (the default): every project runs as your account, with your
-  logins. Works on macOS and Linux with no administrator setup. See
+  logins. Works on macOS, Linux and [Windows](#windows) with no
+  administrator setup. See
   [Shared environments](#shared-environments).
 - **Isolated** (opt-in): each project gets its own Linux account, sandbox and
   private HOME. Needs the administrator setup from
@@ -132,6 +133,77 @@ filtering, recent output and the stopped-container limitation, see
 To restart every project, stop the service, then run `convoy service start -b`
 again. Normal project registration changes do not require this restart.
 
+## Windows
+
+From CLI 0.260.0 the service runs on Windows as your own account, and you can
+enroll the PC and run threads on it from the web:
+
+```powershell
+convoy environment enroll
+```
+
+Approve the code in your browser. Enroll starts the service in the
+background, and the PC shows as Online in Settings → Environments. Pick it in
+a project's working-directory menu to set the project up there, or register a
+folder yourself with `convoy project add <folder>`. A folder set up from the
+web must be inside your profile, starting with `~/`. The mode is always shared:
+projects run as your account, with your own logins. To bring the service
+back after you sign out or restart, see [Start at sign-in on
+Windows](#start-at-sign-in-on-windows).
+
+`convoy project shell` opens Command Prompt (`ComSpec`) in the project
+folder. `convoy project login` runs the Codex and Claude Code sign-ins, which
+aren't verified on Windows yet; for Cursor and OpenCode it exits with an
+error that names the command to run yourself.
+
+```powershell
+convoy service start -b
+convoy service status
+convoy attach
+convoy service stop
+```
+
+Only your account can reach it. Other accounts on the PC can't read its
+state in `%USERPROFILE%\.convoy\service` or control it, and a program
+another account starts can't stand in for it. Before it starts, the CLI
+checks that only your account, SYSTEM and Administrators can change your
+profile folder or open the service folder. If another account can, start
+exits with the folder and the account it found, for example
+`Unsafe service state: C:\Users\you\.convoy grants access to S-1-5-32-545`.
+Remove that access, then start again. Two files that hold keys get the same
+check: `%USERPROFILE%\.convoy\environment.json`, the PC's environment key,
+which enroll, unenroll and the service check, and
+`%USERPROFILE%\.config\convoy\config.toml`, each project's key, which the
+service, `convoy project` commands and any change to a file holding projects
+check. Isolated projects and managed environments stay unsupported on
+Windows; `--env`, `--mode isolated` and a saved isolated registration make
+the command exit before it changes anything.
+
+Each `service` command checks the folders with Windows PowerShell 5.1, which
+takes about a second.
+
+`convoy keys` manages provider keys for the PC's projects, as
+in any [shared environment](#shared-environments). Bedrock is one example:
+
+```powershell
+convoy keys add aws --provider bedrock --auth api-key --region us-east-1
+convoy keys use aws --runtime codex --profile <profile>
+convoy keys status
+convoy service reload --profile <profile> --interrupt
+```
+
+The key goes in through a masked prompt, `--stdin` or `--from-env`, never as an
+argument. `keys status` shows a change as pending until `service reload` applies
+it. `convoy keys rotate`, `unassign` and `remove` follow the same steps.
+`unassign` turns the runtime off for that project. It goes back to your own
+login only with `--native-login`. `remove` refuses while a project is assigned
+the key, and a running project keeps a removed key until it reloads. An
+assignment picks which key a project uses and who pays for it. It is not a
+secret boundary: every project runs as your account and can read the store. The keys live in
+`%USERPROFILE%\.config\convoy\credentials-v1.json`, which gets the same
+check: if another account can open the folder or the file, `keys` and
+`service start` exit with the path and the account, and nothing is written.
+
 ## Start at login on macOS
 
 ```bash
@@ -169,6 +241,28 @@ convoy`. `convoy service disable` removes the unit.
 
 Enable refuses a machine without systemd, such as a dev container, and a managed
 Docker environment, which restarts with Docker.
+
+## Start at sign-in on Windows
+
+```powershell
+convoy service enable
+```
+
+Enable adds a `Convoy` entry to your account's startup programs
+(`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), so the service
+starts, with no window, each time you sign in to Windows. It doesn't start
+before anyone signs in, and other accounts' startup programs don't change.
+The entry starts a small launcher in `%USERPROFILE%\.convoy\service`, which
+records your current `PATH` so the service finds the agent runtimes your
+terminal finds. Enable doesn't start the service now; run `convoy service
+start -b` for that. It shows in Task Manager → Startup apps as "Convoy
+service"; enabling again turns a switched-off entry back on.
+
+`convoy service disable` removes the entry and the launcher without stopping
+a running service. After updating the CLI or Node, the next `convoy service
+start` updates the launcher's paths. If a policy such as AppLocker or Smart
+App Control blocks programs in your profile, enable exits with an error;
+start the service with `convoy service start -b` after you sign in instead.
 
 ## Add and remove projects while running
 

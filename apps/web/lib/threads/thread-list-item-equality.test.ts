@@ -73,6 +73,7 @@ const baseline: EveryField = {
   workflowRunId: "wfrun_1" as Id<"workflowRuns">,
   containerWorkflowRunId: "wfrun_1" as Id<"workflowRuns">,
   workflow: { _id: "wf_1" as Id<"workflows">, name: "Release Train", color: "#ef4444" },
+  ownerName: "Lena Ortiz",
 };
 
 const changed: EveryFieldChanged = {
@@ -109,6 +110,7 @@ const changed: EveryFieldChanged = {
   workflowRunId: "wfrun_2" as Id<"workflowRuns">,
   containerWorkflowRunId: "wfrun_2" as Id<"workflowRuns">,
   workflow: { _id: "wf_1" as Id<"workflows">, name: "Release Train", color: "#3b82f6" },
+  ownerName: "Marco Diaz",
 };
 
 function withField<Key extends keyof ThreadListItemData>(

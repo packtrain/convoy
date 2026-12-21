@@ -2,6 +2,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { verifyPrivateRecord } from "../service/paths.js";
+import { windowsUnsupported } from "../../lib/config/toml.js";
 import { IMAGE_RECORD, environmentName, environmentSchema, imageRecordSchema, isolatedMounts, localEnvironmentSchema, sharedMounts, type Enrollment, type Environment, type EnvironmentMode, type LocalEnvironment } from "./validators.js";
 
 export function environmentDirectory(name: string, home = homedir(), create = true) {
@@ -52,14 +54,39 @@ export function environmentExists(name: string, home = homedir()) {
   return environmentName.safeParse(name).success && existsSync(join(home, ".convoy", "environments", name, "environment.json"));
 }
 
+/** Parse errors can quote the file, which holds keys. */
+function parseLocalEnvironment(file: string): LocalEnvironment {
+  try { return localEnvironmentSchema.parse(JSON.parse(readFileSync(file, "utf8"))); }
+  catch { throw new Error(`Cannot read the environment record at ${file}. Repair it, or delete it and enroll again.`); }
+}
+
 /** The Local target's mode record, `~/.convoy/environment.json`; owner-only, never a symlink. */
 export function readLocalEnvironment(home = homedir()): LocalEnvironment | undefined {
   const file = join(home, ".convoy", "environment.json");
-  if (!existsSync(file)) return undefined;
-  const info = lstatSync(file);
-  if (!info.isFile() || (info.mode & 0o077) || (process.getuid && info.uid !== process.getuid())) throw new Error(`Unsafe environment record at ${file}. Make it a private file owned by this account.`);
-  return localEnvironmentSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  // Windows: checked first, so a denied lookup or a dangling link refuses instead of reading as "not enrolled".
+  if (process.platform === "win32") {
+    verifyPrivateRecord(file, home);
+    if (!lstatSync(file, { throwIfNoEntry: false })) return undefined;
+  } else if (!existsSync(file)) return undefined;
+  // Windows reports no mode bits; its rules are the service state's. Spec: docs/specs/cli-windows.md#private-records
+  if (process.platform !== "win32") {
+    const info = lstatSync(file);
+    if (!info.isFile() || (info.mode & 0o077) || (process.getuid && info.uid !== process.getuid())) throw new Error(`Unsafe environment record at ${file}. Make it a private file owned by this account.`);
+    return parseLocalEnvironment(file);
+  }
+  const record = parseLocalEnvironment(file);
+  // Windows never writes one; a copied record must not make a shared service look enrolled.
+  if (record.mode === "isolated") throw new Error(`${windowsUnsupported("An isolated machine record")} Delete ${file}, then enroll again.`);
+  return record;
 }
+/** `~/.convoy`, made private when missing; on Windows checked before a record is written in it. */
+function recordDirectory(home: string): string {
+  const directory = join(home, ".convoy");
+  if (!existsSync(directory)) mkdirSync(directory, { mode: 0o700 });
+  if (process.platform === "win32") verifyPrivateRecord(join(directory, "environment.json"), home);
+  return directory;
+}
+
 /** Another live process's claim from `claimLocalEnvironment`; a dead holder's claim is stale. */
 function liveClaim(file: string) {
   let pid: number;
@@ -75,8 +102,7 @@ const claimError = (pid: number) => new Error(`Another convoy command (PID ${pid
  * contenders taking over one stale claim can both win; the service's lease takeover is the upgrade if that matters.
  */
 export function claimLocalEnvironment(home: string) {
-  const directory = join(home, ".convoy"), file = join(directory, "environment.claim"), temporary = `${file}.${process.pid}`;
-  if (!existsSync(directory)) mkdirSync(directory, { mode: 0o700 });
+  const directory = recordDirectory(home), file = join(directory, "environment.claim"), temporary = `${file}.${process.pid}`;
   writeFileSync(temporary, String(process.pid), { mode: 0o600 });
   try {
     for (;;) {
@@ -94,8 +120,7 @@ export function claimLocalEnvironment(home: string) {
 
 /** Creates the record whole and never replaces one, since the mode is fixed; returns the record now saved. */
 export function saveLocalEnvironment(home: string, value: LocalEnvironment): LocalEnvironment {
-  const directory = join(home, ".convoy");
-  if (!existsSync(directory)) mkdirSync(directory, { mode: 0o700 });
+  const directory = recordDirectory(home);
   const claim = join(directory, "environment.claim"), holder = existsSync(claim) ? liveClaim(claim) : undefined;
   if (holder) throw claimError(holder);
   const temporary = join(directory, `environment-${process.pid}.tmp`);
@@ -108,8 +133,7 @@ export function saveLocalEnvironment(home: string, value: LocalEnvironment): Loc
 
 /** Rewrite one backend's enrollment, or drop it when `update` returns undefined, keeping the record's mode (`mode` on a machine without one). */
 export function updateEnrollment(home: string, mode: EnvironmentMode, url: string, update: (current?: Enrollment) => Enrollment | undefined) {
-  const directory = join(home, ".convoy");
-  if (!existsSync(directory)) mkdirSync(directory, { mode: 0o700 });
+  const directory = recordDirectory(home);
   const claim = join(directory, "environment.claim"), holder = existsSync(claim) ? liveClaim(claim) : undefined;
   if (holder) throw claimError(holder);
   const current = readLocalEnvironment(home);
@@ -127,7 +151,8 @@ export function updateEnrollment(home: string, mode: EnvironmentMode, url: strin
 
 /** The mode and mounts baked into a managed image; undefined outside one. */
 export function readImageRecord(file = IMAGE_RECORD) {
-  return existsSync(file) ? imageRecordSchema.parse(JSON.parse(readFileSync(file, "utf8"))) : undefined;
+  // Off Linux the path resolves elsewhere, such as C:\etc, which any account may create.
+  return process.platform === "linux" && existsSync(file) ? imageRecordSchema.parse(JSON.parse(readFileSync(file, "utf8"))) : undefined;
 }
 
 const within = (path: string, root: string) => { const step = relative(root, path); return step !== ".." && !step.startsWith("../") && !isAbsolute(step); };

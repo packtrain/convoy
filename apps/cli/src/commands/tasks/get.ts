@@ -73,8 +73,14 @@ export const getTaskCommand = addGlobalOptions(
         if (targetList) console.log(`  Create in: ${targetList}`);
         console.log(`  Next: ${formatNextSlot(value.recurrence)}`);
         console.log(`  Last run: ${formatLastRun(value.recurrence)}`);
+        for (const lastRun of value.recurrence.recentRuns ?? []) {
+          if (lastRun.requestId) console.log(`    ${lastRun.requestId}: ${formatLastRun({ ...value.recurrence, lastRun, skippedSinceSpawn: 0 })}`);
+        }
         const runsOn = formatRunsOn(value.recurrence);
         if (runsOn) console.log(`  Runs on: ${runsOn}`);
+        if (value.recurrence.checkScript) console.log(`  Bash precheck: ${JSON.stringify(value.recurrence.checkScript)}`);
+        if (value.recurrence.checkScript) console.log(`  Timeout: ${value.recurrence.checkTimeoutSeconds ?? 60}s`);
+        if (value.recurrence.skipReason) console.log(`  Reason when skipped: ${JSON.stringify(value.recurrence.skipReason)}`);
       }
 
       if (value.tags.length > 0) {

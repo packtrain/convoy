@@ -16,6 +16,7 @@ const DISABLED_SETTINGS = {
   showUnfinishedItems: false,
   teamEnvironments: false,
   toolCallDebug: false,
+  connectionsPreview: false,
 } as const;
 
 describe("developer settings selection helpers", () => {

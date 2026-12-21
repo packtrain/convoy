@@ -34,6 +34,7 @@ import {
   ProjectPermission,
 } from "@/lib/authz/permissions";
 import type { OrgRole, ProjectRole } from "@/lib/authz/roles";
+import { APP_ENVIRONMENT } from "@/lib/environment/config";
 
 // SectionId is the routed project settings section union. It is kept in sync
 // with the route-layer ProjectSettingsSection via the assignment below.
@@ -152,6 +153,12 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     description: "How Convoy checks pull requests and writes their Guides.",
   },
   {
+    id: "connectors",
+    icon: Plug,
+    label: "Connections",
+    description: "Choose which sites to view in Convoy and which accounts agents can read.",
+  },
+  {
     id: "integrations",
     icon: Plug,
     label: "Integrations",
@@ -197,7 +204,7 @@ export const PROJECT_SETTINGS_SECTION_DESCRIPTIONS = Object.fromEntries(
 ) as Record<SectionId, string | undefined>;
 
 export const PROJECT_SETTINGS_NAV_ITEM_CONFIG: readonly SettingsSectionConfig[] =
-  PROJECT_SETTINGS_SECTION_CONFIG;
+  PROJECT_SETTINGS_SECTION_CONFIG.filter((section) => section.id !== "connectors");
 
 export const PROJECT_SETTINGS_CUSTOMIZATION_TAB_CONFIG: readonly CustomizationTabConfig[] =
   [
@@ -229,6 +236,7 @@ export function isSectionAvailable(
 // Sections with nothing to read without these are hidden and their routes
 // blocked (docs/specs/read-only-viewer-ux.md#settings-sidebar-and-mobile-chrome-slice-6-os-1546).
 const SECTION_PERMISSIONS: Partial<Record<SectionId, ProjectPermission>> = {
+  connectors: ProjectPermission.PROJECT_UPDATE,
   agents: ProjectPermission.AGENTS_MANAGE,
   prompts: ProjectPermission.SLASH_COMMANDS_MANAGE,
   skills: ProjectPermission.SKILLS_MANAGE,
@@ -245,6 +253,7 @@ export function isSectionPermitted(
   orgRole: OrgRole | null | undefined
 ): boolean {
   // Delete is an org permission, Archive a project one (docs/specs/project-archive.md).
+  if (id === "connectors" && APP_ENVIRONMENT !== "dev") return false;
   if (id === "danger") {
     return (
       hasOrgPermission(orgRole, OrgPermission.PROJECT_DELETE) ||

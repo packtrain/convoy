@@ -302,6 +302,24 @@ describe("chunk-flush-buffer", () => {
     await buffer.drain();
   });
 
+  // Unlike the batch-cap tests, the producer here never waits for a send to finish.
+  test.each([[257, "é".repeat(16 * 1024)], [8193, ""]] as const)("stops a stalled stream after %i queued chunks", async (count, data) => {
+    const stalled = deferred();
+    const onFailure = vi.fn();
+    const send = vi.fn(() => stalled.promise);
+    const buffer = createChunkFlushBuffer({ policy: null, send, onFailure });
+    buffer.enqueue({ type: "assistant", data: "first" });
+    for (let index = 0; index < count - 1; index++) buffer.enqueue({ type: "assistant", data });
+    expect(buffer.failure).toBeNull();
+    buffer.enqueue({ type: "assistant", data });
+    buffer.enqueue({ type: "assistant", data: "ignored" });
+    expect(onFailure).toHaveBeenCalledOnce();
+    const drained = buffer.drain();
+    await expect(Promise.race([drained, Promise.resolve("still waiting")])).rejects.toThrow(/output backlog/i);
+    stalled.resolve();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   test("caps a batch at 1 MiB of chunk data (OS-1761)", async () => {
     const firstSend = deferred();
     const sent: StampedContentChunk[][] = [];

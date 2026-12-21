@@ -18,6 +18,10 @@ interface SetRecurrenceOptions extends OutputOptions, RecurrenceRuleFlags, Threa
   datePrefix?: boolean;
   background?: boolean;
   startThread?: boolean;
+  checkScript?: string | false;
+  checkPath?: string;
+  skipReason?: string;
+  checkTimeout?: number;
   // false for --no-workflow.
   workflow?: string | false;
 }
@@ -40,6 +44,11 @@ export const setRecurrenceCommand = addGlobalOptions(
       .option("--no-date-prefix", "Name Occurrences after the task alone")
       .option("--start-thread", "Start a thread on every Occurrence; needs a stored or given --profile-id and --path-id")
       .option("--no-start-thread", "Stop starting threads; the stored composer is kept")
+      .option("--check-script <bash>", "Authorize unattended Bash on the selected profile before each run. Exit 0 starts, 1 skips, other codes fail")
+      .option("--no-check-script", "Remove the precheck")
+      .option("--check-path <directory>", "Absolute checkout directory reviewed with --check-script")
+      .option("--skip-reason <text>", "Reason to show on exit 1")
+      .option("--check-timeout <seconds>", "Bash timeout (1–600 seconds, default 60). Pass with --check-script and --check-path", Number)
       .option("--background", "Start each thread as a background thread, out of the thread list; a Workflow run ignores it")
       .option("--no-background", "Start each thread in the thread list, the default")
       .option("--prompt <text>", "The thread's first message; may be empty")
@@ -72,6 +81,10 @@ export const setRecurrenceCommand = addGlobalOptions(
       ...(targetList !== undefined ? { targetList } : {}),
       ...(options.datePrefix !== undefined ? { datePrefix: options.datePrefix } : {}),
       ...(options.startThread !== undefined ? { startThread: options.startThread } : {}),
+      ...(options.checkScript !== undefined ? { checkScript: options.checkScript === false ? null : options.checkScript } : {}),
+      ...(options.checkPath ? { authorizedPath: options.checkPath } : {}),
+      ...(options.skipReason !== undefined ? { skipReason: options.skipReason } : {}),
+      ...(options.checkTimeout !== undefined ? { checkTimeoutSeconds: options.checkTimeout } : {}),
       ...(options.background !== undefined ? { backgroundThread: options.background } : {}),
       ...buildThreadComposer(options, existing?.thread ?? null, workflowId),
     });

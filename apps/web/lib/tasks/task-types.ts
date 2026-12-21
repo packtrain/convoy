@@ -25,7 +25,6 @@ export type TaskTypeDefinition = TaskTypeSummary & {
 
 export const CUSTOM_TASK_TYPE_ICON: TaskTypeIconKey = "Dot";
 export const DEFAULT_TASK_TYPE_KEY = "task";
-export const TASK_TYPE_COLOR_FALLBACK = "#64748b";
 export const TASK_TYPE_KEY_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const BUILT_IN_TASK_TYPES: readonly TaskTypeDefinition[] = [

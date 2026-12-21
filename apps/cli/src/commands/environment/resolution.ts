@@ -30,14 +30,18 @@ export function windowsRefusal(action: Command, platform: NodeJS.Platform = proc
   if (options.mode === "isolated" && path[0] !== "remote") return windowsUnsupported("Isolated mode");
 }
 
-/** Before a profile is used or rewritten. Windows rejects any machine record as unsafe, so only the profile counts (OS-2982). */
+/** Before a profile is used or rewritten; an isolated machine record refuses where enrollments are read (`readLocalEnvironment`). */
 export function refuseSavedOnWindows(profile?: Pick<Profile, "isolated" | "project_isolation">, isolated?: boolean, platform: NodeJS.Platform = process.platform) {
   requireHonoredOnWindows(profile, isolated, platform);
   if (platform === "win32" && profile?.project_isolation) throw new Error(windowsUnsupported("An isolated project registration"));
 }
 
-/** The record's mode; without one, isolated when the launcher registry exists, else shared. */
+/**
+ * The record's mode; without one, isolated when the launcher registry exists, else shared. Windows is always shared, so
+ * connect and workers never read the record there. Spec: docs/specs/cli-windows.md#enrollment
+ */
 export function environmentMode(home = homedir(), launcher = isProjectEnvironment): EnvironmentMode {
+  if (process.platform === "win32") return "shared";
   return readLocalEnvironment(home)?.mode ?? (launcher() ? "isolated" : "shared");
 }
 
@@ -109,6 +113,12 @@ const fixedModeError = (mode: EnvironmentMode, platform: NodeJS.Platform) => new
 
 /** While the choice is open: `--mode`, else the prompt, else shared. Afterwards the fixed mode, which `--mode` must match. */
 export async function chooseEnvironmentMode(requested: EnvironmentMode | undefined, interactive: boolean, setup = localModeSetup()): Promise<EnvironmentMode> {
+  // Windows is always shared: choosing writes no record; only an enrollment does. Spec: docs/specs/cli-windows.md#service
+  if (setup.platform === "win32") {
+    const mode = environmentMode(setup.home, setup.launcher);
+    if (requested && requested !== mode) throw fixedModeError(mode, setup.platform);
+    return mode;
+  }
   if (!modeChoiceOpen(setup)) {
     const mode = recordEnvironmentMode(setup.home, setup.launcher);
     if (requested && requested !== mode) throw fixedModeError(mode, setup.platform);

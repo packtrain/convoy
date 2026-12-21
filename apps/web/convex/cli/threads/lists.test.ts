@@ -1677,6 +1677,28 @@ describe("listByAttachedPullRequest (docs/specs/github-integration.md → Pull r
     expect(rows.map((row) => row._id)).toEqual([onIssue._id]);
   });
 
+  // Shares the visibility path too; this checks the artifact gate and the apiKey (docs/specs/project-artifacts.md#artifact-sidebar).
+  test("listByAttachedArtifact lists by the artifact, takes an apiKey, and lists nothing to whom the artifact is hidden", async () => {
+    const ctx = createTestContext();
+    const { user, org, project, asUser, t } = await ctx.setupProject({ user: { name: "Owner" } });
+    const other = await ctx.user({ name: "Teammate" });
+    await ctx.orgMember(org._id, other._id, "member");
+    await ctx.projectMember(project._id, other._id, "member");
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const team = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Team", visibility: "team" });
+    const secret = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Secret", visibility: "private" });
+    const onTeam = await ctx.cliThread(user._id, project._id, profile._id, { attachedArtifactId: team, sharedAt: 1 });
+    await ctx.cliThread(user._id, project._id, profile._id, { attachedArtifactId: secret, sharedAt: 1 });
+    const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "cli", expiresAt: Date.now() + 60_000 });
+
+    const viaKey = await t.query(api.cli.threads.lists.listByAttachedArtifact, { artifactId: team, apiKey: key });
+    const asOther = ctx.asUser(other);
+
+    expect(viaKey.map((row) => row._id)).toEqual([onTeam._id]);
+    expect((await asOther.query(api.cli.threads.lists.listByAttachedArtifact, { artifactId: team })).map((row) => row.ownerName)).toEqual(["Owner"]);
+    expect(await asOther.query(api.cli.threads.lists.listByAttachedArtifact, { artifactId: secret })).toEqual([]);
+  });
+
   test("returns nothing to a caller without project access", async () => {
     const ctx = createTestContext();
     const { user, project } = await ctx.setupProject();

@@ -4,7 +4,7 @@ import {
   EXTENDED_COLOR_PALETTE,
   TASK_LIST_COLOR_PALETTE,
 } from "@/lib/colors/palette";
-import { getSupportedCliTypes } from "../lib/contracts/validators";
+import { getSupportedCliTypes, THREAD_SUBSCRIPTION_EVENTS } from "../lib/contracts/validators";
 import { MAX_GROUP_CHILDREN } from "@/lib/threads/constants";
 import {
   BOARD_GROUP_BYS,
@@ -19,6 +19,8 @@ import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "./lib/a
 
 export type ToolName =
   | "list_projects"
+  | "list_connectors"
+  | "run_connector"
   | "list_task_types"
   | "list_task_lists"
   | "create_task_list"
@@ -91,6 +93,7 @@ export type ToolName =
   | "send_thread_message"
   | "mark_thread_done"
   | "stop_thread"
+  | "unsubscribe_thread"
   | "attach_task_to_thread"
   | "attach_pull_request_to_thread"
   | "attach_issue_to_thread"
@@ -544,6 +547,22 @@ export function getToolDefinitions(
           },
         },
         required: ["listId"],
+      },
+    },
+    {
+      name: "list_connectors",
+      description: "List project connection IDs, permitted resource IDs and read operations. Ask which account to use when ambiguous.",
+      inputSchema: { type: "object", properties: { projectId: projectIdProperty } },
+    },
+    {
+      name: "run_connector",
+      description: "Run a project connector read using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty, connectionId: { type: "string" }, resourceId: { type: "string" }, operation: { type: "string" },
+        },
+        required: ["connectionId", "resourceId", "operation"],
       },
     },
     {
@@ -1722,14 +1741,16 @@ export function getToolDefinitions(
     {
       name: "run_recurring_task",
       description:
-        "Run now: create an Occurrence of a Recurring task immediately, due now, and start its thread if the repeat starts one. " +
-        "Works while paused; does not move the schedule. Returns the new Occurrence's ref. " +
+        "Run now, even while paused, without moving the schedule. Returns the Occurrence ref or, for a configured Bash check, a pending request ID. Check get_task for its result. " +
         "When the repeat starts threads and you are not its Acting user, the Occurrence runs as you on your own CLI profile and path: " +
         "pass profileId and pathId, or call it from a thread of yours in the project to use that thread's.",
       inputSchema: {
         type: "object",
         properties: {
           taskId: { type: "string", description: "The Recurring task's ID or ref (e.g. 'ABC-5')." },
+          skipPrecheck: { type: "boolean", description: "Bypass this run's Bash check once. Defaults to false." },
+          authorizedScript: { type: "string", description: "For another member's repeat, the exact saved script you reviewed and authorize on your profile for this run only." },
+          authorizedPath: { type: "string", description: "The absolute checkout directory reviewed with authorizedScript. OAuth clients cannot approve scripts." },
           profileId: { type: "string", description: "Your CLI profile for this one Occurrence (see list_cli_profiles). Ignored for the Acting user." },
           pathId: { type: "string", description: "A working path on that profile. Pass it with profileId." },
           projectId: projectIdProperty,
@@ -2262,6 +2283,16 @@ export function getToolDefinitions(
               "target profile's project. Its prompt is snapshotted at creation and the binding " +
               "cannot be changed later. Never inherited from sourceThreadId — pass it explicitly.",
           },
+          subscribe: {
+            type: "array",
+            items: { type: "string", enum: [...THREAD_SUBSCRIPTION_EVENTS] },
+            description:
+              "Subscribe your own thread to these status changes of the new thread: finished, failed, stopped; pass all three " +
+              "for every event. Convoy then messages your thread on each of its runs: a finished or failed run with its last " +
+              "reply, a stop with who stopped it (not your own stops). It ends when you call unsubscribe_thread, or after 5 " +
+              "failed runs in a row. Convoy knows your thread from your run's signed context, so this works only from a " +
+              "Convoy thread's run, not from sourceThreadId.",
+          },
           worktree: {
             type: "object",
             description:
@@ -2430,6 +2461,20 @@ export function getToolDefinitions(
       },
     },
     {
+      name: "unsubscribe_thread",
+      description:
+        "Stop the status messages a create_thread subscribe asked for, as `convoy threads unsubscribe` does. threadId is the " +
+        "thread you subscribed to, not your own. Neither thread stops, and messages already queued stay. Unsubscribing " +
+        "again changes nothing. Returns { threadId, unsubscribed }; unsubscribed is false when there was nothing to stop.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "The subscribed-to thread's ID." },
+        },
+        required: ["threadId"],
+      },
+    },
+    {
       name: "attach_task_to_thread",
       description:
         "Attach a task to an owned thread that was started without one, e.g. your own thread after you " +
@@ -2533,12 +2578,15 @@ export function getToolDefinitions(
         "Returns the state at the start (headSha, failingChecks, runningChecks, conflicts: null while GitHub still computes it): the watch reports " +
         "only what changes after it, so fix what already fails, then end your turn. Watching again changes nothing (alreadyWatching: true). " +
         "Refused for a merged or closed PR, a repository not connected to the project, another PR than the attached one, a Done thread, " +
-        "a group or workflow run container, and a workflow's step thread.",
+        "a group or workflow run container, and a workflow's step thread. " +
+        "autoMerge turns on GitHub's auto-merge first, as your Linked GitHub account, so GitHub merges the PR once its required checks and reviews are in; " +
+        "use it only when the user asked to merge once it's green. It is refused when the repository doesn't allow auto-merge or the PR can be merged now.",
       inputSchema: {
         type: "object",
         properties: {
           threadId: { type: "string", description: "Your own thread ID (CONVOY_THREAD_ID on most runtimes)." },
           pullRequest: { type: "string", description: "github.com PR URL, or owner/repo#number. Default: the thread's attached PR." },
+          autoMerge: { type: "string", enum: ["squash", "merge", "rebase"], description: "Merge method for GitHub's auto-merge. Omit to leave auto-merge as it is." },
         },
         required: ["threadId"],
       },

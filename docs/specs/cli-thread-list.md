@@ -99,7 +99,12 @@ row. Capture, states, and placement rules are specified in
 
 ## Shared Threads View (OS-1576)
 
-Desktop-only, like multiselect; the mobile thread list omits it.
+Both the desktop sidebar and the mobile thread list screen have it (mobile
+since OS-3110).
+
+The thread-list settings menu is a dropdown on desktop and a bottom sheet
+(`SheetMenu`) on mobile. Picking a sort or a view closes it; the switches
+flip in place.
 
 - The thread-list settings menu has a **Shared threads** entry. It opens a
   **separate view in the same sidebar** — not a filter over the normal list.
@@ -109,7 +114,8 @@ Desktop-only, like multiselect; the mobile thread list omits it.
   icon, the label **Shared threads**, and an **X** in the settings gear's
   position; the gear is not rendered, so sort/density/grouping and multiselect
   cannot be changed from inside a view that does not honour them. **X** and
-  **Escape** leave the view. Escape is ignored while a dialog owns the key.
+  **Escape** (desktop) leave the view. On mobile the view replaces the
+  screen's **Threads** header and list the same way. Escape is ignored while a dialog owns the key.
 - Rows render through the same `ThreadListItem` as the normal list and keep
   their full action set, so **Stop sharing** is available from the view itself
   and the row leaves as the subscription updates. There is no **New thread**
@@ -130,9 +136,11 @@ Desktop-only, like multiselect; the mobile thread list omits it.
 - Leaving the view restores the normal list with its already-loaded pages: the
   main list queries stay mounted underneath, so exiting never re-paginates
   from the top.
-- The view is browser-local `useState` in `ThreadSidebarContainer`, deliberately
+- The view is browser-local `useState` in the threads layout, deliberately
   **not** a stored user preference — it is a place you visit, not a way you
-  like your list. Switching projects leaves it.
+  like your list. Switching projects leaves it. The layout holds it above both
+  lists, so on mobile, opening a thread from the view and going back lands on
+  the view again.
 - `cli/threads/lists.listSharedByProject` (`projectId`, `paginationOpts`) backs it. It
   is a dedicated query rather than a client-side filter over `listByProject`
   for the same reason the pinned query exists — that list is paginated, so
@@ -196,7 +204,7 @@ tab, the Checks card), so in the thread list they are noise. They are
   `convoy threads list`, and MCP `list_threads`.
 - The settings menu has a **Background threads** entry below **Shared
   threads**. It opens a view that behaves exactly like the Shared threads view
-  above (desktop only, header with X, Escape, flat list, Load more, live), backed
+  above (desktop and mobile, header with X, Escape, flat list, Load more, live), backed
   by `listByProject` with `background: true` and ordered by last activity.
   Empty reads **No background threads**.
 - `?sidebar=background` (or `shared`) on the threads page opens that view on

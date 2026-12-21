@@ -220,6 +220,9 @@ export type AutomationTrigger = Infer<typeof automationTriggerValidator>;
 
 export const startThreadActionValidator = v.object({
   kind: v.literal("start_thread"),
+  checkScript: v.optional(v.string()),
+  checkTimeoutSeconds: v.optional(v.number()),
+  skipReason: v.optional(v.string()),
   composer: storedComposerValidator,
   projectAgentId: v.optional(v.id("projectAgents")),
   // On: the thread stays out of the thread list (docs/specs/automations.md#background-thread).
@@ -266,11 +269,13 @@ export const automationRunAsValidator = v.union(v.literal("member"), v.literal("
 export type AutomationRunAs = Infer<typeof automationRunAsValidator>;
 
 /** The thing an event was about, kept on its run. */
+// What the runs list links it by, with no read: a repository ID survives a rename; a commit's GitHub URL needs `owner/name`.
+// Optional for rows written before OS-3107.
 export const automationRunAboutValidator = v.union(
-  v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests") }),
+  v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests"), repositoryId: v.optional(v.id("integrationRepositories")), number: v.optional(v.number()) }),
   v.object({ kind: v.literal("task"), id: v.id("tasks") }),
-  v.object({ kind: v.literal("issue"), id: v.id("integrationIssues") }),
-  v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string() })
+  v.object({ kind: v.literal("issue"), id: v.id("integrationIssues"), repositoryId: v.optional(v.id("integrationRepositories")), number: v.optional(v.number()) }),
+  v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string(), repository: v.optional(v.string()) })
 );
 export type AutomationRunAbout = Infer<typeof automationRunAboutValidator>;
 
@@ -289,12 +294,15 @@ export const AUTOMATION_MISSING = ["acting_user", "cli_profile", "agent", "check
 export type AutomationMissing = (typeof AUTOMATION_MISSING)[number];
 
 // `queued`: a project run waiting for the project's Space to finish setting up (docs/specs/automations.md#run-as-project).
-export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"), v.literal("queued"));
-export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"));
+export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"), v.literal("queued"), v.literal("pending"));
+export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"), v.literal("precheck"), v.literal("precheck_failed"));
 export const automationMissingValidator = v.union(...AUTOMATION_MISSING.map((missing) => v.literal(missing)));
 
 /** The last run, on the Automation's row for the settings list. */
 export const automationLastRunValidator = v.object({
+  runId: v.optional(v.id("automationRuns")),
+  exitCode: v.optional(v.number()),
+  error: v.optional(v.string()),
   at: v.number(),
   outcome: automationRunOutcomeValidator,
   reason: v.optional(automationSkipReasonValidator),
@@ -438,6 +446,14 @@ export const automationEventSubjectValidator = v.union(
   automationCommitSubjectValidator
 );
 export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
+
+export const automationPrecheckValidator = v.object({
+  subject: automationEventSubjectValidator,
+  revision: v.number(),
+  rounds: automationRoundsValidator,
+  branch: v.optional(v.string()),
+});
+export type AutomationPrecheck = Infer<typeof automationPrecheckValidator>;
 
 /** A `queued` run's event: what `run` needs to run it again (docs/specs/automations.md#run-as-project). */
 export const automationQueuedEventValidator = v.object({

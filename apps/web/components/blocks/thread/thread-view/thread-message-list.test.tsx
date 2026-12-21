@@ -240,11 +240,26 @@ describe("ThreadMessageList quoting a selection (OS-2874)", () => {
 
 describe("ThreadMessageList waiting labels", () => {
   test("a streaming reply with no output yet reads Working", () => {
-    renderList({
+    const { rerender, props } = renderList({
       visibleMessages: [createUserMessage(), createAssistantMessage({ chunkCount: 0, status: "streaming" })],
+      backgroundTasks: { messageId: ASSISTANT_MESSAGE_ID, totalCount: 1,
+        tasks: [{ id: "task-1", type: "local_bash", description: "Run integration tests" }] },
     });
 
     expect(screen.getByText("Working")).toBeTruthy();
+    expect(screen.getAllByText("Working")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Running 1 job" }).closest("[data-thread-message-row]")).toBe(
+      screen.getByText("Working").closest("[data-thread-message-row]")
+    );
+    const previousId = "previous" as Id<"cliMessages">;
+    rerender(<ThreadMessageList
+      {...props}
+      visibleMessages={[createAssistantMessage({ _id: previousId, status: "failed" }), ...props.visibleMessages]}
+      backgroundTasks={{ messageId: ASSISTANT_MESSAGE_ID, totalCount: 0, tasks: [] }}
+      stopConfirmation={{ messageId: previousId, runId: "previous", requestedAt: 1, status: "unconfirmed" }}
+    />);
+    expect(screen.queryByRole("button", { name: "Running 1 job" })).toBeNull();
+    expect(screen.getByText("Couldn't confirm stopped")).toBeTruthy();
   });
 
   test("says the message is queued while the CLI is offline", () => {
@@ -845,6 +860,23 @@ describe("ThreadMessageList assistant timestamp (OS-1480)", () => {
       expect(screen.queryByLabelText(SENT_BY_LABEL)).toBeNull();
     });
 
+    // docs/specs/thread-subscriptions.md#the-message-badge: the menu acts for the host thread only.
+    test("a subscription message's badge unsubscribes through the host, and is static without it (OS-3031)", async () => {
+      const child = "thread-child" as Id<"cliThreads">;
+      const message = createUserMessage({ sentBy: { kind: "threadSubscription", threadId: child } });
+      const onUnsubscribe = vi.fn();
+      renderList({ visibleMessages: [message], latestThreadMessageId: USER_MESSAGE_ID, onUnsubscribe });
+      fireEvent.keyDown(screen.getByRole("button", { name: /^Subscription:/ }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Unsubscribe" }));
+      expect(onUnsubscribe).toHaveBeenCalledWith(child);
+
+      cleanup();
+      // A fork prefix or a shared viewer passes no handler.
+      renderList({ visibleMessages: [message], latestThreadMessageId: USER_MESSAGE_ID });
+      expect(screen.getByText("Subscription")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Subscription:/ })).toBeNull();
+    });
+
     // The slugs are optional props, and a badge with no route is worse than none.
     test("omits the badge when the route is unknown", () => {
       renderList({
@@ -923,6 +955,74 @@ describe("ThreadMessageList assistant model details", () => {
     const message = screen.getByTestId("assistant-message");
     expect(message.getAttribute("data-model")).toBe("gpt-6-astra");
     expect(message.getAttribute("data-effort")).toBe("ultra");
+    expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+  });
+
+  // The footer test above has one run. Switches need two replies with independent metadata.
+  test.each([
+    ["codex", "gpt-5.6-sol", "Switched from Codex (custom-model) to Codex (GPT-5.6 Sol)"],
+    ["claude-code", "custom-model", "Switched from Codex (custom-model) to Claude Code (custom-model)"],
+    ["codex", "custom-model", null],
+  ] as const)("compares replies across a prompt: %s %s", (cliType, resolvedCliModel, expected) => {
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliType: "codex", cliModel: "default", cliEffort: "low" });
+    const current = createAssistantMessage({ cliType, resolvedCliModel, cliEffort: "high", updatedAt: 90000 });
+    const { props, rerender } = renderList({
+      visibleMessages: [createUserMessage(), current],
+      renderStateByMessageId: new Map([
+        [older._id, { ...createAssistantRenderState(), metadata: { systemInit: { model: "custom-model" } } }],
+        [current._id, { ...createAssistantRenderState(), metadata: { model: "stale-model" } }],
+      ]),
+    });
+    expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+    rerender(<ThreadMessageList {...props} visibleMessages={[older, ...props.visibleMessages]} />);
+    if (!expected) {
+      expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+      return;
+    }
+    const divider = screen.getByRole("separator", { name: expected });
+    expect(divider.textContent).toContain("→");
+    expect(divider.querySelectorAll("svg")).toHaveLength(2);
+    expect(divider.textContent).not.toMatch(/Switched from|Codex|Claude Code/);
+    expect(divider.textContent).toContain(cliType === "codex" ? "custom-model→GPT-5.6 Sol" : "custom-model→custom-model");
+    expect(divider.querySelector("time")?.dateTime).toBe(new Date(current.createdAt).toISOString());
+    expect(divider.nextElementSibling?.querySelector('[data-testid="assistant-message"]')).toBeTruthy();
+  });
+
+  // Unlike the resolved pairs above, the second run has no model report yet.
+  test.each([
+    ["completed", undefined], ["completed", "default"], ["streaming", "other"],
+  ] as const)("does not infer a switch from %s selection %s", (status, cliModel) => {
+    renderList({ visibleMessages: [
+      createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliModel: "custom" }),
+      createAssistantMessage({ status, cliModel }),
+    ] });
+    expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+  });
+
+  test.each([
+    ["claude-code", "opus-5-5", "us.anthropic.claude-opus-5-5"],
+    ["codex", "gpt-6.3-astra@os2845-bedrock", "global.openai.gpt-6.3-astra"],
+    ["codex", "gpt-6.3-astra@work-mantle", "openai.gpt-6.3-astra"],
+  ] as const)("treats %s selection %s as the same model as %s after Stop", (cliType, cliModel, model) => {
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliType, cliModel });
+    renderList({
+      visibleMessages: [
+        older,
+        createAssistantMessage({ cliType, cliModel, status: "failed", errorMessage: "Response stopped by user" }),
+      ],
+      renderStateByMessageId: new Map([
+        [older._id, { ...createAssistantRenderState(), metadata: { systemInit: { model } } }],
+      ]),
+    });
+    expect(screen.queryByRole("separator", { name: /Switched from/ })).toBeNull();
+  });
+
+  // The rerender case above has no loaded predecessor; here it sits above the "Show more" cut.
+  test("compares the first visible reply with a loaded reply above the cut", () => {
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages">, cliModel: "sonnet-5-5" });
+    const visibleMessages = [createUserMessage(), createAssistantMessage({ cliModel: "opus-5-5" })];
+    renderList({ visibleMessages, loadedMessages: [older, ...visibleMessages] });
+    expect(screen.getByRole("separator", { name: "Switched from Claude Code (Sonnet 5.5) to Claude Code (Opus 5.5)" })).toBeTruthy();
   });
 });
 

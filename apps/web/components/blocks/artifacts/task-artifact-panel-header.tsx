@@ -16,13 +16,14 @@ import {
   MessageSquareText,
   Minimize2,
   MoreHorizontal,
+  PanelRight,
   Pin,
   Trash2,
   UnfoldHorizontal,
   Users,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -72,11 +73,14 @@ export function TaskArtifactPanelHeader({
   onToggleComments,
   isHistoryOpen,
   onToggleHistory,
+  onFocusHistory,
   isViewingVersion,
   rootCommentCount,
   onClose,
   taskBreadcrumb,
   taskRefId,
+  isDetailsOpen = false,
+  onToggleDetails,
 }: {
   artifact: PinnableArtifact & { name: string; projectId: Id<"projects">; createdBy: Id<"users"> };
   /** The panel's name autosave, shared with the title above a project artifact's doc. */
@@ -99,16 +103,22 @@ export function TaskArtifactPanelHeader({
   onToggleComments: () => void;
   isHistoryOpen: boolean;
   onToggleHistory: () => void;
+  /** Takes focus into the rail the menu just opened: left on the trigger, its tooltip would cover the rail's Compare. */
+  onFocusHistory: () => void;
   /** An earlier version is on screen: source mode and Download would act on the hidden current doc. */
   isViewingVersion: boolean;
   rootCommentCount: number;
   onClose: () => void;
   taskBreadcrumb: RouteTarget | null;
   taskRefId?: string;
+  isDetailsOpen?: boolean;
+  /** Shows the Details button, for a host with a details sidebar. */
+  onToggleDetails?: () => void;
 }) {
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = name;
   const navigation = useNavigation();
   const [isDeleting, setIsDeleting] = useState(false);
+  const historyOpening = useRef(false);
   // Members delete project artifacts here; a task artifact's delete is on its task (docs/specs/project-artifacts.md#artifacts-page).
   const canDelete = !disabled && !artifact.taskId;
   const pinFor = useProjectArtifactPins(artifact.projectId, { canEdit: !disabled });
@@ -243,7 +253,25 @@ export function TaskArtifactPanelHeader({
             </Button>
           </TooltipExt>
         ) : null}
-        <DropdownMenu>
+        {onToggleDetails ? (
+          <TooltipExt content={isDetailsOpen ? "Hide details" : "Show details"}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn("cursor-pointer", isDetailsOpen && "bg-accent text-foreground")}
+              onClick={onToggleDetails}
+              aria-label={isDetailsOpen ? "Hide details" : "Show details"}
+              aria-pressed={isDetailsOpen}
+            >
+              <PanelRight />
+            </Button>
+          </TooltipExt>
+        ) : null}
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (open) historyOpening.current = false;
+          }}
+        >
           <TooltipExt content="More actions">
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="More actions">
@@ -251,7 +279,13 @@ export function TaskArtifactPanelHeader({
               </Button>
             </DropdownMenuTrigger>
           </TooltipExt>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={(event) => {
+              // Radix calls this twice on close; the flag lasts until the menu opens again.
+              if (!historyOpening.current) return;
+              event.preventDefault();
+              onFocusHistory();
+            }}
+          >
             {!isHtml && !isViewingVersion ? (
               <DropdownMenuItem onSelect={onToggleSourceMode}>
                 {isSourceMode ? <FilePenLine /> : <FileCode2 />}
@@ -264,7 +298,12 @@ export function TaskArtifactPanelHeader({
                 {isFullWidth ? "Narrow width" : "Full width"}
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem onSelect={onToggleHistory}>
+            <DropdownMenuItem
+              onSelect={() => {
+                historyOpening.current = !isHistoryOpen;
+                onToggleHistory();
+              }}
+            >
               <History />
               {isHistoryOpen ? "Hide version history" : "Version history"}
             </DropdownMenuItem>

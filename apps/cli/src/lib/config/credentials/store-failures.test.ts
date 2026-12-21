@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 let directory: string;
 beforeEach(() => {
-  directory = fs.mkdtempSync(join(tmpdir(), "credential-failure-"));
+  directory = fs.mkdtempSync(join(homedir(), "credential-failure-"));
   vi.resetModules();
 });
 afterEach(() => {

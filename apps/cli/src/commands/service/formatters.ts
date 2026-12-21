@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
+import { windowsCommandLine } from "../../agent/sdk/runtime/process-group.js";
 import type { RuntimeLogin, ServiceResponse, WorkerState } from "./validators.js";
 import { loginRuntimeLabels, loginRuntimeSchema, type LoginRuntime } from "../project/validators.js";
 import { runtimeDescriptor, type AuthDescriptor } from "../../lib/config/credentials/validators.js";
@@ -111,4 +112,11 @@ export function systemdUserUnit(programArguments: string[], environment: Record<
     "KillMode=mixed",
     "", "[Install]", "WantedBy=default.target", "",
   ].join("\n");
+}
+
+/** The launcher's command file: program, its argument line, then variables to set. Spec: docs/specs/cli-shared-environments.md#start-at-login-on-windows */
+export function windowsLoginJob([program, ...args]: string[], environment: Record<string, string>): string {
+  const lines = [program, windowsCommandLine(args), ...Object.entries(environment).map(([name, value]) => `${name}=${value}`)];
+  if (lines.some(line => /[\r\n]/.test(line))) throw new Error("A path or variable for the sign-in start holds a line break; Convoy can't save it.");
+  return lines.map(line => `${line}\r\n`).join("");
 }

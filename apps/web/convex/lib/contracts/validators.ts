@@ -637,9 +637,27 @@ export const cliMessageSentByValidator = v.union(
   cliMessageUsageLimitSenderValidator,
   cliMessageApiErrorSenderValidator,
   // The first message of a thread an Automation started (docs/specs/automations.md#the-first-message).
-  v.object({ kind: v.literal("automation"), automationId: v.id("automations") })
+  v.object({ kind: v.literal("automation"), automationId: v.id("automations") }),
+  // A status change of a thread this one subscribed to; `threadId` is that thread (docs/specs/thread-subscriptions.md).
+  v.object({ kind: v.literal("threadSubscription"), threadId: v.id("cliThreads") })
 );
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
+
+/** What a subscriber hears about (docs/specs/thread-subscriptions.md). */
+export const THREAD_SUBSCRIPTION_EVENTS = ["finished", "failed", "stopped"] as const;
+export const threadSubscriptionEventValidator = v.union(...THREAD_SUBSCRIPTION_EVENTS.map((event) => v.literal(event)));
+export type ThreadSubscriptionEvent = Infer<typeof threadSubscriptionEventValidator>;
+/**
+ * One entry of `cliThreads.subscribers`. `failures` is the child's failed runs in a row, counted as each run settles;
+ * `endsAt` is the fifth failure's emit time, which freezes the cutoff (docs/specs/thread-subscriptions.md#when-a-subscription-ends).
+ */
+export const threadSubscriberValidator = v.object({
+  threadId: v.id("cliThreads"),
+  events: v.array(threadSubscriptionEventValidator),
+  failures: v.optional(v.number()),
+  endsAt: v.optional(v.number()),
+});
+export type ThreadSubscriber = Infer<typeof threadSubscriberValidator>;
 /** Who scheduled a `cliScheduledMessages` row; absent means a person. */
 export const cliScheduledMessageSenderValidator = v.union(
   cliMessageThreadSenderValidator,

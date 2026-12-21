@@ -29,7 +29,9 @@ Tickets: OS-2874, OS-2966 (code lines). Mockup: `/playground/thread-quote`.
   what sits over the transcript (the thread header), it goes below the
   selection instead, and it never leaves the transcript's visible area. It follows the selection while the transcript
   scrolls, and hides when the selection collapses, leaves the transcript, or
-  scrolls out of view. Touch screens get the button without the keycap.
+  scrolls out of view. Touch screens get the button without the keycap, and
+  always below the selection, clear of its handles: the OS copy menu takes the
+  space above, so text stays copyable and the button stays tappable.
 - `Cmd/Ctrl + L` does the same as the button. It is taken only while the
   selection is in this thread's transcript; anywhere else the browser keeps it
   (focus the address bar). Split panes each listen for their own transcript.

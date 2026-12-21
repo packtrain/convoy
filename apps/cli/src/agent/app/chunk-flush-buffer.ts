@@ -21,6 +21,8 @@ const MAX_COALESCED_CHUNK_BYTES = 32 * 1024;
  */
 const MAX_BATCH_CHUNKS = 256;
 const MAX_BATCH_BYTES = 1024 * 1024;
+const MAX_BACKLOG_BYTES = 8 * MAX_BATCH_BYTES;
+const MAX_BACKLOG_CHUNKS = 8192;
 
 /**
  * Waits before each resend of a batch that failed outside the app: a Convex
@@ -85,6 +87,24 @@ export function createChunkFlushBuffer(
   let stopped = false;
   /** Per stream, a text delta's ending that could start a secret, waiting for the rest (OS-2109). */
   const held = new Map<string, StampedContentChunk>();
+  let heldBytes = 0;
+
+  function discard(): void {
+    stopped = true;
+    buffered.length = 0;
+    held.clear();
+    heldBytes = 0;
+    bufferedBytes = 0;
+    hasUrgentChunk = false;
+    clearFlushTimer();
+  }
+
+  function fail(error: unknown): void {
+    if (failure || stopped) return;
+    failure = error instanceof Error ? error : new Error(String(error));
+    discard();
+    options.onFailure?.();
+  }
 
   /** Length of the longest ending of `text` that a secret starts with. */
   function suspectLength(text: string): number {
@@ -103,6 +123,7 @@ export function createChunkFlushBuffer(
     if (!policy || secrets.length === 0) return [chunk];
     const stream = policy.stream?.(chunk) ?? "";
     const pending = held.get(stream);
+    if (pending) heldBytes -= Buffer.byteLength(pending.data);
     held.delete(stream);
     const joined = pending && policy.isDeferrable(chunk) ? policy.coalesce(pending, chunk) : null;
     const released = pending && !joined ? [pending] : [];
@@ -115,7 +136,9 @@ export function createChunkFlushBuffer(
     const length = suspectLength(redacted);
     const piece = (part: string) => ({ ...policy.withText(current, part), timestamp: current.timestamp });
     if (length === 0) return [...released, redacted === text ? current : piece(redacted)];
-    held.set(stream, piece(redacted.slice(-length)));
+    const ending = piece(redacted.slice(-length));
+    held.set(stream, ending);
+    heldBytes += Buffer.byteLength(ending.data);
     return length < redacted.length ? [...released, piece(redacted.slice(0, -length))] : released;
   }
 
@@ -142,7 +165,7 @@ export function createChunkFlushBuffer(
     let count = 0;
     let bytes = 0;
     while (count < buffered.length && count < MAX_BATCH_CHUNKS) {
-      const size = buffered[count]!.data.length;
+      const size = Buffer.byteLength(buffered[count]!.data);
       if (count > 0 && bytes + size > MAX_BATCH_BYTES) {
         break;
       }
@@ -171,18 +194,14 @@ export function createChunkFlushBuffer(
   function startFlush(): void {
     clearFlushTimer();
     const chunks = takeBatch();
-    bufferedBytes -= chunks.reduce((sum, chunk) => sum + chunk.data.length, 0);
+    bufferedBytes -= chunks.reduce((sum, chunk) => sum + Buffer.byteLength(chunk.data), 0);
     // A capped batch leaves a remainder: keep it urgent so the tail goes out on
     // the next cycle instead of waiting a flush window.
     hasUrgentChunk = buffered.length > 0;
     lastFlushAt = Date.now();
 
     inFlight = sendWithRetry(chunks)
-      .catch((error) => {
-        if (failure) return;
-        failure = error instanceof Error ? error : new Error(String(error));
-        options.onFailure?.();
-      })
+      .catch(fail)
       .finally(() => {
         inFlight = null;
         maybeFlush();
@@ -218,12 +237,12 @@ export function createChunkFlushBuffer(
         : null;
 
     if (merged && tail) {
-      bufferedBytes += merged.data.length - tail.data.length;
+      bufferedBytes += Buffer.byteLength(merged.data) - Buffer.byteLength(tail.data);
       // A coalesced run keeps the timestamp of the chunk that started it.
       buffered[buffered.length - 1] = { ...merged, timestamp: tail.timestamp };
     } else {
       buffered.push(chunk);
-      bufferedBytes += chunk.data.length;
+      bufferedBytes += Buffer.byteLength(chunk.data);
     }
 
     if (!deferrable) {
@@ -247,6 +266,10 @@ export function createChunkFlushBuffer(
       // Stamped on arrival, not on flush: enqueue runs as the runtime yields.
       const stamped: StampedContentChunk = { ...incoming, timestamp: Date.now() };
       holdBack(stamped).forEach(push);
+      if (bufferedBytes + heldBytes > MAX_BACKLOG_BYTES || buffered.length + held.size > MAX_BACKLOG_CHUNKS) {
+        fail(new Error("Stopped this run because its output backlog exceeded 8 MiB or 8192 chunks. Check the connection or reduce output before retrying."));
+        return;
+      }
       maybeFlush();
     },
 
@@ -255,8 +278,10 @@ export function createChunkFlushBuffer(
     },
 
     async drain(): Promise<void> {
+      if (failure) throw failure;
       if (!stopped && !failure) held.forEach(push);
       held.clear();
+      heldBytes = 0;
       while (inFlight || (buffered.length > 0 && !failure && !stopped)) {
         if (inFlight) {
           await inFlight;
@@ -272,13 +297,6 @@ export function createChunkFlushBuffer(
       }
     },
 
-    stop(): void {
-      stopped = true;
-      buffered.length = 0;
-      held.clear();
-      bufferedBytes = 0;
-      hasUrgentChunk = false;
-      clearFlushTimer();
-    },
+    stop: discard,
   };
 }

@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -45,7 +46,7 @@ impl Default for AgentProcesses {
         let entries = scan_process_table_uncached();
         let managed = read_process_registry()
             .into_iter()
-            .filter(|record| record_matches_process(record, &entries))
+            .filter(|record| entries.is_empty() || record_matches_process(record, &entries))
             .map(|record| {
                 (
                     record.profile_key.clone(),
@@ -67,7 +68,8 @@ struct ProcessEntry {
     parent_pid: u32,
     process_group_id: i32,
     started_at: String,
-    command: String,
+    rss_kib: u64,
+    is_connection: bool,
     profile_key: Option<String>,
 }
 
@@ -149,21 +151,28 @@ fn persist_process_registry(managed: &HashMap<String, ManagedProcess>) {
 
 fn parse_ps_line(line: &str) -> Option<ProcessEntry> {
     let tokens = line.split_whitespace().collect::<Vec<_>>();
-    if tokens.len() < 9 {
+    if tokens.len() < 10 {
         return None;
     }
     let pid = tokens[0].parse().ok()?;
     let parent_pid = tokens[1].parse().ok()?;
     let process_group_id = tokens[2].parse().ok()?;
     let started_at = tokens[3..8].join(" ");
-    let command = tokens[8..].join(" ");
-    let profile_key = extract_profile_key(&command);
+    let rss_kib = tokens[8].parse().ok()?;
+    let command = tokens[9..].join(" ");
+    let is_connection = is_convoy_connect(&command);
+    let profile_key = if is_connection {
+        extract_profile_key(&command)
+    } else {
+        None
+    };
     Some(ProcessEntry {
         pid,
         parent_pid,
         process_group_id,
         started_at,
-        command,
+        rss_kib,
+        is_connection,
         profile_key,
     })
 }
@@ -178,19 +187,22 @@ const PROCESS_TABLE_TTL: Duration = Duration::from_millis(2_500);
 static PROCESS_TABLE_CACHE: Mutex<Option<(Instant, Vec<ProcessEntry>)>> = Mutex::new(None);
 
 fn run_ps() -> Vec<ProcessEntry> {
-    let Ok(output) = Command::new("/bin/ps")
-        .args(["-axo", "pid=,ppid=,pgid=,lstart=,command="])
-        .output()
+    let Ok(mut child) = Command::new("/bin/ps")
+        .env("LC_ALL", "C")
+        .args(["-axo", "pid=,ppid=,pgid=,lstart=,rss=,command="])
+        .stdout(Stdio::piped())
+        .spawn()
     else {
         return Vec::new();
     };
-    if !output.status.success() {
+    let rows = BufReader::new(child.stdout.take().unwrap())
+        .split(b'\n')
+        .map(|line| line.map(|bytes| parse_ps_line(&String::from_utf8_lossy(&bytes))))
+        .collect::<std::io::Result<Vec<_>>>();
+    if !child.wait().is_ok_and(|status| status.success()) {
         return Vec::new();
     }
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(parse_ps_line)
-        .collect()
+    rows.unwrap_or_default().into_iter().flatten().collect()
 }
 
 fn scan_process_table() -> Vec<ProcessEntry> {
@@ -276,7 +288,7 @@ fn record_matches_process(record: &ManagedProcessRecord, entries: &[ProcessEntry
             && entry.process_group_id == record.process_group_id
             && entry.started_at == record.started_at
             && entry.profile_key.as_deref() == Some(record.profile_key.as_str())
-            && is_convoy_connect(&entry.command)
+            && entry.is_connection
     })
 }
 
@@ -305,7 +317,7 @@ fn discover_local_agents(
 ) -> Vec<LocalAgent> {
     let candidates = entries
         .iter()
-        .filter(|entry| is_convoy_connect(&entry.command))
+        .filter(|entry| entry.is_connection)
         .collect::<Vec<_>>();
     let candidate_ids = candidates
         .iter()
@@ -378,18 +390,141 @@ fn discover_local_agents(
 }
 
 fn reconcile_managed(managed: &mut HashMap<String, ManagedProcess>, entries: &[ProcessEntry]) {
+    if entries.is_empty() {
+        return;
+    }
     let previous_len = managed.len();
     managed.retain(|_, process| {
         if let Some(child) = process.child.as_mut() {
-            if !matches!(child.try_wait(), Ok(None)) {
-                return false;
-            }
+            return !matches!(child.try_wait(), Ok(Some(_)));
         }
         record_matches_process(&process.record, entries)
     });
     if managed.len() != previous_len {
         persist_process_registry(managed);
     }
+}
+
+fn memory_stop_target(
+    entries: &[ProcessEntry],
+    managed: &HashMap<String, ManagedProcess>,
+    limit_kib: u64,
+) -> Option<(String, Vec<ProcessEntry>)> {
+    let mut children: HashMap<u32, Vec<&ProcessEntry>> = HashMap::new();
+    for entry in entries {
+        children.entry(entry.parent_pid).or_default().push(entry);
+    }
+    let mut total = 0;
+    let mut largest = 0;
+    let mut target = None;
+    for process in managed.values() {
+        let record = &process.record;
+        if record.pid <= 1
+            || record.pid as i32 != record.process_group_id
+            || !record_matches_process(record, entries)
+        {
+            continue;
+        }
+        let mut pending = vec![entries.iter().find(|entry| entry.pid == record.pid)?];
+        let mut tree = Vec::new();
+        let mut seen = HashSet::new();
+        let mut rss = 0;
+        while let Some(entry) = pending.pop() {
+            if !seen.insert(entry.pid) || entry.pid <= 1 || entry.pid == std::process::id() {
+                continue;
+            }
+            rss += entry.rss_kib;
+            tree.push(entry.clone());
+            if let Some(descendants) = children.get(&entry.pid) {
+                pending.extend(descendants);
+            }
+        }
+        total += rss;
+        if rss > largest {
+            largest = rss;
+            target = Some((record.profile_key.clone(), tree));
+        }
+    }
+    target.filter(|_| total > limit_kib)
+}
+
+#[cfg(target_os = "macos")]
+fn mac_metric(name: &std::ffi::CStr) -> Option<u64> {
+    let mut value = 0u64;
+    let mut size = std::mem::size_of_val(&value);
+    let result = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            (&mut value as *mut u64).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (result == 0).then_some(value)
+}
+
+#[cfg(target_os = "macos")]
+pub fn memory_limits() -> (bool, u64) {
+    let pressure = mac_metric(c"kern.memorystatus_vm_pressure_level").unwrap_or(0) >= 2;
+    let ram = mac_metric(c"hw.memsize")
+        .filter(|bytes| *bytes > 0)
+        .unwrap_or(16 << 30);
+    (pressure, ram / 1024 / if pressure { 4 } else { 2 })
+}
+
+fn same_process(before: &ProcessEntry, after: &ProcessEntry) -> bool {
+    before.pid == after.pid
+        && before.process_group_id == after.process_group_id
+        && before.started_at == after.started_at
+}
+
+pub fn check_memory(state: &AgentProcesses, limit_kib: u64) -> Option<String> {
+    if state.0.lock().unwrap().is_empty() {
+        return None;
+    }
+    if let Some(dir) = log_dir() {
+        prune_old_logs(&dir);
+    }
+    let sample = || {
+        let entries = scan_process_table_uncached();
+        let mut managed = state.0.lock().unwrap();
+        reconcile_managed(&mut managed, &entries);
+        memory_stop_target(&entries, &managed, limit_kib)
+    };
+    let (profile, first) = sample()?;
+    std::thread::sleep(Duration::from_secs(1));
+    let (confirmed, tree) = sample()?;
+    if profile != confirmed || !same_process(first.first()?, tree.first()?) {
+        return None;
+    }
+    let root = &tree[0];
+    let rss_mib = tree.iter().map(|entry| entry.rss_kib).sum::<u64>() / 1024;
+    let message = format!("Stopping {profile} (PID {}, {rss_mib} MiB RSS). Desktop connections exceeded {} MiB combined. Restart the connection when memory use settles.", root.pid, limit_kib / 1024);
+    signal_process_group(root.process_group_id, libc::SIGTERM);
+    for entry in &tree {
+        if entry.process_group_id != root.process_group_id {
+            signal_process(entry.pid, libc::SIGTERM);
+        }
+    }
+    if let Some(path) = log_path() {
+        if let Ok(mut file) = File::options()
+            .create(true)
+            .append(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)
+        {
+            let _ = writeln!(file, "[desktop] {message}");
+        }
+    }
+    std::thread::sleep(Duration::from_millis(EXIT_STOP_TIMEOUT_MS));
+    let survivors = scan_process_table_uncached();
+    for entry in &tree {
+        if survivors.iter().any(|live| same_process(entry, live)) {
+            signal_process(entry.pid, libc::SIGKILL);
+        }
+    }
+    Some(message)
 }
 
 // Matches the CLI profile key pattern ^[a-z][a-z0-9_-]*$. The key is
@@ -425,23 +560,6 @@ pub async fn start_agent(
         });
     }
 
-    let entries = scan_process_table_uncached();
-    {
-        let mut guard = state.0.lock().unwrap();
-        reconcile_managed(&mut guard, &entries);
-        let already_running = discover_local_agents(&entries, &guard, false)
-            .iter()
-            .any(|agent| agent.info.profile_key.as_deref() == Some(profile_key.as_str()));
-        if already_running {
-            // A desktop-managed, recovered, or independently launched
-            // connection already owns this profile.
-            return Ok(StartResult {
-                ok: true,
-                error: None,
-            });
-        }
-    }
-
     // NEVER use an interactive shell (-i) here: without a controlling TTY the
     // kernel stops it (SIGTTIN, state T) before it runs anything. That rules
     // out .zshrc aliases — "convoy-dev" instead runs tsx straight from the
@@ -458,11 +576,8 @@ pub async fn start_agent(
         }
     } else {
         let cli_found = tauri::async_runtime::spawn_blocking(|| {
-            Command::new(login_shell())
-                .arg("-lc")
-                .arg("command -v convoy")
-                .output()
-                .map(|o| o.status.success())
+            crate::agents::run_login_shell("command -v convoy")
+                .map(|output| output.status.success())
                 .unwrap_or(false)
         })
         .await
@@ -475,6 +590,30 @@ pub async fn start_agent(
         }
         "convoy".to_string()
     };
+
+    let mut guard = state.0.lock().unwrap();
+    let entries = scan_process_table_uncached();
+    if entries.is_empty() {
+        return Err("Cannot verify running connections. Try again.".into());
+    }
+    #[cfg(target_os = "macos")]
+    if memory_limits().0 {
+        return Ok(StartResult {
+            ok: false,
+            error: Some("macOS reports memory pressure. Try again when it clears.".into()),
+        });
+    }
+    reconcile_managed(&mut guard, &entries);
+    if guard.contains_key(&profile_key)
+        || discover_local_agents(&entries, &guard, false)
+            .iter()
+            .any(|agent| agent.info.profile_key.as_ref() == Some(&profile_key))
+    {
+        return Ok(StartResult {
+            ok: true,
+            error: None,
+        });
+    }
 
     // CONVOY_CLI_DEBUG=1 logs a line per stream chunk, which is what makes
     // the daily log grow by gigabytes on a busy day. Opt-in (Advanced →
@@ -519,7 +658,6 @@ pub async fn start_agent(
                 process_group_id: entry.process_group_id,
                 started_at: entry.started_at,
             };
-            let mut guard = state.0.lock().unwrap();
             guard.insert(
                 profile_key,
                 ManagedProcess {
@@ -608,6 +746,8 @@ fn prune_old_logs(dir: &PathBuf) {
             .unwrap_or(false);
         if old {
             let _ = std::fs::remove_file(entry.path());
+        } else if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            truncate_log_if_oversized(&entry.path());
         }
     }
 }
@@ -625,7 +765,11 @@ fn truncate_log_if_oversized(path: &PathBuf) {
     if metadata.len() <= LOG_MAX_BYTES {
         return;
     }
-    let _ = File::options().write(true).truncate(true).open(path);
+    let _ = File::options()
+        .write(true)
+        .truncate(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path);
 }
 
 /// Appends to today's log file with a per-start header; returns two handles
@@ -640,8 +784,12 @@ fn open_log(launch: &str, profile_key: &str, verbose: bool) -> (Option<File>, Op
     let Some(path) = log_path() else {
         return (None, None);
     };
-    truncate_log_if_oversized(&path);
-    let Ok(mut file) = File::options().create(true).append(true).open(&path) else {
+    let Ok(mut file) = File::options()
+        .create(true)
+        .append(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&path)
+    else {
         return (None, None);
     };
     let epoch_s = SystemTime::now()
@@ -667,18 +815,22 @@ pub fn read_agent_log() -> String {
     let Some(path) = log_path() else {
         return String::new();
     };
-    let Ok(mut file) = File::open(&path) else {
+    let Ok(file) = File::open(&path) else {
         return String::new();
     };
     let Ok(length) = file.metadata().map(|metadata| metadata.len()) else {
         return String::new();
     };
+    read_log_tail(file, length)
+}
+
+fn read_log_tail(mut file: File, length: u64) -> String {
     let start = length.saturating_sub(LOG_TAIL_BYTES);
     if file.seek(SeekFrom::Start(start)).is_err() {
         return String::new();
     }
     let mut bytes = Vec::with_capacity(length.min(LOG_TAIL_BYTES) as usize);
-    if file.read_to_end(&mut bytes).is_err() {
+    if file.take(length - start).read_to_end(&mut bytes).is_err() {
         return String::new();
     }
     // A mid-file seek can land inside a UTF-8 sequence or a line; drop the
@@ -924,7 +1076,7 @@ mod tests {
     #[test]
     fn parses_process_identity_and_profile() {
         let entry = parse_ps_line(
-            "34649 1 34649 Thu Jul 16 17:35:50 2026 node /repo/apps/cli/bin/convoy.ts connect --json --profile os-local",
+            "34649 1 34649 Thu Jul 16 17:35:50 2026 1234 node /repo/apps/cli/bin/convoy.ts connect --json --profile os-local",
         )
         .expect("valid ps row");
 
@@ -933,7 +1085,8 @@ mod tests {
         assert_eq!(entry.process_group_id, 34649);
         assert_eq!(entry.started_at, "Thu Jul 16 17:35:50 2026");
         assert_eq!(entry.profile_key.as_deref(), Some("os-local"));
-        assert!(is_convoy_connect(&entry.command));
+        assert!(entry.is_connection);
+        assert_eq!(entry.rss_kib, 1234);
     }
 
     #[test]
@@ -955,11 +1108,11 @@ mod tests {
     fn groups_wrapper_and_worker_as_one_local_connection() {
         let entries = vec![
             parse_ps_line(
-                "34649 1 34649 Thu Jul 16 17:35:50 2026 node /repo/apps/cli/bin/convoy.ts connect --json --profile os-local",
+                "34649 1 34649 Thu Jul 16 17:35:50 2026 1234 node /repo/apps/cli/bin/convoy.ts connect --json --profile os-local",
             )
             .unwrap(),
             parse_ps_line(
-                "34658 34649 34649 Thu Jul 16 17:35:50 2026 node /repo/apps/cli/bin/convoy.ts connect --json --profile os-local",
+                "34658 34649 34649 Thu Jul 16 17:35:50 2026 1234 node /repo/apps/cli/bin/convoy.ts connect --json --profile os-local",
             )
             .unwrap(),
         ];
@@ -974,23 +1127,10 @@ mod tests {
         assert!(!agents[0].info.managed);
     }
 
-    /// Mirrors `read_agent_log`'s tail extraction against a temp file so the
-    /// seek/partial-line handling is covered without touching the real log.
     fn tail_of(path: &PathBuf) -> String {
-        let mut file = File::open(path).expect("log file");
+        let file = File::open(path).expect("log file");
         let length = file.metadata().expect("metadata").len();
-        let start = length.saturating_sub(LOG_TAIL_BYTES);
-        file.seek(SeekFrom::Start(start)).expect("seek");
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).expect("read");
-        let text = String::from_utf8_lossy(&bytes);
-        if start == 0 {
-            return text.into_owned();
-        }
-        match text.find('\n') {
-            Some(index) => text[index + 1..].to_string(),
-            None => text.into_owned(),
-        }
+        read_log_tail(file, length)
     }
 
     fn temp_log(name: &str, contents: &[u8]) -> PathBuf {
@@ -1024,6 +1164,12 @@ mod tests {
         assert!(tail.ends_with("line 3999\n"));
         // The partial first line produced by the mid-file seek is dropped.
         assert!(tail.starts_with("line "));
+        let growing = read_log_tail(File::open(&path).unwrap(), LOG_TAIL_BYTES);
+        assert!(
+            growing.len() <= LOG_TAIL_BYTES as usize,
+            "read {} bytes",
+            growing.len()
+        );
 
         let _ = fs::remove_file(path);
     }
@@ -1042,10 +1188,88 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
+    // Unlike keeps_a_log_under_the_size_cap, this keeps a writer open across maintenance.
+    #[test]
+    fn caps_live_logs_even_after_midnight() {
+        let dir = std::env::temp_dir().join(format!("convoy-logs-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("desktop-agent-2026-07-16.log");
+        let mut writer = File::options()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writer.set_len(LOG_MAX_BYTES + 1).unwrap();
+        prune_old_logs(&dir);
+        writer.write_all(b"next").unwrap();
+        let size = writer.metadata().unwrap().len();
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(size, 4);
+    }
+
+    // groups_wrapper_and_worker_as_one_local_connection has no managed root or detached group.
+    #[test]
+    fn pressure_counts_detached_descendants_but_not_unmanaged_or_reused_pids() {
+        let mut entries = vec![
+            parse_ps_line(
+                "123 1 123 Thu Jul 16 17:35:50 2026 100 node convoy.js connect --profile local",
+            )
+            .unwrap(),
+            parse_ps_line("125 124 124 Thu Jul 16 17:35:50 2026 500 tool").unwrap(),
+            parse_ps_line("124 123 124 Thu Jul 16 17:35:50 2026 400 codex").unwrap(),
+            parse_ps_line(
+                "126 1 126 Thu Jul 16 17:35:50 2026 9000 node convoy.js connect --profile other",
+            )
+            .unwrap(),
+        ];
+        let record = ManagedProcessRecord {
+            profile_key: "local".into(),
+            pid: 123,
+            process_group_id: 123,
+            started_at: entries[0].started_at.clone(),
+        };
+        let managed = HashMap::from([(
+            "local".into(),
+            ManagedProcess {
+                record,
+                child: None,
+            },
+        )]);
+        assert!(memory_stop_target(&entries, &managed, 1000).is_none());
+        let (profile, tree) = memory_stop_target(&entries, &managed, 999).expect("over budget");
+        assert_eq!(profile, "local");
+        assert_eq!(
+            tree.iter().map(|entry| entry.pid).collect::<HashSet<_>>(),
+            HashSet::from([123, 124, 125])
+        );
+        entries[0].started_at = "different start".into();
+        assert!(memory_stop_target(&entries, &managed, 999).is_none());
+    }
+
+    // Unlike rejects_reused_pid_with_a_different_start_time, there is no process row to compare.
+    #[test]
+    fn missing_snapshot_does_not_orphan_a_managed_connection() {
+        let record = ManagedProcessRecord {
+            profile_key: "local".into(),
+            pid: 123,
+            process_group_id: 123,
+            started_at: "Thu Jul 16 17:35:50 2026".into(),
+        };
+        let mut managed = HashMap::from([(
+            "local".into(),
+            ManagedProcess {
+                record,
+                child: None,
+            },
+        )]);
+        reconcile_managed(&mut managed, &[]);
+        assert!(managed.contains_key("local"));
+    }
+
     #[test]
     fn rejects_reused_pid_with_a_different_start_time() {
         let entries = vec![parse_ps_line(
-            "34649 1 34649 Fri Jul 24 15:00:00 2026 node /repo/apps/cli/bin/convoy.ts connect --json --profile os-local",
+            "34649 1 34649 Fri Jul 24 15:00:00 2026 1234 node /repo/apps/cli/bin/convoy.ts connect --json --profile os-local",
         )
         .unwrap()];
         let record = ManagedProcessRecord {

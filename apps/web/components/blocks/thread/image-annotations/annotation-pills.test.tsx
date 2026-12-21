@@ -19,6 +19,8 @@ const original = { storageId: "shot" as Id<"_storage">, fileName: "shot.png", wi
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
 function stubImage() {
+  // useMediaQuery: a mouse on a wide screen unless a test says otherwise.
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "Image",
     class {
@@ -93,10 +95,18 @@ test("a thread image opens ready to draw; Add to message says so and stays open;
   fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
   fireEvent.pointerUp(svg, { clientX: 100, clientY: 100 });
   expect(screen.getByRole("button", { name: "Next image" }).hasAttribute("disabled")).toBe(true);
+  const comment = screen.getByRole("textbox", { name: "Comment" });
+  fireEvent.change(comment, { target: { value: "Check this" } });
+  fireEvent.keyDown(comment, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(comment);
 
   fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
   expect(value.saveThreadImage).toHaveBeenCalledWith(expect.objectContaining({ storageId: "one" }), expect.anything());
   expect(toast.success).toHaveBeenCalledWith("Added to message");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(await screen.findByText("2/2")).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  expect(await screen.findByText("1/2")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Next image" }));
 
   expect(await screen.findByText("2/2")).toBeTruthy();

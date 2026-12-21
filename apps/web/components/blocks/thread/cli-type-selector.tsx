@@ -921,7 +921,7 @@ export function CliTypeSelector({
       // Hosts that add their own Radix items keep the dropdown on mobile too.
       dropdownOnly={Boolean(leadingItems || trailingItems)}
       contentRef={trackMenuSide}
-      contentClassName="max-h-[70vh] w-56 overflow-y-auto"
+      contentClassName="max-h-[70vh] w-max min-w-56 max-w-80 overflow-y-auto"
     >
       {menuItems}
     </SheetMenu>

@@ -9,6 +9,7 @@ import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "../lib/
 import type { ToolHandler, ToolHandlerContext, ToolResult } from "./context";
 import { handleListCliProfiles } from "./cliProfiles";
 import { handleListProjects } from "./projects";
+import { handleListConnectors, handleRunConnector } from "./connectors";
 import {
   handleAttachTaskToThread,
   handleAttachIssueToThread,
@@ -17,6 +18,7 @@ import {
   handleGetThread,
   handleMarkThreadDone,
   handleStopThread,
+  handleUnsubscribeThread,
   handleListThreadMessages,
   handleListThreads,
   handleSendThreadMessage,
@@ -98,6 +100,8 @@ import {
 
 const PRIMARY_HANDLERS: Record<Exclude<ToolName, LegacyArtifactToolName>, ToolHandler> = {
   list_projects: handleListProjects,
+  list_connectors: handleListConnectors,
+  run_connector: handleRunConnector,
   list_tasks: handleListTasks,
   list_task_types: handleListTaskTypes,
   list_task_lists: handleListTaskLists,
@@ -170,6 +174,7 @@ const PRIMARY_HANDLERS: Record<Exclude<ToolName, LegacyArtifactToolName>, ToolHa
   send_thread_message: handleSendThreadMessage,
   mark_thread_done: handleMarkThreadDone,
   stop_thread: handleStopThread,
+  unsubscribe_thread: handleUnsubscribeThread,
   attach_task_to_thread: handleAttachTaskToThread,
   attach_pull_request_to_thread: handleAttachPullRequestToThread,
   attach_issue_to_thread: handleAttachIssueToThread,

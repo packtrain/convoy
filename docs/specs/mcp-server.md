@@ -256,6 +256,12 @@ approval_mode = "approve"
 [mcp_servers.convoy.tools.move_tasks_to_list]
 approval_mode = "approve"
 
+[mcp_servers.convoy.tools.list_connectors]
+approval_mode = "approve"
+
+[mcp_servers.convoy.tools.run_connector]
+approval_mode = "approve"
+
 [mcp_servers.convoy.tools.list_project_agents]
 approval_mode = "approve"
 
@@ -302,6 +308,9 @@ approval_mode = "approve"
 approval_mode = "approve"
 
 [mcp_servers.convoy.tools.stop_thread]
+approval_mode = "approve"
+
+[mcp_servers.convoy.tools.unsubscribe_thread]
 approval_mode = "approve"
 
 [mcp_servers.convoy.tools.attach_task_to_thread]
@@ -399,6 +408,8 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | Tool | Description | Needs projectId |
 |------|-------------|-----------------|
 | `list_projects` | List accessible projects that are not archived | No |
+| `list_connectors` | List granted connections, resources and operations | Yes* |
+| `run_connector` | Run a [connector read](connectors.md) by connectionId, resourceId and operation | Yes* |
 | `list_task_types` | List built-in task types | No |
 | `list_task_lists` | List project Lists for discovery | Yes* |
 | `create_task_list` | Create a project List | Yes* |
@@ -450,7 +461,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `move_task` | Move tasks to a new parent or to top-level, next to a task, or into a section | Sometimes** |
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
 | `delete_task` | Soft-delete a task | Sometimes** |
-| `run_recurring_task` | Run now: create an Occurrence of a Recurring task immediately | Sometimes** |
+| `run_recurring_task` | Run a Recurring task, checking first if configured | Sometimes** |
 | `list_artifacts` | List a task's document artifacts, or without `taskId` the project's own (first 100); each with its `preview`, if any | Sometimes** |
 | `get_artifact` | Get one artifact by ID, optionally with comment threads, or one of its versions with `versionId` | No |
 | `list_artifact_versions` | List an artifact's versions, newest (current) first, first 100, without content | No |
@@ -471,6 +482,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `send_thread_message` | Queue a user message in another CLI thread, never its own | No |
 | `mark_thread_done` | Mark an owned thread or container done and read, or not done | No |
 | `stop_thread` | Stop an owned thread's run like the Stop button | No |
+| `unsubscribe_thread` | Stop the status messages a `create_thread` subscription sends | No |
 | `attach_task_to_thread` | Attach a task to an owned thread started without one | No |
 | `attach_pull_request_to_thread` | Attach a GitHub PR to an owned thread that has none | No |
 | `attach_issue_to_thread` | Attach a GitHub issue to an owned thread that has none | No |
@@ -1321,9 +1333,14 @@ Soft-delete only. Permanent deletion is scheduled after 30 days.
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `taskId` | string | Yes | The Recurring task's ID or ref |
+| `skipPrecheck` | boolean | No | Bypass the check once, default false |
+| `authorizedScript` | string | No | Exact saved script reviewed for this run on the caller's own target |
+| `authorizedPath` | string | No | Absolute checkout directory reviewed with `authorizedScript`. OAuth clients cannot grant script approval. |
 | `profileId` | string | No | The caller's own CLI profile for this one Occurrence, when they are not the Acting user. Pass with `pathId` |
 | `pathId` | string | No | A working path on that profile |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
+
+Checked runs return `{ pending: true, requestId }`. Read `get_task` for `recurrence.recentRuns`. MCP cannot set a script. Another member must approve the exact saved script or explicitly bypass it.
 
 Run now ([recurring-tasks.md](recurring-tasks.md#run-now)): calls
 `tasks.recurrences.core.runNow` with the attribution token, as `create_task`
@@ -1889,6 +1906,7 @@ another user all return `[]` as usual.
 | `runtimeCommand` | boolean | No | — | Open the thread by running `content` as the target runtime's own slash command; must start with `/`, and only `claude-code` / `codex` targets accept it (see [cli-runtime-commands.md](cli-runtime-commands.md)) |
 | `projectAgentId` | string | No | — | Project agent to run as, from `list_project_agents`; must be in the target profile's project |
 | `worktree` | object | No | — | `{ parentPathId, branch, baseRef?, startFromOrigin? }` — run in a fresh git worktree instead of the checkout |
+| `subscribe` | string[] | No | — | Subscribe the caller's own thread, named by the request's signed thread context and never by `sourceThreadId`, to these status changes of the new thread: `finished`, `failed`, `stopped`. Fails without a valid thread context ([thread-subscriptions.md](thread-subscriptions.md#subscribing)) |
 
 "Start a thread" (OS-1629), and the first of these tools that writes. Two create
 paths over two existing mutations — `api.cli.threads.core.create` with no source,
@@ -2337,6 +2355,16 @@ message, shown on its failure card, and makes the `thread.failed` notification
 reach the owner. One mutation; a `sourceThreadId` adds one thread point read.
 Rules: `cli-thread-cancel-processing.md` → Stopping from the CLI and MCP.
 
+#### unsubscribe_thread
+
+Stop a thread's subscriptions (OS-3031). Requires `threadId`, the thread
+subscribed to, not the subscriber. Calls `cli.threads.subscriptions.unsubscribe`
+with the API key: ownership, `CLI_THREAD` permission and key scope apply.
+Neither thread stops, and messages already queued stay. A thread with no
+subscription is a no-op. Returns `{ threadId, unsubscribed }`, false when
+there was nothing to stop. One mutation. Rules:
+[thread-subscriptions.md](thread-subscriptions.md).
+
 #### attach_task_to_thread
 
 Attach a task to an owned thread that was started without one (OS-1713) — the
@@ -2417,11 +2445,13 @@ while it took others), and `watched`. Rules:
 
 `convoy threads watch-pr` over MCP (OS-2954), for an agent with no shell.
 Requires `threadId`; optional `pullRequest` (a github.com PR URL or
-`owner/repo#number`), attached first when the thread has none. Calls
+`owner/repo#number`), attached first when the thread has none, and
+`autoMerge` (`squash`, `merge`, or `rebase`), which turns on GitHub's
+auto-merge first, as `--auto-merge --method` does. Calls
 `watchPullRequest`, the `watch` action's body, so it returns the command's
 JSON: `pullRequest`, `url`, `alreadyWatching`, `headSha`, `baseRef`,
-`conflicts` (null while GitHub computes it), `failingChecks`, and
-`runningChecks`. The watch's refusals come back as errors. Ownership and
+`conflicts` (null while GitHub computes it), `failingChecks`,
+`runningChecks`, and `autoMerge` (the method, or null while it is off). The watch's refusals come back as errors. Ownership and
 `CLI_THREAD` apply, including API-key scope. Rules:
 `docs/specs/pull-request-watch.md` → Turning a watch on and off.
 

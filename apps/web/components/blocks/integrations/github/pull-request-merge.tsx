@@ -75,6 +75,7 @@ export function stuckLayer(below: PullRequestSummary[]): { layer: PullRequestSum
 }
 
 const REBASE_CONFLICTS = "This branch can't be rebased due to conflicts";
+const BRANCH_RULES = "The base branch's rules aren't met";
 
 /** Why Merge is disabled (its tooltip), or null. Blocking problems each have their own Merge status row too. */
 function mergeBlocker({ pr, commenting, overview }: Target, below: PullRequestSummary[] | null): string | null {
@@ -85,7 +86,7 @@ function mergeBlocker({ pr, commenting, overview }: Target, below: PullRequestSu
   if (overview.mergeable === "conflicting") return "Resolve the conflicts first";
   if (overview.mergeable === "unknown") return "GitHub is checking mergeability";
   if (overview.mergeBlock === "behind") return "Update the branch first";
-  if (overview.mergeBlock === "blocked") return "The base branch's rules aren't met";
+  if (overview.mergeBlock === "blocked") return BRANCH_RULES;
   return stuckLayer(below)?.reason ?? null;
 }
 
@@ -159,16 +160,20 @@ export function mergePlan(target: Target, layers: PullRequestSummary[], picked: 
   const { label } = METHODS[method];
   // Without an active Linked GitHub account, Merge opens the connect popup instead.
   const connect = target.commenting.connect.needed;
-  const blocker = connect
-    ? null
-    : (mergeBlocker(target, below) ?? (method === "rebase" && overview.rebaseConflicts ? REBASE_CONFLICTS : null));
+  const rebaseBlocked = method === "rebase" && overview.rebaseConflicts;
+  const blocked = connect ? null : (mergeBlocker(target, below) ?? (rebaseBlocked ? REBASE_CONFLICTS : null));
+  // Merge when ready: GitHub's auto-merge waits for the branch rules. A stack merges through merge-async instead.
+  const autoMergeable = blocked === BRANCH_RULES && overview.mergeSettings?.autoMergeAllowed === true && !pr.stack;
+  const whenReady = autoMergeable && !rebaseBlocked;
+  const blocker = whenReady ? null : autoMergeable ? REBASE_CONFLICTS : blocked;
   return {
     allowed,
     method,
     below: below ?? [],
     count,
-    label: count > 1 ? `${method === "merge" ? "Merge" : label} ${count} pull requests` : label,
+    label: whenReady ? "Merge when ready" : count > 1 ? `${method === "merge" ? "Merge" : label} ${count} pull requests` : label,
     connect,
+    whenReady,
     blocker,
     // GitHub's rebase-only conflicts leave the method menu open, so another method can merge.
     pickable: blocker === null || blocker === REBASE_CONFLICTS,
@@ -180,19 +185,23 @@ export type MergePlan = ReturnType<typeof mergePlan>;
 export function MergeButton({
   plan,
   overview,
+  pending = false,
   onPick,
   onMerge,
 }: {
   plan: MergePlan;
   overview: PullRequestOverview;
+  /** Merge when ready is waiting for GitHub. */
+  pending?: boolean;
   onPick: (method: Method) => void;
   onMerge: () => void;
 }) {
   return (
     <div className="p-4">
       {/* The group, not the disabled buttons, carries the reason's tooltip. */}
-      <ButtonGroup title={plan.blocker ?? undefined}>
-        <Button size="sm" disabled={plan.blocker !== null} onClick={onMerge}>
+      <ButtonGroup title={plan.blocker ?? (plan.whenReady ? "GitHub merges it once the base branch's rules are met" : undefined)}>
+        <Button size="sm" disabled={plan.blocker !== null || pending} onClick={onMerge}>
+          {pending ? <Spinner /> : null}
           {plan.label}
         </Button>
         <DropdownMenu>
@@ -355,6 +364,59 @@ export function MergeConfirmDialog({ plan, onClose, ...target }: Target & { plan
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type AutoMergeChange = (autoMerge: PullRequestOverview["autoMerge"]) => void;
+
+/** Who turned GitHub's auto-merge on, and its method. */
+export const autoMergeLabel = ({ method, enabledBy }: NonNullable<PullRequestOverview["autoMerge"]>) => `Auto-merge on (${method}) · ${enabledBy}`;
+
+/** Merge when ready: turns on GitHub's auto-merge with the plan's method; `onChange` patches the held Overview. */
+export function useMergeWhenReady(onChange: AutoMergeChange) {
+  const enable = useAction(api.integrations.github.merges.enableAutoMerge);
+  const [pending, setPending] = useState(false);
+  const run = ({ projectId, repositoryId, pr, commenting, overview }: Target, method: Method) => {
+    setPending(true);
+    enable({ projectId, repositoryId, number: pr.number, method, headSha: overview.headSha })
+      .then(() => {
+        toast.success(`GitHub merges #${pr.number} once the base branch's rules are met`);
+        onChange({ method, enabledBy: commenting.account?.login ?? "you" });
+      })
+      .catch((error: unknown) => showConvexErrorToast(error, "Could not turn on auto-merge"))
+      .finally(() => setPending(false));
+  };
+  return { pending, run };
+}
+
+/** While GitHub's auto-merge is on, in place of the merge button: its method, who turned it on, and Cancel. */
+export function AutoMergeOn({ projectId, repositoryId, pr, commenting, overview, onChange }: Target & { onChange: AutoMergeChange }) {
+  const disable = useAction(api.integrations.github.merges.disableAutoMerge);
+  const [pending, setPending] = useState(false);
+  if (!overview.autoMerge) return null;
+  const blocker = commenting.connect.needed ? null : writeBlocker(commenting.account, commenting.role, "write");
+  const cancel = () => {
+    if (commenting.connect.needed) return commenting.connect.prompt();
+    setPending(true);
+    disable({ projectId, repositoryId, number: pr.number })
+      .then(() => {
+        toast.success(`Auto-merge is off for #${pr.number}`);
+        onChange(null);
+      })
+      .catch((error: unknown) => showConvexErrorToast(error, "Could not cancel auto-merge"))
+      .finally(() => setPending(false));
+  };
+  return (
+    <div className="flex items-center gap-2 p-4">
+      <p className="min-w-0 flex-1 truncate text-sm">{autoMergeLabel(overview.autoMerge)}</p>
+      {/* A span keeps the reason's tooltip on a disabled button. */}
+      <span title={blocker ?? undefined} className="inline-flex">
+        <Button variant="outline" size="sm" aria-label="Cancel auto-merge" disabled={pending || blocker !== null} onClick={cancel}>
+          {pending ? <Spinner /> : null}
+          Cancel
+        </Button>
+      </span>
+    </div>
   );
 }
 
