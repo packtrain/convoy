@@ -399,7 +399,8 @@ and keeps a client-side creation-time cursor:
   navigation and dismisses the toast. The hit area is a span laid over the
   toast, not the View button: Sonner never starts a swipe that lands on a
   `<button>`, so a stretched button would break swipe-to-dismiss (OS-2715). A
-  press that moves past 5px is a swipe and does not navigate. Thread
+  press that moves past 5px is a swipe and does not navigate. Every toast
+  (`components/ui/sonner.tsx`) dismisses on a swipe left, right or down. Thread
   rows read "{agent label} finished a run / failed / is waiting for your
   input" with the thread title plus the `threadMessage` excerpt as
   description and View opening the thread detail. On those rows the CLI
