@@ -5,52 +5,68 @@ This document defines how thread detail loads and reveals older CLI messages.
 ## Scope
 
 - `apps/web/lib/threads/hooks/use-cli-messages.ts`
+- `apps/web/convex/cli/messages.ts` (`listLiveEnvelopesByThread`, `listEnvelopesByThread`)
 - `apps/web/components/blocks/thread/workspace/thread-workspace.tsx`
 - `apps/web/components/blocks/thread/thread-view/use-thread-detail-message-visibility.ts`
 
 ## Data Loading Rules
 
-- Opening a thread detail page loads a **capped window of the newest message
-  envelopes** (`ENVELOPE_WINDOW_LIMIT = 50` in `convex/cli/lib/constants.ts`),
-  newest first, plus a `hasOlderEnvelopes` flag (OS-1600).
-  - The window is **newest-anchored** because every client derivation that
-    needs envelopes operates on the newest end: the pending/streaming/failed
-    assistant placeholder, chunkless user envelopes, and the no-holes check.
-    The chunk window paginates backwards from that same end, so it starts inside
-    the envelope window.
-  - Containment is **enforced, not assumed**: the chunk axis knows nothing about
-    `ENVELOPE_WINDOW_LIMIT`, so on a thread longer than the window its own
-    `hasMore` would stay true past the window edge and each further page would
-    load rows whose messages have no envelope — reads paid for rows that can
-    never render. The hook therefore clamps `hasOlderChunks` to
-    `nextOlderCursor.createdAt >= ` the oldest loaded envelope's `createdAt`.
-    The clamp keys on the **cursor**, not on "every in-window message is
-    loaded": a loaded message id only proves some of its chunks arrived, so
-    in-window messages may still have pages pending.
-  - The query is subscribed for as long as a thread view is open and re-runs on
-    every message write in the thread, so its per-message cost is re-paid
-    repeatedly. The **window size is a direct multiplier** on that: Convex
-    invalidates per document, so a write to any one message re-reads the whole
-    window (OS-1719). A chunk flush used to do that several times a second for a
-    whole run; its cursor now lives on `cliMessageStreamHeads`, which no query
-    reads, leaving one invalidation per run from the continuation stamp (OS-1729).
-    Envelope payloads are therefore kept small:
-    - `attachments` carry **metadata only**; signed storage URLs are resolved
-      on demand by a one-shot `cli.messages.getMessageAttachmentUrls` read,
-      when a message with images scrolls into view or on first click of a file.
-    - `diffSummary` is a **compact preview** — refs, roll-up `additions` /
-      `deletions`, the true `fileCount`, and the leading file rows
-      (`DIFF_SUMMARY_PREVIEW_FILES = 5`). The full file list comes from
-      `cli.messages.getRunDiffSummary` when a Changes card is expanded.
-- The client then loads the newest historical chunk window through `api.cli.messageChunks.listWindowByThread`.
+Envelopes come from two sources, merged into one list keyed by message id
+(OS-3188):
+
+- **The live end**, one subscription: `cli.messages.listLiveEnvelopesByThread`
+  returns every envelope created at or after an anchor `createdAt` (see Live
+  End). Finished messages before the anchor never change, so they don't sit
+  in a live query.
+- **History**, read once with `useConvex().query`, never subscribed:
+  - On open, the newest `ENVELOPE_WINDOW_LIMIT = 50` envelopes
+    (`cli.messages.listEnvelopesByThread`). They place the anchor; those
+    older than it become history.
+  - Each older page: the chunk window before the chunk cursor
+    (`listWindowByThread` with `before`), then envelope pages down from the
+    oldest loaded envelope (`listEnvelopesByThread` with `upTo`, 50 each)
+    until every loaded row has its envelope. Once no older chunks remain, it
+    reads the envelopes left too, so the start marker never hides a chunkless
+    message. At most 4 envelope pages per request; the next click continues.
+  - The two axes don't end together: the newest 50 envelopes and the newest
+    chunk window can cover different messages (chunkless ones shift them).
+    So envelopes continue from the oldest loaded envelope, not from the chunk
+    cursor, and every loaded row without an envelope counts as missing.
+    Starting at the chunk cursor skipped a message whose rows were loaded
+    and whose envelope was older than the first page (review, round 1).
+  - `upTo` is inclusive, so a message created in the same millisecond as the
+    oldest loaded one is read too; the client drops the ones it has. A page
+    adds no envelope only when 50 siblings share one millisecond; paging
+    stops there.
+  - A continuation inside one long reply reads no envelope: its message is
+    loaded.
+- History holds only envelopes older than the anchor; the live result owns
+  the rest. A message in both shows once, and a message missing from the live
+  result was deleted.
+- Envelope payloads stay small, since the live result re-runs on every write
+  to a message in it:
+  - `attachments` carry **metadata only**; signed storage URLs are resolved
+    on demand by a one-shot `cli.messages.getMessageAttachmentUrls` read,
+    when a message with images scrolls into view or on first click of a file.
+  - `diffSummary` is a **compact preview** — refs, roll-up `additions` /
+    `deletions`, the true `fileCount`, and the leading file rows
+    (`DIFF_SUMMARY_PREVIEW_FILES = 5`). The full file list comes from
+    `cli.messages.getRunDiffSummary` when a Changes card is expanded.
+- The live query used to be "the newest 50", so every message write re-read
+  50 envelopes (OS-1719), and a message older than the 50 could not be
+  reached at all (OS-1600). A chunk flush writes no message doc (OS-1729), so
+  the live end re-runs once per message write.
+- The client then loads the newest historical chunk window through
+  `api.cli.messageChunks.listWindowByThread`, subscribed until it delivers a
+  row: a chunkless thread's first rows arrive there.
 - The client requests chunk rows in batches of 50. The message-aligned backend
   window extends that batch until it covers 10 complete messages (subject to
   its bounded chunk-read budget), for both the initial load and each older
   history request.
-- When the user requests older history, the client loads successive older chunk
-  windows using the returned `before` cursor. It stops when a page adds a new
-  message ID belonging to the loaded envelope window, history ends, the cursor
-  leaves that window or stops moving backwards, or five pages have loaded.
+- When the user requests older history, the client loads successive older
+  pages (one-time, as above) using the returned `before`
+  cursor. It stops when a page adds a new message ID, history ends, the
+  cursor stops moving backwards, or five pages have loaded.
   Same-message additions do not stop the request, since they can remain inside
   an existing collapsed tool group. This continuation runs only after a click.
 - The five-page limit bounds total work per click while preserving backend query
@@ -60,14 +76,19 @@ This document defines how thread detail loads and reveals older CLI messages.
   query error boundary; no further pages are requested after an error.
 - Live streaming continues through `api.cli.messageChunks.listLiveByThread` from the latest known chunk cursor.
 - The client must not automatically drain every remaining older chunk window on mount.
+- A failed one-time read is thrown while rendering, so it reaches the same
+  query error boundary a failed subscription does.
+- State belongs to one thread. Until a thread change resets it, the hook
+  renders the empty state, so the previous thread's transcript never shows
+  under the new id and its anchor or cursors never drive a read.
 - The hook exposes explicit older-history state:
-  - `hasOlderChunks` — more chunk history is fetchable **inside the envelope
-    window** (clamped as above, not the raw chunk-table flag)
-  - `hasOlderEnvelopes` — history exists above the capped envelope window; no
-    amount of chunk pagination can reach it
+  - `hasOlderChunks` — more history is fetchable, back to message 1: older
+    chunk pages, or envelopes not read yet
+  - `hasOlderEnvelopes` — some envelopes above the loaded ones are not read yet
   - `isLoadingOlderChunks`
-  - `loadOlderChunks()` — a no-op once the clamp closes, so the cut cannot issue
-    reads that deliver nothing
+  - `loadOlderChunks()` — a chunk page while chunks remain, then the
+    envelopes left; a no-op when nothing is
+  - `releaseHistory(oldestShownId)` — see Data window
 
 ## Thread Detail Rendering Rules
 
@@ -96,10 +117,56 @@ This document defines how thread detail loads and reveals older CLI messages.
     an orphan notice for an agent launched in an earlier message still shows.
   - Hiding may leave a cut message with no visible parts. That is accepted:
     the top cut is still shown, and history is not drained on mount.
-- The top cut is shown when any of:
-  - already loaded rows are hidden by the live window (below),
-  - the backend reports more older chunk windows are available, or
-  - the thread is longer than the envelope window (`hasOlderEnvelopes`).
+- The top cut is shown when either:
+  - already loaded rows are hidden by the live window (below), or
+  - more history is fetchable (`hasOlderChunks`).
+- Once a cut was shown and history reaches message 1, the cut becomes the
+  start marker (Show More).
+
+## Live End
+
+The live envelope query starts at an anchor, the `createdAt` of the oldest
+message that can still change:
+
+- **Unfinished:** a user message with no `processedAt` (queued or held), a
+  reply still pending or streaming, or a failed reply that is the newest
+  message: retry, which deletes it, is offered only there. An older failed
+  reply is finished, so it can't hold the anchor back.
+- **The latest processed user message**, since edit-last rewrites it and
+  deletes its replies. Processed, so removing the held or queued messages
+  behind it never makes a message outside the live end editable.
+- **The rest of their runs:** edit-last and retry return a run's grouped
+  prompts to the queue, so messages that share a `runId` with one above
+  start the live end with them.
+- None of these (no user message yet): the newest message. No messages at
+  all: 0, the whole thread.
+
+The live end covers the running reply, queued and held messages, steers,
+edit-last and retry, and new messages from another tab, a teammate, an agent
+or the CLI: each is created after the anchor or is one of the messages above.
+
+- **Re-anchoring.** When a live result holds 10 or more finished messages
+  before its own live-end start (`REANCHOR_AFTER`), the client moves the
+  anchor there. The messages passed move to history with their last-known
+  envelope and chunks; nothing is read. The live result then holds the
+  current turn plus fewer than 10 finished messages. The threshold is not yet
+  measured with the OS-3173 replay: each move costs one re-subscription that
+  reads the new live result once, so a lower threshold trades smaller
+  re-runs for more of them.
+- Until the moved query's first result lands, the old result, cut at the new
+  anchor, stays on screen, so nothing blinks.
+- **Cap.** The live query reads at most `ENVELOPE_WINDOW_LIMIT` messages and
+  reports `capped`. A capped result moves the anchor to its oldest message.
+  The client may never have seen what it skipped (a tab away while more than
+  50 messages arrived), so it reads that range once, newest first, with
+  `listEnvelopesByThread` (`upTo`) down to the old anchor, at most 20 pages.
+  Messages tied with the oldest row may only have left the cap, so they are
+  never taken for deleted; the next result, from the new anchor, has them.
+- **Deletion.** An envelope missing from the live result that was at or after
+  its anchor (or newer than its oldest row when capped) was deleted. Its rows and
+  composed state go (`releaseMessages`), unless a re-bootstrap is pending
+  (OS-1434).
+
 
 ## Live Window Rule
 
@@ -134,21 +201,19 @@ whole as soon as a short follow-up arrived (OS-3173).
   first row, a queued message being picked up, an agent's message. If the
   view follows the live end (the stick-to-bottom lock holds), the window then
   slides back to its live size and the oldest rows unmount. While the reader
-  is scrolled away no row leaves the window: new rows join it, and
-  a row leaving at the top of the envelope window (a queued message pushing
-  it out) changes nothing either. A new row is counted while rendering, so the
+  is scrolled away no row leaves the window: new rows join it. A new row is counted while rendering, so the
   top never drops for a frame before the slide is decided. Streamed parts, a
   growing reply and envelope updates don't move it.
 - **Resize.** A scroller that grows (`ResizeObserver`) grows the live window
   from loaded rows, unless rows are revealed or the reader is away. Rows
   loading above a window that ran out of loaded rows (the open, in pieces) grow
-  it too. Neither ever shrinks it: the composer strip taking space, or a row
-  leaving the top of the envelope window, unmounts nothing.
+  it too. Neither ever shrinks it: the composer strip taking space, or rows
+  released above it, unmounts nothing.
 - **Revealed rows** stay through every pass until an append or the reader's
   return slides them out: a pass that changes the live size keeps the shown range.
 - An append is detected commit to commit, so a pass that frames delayed (a
-  background tab) still slides even if the row it last saw has left the
-  envelope window.
+  background tab) still slides even if the row it last saw was released or
+  deleted. The slide calls `releaseHistory()` (Data window).
 - **Edit and retry.** A rewritten last message replaces the newest row. It is
   not a new row: the window keeps its size, revealed rows included.
 - **Below the viewport.** At the live end there is nothing below. Away from
@@ -193,38 +258,39 @@ user row starts it again. Rows have unmounted that way since the live window
 ### Data window
 
 The DOM window is smaller than the client cache, so revisiting a row evicted
-from the DOM costs no read: its chunks and composed state stay loaded while
-its message is in the envelope window (`ENVELOPE_WINDOW_LIMIT = 50`).
+from the DOM costs no read: its chunks, composed state and envelope stay
+loaded.
 
-- A message older than the envelope window can't render, so `useCliMessages`
-  releases its rows, dedup keys and composed state (`releaseMessages`). It
-  keeps the newest of them, one per queued message plus 10
-  (`RELEASE_ROLLBACK_MESSAGES`): removing a queued message slides the window
-  back by one, and the message it pushed out must still be loaded. The 10 cover
-  edit and retry, which delete too. A message with an envelope, or one whose first loaded
-  row is newer than the oldest envelope (its chunks can arrive before its
-  envelope), is never released. A chunk is never older than its message.
-- An envelope seen earlier that is gone now while it would still be strictly
-  inside the window was deleted (a removed queued message); its data goes
-  too. One tied with the window edge may only have slid out, so it stays.
-  Nothing is released while a re-bootstrap is pending (OS-1434).
-- Retained chunks and composed states plateau at 60 messages with no queue:
-  after 100, 300 or 500 more single-chunk completions a thread keeps 60 of
-  each. Before, they
-  grew by one per message for the life of the view (OS-3174 measured 130
-  after 80).
+- History pages stay loaded while the reader pages through them. When the
+  live window slides back to its live size at the live end (an append while
+  following, or the reader's return), the view calls
+  `releaseHistory(oldestShownId)`. It keeps the newest 50 envelopes
+  (`HISTORY_CACHE_MESSAGES`), chunkless ones included, and every message from
+  the oldest shown row on, and releases the older ones: their rows, dedup
+  keys and composed state, and their envelopes. Counting chunk-backed
+  messages alone let chunkless history grow without bound, and queued or
+  inline messages could push a shown row out (review, round 1).
+- A message whose rows stay keeps its envelope, so no loaded row loses it.
+- Released rows are always a prefix of the loaded rows whose messages end
+  inside it, so paging back from the first kept row reaches every one again.
+  A message whose rows straddle the cut (a long reply with a steer inside)
+  keeps everything older than it.
+- The older-history cursor moves to the first kept row and the cut offers
+  Show earlier messages again. A released page is read again only if the
+  reader pages back to it.
+- Nothing is released while the reader is away, during a history request or
+  a gap fill, or while a re-bootstrap is pending (OS-1434).
+- Retained chunks and composed states plateau at 50 messages: after 100, 300
+  or 500 more single-chunk completions at the live end a thread keeps 50 of
+  each. Before OS-3176 they grew by one per message for the life of the view.
+- Earlier, a message left the cache when it aged out of the newest-50 envelope
+  window, so `RELEASE_ROLLBACK_MESSAGES` kept 10 below the window for edit and
+  retry. Messages no longer age out: one leaves the live result only when it
+  is deleted, and history leaves only on release.
 - The last window and live query results are held through a `WeakRef`, so a
   retired page's raw rows can be collected once the store drops them.
-- Stored history is untouched, and nothing refetches: Show more cannot reach
-  a released message, because chunk pagination already stops at the envelope
-  window. The live cursor, the older-history cursor, the queue's by-id read
+- Stored history is untouched. The live cursor, the queue's by-id read
   (OS-2422) and the usage and context-window snapshots are unaffected.
-- Known gaps, each hidden until the thread reopens, nothing lost: more than 10
-  edits or retries in a row with no new message between them; a retry of a run
-  that claimed grouped prompts, followed by removing them (retry re-queues
-  prompts that already let older messages go); more than 50 queued messages
-  removed. Covering them means tracking which displacements a run can still
-  undo.
 
 ## Reading Position
 
@@ -278,17 +344,10 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   `scrollTop` while a stream resized the content, which doesn't escape the
   stick-to-bottom lock, and it tracked an element whose top stays put while
   rows load inside it. A wheel, touch or key scroll escapes the lock.
-- **Envelope boundary.** A row older than the envelope window leaves even
-  while it is read: a new turn or a queued message moves the window past it
-  (Data window). The rows below it stay put: the anchor hands over to the
-  next message row. That fails where the scroll position is smaller than the
-  leaving row's height: the scroller can't go above 0, so the rows below move
-  up by the difference. With all history shown and the reader at scroll
-  position 0, that is the whole row (124 px per short row on the OS-3174
-  fixture, in the builds before and after OS-3177), above the 2 px target.
-  If two rows leave in one update, the second is not compensated. Keeping them would
-  need a snapshot of displaced rows or a pinned envelope window, which
-  changes reads.
+- **Rows above the reader stay.** A row used to leave while it was read, when a
+  new turn moved the newest-50 envelope window past it. History is now
+  released only at the live end (Data window), so a row leaves above the
+  reader only when its message is deleted.
 - **Far rows.** While the reader is away and more than 30 rows are shown
   (Show more, or rows arriving), the shown rows that render are the visible
   ones, then the nearest within one viewport above or below, up to 30
@@ -327,7 +386,7 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
 - Nothing here reads data: far rows keep their chunks and composed state
   (Data window), and Show more's fetch rule is unchanged. A history click
   still loads at most five pages and stops at the first page that adds a
-  message of the window.
+  message.
 - Print renders far rows too (`cli-thread-print.md`). A text part mounted
   for the print renders its Markdown at once instead of after a transition,
   since the clone is copied right away.
@@ -366,10 +425,14 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   - `Show earlier messages` when loaded rows are hidden by the live window, or
     older chunk pages are available. Reveal and fetch share the label: to the
     reader it is one control. The fork prefix's cut uses it too.
-  - `Beginning of loaded history` at the envelope-window edge — nothing left to
-    fetch or reveal, but the thread is longer than the window. This label
-    renders as a **static marker, not a button** (clicking it could do
-    nothing); the hook reports this as `isOlderMessagesCutActionable: false`.
+  - `Start of thread` once the thread's first message is loaded and shown,
+    where a cut stood before. A **static marker, not a button**; the hook
+    reports `isOlderMessagesCutActionable: false`. A thread short enough to
+    load whole never showed a cut and shows no marker. A fork's prefix
+    (cli-thread-fork.md) carries the earlier history, so the marker gives way
+    to it.
+  - The old `Beginning of loaded history` marker said that history above the
+    newest 50 envelopes could not be reached. Paging now reaches message 1.
 - Focus follows the cut: a focused button that turns into the skeleton moves
   focus to it (`role="status"`, "Loading earlier messages"), and back to the
   button or to the end marker when the page lands, without scrolling. When
@@ -469,26 +532,34 @@ tool group's parts and an open sub-agent or Codex agent card's children.
 
 ## Known Gaps
 
-- **Legacy-content backfill only covers the envelope window.** The client
+- **An old message's task chip and late attachments are as first read.** A
+  message's linked task (name, status) and attachments added after it
+  finished refresh only on reload or when its page is read again. Keeping them
+  live would mean subscribing to every finished message again.
+- **Legacy-content backfill only reaches loaded messages.** The client
   triggers `cli.messages.backfillLegacyContentForThread` when any *loaded*
-  envelope reports `hasLegacyContent`. Since the window caps at the newest
-  `ENVELOPE_WINDOW_LIMIT` messages, a thread whose legacy messages all sit older
-  than that no longer triggers the migration (OS-1600 changed this; before the
-  cap, every envelope was loaded and so every legacy message was seen). Those
-  messages are outside the window and therefore unrenderable anyway, so nothing
-  visibly breaks — the migration simply stalls for them. Fixing it properly
-  means a dedicated indexed "any legacy content in thread" check rather than a
-  scan of the loaded window.
+  envelope reports `hasLegacyContent`, so a thread whose legacy messages all
+  sit in pages nobody read does not trigger it until one of those pages is
+  read. Fixing it properly means an indexed "any legacy content in thread"
+  check. When the backfill migrated chunks, paging reopens from the oldest
+  loaded row, so the migrated message loads on the next click without a
+  reload. A migrated message newer than the oldest loaded row still needs a
+  reload.
 - **Two unpaginated thread-wide reads remain**, both in mutations (so not
   subscribed, but both can hit the per-transaction read ceiling on a long
   thread): `backfillLegacyContentForThread` (`listThreadMessagesAsc`) and
   `retry`'s run lookup (`listMessagesByThread`).
+- **A capped live result moves past mutable messages.** Over 50 messages
+  after the anchor (a tab away, or many queued at once) move the anchor to the
+  oldest returned row; queued messages below it stay as last seen until the
+  thread reopens. A gap fill past 20 pages (1,000 messages) leaves the rest
+  unread until the thread reopens.
 
 ## Non-Goals
 
 - No infinite-scroll auto-pagination for thread detail.
-- No **paging back** through envelopes beyond the newest window (OS-1600
-  capped it; it did not make it a second paginated axis). Reaching history
-  older than `ENVELOPE_WINDOW_LIMIT` messages would mean reconciling two
-  independent cursors over the same messages while preserving the no-holes
-  rule — deferred until the capped window proves insufficient.
+- Paging back through envelopes beyond the newest window was a non-goal
+  until OS-3188: on a thread longer than 50 messages, Show more stopped at
+  the window edge and older messages could not be reached in the app. There
+  are still not two cursors to reconcile: a history page reads the envelopes
+  its own chunk page needs, so the chunk cursor drives both.

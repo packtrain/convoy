@@ -40,15 +40,9 @@ export const STREAM_ENVIRONMENT_DELETED_REASON = "Environment deleted";
 export const STREAM_SPACE_REMOVED_REASON = "Workspace removed by an admin";
 
 /**
- * How many message envelopes a thread view loads. Threads have no length ceiling and
- * `listEnvelopesByThread` stays subscribed while the view is open, so an unbounded
- * read there is re-paid on every message write in the thread (OS-1600).
- *
- * The whole window is one subscription read set, so any write to a message in it
- * re-reads all of them — the window size is a direct multiplier (OS-1719). A
- * steady-state flush no longer writes a message doc (OS-1729), so raising it back
- * now waits on re-measured read volume rather than on that fix. 50 still
- * exceeds what the client's render budget reveals without ~10 "Show more" clicks.
+ * Envelopes one envelope read returns: the newest page a thread view reads once on
+ * open, and the cap on its live end (`listLiveEnvelopesByThread`), which re-runs on
+ * every write to a message in it (OS-1719). Spec: cli-thread-message-pagination.md.
  */
 export const ENVELOPE_WINDOW_LIMIT = 50;
 

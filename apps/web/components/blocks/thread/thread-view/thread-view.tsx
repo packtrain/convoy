@@ -173,10 +173,10 @@ export function ThreadView({
     isLoading: isLoadingMessages,
     loadedChunkCount,
     hasOlderChunks,
-    hasOlderEnvelopes,
     isLoadingOlderChunks,
     olderHistoryPaused,
     loadOlderChunks,
+    releaseHistory,
     sendMessage,
     retryMessage,
     steerMessage,
@@ -487,13 +487,13 @@ export function ThreadView({
     queueInStrip: isThreadStreaming || isQueueHeld,
     loadedChunkCount,
     hasOlderChunks,
-    hasOlderEnvelopes,
     isLoadingOlderChunks,
     olderHistoryPaused,
     loadOlderChunks,
     measure: measureTranscript,
     isFollowing: transcriptFollowing,
     scrollElement: transcriptScroller,
+    onSlideToLive: releaseHistory,
   });
   const runtimeSupportsSteering = cliTypeSupportsSteering(chat.cliType);
   // Subscribed from claim time (not stream time) so the capability is

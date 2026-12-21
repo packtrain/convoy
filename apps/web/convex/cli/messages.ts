@@ -134,6 +134,7 @@ import {
   listInterruptedUserMessages,
   listNewestThreadMessagesDesc,
   listRunMessages,
+  listThreadMessagesFromDesc,
   listThreadMessagesAsc,
   listUnprocessedUserMessages as listUnprocessedUserMessagesRepo,
   paginateThreadMessagesDesc,
@@ -396,9 +397,8 @@ function toRepoPreview(repo: CliRunDiffRepo, files: CliRunDiffSummary["files"]):
 
 /**
  * The envelope shape — deliberately free of storage I/O and of the full diff
- * file list. `listEnvelopesByThread` is subscribed for as long as a thread view
- * is open and re-runs on every message write in the thread, so per-message cost
- * here is paid over and over (OS-1600).
+ * file list. `listLiveEnvelopesByThread` is subscribed while a thread view is
+ * open and re-runs on every write to a message in it (OS-1600).
  */
 function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
   const attachments = (msg.attachments ?? []).map((attachment): CliMessageAttachmentMetadata => ({
@@ -1207,9 +1207,11 @@ export const listEnvelopesByThread = query({
     threadId: v.id("cliThreads"),
     /** Only messages created before this (exclusive); the fork prefix (cli-thread-fork.md). */
     before: v.optional(v.number()),
+    /** Only messages created at or before this: an older page, inclusive so a same-millisecond sibling isn't skipped. */
+    upTo: v.optional(v.number()),
   },
   returns: v.object({
-    /** Newest-first, capped at `ENVELOPE_WINDOW_LIMIT`. */
+    /** Newest-first, capped at `ENVELOPE_WINDOW_LIMIT`; read once on open and for older pages. */
     envelopes: v.array(cliMessageEnvelopeValidator),
     /** Older messages exist above the window (drives the top cut). */
     hasOlderEnvelopes: v.boolean(),
@@ -1225,16 +1227,32 @@ export const listEnvelopesByThread = query({
       return { envelopes: [], hasOlderEnvelopes: false };
     }
 
-    const { messages, hasOlder } = await listNewestThreadMessagesDesc(ctx, args.threadId, ENVELOPE_WINDOW_LIMIT, args.before);
-    const taskSummaries = await resolveTaskSummaries(
-      ctx,
-      messages.map((message) => message.taskId)
-    );
+    const { messages, hasOlder } = await listNewestThreadMessagesDesc(ctx, args.threadId, ENVELOPE_WINDOW_LIMIT, { before: args.before, upTo: args.upTo });
+    return { envelopes: await toEnvelopes(ctx, messages), hasOlderEnvelopes: hasOlder };
+  },
+});
 
-    return {
-      envelopes: messages.map((message) => toMessageEnvelope(message, taskSummaries.get(message.taskId))),
-      hasOlderEnvelopes: hasOlder,
-    };
+async function toEnvelopes(ctx: QueryCtx, messages: Doc<"cliMessages">[]) {
+  const taskSummaries = await resolveTaskSummaries(ctx, messages.map((message) => message.taskId));
+  return messages.map((message) => toMessageEnvelope(message, taskSummaries.get(message.taskId)));
+}
+
+/**
+ * The live end of a thread view: every envelope created at or after `from`,
+ * newest first. The client picks `from` and moves it forward as messages
+ * finish (cli-thread-message-pagination.md#live-end). `capped` when more than
+ * `ENVELOPE_WINDOW_LIMIT` messages are newer than `from`.
+ */
+export const listLiveEnvelopesByThread = query({
+  args: { threadId: v.id("cliThreads"), from: v.number() },
+  returns: v.object({ envelopes: v.array(cliMessageEnvelopeValidator), capped: v.boolean() }),
+  handler: async (ctx, args) => {
+    const user = await getOptionalAuthenticatedUser(ctx);
+    if (!user || !(await getViewableThreadAccess(ctx, user._id, args.threadId))) {
+      return { envelopes: [], capped: false };
+    }
+    const { messages, capped } = await listThreadMessagesFromDesc(ctx, args.threadId, args.from, ENVELOPE_WINDOW_LIMIT);
+    return { envelopes: await toEnvelopes(ctx, messages), capped };
   },
 });
 

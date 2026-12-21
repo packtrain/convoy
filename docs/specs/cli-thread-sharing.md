@@ -83,6 +83,7 @@ Seven public queries, all unchanged in args and return shape:
 | `api.cli.threads.core.get` | additionally returns `isOwner` |
 | `api.cli.messages.listByThread` | paginated |
 | `api.cli.messages.listEnvelopesByThread` | |
+| `api.cli.messages.listLiveEnvelopesByThread` | the live end (OS-3188) |
 | `api.cli.messageChunks.listWindowByThread` | via `resolveReadableThread` |
 | `api.cli.messageChunks.listLiveByThread` | via `resolveReadableThread` |
 | `api.cli.messageChunks.listNormalizedByMessages` | via `resolveReadableThread` |

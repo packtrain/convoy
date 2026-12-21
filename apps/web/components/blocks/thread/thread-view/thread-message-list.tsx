@@ -407,7 +407,7 @@ function KeepReaderAnchored({ rows, farRows }: { rows: unknown; farRows: unknown
       const scrolled = clamped ? 0 : scroller.scrollTop - measuredAt;
       if (scrolled !== 0) anchor = anchor.map((point) => ({ ...point, top: point.top - scrolled }));
       // A row that left hands over to the row enclosing it (a group collapsed), then to
-      // the message row below (the envelope window moved past it).
+      // the message row below (its message was deleted).
       const held = anchor.find((point) => point.element.isConnected);
       if (held) {
         const shift = offsetIn(scroller, held.element) - held.top;
@@ -724,10 +724,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     () => visibleMessages.filter((message) => rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)).map((message) => message._id),
     [visibleMessages, isThreadStreaming, isQueueHeld]
   );
+  // The start marker gives way to a fork prefix, which carries the earlier history.
+  const showCut =
+    showOlderMessagesCut && (showOlderMessagesPlaceholder || isOlderMessagesCutActionable || !transcriptHeader);
   const { focusRef: cutFocusRef, onBlur: onCutBlur, onActivate: onCutActivate, announcement: cutAnnouncement } = useHistoryCutFocus(
     ownRowIds,
     Boolean(showOlderMessagesPlaceholder),
-    showOlderMessagesCut
+    showCut
   );
   // Printing renders the far rows too (cli-thread-print.md).
   const [printing, setPrinting] = useState(false);
@@ -763,13 +766,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     <>
       {transcriptHeader ? (
         // Hidden while this list has a top cut, so the cut is never mid-transcript; stays mounted to keep its pages.
-        <div className={showOlderMessagesCut ? "hidden" : "contents"}>{transcriptHeader}</div>
+        <div className={showCut ? "hidden" : "contents"}>{transcriptHeader}</div>
       ) : null}
       {isLoadingMessages && visibleMessages.length === 0 ? (
         <LoadingMessagesPlaceholder />
       ) : null}
       <span className="sr-only" aria-live="polite">{cutAnnouncement}</span>
-      {showOlderMessagesCut &&
+      {showCut &&
         (showOlderMessagesPlaceholder ? (
           <OlderMessagesSkeletonRow focusRef={cutFocusRef} onBlur={onCutBlur} />
         ) : isOlderMessagesCutActionable ? (
