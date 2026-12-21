@@ -4,17 +4,15 @@ import { CollapsibleToolPart } from "./components/collapsible-tool-part";
 
 interface ReasoningPartProps {
   part: ReasoningUIPart;
-  partIndex: number;
   isStreaming?: boolean;
 }
 
-export function ReasoningPart({ part, partIndex, isStreaming }: ReasoningPartProps) {
+export function ReasoningPart({ part, isStreaming }: ReasoningPartProps) {
   // Redacted thinking: show the label, but nothing to expand.
   const hasText = part.text.trim().length > 0;
 
   return (
     <CollapsibleToolPart
-      key={`reasoning-${partIndex}`}
       title="Reasoning"
       hasBody={hasText}
       renderChildren={() => (

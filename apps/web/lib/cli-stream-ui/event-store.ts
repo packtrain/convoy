@@ -101,3 +101,12 @@ export function applyDeltaPage(
     appliedCount: newRows.length,
   };
 }
+
+/**
+ * Drop every row of these messages; stored history is untouched. The cursor
+ * stays, since the live end is never released (OS-3176).
+ */
+export function releaseMessages(state: EventStoreState, messageIds: ReadonlySet<string>): EventStoreState {
+  const rows = state.rows.filter((row) => !messageIds.has(row.messageId));
+  return { rows, dedupKeys: new Set(rows.map(dedupKey)), cursor: state.cursor };
+}

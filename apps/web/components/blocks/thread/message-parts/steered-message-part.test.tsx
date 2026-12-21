@@ -11,7 +11,7 @@ import { SteeredMessagePart } from "./steered-message-part";
 // lazy query the pill only fires on click (OS-1600). OS-2769: PR chips need the
 // connected repositories, and their card reads the PR only once hovered.
 const query = vi.hoisted(() => vi.fn());
-vi.mock("convex/react", () => ({ useQuery: query }));
+vi.mock("convex/react", () => ({ useQuery: query, useConvex: () => ({ query: (ref: unknown, args: unknown) => Promise.resolve(query(ref, args)) }) }));
 const route = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => route.value }));
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));

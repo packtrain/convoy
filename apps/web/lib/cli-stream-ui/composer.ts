@@ -1398,15 +1398,10 @@ function isUnanchoredTaskGroup(part: CliUiPart): boolean {
 
 /**
  * Hide unanchored task groups in a message whose head is not loaded yet; they
- * nest once older chunks load. Spec: docs/specs/cli-thread-message-pagination.md.
+ * nest once older chunks load. Returns the same object when nothing hides.
+ * Spec: docs/specs/cli-thread-message-pagination.md.
  */
-export function hideUnanchoredTaskGroups(
-  messages: ComposerState["messages"],
-  messageId: string | null
-): ComposerState["messages"] {
-  const msg = messageId ? messages.get(messageId) : undefined;
-  if (!messageId || !msg?.parts.some(isUnanchoredTaskGroup)) return messages;
-  const next = new Map(messages);
-  next.set(messageId, { ...msg, parts: msg.parts.filter((part) => !isUnanchoredTaskGroup(part)) });
-  return next;
+export function withoutUnanchoredTaskGroups(message: ComposerMessageState): ComposerMessageState {
+  if (!message.parts.some(isUnanchoredTaskGroup)) return message;
+  return { ...message, parts: message.parts.filter((part) => !isUnanchoredTaskGroup(part)) };
 }

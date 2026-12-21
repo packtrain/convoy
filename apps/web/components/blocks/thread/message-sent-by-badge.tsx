@@ -1,11 +1,12 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useConvex, useQuery } from "convex/react";
 import { BellOff, BellRing, CalendarClock, CornerDownLeft, Github, ServerCrash, TimerReset, Zap, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { CliMessageSentBy } from "@/convex/lib/contracts/validators";
 import { AppLink } from "@/lib/navigation/app-link";
+import { useCachedRead, useTranscriptReadCache } from "@/components/blocks/thread/transcript-read-cache-context";
 import { appRoute } from "@/lib/navigation/routes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -98,7 +99,15 @@ export function AutomatedSenderBadge({ sentBy, onUnsubscribe }: { sentBy: Automa
 }
 
 function AutomationSenderBadge({ automationId }: { automationId: Id<"automations"> }) {
-  const name = useQuery(api.automations.core.getName, { automationId });
+  // In a thread view the name is one read per view, so a row the live window
+  // remounts reads nothing (OS-3176); elsewhere the badge stays subscribed.
+  const convex = useConvex();
+  const cache = useTranscriptReadCache();
+  const live = useQuery(api.automations.core.getName, cache ? "skip" : { automationId });
+  const once = useCachedRead(cache, cache ? `automation-name:${automationId}` : null, () =>
+    convex.query(api.automations.core.getName, { automationId })
+  );
+  const name = cache ? once : live;
   const { Icon, label, title } = AUTOMATED_SENDERS.automation;
   return (
     <span className="flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground" title={name ? `Sent by the automation ${name}` : title}>

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ThreadForkDivider, ThreadForkHistory } from "./thread-fork-history";
+import { TranscriptReadCacheProvider } from "@/components/blocks/thread/transcript-read-cache-context";
 
 const queryMock = vi.fn();
 const convexClient = { query: (...args: unknown[]) => queryMock(...args) };
@@ -74,6 +75,24 @@ describe("ThreadForkDivider", () => {
     expect(divider?.getAttribute("data-variant")).toBe("separator");
   });
 
+  test("a divider remounted in the same thread view reads its parent once (OS-3176)", async () => {
+    queryMock.mockResolvedValue({ title: "Fix the bug" });
+    const divider = (key: string) => (
+      <TranscriptReadCacheProvider>
+        <ThreadForkDivider key={key} forkedFrom={forkedFrom} {...common} />
+      </TranscriptReadCacheProvider>
+    );
+    const { rerender } = render(divider("first"));
+    await screen.findByRole("link", { name: "Fix the bug" });
+
+    // The live window slides past the copied reply, then Show more brings it back.
+    rerender(<TranscriptReadCacheProvider><div /></TranscriptReadCacheProvider>);
+    rerender(divider("again"));
+
+    await screen.findByRole("link", { name: "Fix the bug" });
+    expect(queryMock).toHaveBeenCalledTimes(1);
+  });
+
   test("names a deleted parent", async () => {
     queryMock.mockResolvedValue(null);
     render(<ThreadForkDivider forkedFrom={forkedFrom} {...common} />);
@@ -102,7 +121,8 @@ describe("ThreadForkHistory", () => {
     expect(screen.getByTestId("prefix-list").textContent).toBe("2 earlier");
     expect(screen.queryByRole("button", { name: /earlier messages/ })).toBeNull();
     const listProps = listPropsMock.mock.calls.at(-1)?.[0];
-    expect(listProps).toMatchObject({ embedded: true, userMessageResponseMap, showOlderMessagesCut: true, showOlderMessagesLabel: "Show more" });
+    expect(listProps).toMatchObject({ embedded: true, userMessageResponseMap, showOlderMessagesCut: true });
+    expect(listProps?.showOlderMessagesLabel).toBeUndefined();
     expect(listProps).not.toHaveProperty("onSubmitEditLast");
     expect(listProps.onBranchFromHere).toBeUndefined();
     expect(listProps.transcriptDivider).toBeUndefined();

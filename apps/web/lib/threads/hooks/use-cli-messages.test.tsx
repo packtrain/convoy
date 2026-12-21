@@ -107,17 +107,14 @@ vi.mock("@/lib/cli-stream-ui", () => ({
     });
     return { messages };
   },
-  // Stand-in: drops every task group of the named message (real rule in composer.test.ts).
-  hideUnanchoredTaskGroups: (
-    messages: Map<string, { parts: Array<{ type: string; text: string }> }>,
-    messageId: string | null
-  ) => {
-    const msg = messageId ? messages.get(messageId) : undefined;
-    if (!messageId || !msg) return messages;
-    const next = new Map(messages);
-    next.set(messageId, { parts: msg.parts.filter((part) => part.type !== "task-notice-group") });
-    return next;
-  },
+  // Stand-in: drops every task group (real rule in composer.test.ts).
+  withoutUnanchoredTaskGroups: (message: { parts: Array<{ type: string; text: string }> }) => ({
+    parts: message.parts.filter((part) => part.type !== "task-notice-group"),
+  }),
+  releaseMessages: (
+    eventStore: { rows: Array<{ messageId: string }>; dedupKeys: Set<string>; cursor: unknown },
+    messageIds: Set<string>
+  ) => ({ ...eventStore, rows: eventStore.rows.filter((row) => !messageIds.has(row.messageId)) }),
   deriveLatestContextWindow: () => null,
   deriveLatestUsageLimits: () => [],
   mergeUsageLimits: (
@@ -186,14 +183,19 @@ describe("useCliMessages", () => {
     cancelMutationMock.mockReset();
     backfillMutationMock.mockReset();
 
-    useMutationMock
-      .mockReturnValueOnce(sendMutationMock)
-      .mockReturnValueOnce(retryMutationMock)
-      .mockReturnValueOnce(steerMutationMock)
-      .mockReturnValueOnce(removeQueuedMutationMock)
-      .mockReturnValueOnce(editLastResendMutationMock)
-      .mockReturnValueOnce(cancelMutationMock)
-      .mockReturnValueOnce(backfillMutationMock);
+    // By function, not call order: a render can run the hook twice before committing (OS-3191).
+    const mutationsByName = new Map([
+      [api.cli.messages.send, sendMutationMock],
+      [api.cli.messages.retry, retryMutationMock],
+      [api.cli.messages.requestSteer, steerMutationMock],
+      [api.cli.messages.removeQueued, removeQueuedMutationMock],
+      [api.cli.messages.editLastResend, editLastResendMutationMock],
+      [api.cli.threads.runControl.cancelProcessing, cancelMutationMock],
+      [api.cli.messages.backfillLegacyContentForThread, backfillMutationMock],
+    ].map(([ref, mock]) => [getFunctionName(ref as Parameters<typeof getFunctionName>[0]), mock]));
+    useMutationMock.mockImplementation((ref: unknown) =>
+      mutationsByName.get(getFunctionName(ref as Parameters<typeof getFunctionName>[0]))
+    );
   });
 
   afterEach(() => {
@@ -638,19 +640,22 @@ describe("useCliMessages", () => {
 
   test("hides task groups of a message whose head is above the loaded window (OS-2285)", async () => {
     const messageId = "message_assistant" as Id<"cliMessages">;
+    const otherId = "message_other" as Id<"cliMessages">;
     const threadId = "thread_1" as Id<"cliThreads">;
-    const row = (chunkOrder: number, event: { kind: "text"; text: string } | { kind: "runtime-notice"; code: string; title: string; message: string }) => ({
-      messageId, threadId, createdAt: chunkOrder + 1, chunkOrder, timestamp: chunkOrder + 1, event,
+    type RowEvent = { kind: "text"; text: string } | { kind: "runtime-notice"; code: string; title: string; message: string };
+    const row = (chunkOrder: number, event: RowEvent, id: Id<"cliMessages"> = messageId, createdAt = chunkOrder + 1) => ({
+      messageId: id, threadId, createdAt, chunkOrder, timestamp: createdAt, event,
     });
     const notice = { kind: "runtime-notice" as const, code: "claude-system-task_progress", title: "n", message: "n" };
-    mockCliQueryRouter({
-      envelopes: [{
-        _id: messageId, threadId, role: "assistant" as const, profileId: "profile_1" as Id<"cliProfiles">,
-        cliType: "claude-code", attachments: [], status: "streaming" as const, chunkCount: 4,
-        hasLegacyContent: false, createdAt: 1, updatedAt: 1,
-      }],
+    const envelope = (id: Id<"cliMessages">, status: "completed" | "streaming", createdAt: number) => ({
+      _id: id, threadId, role: "assistant" as const, profileId: "profile_1" as Id<"cliProfiles">,
+      cliType: "claude-code", attachments: [], status, chunkCount: 4,
+      hasLegacyContent: false, createdAt, updatedAt: createdAt,
+    });
+    const options = {
+      envelopes: [envelope(otherId, "streaming", 10), envelope(messageId, "completed", 1)],
       window: {
-        page: [row(2, { kind: "text", text: "Summary" }), row(3, notice)],
+        page: [row(2, { kind: "text", text: "Summary" }), row(3, notice), row(0, { kind: "text", text: "Working" }, otherId, 10)],
         nextOlderCursor: { createdAt: 3, messageId, chunkOrder: 2 },
         hasMore: true,
       },
@@ -660,12 +665,25 @@ describe("useCliMessages", () => {
         hasMore: false,
       },
       live: { page: [], nextCursor: null, resetRequired: false },
-    });
+    };
+    mockCliQueryRouter(options);
 
-    const { result } = renderHook(() => useCliMessages(threadId));
+    const { result, rerender } = renderHook(() => useCliMessages(threadId));
     const partTypes = () => result.current.renderStateByMessageId.get(messageId)?.parts.map((part) => part.type);
 
     await waitFor(() => expect(partTypes()).toEqual(["text"]));
+    const cutState = result.current.renderStateByMessageId.get(messageId);
+
+    // A chunk for another reply must not hand the cut reply a new state, or it re-renders per chunk (OS-3175).
+    mockCliQueryRouter({
+      ...options,
+      live: { page: [row(1, { kind: "text", text: "More" }, otherId, 11)], nextCursor: null, resetRequired: false },
+    });
+    rerender();
+    await waitFor(() =>
+      expect(result.current.renderStateByMessageId.get(otherId)?.parts.map((part) => ("text" in part ? part.text : ""))).toEqual(["Working", "More"])
+    );
+    expect(result.current.renderStateByMessageId.get(messageId)).toBe(cutState);
 
     await act(async () => {
       result.current.loadOlderChunks();
@@ -793,6 +811,54 @@ describe("useCliMessages", () => {
       expect(result.current.visibleMessageIds).toContain("message_assistant_text");
     });
     expect(result.current.visibleMessageIds).toContain("message_assistant_files");
+  });
+
+  // New test: the OS-2091 one above asserts visibility from one result; this needs a second result.
+  test("keeps unchanged envelopes and the steered lookup when another reply changes (OS-3191)", async () => {
+    const base = {
+      threadId: "thread_1" as Id<"cliThreads">,
+      profileId: "profile_1" as Id<"cliProfiles">,
+      cliType: "claude-code",
+      hasLegacyContent: false,
+      chunkCount: 1,
+    };
+    const file: { storageId: Id<"_storage">; fileName: string; fileSize: number; contentType: string; uploadedAt: number; caption?: string } = { storageId: "storage_1" as Id<"_storage">, fileName: "shot.png", fileSize: 4, contentType: "image/png", uploadedAt: 1 };
+    const envelopesAt = (replyStatus: "streaming" | "completed", steeredFiles = [file], steeredArtifacts?: Array<{ artifactId: Id<"artifacts">; name: string }>) => [
+      { ...base, _id: "message_reply" as Id<"cliMessages">, role: "assistant" as const, status: replyStatus, attachments: [], createdAt: 3, updatedAt: replyStatus === "completed" ? 9 : 3 },
+      { ...base, _id: "message_steer" as Id<"cliMessages">, role: "user" as const, status: "completed" as const, attachments: steeredFiles.map((f) => ({ ...f })), ...(steeredArtifacts ? { artifacts: steeredArtifacts } : {}), createdAt: 2, updatedAt: 2 },
+      { ...base, _id: "message_done" as Id<"cliMessages">, role: "assistant" as const, status: "completed" as const, attachments: [{ ...file }], createdAt: 1, updatedAt: 1 },
+    ];
+    const options = {
+      envelopes: envelopesAt("streaming"),
+      window: { page: [], nextOlderCursor: null, hasMore: false },
+      live: { page: [], nextCursor: null, resetRequired: false },
+    };
+    mockCliQueryRouter(options);
+    const { result, rerender } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+    await waitFor(() => expect(result.current.envelopes).toHaveLength(3));
+    const done = result.current.envelopesById.get("message_done");
+    const getSteered = result.current.getSteeredUserMessage;
+    expect(getSteered("message_steer")?.attachments).toEqual([file]);
+
+    // Reply completion: a fresh result where only message_reply changed.
+    mockCliQueryRouter({ ...options, envelopes: envelopesAt("completed") });
+    rerender();
+    await waitFor(() => expect(result.current.envelopesById.get("message_reply")?.status).toBe("completed"));
+    expect(result.current.envelopesById.get("message_done")).toBe(done);
+    expect(result.current.getSteeredUserMessage).toBe(getSteered);
+
+    // A steered message's files really changing still reaches the lookup.
+    mockCliQueryRouter({ ...options, envelopes: envelopesAt("completed", [{ ...file, caption: "Edited" }]) });
+    rerender();
+    await waitFor(() => expect(result.current.getSteeredUserMessage("message_steer")?.attachments[0]?.caption).toBe("Edited"));
+    // A new identity, or the memoized reply would keep the old bubble.
+    expect(result.current.getSteeredUserMessage).not.toBe(getSteered);
+
+    // A steer with artifacts and no attachments is looked up too.
+    const artifact = { artifactId: "artifact_1" as Id<"artifacts">, name: "Plan" };
+    mockCliQueryRouter({ ...options, envelopes: envelopesAt("completed", [], [artifact]) });
+    rerender();
+    await waitFor(() => expect(result.current.getSteeredUserMessage("message_steer")?.artifacts).toEqual([artifact]));
   });
 
   test("lists a latest failed attachment-only reply once, not as both status row and chunkless row (OS-2091)", async () => {
@@ -1715,6 +1781,245 @@ describe("useCliMessages", () => {
     expect(result.current.envelopes.at(-1)?._id).toBe("message_0");
   });
 
+  test.each([100, 300, 500])(
+    "keeps retained history at the envelope window plus 10 after %i more completions (OS-3176)",
+    (completions) => {
+      // A message that leaves the newest-50 envelope window can't render, so
+      // past a 10-message buffer its chunks and composed state go; nothing is refetched.
+      const envelope = (index: number) => ({
+        _id: `message_${index}` as Id<"cliMessages">,
+        threadId: "thread_1" as Id<"cliThreads">,
+        role: (index % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+        profileId: "profile_1" as Id<"cliProfiles">,
+        cliType: "codex",
+        attachments: [],
+        status: "completed" as const,
+        processedAt: index,
+        chunkCount: 1,
+        hasLegacyContent: false,
+        createdAt: index,
+        updatedAt: index,
+      });
+      const row = (index: number) => ({
+        messageId: `message_${index}` as Id<"cliMessages">,
+        threadId: "thread_1" as Id<"cliThreads">,
+        createdAt: index,
+        chunkOrder: 0,
+        timestamp: index,
+        event: { kind: "text" as const, text: `text ${index}` },
+      });
+      const newestFirst = (newest: number) =>
+        Array.from({ length: 50 }, (_, offset) => envelope(newest - offset));
+      mockCliQueryRouter({
+        envelopes: newestFirst(49),
+        hasOlderEnvelopes: false,
+        window: {
+          page: Array.from({ length: 50 }, (_, index) => row(index)),
+          nextOlderCursor: null,
+          hasMore: false,
+        },
+        live: { page: [], nextCursor: null, resetRequired: false },
+      });
+      const { result, rerender } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+      expect(result.current.loadedChunkCount).toBe(50);
+
+      for (let index = 50; index < 50 + completions; index += 1) {
+        mockCliQueryRouter({
+          envelopes: newestFirst(index),
+          hasOlderEnvelopes: true,
+          window: undefined,
+          live: {
+            page: [row(index)],
+            nextCursor: { createdAt: index, messageId: `message_${index}`, chunkOrder: 0 },
+            resetRequired: false,
+          },
+        });
+        act(() => rerender());
+      }
+
+      // 50 in the envelope window plus the 10-message rollback buffer below it.
+      expect(result.current.loadedChunkCount).toBe(60);
+      expect(result.current.renderStateByMessageId.size).toBe(60);
+      expect(result.current.visibleMessageIds.at(-1)).toBe(`message_${49 + completions}`);
+      // Releasing reads nothing: no history page and no by-id read ever start.
+      const reads = useQueryMock.mock.calls.filter(([, args]) => args !== "skip");
+      const readOf = (ref: Parameters<typeof getFunctionName>[0]) =>
+        reads.filter(([fn]) => getFunctionName(fn as Parameters<typeof getFunctionName>[0]) === getFunctionName(ref));
+      expect(readOf(api.cli.messageChunks.listNormalizedByMessages)).toHaveLength(0);
+      expect(readOf(api.cli.messageChunks.listWindowByThread).every(([, args]) => !("before" in (args as object)))).toBe(true);
+    }
+  );
+
+  test("release keeps a message with an envelope and one whose envelope has not arrived (OS-3176)", () => {
+    const envelope = (id: string, createdAt: number) => ({
+      _id: id as Id<"cliMessages">,
+      threadId: "thread_1" as Id<"cliThreads">,
+      role: "assistant" as const,
+      profileId: "profile_1" as Id<"cliProfiles">,
+      cliType: "codex",
+      attachments: [],
+      status: "completed" as const,
+      chunkCount: 1,
+      hasLegacyContent: false,
+      createdAt,
+      updatedAt: createdAt,
+    });
+    const row = (id: string, createdAt: number) => ({
+      messageId: id as Id<"cliMessages">,
+      threadId: "thread_1" as Id<"cliThreads">,
+      createdAt,
+      chunkOrder: 0,
+      timestamp: createdAt,
+      event: { kind: "text" as const, text: id },
+    });
+    mockCliQueryRouter({
+      // Newest first; message_kept's rows predate the window edge but it has an envelope.
+      envelopes: [envelope("message_b", 150), envelope("message_kept", 100)],
+      hasOlderEnvelopes: true,
+      window: {
+        page: [row("message_kept", 5), row("message_b", 150), row("message_ahead", 200)],
+        nextOlderCursor: null,
+        hasMore: false,
+      },
+      live: { page: [], nextCursor: null, resetRequired: false },
+    });
+    const { result } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+
+    expect(result.current.loadedChunkCount).toBe(3);
+    expect([...result.current.renderStateByMessageId.keys()].sort()).toEqual(["message_ahead", "message_b", "message_kept"]);
+  });
+
+  test("a removed queued message brings back the message it pushed out, and its own data goes (OS-3176)", () => {
+    const envelope = (index: number, role: "user" | "assistant" = index % 2 === 0 ? "user" : "assistant") => ({
+      _id: `message_${index}` as Id<"cliMessages">,
+      threadId: "thread_1" as Id<"cliThreads">,
+      role,
+      profileId: "profile_1" as Id<"cliProfiles">,
+      cliType: "codex",
+      attachments: [],
+      status: "completed" as const,
+      processedAt: role === "user" && index === 50 ? undefined : index,
+      chunkCount: 1,
+      hasLegacyContent: false,
+      createdAt: index,
+      updatedAt: index,
+    });
+    const row = (index: number, chunkOrder = 0, createdAt = index) => ({
+      messageId: `message_${index}` as Id<"cliMessages">,
+      threadId: "thread_1" as Id<"cliThreads">,
+      createdAt,
+      chunkOrder,
+      timestamp: createdAt,
+      event: { kind: "text" as const, text: `text ${index}.${chunkOrder}` },
+    });
+    const window = (newest: number, extra: number[] = []) =>
+      [...extra.map((index) => envelope(index, "user")), ...Array.from({ length: 50 }, (_, offset) => envelope(newest - offset))].slice(0, 50);
+    mockCliQueryRouter({
+      envelopes: window(49),
+      hasOlderEnvelopes: true,
+      window: { page: Array.from({ length: 50 }, (_, index) => row(index)), nextOlderCursor: null, hasMore: false },
+      live: { page: [], nextCursor: null, resetRequired: false },
+    });
+    const { result, rerender } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+
+    // Queue message 50: it pushes message 0 out of the envelope window.
+    mockCliQueryRouter({
+      envelopes: window(49, [50]),
+      hasOlderEnvelopes: true,
+      window: undefined,
+      live: { page: [row(50)], nextCursor: { createdAt: 50, messageId: "message_50", chunkOrder: 0 }, resetRequired: false },
+    });
+    act(() => rerender());
+    // The reply keeps streaming, so the live cursor moves past the queued message.
+    mockCliQueryRouter({
+      envelopes: window(49, [50]),
+      hasOlderEnvelopes: true,
+      window: undefined,
+      live: { page: [row(49, 1, 51)], nextCursor: { createdAt: 51, messageId: "message_49", chunkOrder: 1 }, resetRequired: false },
+    });
+    act(() => rerender());
+    // Remove the queued message: message 0 is back in the window.
+    mockCliQueryRouter({
+      envelopes: window(49),
+      hasOlderEnvelopes: true,
+      window: undefined,
+      live: { page: [row(49, 1, 51)], nextCursor: { createdAt: 51, messageId: "message_49", chunkOrder: 1 }, resetRequired: false },
+    });
+    act(() => rerender());
+
+    expect(result.current.visibleMessageIds[0]).toBe("message_0");
+    expect(result.current.renderStateByMessageId.has("message_50")).toBe(false);
+  });
+
+  test.each([
+    { queued: 1, tie: true, label: "a tie at the window edge" },
+    { queued: 11, tie: false, label: "eleven queued messages removed one by one" },
+  ])("removing queued messages restores what they pushed out: $label (OS-3176)", ({ queued, tie }) => {
+    const createdAtOf = (index: number) => (tie && index === 0 ? 1 : index);
+    const queuedIds = Array.from({ length: queued }, (_, offset) => 50 + offset);
+    const envelope = (index: number) => {
+      const role: "user" | "assistant" = queuedIds.includes(index) || index % 2 === 0 ? "user" : "assistant";
+      return {
+        _id: `message_${index}` as Id<"cliMessages">,
+        threadId: "thread_1" as Id<"cliThreads">,
+        role,
+        profileId: "profile_1" as Id<"cliProfiles">,
+        cliType: "codex",
+        attachments: [],
+        status: "completed" as const,
+        processedAt: queuedIds.includes(index) ? undefined : index,
+        chunkCount: 1,
+        hasLegacyContent: false,
+        createdAt: createdAtOf(index),
+        updatedAt: createdAtOf(index),
+      };
+    };
+    const row = (index: number, chunkOrder = 0, createdAt = createdAtOf(index)) => ({
+      messageId: `message_${index}` as Id<"cliMessages">,
+      threadId: "thread_1" as Id<"cliThreads">,
+      createdAt,
+      chunkOrder,
+      timestamp: createdAt,
+      event: { kind: "text" as const, text: `text ${index}.${chunkOrder}` },
+    });
+    // Newest 50 by createdAt, as the envelope query returns them.
+    const window = (present: number[]) =>
+      present.sort((a, b) => createdAtOf(b) - createdAtOf(a) || b - a).slice(0, 50).map(envelope);
+    const base = Array.from({ length: 50 }, (_, index) => index);
+    const later = 100;
+    mockCliQueryRouter({
+      envelopes: window([...base]),
+      hasOlderEnvelopes: true,
+      window: { page: base.map((index) => row(index)), nextOlderCursor: null, hasMore: false },
+      live: { page: [], nextCursor: null, resetRequired: false },
+    });
+    const { result, rerender } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+    const step = (present: number[], page: ReturnType<typeof row>[], cursorAt: number) => {
+      mockCliQueryRouter({
+        envelopes: window([...present]),
+        hasOlderEnvelopes: true,
+        window: undefined,
+        live: { page, nextCursor: { createdAt: cursorAt, messageId: "message_49", chunkOrder: 1 }, resetRequired: false },
+      });
+      act(() => rerender());
+    };
+    let present = [...base];
+    for (const id of queuedIds) {
+      present = [...present, id];
+      step(present, [row(id)], id);
+    }
+    // The reply keeps streaming, so the live cursor moves past the queued messages.
+    step(present, [row(49, 1, later)], later);
+    for (const id of queuedIds) {
+      present = present.filter((index) => index !== id);
+      step(present, [row(49, 1, later)], later);
+    }
+
+    expect(result.current.visibleMessageIds[0]).toBe("message_0");
+    expect(result.current.userTextById.get("message_0")).toBe("text 0.0");
+    expect(queuedIds.some((id) => result.current.renderStateByMessageId.has(`message_${id}`))).toBe(false);
+  });
+
   test("reports no older envelopes for a thread inside the window", async () => {
     mockCliQueryRouter({
       envelopes: [],
@@ -1891,7 +2196,7 @@ describe("useCliMessages", () => {
       const initial = page(20);
       const envelopes = { envelopes: [
         { _id: "assistant", role: "assistant", createdAt: 100, status: "completed", attachments: [] },
-        { _id: "user", role: "user", createdAt: 50, chunkCount: 1 },
+        { _id: "user", role: "user", createdAt: 50, chunkCount: 1, attachments: [] },
       ], hasOlderEnvelopes: true };
       useQueryMock.mockImplementation((ref, args) => {
         if (args === "skip") return undefined;

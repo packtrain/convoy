@@ -22,6 +22,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { CollapsibleToolPart } from "./components/collapsible-tool-part";
+import { OffscreenRows } from "./components/offscreen-rows";
 import {
   renderDynamicToolPartElement,
   type CliUiPartRenderContext,
@@ -71,6 +72,50 @@ function getTaskStatusVisual(status: string): {
   }
 }
 
+type ChildRow = { key: string; partIndex?: number } & (
+  | { tool: ReturnType<typeof buildTaskNoticeGroupChildToolParts>[number]; group?: undefined }
+  | { group: TaskNoticeGroupPartModel; tool?: undefined }
+);
+
+/**
+ * The card's child rows in order: each tool, or the nested sub-agent it
+ * launched, then unmatched sub-agents. Without tools, every nested sub-agent.
+ */
+function buildChildRows(
+  childToolParts: ReturnType<typeof buildTaskNoticeGroupChildToolParts>,
+  childTaskGroups: TaskNoticeGroupPartModel[],
+  childTaskGroupByToolUseId: Map<string, TaskNoticeGroupPartModel>
+): ChildRow[] {
+  if (childToolParts.length === 0) {
+    return childTaskGroups.map((group) => ({ key: `task-group-${getTaskGroupToolUseId(group) ?? group.groupKey}`, group }));
+  }
+  const renderedNestedToolUseIds = new Set<string>();
+  const rows = childToolParts.map((tool, partIndex): ChildRow => {
+    const group = childTaskGroupByToolUseId.get(tool.toolCallId);
+    if (group) {
+      renderedNestedToolUseIds.add(tool.toolCallId);
+      return { key: `task-group-${tool.toolCallId}`, group, partIndex };
+    }
+    return { key: tool.toolCallId, tool, partIndex };
+  });
+  for (const group of childTaskGroups) {
+    const toolUseId = getTaskGroupToolUseId(group);
+    if (toolUseId && !renderedNestedToolUseIds.has(toolUseId)) {
+      rows.push({ key: `task-group-${toolUseId}`, group });
+    }
+  }
+  return rows;
+}
+
+function renderChildRow(row: ChildRow, context: TaskNoticeGroupPartProps["context"]): ReactNode {
+  const rowContext = row.partIndex === undefined ? context : { ...context, partIndex: row.partIndex };
+  return row.group ? (
+    <TaskNoticeGroupPart part={row.group} context={rowContext} />
+  ) : (
+    renderDynamicToolPartElement(row.tool, rowContext)
+  );
+}
+
 export function TaskNoticeGroupPart({
   part,
   context,
@@ -109,7 +154,9 @@ export function TaskNoticeGroupPart({
       onDebug={() => {
         void handleCopyDebugInfo();
       }}
-      renderChildren={() => (
+      renderChildren={() => {
+        const childRows = buildChildRows(childToolParts, childTaskGroups, childTaskGroupByToolUseId);
+        return (
         <ToolSurface className="space-y-4">
           {summary.prompt ? (
             <div className="space-y-1">
@@ -165,74 +212,18 @@ export function TaskNoticeGroupPart({
               <div className="text-sm text-foreground">{summary.outputFile}</div>
             </div>
           ) : null}
-          {childToolParts.length > 0 ? (
+          {childRows.length > 0 ? (
             <div className="space-y-2">
               <div className="text-xs uppercase tracking-wide text-muted-foreground">
                 Tool calls
               </div>
               <div className="space-y-2">
-                {(() => {
-                  const renderedNestedToolUseIds = new Set<string>();
-                  const entries = childToolParts.map((childPart, childIndex) => {
-                    const nestedTaskGroup = childTaskGroupByToolUseId.get(
-                      childPart.toolCallId
-                    );
-                    if (nestedTaskGroup) {
-                      renderedNestedToolUseIds.add(childPart.toolCallId);
-                      return (
-                        <div key={`task-group-${childPart.toolCallId}`} className="min-w-0">
-                          <TaskNoticeGroupPart
-                            part={nestedTaskGroup}
-                            context={{ ...context, partIndex: childIndex }}
-                          />
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div key={childPart.toolCallId} className="min-w-0">
-                        {renderDynamicToolPartElement(childPart, {
-                          ...context,
-                          partIndex: childIndex,
-                        })}
-                      </div>
-                    );
-                  });
-
-                  for (const childTaskGroup of childTaskGroups) {
-                    const toolUseId = getTaskGroupToolUseId(childTaskGroup);
-                    if (!toolUseId || renderedNestedToolUseIds.has(toolUseId)) {
-                      continue;
-                    }
-
-                    entries.push(
-                      <div key={`task-group-${toolUseId}`} className="min-w-0">
-                        <TaskNoticeGroupPart
-                          part={childTaskGroup}
-                          context={context}
-                        />
-                      </div>
-                    );
-                  }
-
-                  return entries;
-                })()}
-              </div>
-            </div>
-          ) : childTaskGroups.length > 0 ? (
-            <div className="space-y-2">
-              <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                Tool calls
-              </div>
-              <div className="space-y-2">
-                {childTaskGroups.map((childTaskGroup) => (
-                  <div
-                    key={`task-group-${getTaskGroupToolUseId(childTaskGroup) ?? childTaskGroup.groupKey}`}
-                    className="min-w-0"
-                  >
-                    <TaskNoticeGroupPart part={childTaskGroup} context={context} />
-                  </div>
-                ))}
+                <OffscreenRows
+                  count={childRows.length}
+                  rowClassName="min-w-0"
+                  rowKey={(index) => childRows[index].key}
+                  renderRow={(index) => renderChildRow(childRows[index], context)}
+                />
               </div>
             </div>
           ) : null}
@@ -254,7 +245,8 @@ export function TaskNoticeGroupPart({
             </CollapsibleContent>
           </Collapsible>
         </ToolSurface>
-      )}
+        );
+      }}
     />
   );
 }

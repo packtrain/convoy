@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedRead, settledRead, useTranscriptReadCache } from "@/components/blocks/thread/transcript-read-cache-context";
 import { useEffect, useState, type ComponentProps } from "react";
 import { useConvex } from "convex/react";
 import { GitBranch } from "lucide-react";
@@ -29,16 +30,24 @@ type ParentSummary = { title: string; forkedFrom?: CliThreadForkedFrom };
 /** One-shot read of the parent: `undefined` while loading, `null` when gone or not viewable. Skipped when the title is known. */
 function useParentThread(threadId: Id<"cliThreads">, knownTitle?: string): ParentSummary | null | undefined {
   const convex = useConvex();
-  const [parent, setParent] = useState<ParentSummary | null | undefined>(undefined);
+  // A divider the live window remounts reuses the parent it read (OS-3176).
+  const cache = useTranscriptReadCache();
+  const cacheKey = `parent-thread:${threadId}`;
+  const [parent, setParent] = useState<ParentSummary | null | undefined>(() =>
+    settledRead<ParentSummary | null>(cache, cacheKey)
+  );
   useEffect(() => {
-    if (knownTitle !== undefined) {
+    if (knownTitle !== undefined || parent !== undefined) {
       return;
     }
     let cancelled = false;
-    convex
-      .query(api.cli.threads.core.get, { threadId })
-      .then((row) => {
-        if (!cancelled) setParent(row ? { title: row.title, forkedFrom: row.forkedFrom } : null);
+    const read = () =>
+      convex
+        .query(api.cli.threads.core.get, { threadId })
+        .then((row): ParentSummary | null => (row ? { title: row.title, forkedFrom: row.forkedFrom } : null));
+    (cache ? cachedRead(cache, cacheKey, read) : read())
+      .then((summary) => {
+        if (!cancelled) setParent(summary);
       })
       .catch(() => {
         if (!cancelled) setParent(null);
@@ -46,7 +55,7 @@ function useParentThread(threadId: Id<"cliThreads">, knownTitle?: string): Paren
     return () => {
       cancelled = true;
     };
-  }, [convex, knownTitle, threadId]);
+  }, [cache, cacheKey, convex, knownTitle, parent, threadId]);
   return knownTitle !== undefined ? { title: knownTitle } : parent;
 }
 
@@ -111,7 +120,6 @@ export function ThreadForkHistory({ forkedFrom, organizationSlug, projectAlias, 
           isSubmitting={false}
           showOlderMessagesCut={index === 0 && prefix.hasOlder}
           showOlderMessagesPlaceholder={index === 0 && prefix.isLoadingOlder}
-          showOlderMessagesLabel="Show more"
           isLoadingMessages={prefix.status === "loading"}
           visibleMessages={segment.messages}
           userTextById={prefix.userTextById}

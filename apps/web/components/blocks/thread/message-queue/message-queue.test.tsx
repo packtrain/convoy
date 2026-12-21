@@ -20,6 +20,7 @@ let linkTargets: unknown[] = [];
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
 vi.mock("convex/react", () => ({
+  useConvex: () => ({ query: () => Promise.resolve(undefined) }),
   useQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(reference).endsWith(":listLinkTargets") ? linkTargets : getFunctionName(reference).endsWith(":getName") ? "Review PRs" : rows,
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>

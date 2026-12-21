@@ -1,13 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { Wrench } from "lucide-react";
 import {
   countToolParts,
   type ToolGroup,
-  type ToolGroupPartItem,
 } from "@/lib/threads/group-consecutive-tool-parts";
 import { formatWorkedForLabel } from "@/lib/threads/tool-group";
 import { CollapsibleToolPart } from "./components/collapsible-tool-part";
+import { anchoredRowKeys, OffscreenRows } from "./components/offscreen-rows";
 import {
   renderCliUiMessagePart,
   type CliUiPartRenderContext,
@@ -15,12 +16,6 @@ import {
 
 function toolCallsLabel(n: number): string {
   return n === 1 ? "1 tool call" : `${n} tool calls`;
-}
-
-function itemKey(part: ToolGroupPartItem, index: number): string {
-  return part.type === "dynamic-tool"
-    ? part.toolCallId
-    : `reasoning-${index}`;
 }
 
 interface ToolGroupPartProps {
@@ -39,19 +34,34 @@ export function ToolGroupPart({
   context,
 }: ToolGroupPartProps) {
   const { parts } = group;
+  // Keys survive earlier tools joining the group (OS-3182).
+  const [rowKeyMemory] = useState(() => new Map<string, string>());
 
-  const renderParts = () => (
-    <div className="flex w-full flex-col gap-3">
-      {parts.map((part, index) => (
-        <div key={itemKey(part, index)} className="min-w-0">
-          {renderCliUiMessagePart({
-            part,
-            context: { ...context, partIndex: index },
-          })}
-        </div>
-      ))}
-    </div>
-  );
+  const renderParts = () => {
+    const keys = anchoredRowKeys(
+      parts.length,
+      (index) => {
+        const part = parts[index];
+        return part.type === "dynamic-tool" ? [part.toolCallId] : [];
+      },
+      rowKeyMemory
+    );
+    return (
+      <div className="flex w-full flex-col gap-3">
+        <OffscreenRows
+          count={parts.length}
+          rowClassName="min-w-0"
+          rowKey={(index) => keys[index]}
+          renderRow={(index) =>
+            renderCliUiMessagePart({
+              part: parts[index],
+              context: { ...context, partIndex: index },
+            })
+          }
+        />
+      </div>
+    );
+  };
 
   if (isLive) {
     return renderParts();

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import type { TaskNoticeGroupPart } from "@/lib/cli-stream-ui/types";
 import { toast } from "sonner";
 import { CodexAgentGroupPart } from "./codex-agent-group-part";
@@ -153,4 +153,51 @@ test("debug copy reports its outcome and handles clipboard failure", async () =>
   writeText.mockRejectedValueOnce(new Error("denied"));
   fireEvent.click(screen.getByRole("button", { name: "Copy raw tool call JSON" }));
   await waitFor(() => expect(error).toHaveBeenCalledWith("Could not copy agent data"));
+});
+
+test("an open card with many agents mounts only the newest ones (OS-3182 review round 2)", () => {
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const part = group("completed");
+  const template = part.childTaskNoticeGroups![0];
+  part.childTaskNoticeGroups = Array.from({ length: 60 }, (_, index) => ({ ...template, groupKey: `codex:${index}`, notices: template.notices.map((notice) => ({ ...notice, title: `Agent ${index}`, detailsJson: notice.detailsJson?.replaceAll("codex:0", `codex:${index}`).replaceAll("Agent 0", `Agent ${index}`) })) }));
+  render(<CodexAgentGroupPart part={part} />);
+  fireEvent.click(screen.getByRole("button", { name: /60 agents/ }));
+
+  expect(screen.queryByRole("list", { name: "Agent 0 events" })).toBeNull();
+  expect(screen.getByRole("list", { name: "Agent 59 events" })).toBeDefined();
+});
+
+test("an open card with many wait calls mounts the newest ones and reveals older ones near the viewport (OS-3182 review round 3)", () => {
+  const observed = new Map<Element, IntersectionObserverCallback>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(element: Element) {
+        observed.set(element, this.callback);
+      }
+      unobserve(element: Element) {
+        observed.delete(element);
+      }
+      disconnect() {}
+    }
+  );
+  const part = group("completed");
+  const item = { type: "collabAgentToolCall", tool: "wait", receiverThreadIds: [] };
+  part.childToolEvents = Array.from({ length: 60 }, (_, index) => [
+    { kind: "tool-input" as const, toolCallId: `wait_${index}`, toolName: "Agent wait", inputJson: JSON.stringify(item) },
+    { kind: "tool-output" as const, toolCallId: `wait_${index}`, outputJson: JSON.stringify({ ...item, status: "completed", agentsStates: { a: { status: "completed", message: `result ${index}` } } }) },
+  ]).flat();
+  render(<CodexAgentGroupPart part={part} />);
+  fireEvent.click(screen.getByRole("button", { name: "2 agents (completed)" }));
+
+  expect(screen.queryByText("result 0")).toBeNull();
+  expect(screen.getByText("result 59")).toBeDefined();
+
+  act(() => {
+    for (const [target, callback] of observed) {
+      callback([{ target, isIntersecting: true, boundingClientRect: { height: 0 } } as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
+    }
+  });
+  expect(screen.getByText("result 0")).toBeDefined();
 });

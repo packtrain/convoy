@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ResponseAttachments } from "./index";
+import { TranscriptReadCacheProvider } from "@/components/blocks/thread/transcript-read-cache-context";
 
 const queryMock = vi.fn();
 const client = { query: (...args: unknown[]) => queryMock(...args) };
@@ -98,6 +99,73 @@ describe("ResponseAttachments", () => {
     expect(image.getAttribute("loading")).toBe("lazy");
     expect(queryMock).toHaveBeenCalledTimes(1);
     expect(queryMock.mock.calls[0]?.[1]).toEqual({ messageId: "msg_1" });
+  });
+
+  test("a row remounted in the same thread view shows its images without reading again (OS-3176)", async () => {
+    const attachments = [file("s1", "shot.png", "image/png")];
+    queryMock.mockResolvedValue(urlsFor(attachments));
+    const { rerender } = render(
+      <TranscriptReadCacheProvider>
+        <ResponseAttachments key="first" messageId="msg_1" attachments={attachments} />
+      </TranscriptReadCacheProvider>
+    );
+    act(() => intersect?.());
+    await screen.findByRole("img", { name: "shot.png" });
+
+    // The live window unmounts the row, then Show more mounts it again.
+    rerender(<TranscriptReadCacheProvider><div /></TranscriptReadCacheProvider>);
+    rerender(
+      <TranscriptReadCacheProvider>
+        <ResponseAttachments key="again" messageId="msg_1" attachments={attachments} />
+      </TranscriptReadCacheProvider>
+    );
+    act(() => intersect?.());
+
+    expect((await screen.findByRole("img", { name: "shot.png" })).getAttribute("src")).toBe("https://files.test/shot.png");
+    expect(queryMock).toHaveBeenCalledTimes(1);
+  });
+
+  // The remount above reads through the default loader; a check's files bring their own (OS-3177).
+  test("a row whose files read through their own loader is cached under its scope too", async () => {
+    const attachments = [file("s1", "shot.png", "image/png")];
+    const loadUrls = vi.fn().mockResolvedValue(urlsFor(attachments));
+    const row = (key: string) => (
+      <ResponseAttachments key={key} messageId="result_1" attachments={attachments} loadUrls={loadUrls} cacheScope="check-files" />
+    );
+    const { rerender } = render(<TranscriptReadCacheProvider>{row("first")}</TranscriptReadCacheProvider>);
+    act(() => intersect?.());
+    await screen.findByRole("img", { name: "shot.png" });
+
+    rerender(<TranscriptReadCacheProvider><div /></TranscriptReadCacheProvider>);
+    rerender(<TranscriptReadCacheProvider>{row("again")}</TranscriptReadCacheProvider>);
+    act(() => intersect?.());
+
+    await screen.findByRole("img", { name: "shot.png" });
+    expect(loadUrls).toHaveBeenCalledTimes(1);
+  });
+
+  test("a read still in flight when the row unmounts serves the remount (OS-3176)", async () => {
+    const attachments = [file("s1", "shot.png", "image/png")];
+    let resolve: (rows: unknown) => void = () => {};
+    queryMock.mockReturnValue(new Promise((done) => (resolve = done)));
+    const { rerender } = render(
+      <TranscriptReadCacheProvider>
+        <ResponseAttachments key="first" messageId="msg_1" attachments={attachments} />
+      </TranscriptReadCacheProvider>
+    );
+    act(() => intersect?.());
+    rerender(<TranscriptReadCacheProvider><div /></TranscriptReadCacheProvider>);
+    await act(async () => resolve(urlsFor(attachments)));
+
+    rerender(
+      <TranscriptReadCacheProvider>
+        <ResponseAttachments key="again" messageId="msg_1" attachments={attachments} />
+      </TranscriptReadCacheProvider>
+    );
+    act(() => intersect?.());
+
+    expect((await screen.findByRole("img", { name: "shot.png" })).getAttribute("src")).toBe("https://files.test/shot.png");
+    expect(queryMock).toHaveBeenCalledTimes(1);
   });
 
   test("a single image with known dimensions holds its final box from the skeleton on", async () => {

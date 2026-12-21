@@ -20,7 +20,7 @@ import type {
   CliRunDiffFile,
   CliRunDiffSummaryPreview,
 } from "@/convex/lib/contracts/validators";
-import { extractLatestAskUserQuestionResponses } from "@/lib/ai-tools/ask-user-question";
+import { useAskUserQuestionResponses } from "@/lib/threads/hooks/use-ask-user-question-responses";
 import { cliTypeSupportsSteering } from "@/lib/cli-runtime-ui/registry";
 import { mergeUsageLimits, toContextWindowUsage, toUsageLimitUsage } from "@/lib/cli-stream-ui";
 import { isPendingCompaction } from "@/lib/cli-stream-ui/runtime-notices";
@@ -64,7 +64,8 @@ import { ThreadDestructiveConfirmDialog } from "./thread-destructive-confirm-dia
 import { ThreadForkDivider, ThreadForkHistory } from "./thread-fork-history";
 import { ThreadMessageList } from "./thread-message-list";
 import { useThreadDetailMessageActions } from "./use-thread-detail-message-actions";
-import { useThreadDetailMessageVisibility } from "./use-thread-detail-message-visibility";
+import { measureTranscriptRows, useThreadDetailMessageVisibility } from "./use-thread-detail-message-visibility";
+import { TranscriptReadCacheProvider } from "@/components/blocks/thread/transcript-read-cache-context";
 import { useThreadProfileClis } from "./use-thread-profile-clis";
 import { threadPullRequests } from "@/lib/threads/pull-request";
 
@@ -167,6 +168,7 @@ export function ThreadView({
   const {
     envelopes,
     envelopesById,
+    getSteeredUserMessage,
     visibleMessageIds,
     isLoading: isLoadingMessages,
     loadedChunkCount,
@@ -424,18 +426,7 @@ export function ThreadView({
   // The copied reply lands in batches; sending before it finishes would leave the live cursor past them.
   const isForkCopying = (chat.forkedFrom?.copiesInFlight ?? 0) > 0;
 
-  const askUserQuestionResponses = useMemo(
-    () =>
-      extractLatestAskUserQuestionResponses(
-        envelopes.map((message) => ({
-          role: message.role,
-          createdAt: message.createdAt,
-          textContent:
-            message.role === "user" ? (userTextById.get(message._id) ?? "") : "",
-        }))
-      ),
-    [envelopes, userTextById]
-  );
+  const askUserQuestionResponses = useAskUserQuestionResponses(envelopes, userTextById);
   const userMessageResponseMap = useMemo(
     () => deriveUserMessageResponseMap(envelopes, userTextById),
     [envelopes, userTextById]
@@ -451,25 +442,6 @@ export function ThreadView({
       }),
     [syncFileParts]
   );
-
-  const {
-    visibleMessages,
-    showOlderMessagesCut,
-    showOlderMessagesLabel,
-    showOlderMessagesPlaceholder,
-    isOlderMessagesCutActionable,
-    handleShowOlderMessages,
-  } = useThreadDetailMessageVisibility({
-    threadId,
-    messages,
-    renderStateByMessageId,
-    loadedChunkCount,
-    hasOlderChunks,
-    hasOlderEnvelopes,
-    isLoadingOlderChunks,
-    olderHistoryPaused,
-    loadOlderChunks,
-  });
 
   const projectPathname = appRoute.project(organizationSlug, projectAlias).pathname;
   const defaultTaskLinkHref = useCallback(
@@ -498,6 +470,31 @@ export function ThreadView({
       (chatProcessingState != null && chatProcessingState !== "idle") ||
       chatHasPendingUserMessages);
   const isThreadStreaming = chatProcessingState === "streaming";
+  const measureTranscript = useCallback(() => measureTranscriptRows(conversationRef.current), []);
+  const transcriptScroller = useCallback(() => conversationRef.current?.scrollElement() ?? null, []);
+  const transcriptFollowing = useCallback(() => conversationRef.current?.isFollowing() ?? true, []);
+  const {
+    visibleMessages,
+    farRowHeights,
+    showOlderMessagesCut,
+    showOlderMessagesLabel,
+    showOlderMessagesPlaceholder,
+    isOlderMessagesCutActionable,
+    handleShowOlderMessages,
+  } = useThreadDetailMessageVisibility({
+    threadId,
+    messages,
+    queueInStrip: isThreadStreaming || isQueueHeld,
+    loadedChunkCount,
+    hasOlderChunks,
+    hasOlderEnvelopes,
+    isLoadingOlderChunks,
+    olderHistoryPaused,
+    loadOlderChunks,
+    measure: measureTranscript,
+    isFollowing: transcriptFollowing,
+    scrollElement: transcriptScroller,
+  });
   const runtimeSupportsSteering = cliTypeSupportsSteering(chat.cliType);
   // Subscribed from claim time (not stream time) so the capability is
   // already loaded when streaming starts and the Steer button shows with
@@ -659,13 +656,6 @@ export function ThreadView({
   const latestUserMessageId = useMemo(
     () => findLatestRowUserMessage(envelopes)?._id,
     [envelopes]
-  );
-
-  // Steered-message inline bubbles resolve attachments and artifacts from the
-  // hidden user message envelope so signed URLs stay fresh.
-  const getSteeredUserMessage = useCallback(
-    (messageId: string) => envelopesById.get(messageId as Id<"cliMessages">),
-    [envelopesById]
   );
 
   // "Mention in reply" (OS-1159): append the file's @path pill to the
@@ -1001,6 +991,7 @@ export function ThreadView({
 
   return (
     <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
+      <TranscriptReadCacheProvider>
       <ThreadMessageList
         backgroundTasks={backgroundTasks}
         stopConfirmation={chat.metadata?.stopConfirmation}
@@ -1017,6 +1008,7 @@ export function ThreadView({
         isOlderMessagesCutActionable={isOlderMessagesCutActionable}
         isLoadingMessages={isLoadingMessages}
         visibleMessages={visibleMessages}
+        farRowHeights={farRowHeights}
         loadedMessages={cliMessages.envelopes}
         hasPendingAssistantPlaceholder={hasPendingAssistantPlaceholder}
         pendingAssistantLabel={pendingAssistantLabel}
@@ -1058,6 +1050,7 @@ export function ThreadView({
         onOpenTaskRef={onOpenTaskRef}
         conversationRef={conversationRef}
       />
+      </TranscriptReadCacheProvider>
       {/* The strips are pure write surfaces (send/delete a scheduled message;
           steer/edit/delete a queued one; answer an interaction request), so a
           viewer gets none, and `MessageQueue` (for its scheduled rows) and `InteractionRequestCards`

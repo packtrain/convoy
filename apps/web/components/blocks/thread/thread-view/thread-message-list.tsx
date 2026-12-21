@@ -4,12 +4,15 @@ import type { SteeredUserMessage } from "@/components/blocks/thread/message-part
 import {
   Fragment,
   memo,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type ComponentProps,
+  type FocusEvent,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -27,12 +30,14 @@ import {
   type ConversationHandle,
 } from "@/components/ai-elements/conversation";
 import { useStickToBottomContext } from "use-stick-to-bottom";
+import { flushSync } from "react-dom";
 import {
   Message,
   MessageContent,
 } from "@/components/ai-elements/message";
 import { useThreadChecks } from "@/components/blocks/checks";
 import { AssistantCliMessage } from "@/components/blocks/thread/assistant-cli-thread-message";
+import { releaseOffscreenRows, renderEveryOffscreenRow } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
 import { UserAskUserQuestionResponse } from "@/components/blocks/thread/message-parts/components/user-ask-user-question-response";
 import { UserMessageFooter } from "@/components/blocks/thread/message-parts/components/user-message-footer";
 import {
@@ -80,7 +85,7 @@ import type {
 } from "@/lib/ai-tools/ask-user-question";
 import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages";
 import { unapprovedWorktreeSetupRepoKey } from "@/lib/cli-stream-ui/runtime-notices";
-import { isInlineSteeredMessage } from "@/lib/threads/message-rows";
+import { rendersAsOwnRow } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
@@ -165,6 +170,34 @@ const THREAD_MESSAGE_ROW_STYLE = {
   containIntrinsicSize: "240px",
 } satisfies CSSProperties;
 
+/** A row back from far keeps its far height while `content-visibility` skips it, not 240 px. */
+function rowStyle(returnedHeight: number | undefined): CSSProperties {
+  return returnedHeight === undefined
+    ? THREAD_MESSAGE_ROW_STYLE
+    : { ...THREAD_MESSAGE_ROW_STYLE, containIntrinsicSize: `auto ${returnedHeight}px` };
+}
+
+/**
+ * Heights of rows that were far and render again. Without them, rows coming back
+ * above the reader grew to 240 px, the anchor corrected, they went far again: a loop.
+ */
+function useReturnedRowHeights(
+  far: ReadonlyMap<string, number> | undefined,
+  shown: readonly { _id: string }[]
+): ReadonlyMap<string, number> {
+  const [seen, setSeen] = useState({ far, returned: new Map<string, number>() as ReadonlyMap<string, number> });
+  const shownIds = new Set(shown.map((message) => message._id));
+  const left = [...seen.returned.keys()].some((id) => !shownIds.has(id));
+  if (seen.far === far && !left) return seen.returned;
+  const returned = new Map(seen.returned);
+  if (seen.far !== far) seen.far?.forEach((height, id) => returned.set(id, height));
+  far?.forEach((_, id) => returned.delete(id));
+  // Kept for shown rows only: a row the window let go comes back measured anew.
+  [...returned.keys()].forEach((id) => shownIds.has(id) || returned.delete(id));
+  setSeen({ far, returned });
+  return returned;
+}
+
 /**
  * Cmd/Ctrl+P (OS-1748): the transcript lives inside the shell's fixed-height
  * scrollers, so printing it in place yields one page of the viewport. Copy it
@@ -172,7 +205,7 @@ const THREAD_MESSAGE_ROW_STYLE = {
  * paginates — and let `app/globals.css` hide the app behind it.
  * Spec: docs/specs/cli-thread-print.md
  */
-function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
+function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>, setPrinting: (printing: boolean) => void) {
   useEffect(() => {
     const cloneRef: { current: HTMLElement | null } = { current: null };
 
@@ -195,6 +228,10 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
         return;
       }
       removeClone();
+      // Rows far from the viewport are empty until printed (cli-thread-message-pagination.md#oversized-reply-rule).
+      renderEveryOffscreenRow();
+      // Far rows mount after the print flag, so their own rows mount rendered.
+      flushSync(() => setPrinting(true));
       const clone = document.createElement("div");
       clone.dataset.printClone = "";
       clone.append(source.cloneNode(true));
@@ -204,15 +241,21 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>) {
       document.documentElement.dataset.printing = "thread";
     };
 
+    const handleAfterPrint = () => {
+      removeClone();
+      setPrinting(false);
+      releaseOffscreenRows();
+    };
+
     window.addEventListener("beforeprint", handleBeforePrint);
     // Also fires when the print dialog is cancelled.
-    window.addEventListener("afterprint", removeClone);
+    window.addEventListener("afterprint", handleAfterPrint);
     return () => {
       window.removeEventListener("beforeprint", handleBeforePrint);
-      window.removeEventListener("afterprint", removeClone);
+      window.removeEventListener("afterprint", handleAfterPrint);
       removeClone();
     };
-  }, [hostRef]);
+  }, [hostRef, setPrinting]);
 }
 
 /** The stopping thread is this one or another (OS-2875). */
@@ -233,10 +276,15 @@ function splitFailureMessage(errorMessage: string | undefined) {
   };
 }
 
-function OlderMessagesSkeletonRow() {
+function OlderMessagesSkeletonRow({ focusRef, onBlur }: Pick<HistoryCutFocus, "focusRef" | "onBlur">) {
   return (
     <div
-      className="flex w-full flex-col gap-4 py-3"
+      ref={focusRef}
+      role="status"
+      aria-label="Loading earlier messages"
+      tabIndex={-1}
+      onBlur={onBlur}
+      className="flex w-full flex-col gap-4 py-3 outline-none"
       data-testid="older-messages-skeleton"
       data-older-messages-loading
     >
@@ -258,52 +306,193 @@ function OlderMessagesSkeletonRow() {
   );
 }
 
+interface HistoryCutFocus {
+  focusRef: (element: HTMLElement | null) => void;
+  onBlur: (event: FocusEvent) => void;
+  onActivate: () => void;
+  announcement: string;
+}
+
 /**
- * Holds the view still while a "Show more" click prepends older rows, here or
- * in the fork prefix (OS-2170). Spec: cli-thread-message-pagination.md.
+ * The history cut swaps between button, skeleton and end marker: focus that was on
+ * one moves to the next, and the rows a click showed are announced.
  */
-function KeepViewOnShowMore() {
-  const { scrollRef, contentRef } = useStickToBottomContext();
+function useHistoryCutFocus(ownRowIds: readonly string[], loading: boolean, showCut: boolean): HistoryCutFocus {
+  const held = useRef(false);
+  // The list the cut sits in: an embedded fork prefix has no body of its own.
+  const list = useRef<HTMLElement | null>(null);
+  // The first row shown when the click came; the rows above it once loading ends are the ones it showed.
+  const firstBefore = useRef<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const focusRef = useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    list.current = element.parentElement;
+    // Only when focus fell to the body with the element it was on.
+    if (held.current && (document.activeElement === document.body || !document.activeElement)) {
+      element.focus({ preventScroll: true });
+    }
+  }, []);
+  const onBlur = useCallback((event: FocusEvent) => {
+    if (event.relatedTarget) held.current = false;
+  }, []);
+  const onActivate = useCallback(() => {
+    held.current = document.activeElement?.hasAttribute("data-older-messages-cut") ?? false;
+    firstBefore.current = ownRowIds[0] ?? null;
+    setAnnouncement("");
+  }, [ownRowIds]);
+  useEffect(() => {
+    const before = firstBefore.current;
+    if (before === null || loading) return;
+    firstBefore.current = null;
+    // -1: the row left the window meanwhile, and the count is unknown.
+    const shown = ownRowIds.indexOf(before);
+    if (shown > 0) setAnnouncement(`${shown} earlier ${shown === 1 ? "message" : "messages"} shown`);
+  }, [ownRowIds, loading]);
+  // Nothing replaces the cut once all history is shown: the first row takes focus, for this visit.
+  useEffect(() => {
+    if (showCut || !held.current || (document.activeElement !== document.body && document.activeElement)) return;
+    held.current = false;
+    const row = list.current?.querySelector<HTMLElement>("[data-thread-message-row]");
+    if (!row) return;
+    row.tabIndex = -1;
+    row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
+    row.focus({ preventScroll: true });
+  }, [showCut]);
+  return { focusRef, onBlur, onActivate, announcement };
+}
+
+/**
+ * While the reader is away from the live end, keeps the row at the top of the
+ * viewport in place when rows above it change (OS-2170, OS-3177).
+ * Spec: cli-thread-message-pagination.md#reading-position.
+ */
+function KeepReaderAnchored({ rows, farRows }: { rows: unknown; farRows: unknown }) {
+  const { scrollRef, contentRef, state } = useStickToBottomContext();
+  const reconcileRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (!scroller || !content) {
       return;
     }
-    // Distance from the bottom while a click's rows load; null otherwise.
-    let fromBottom: number | null = null;
-    const remember = () => {
-      fromBottom = scroller.scrollHeight - scroller.scrollTop;
-    };
-    const handleClick = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest("[data-older-messages-cut]")) {
-        remember();
-      }
+    let anchor: ReaderAnchor | null = null;
+    // The scrollTop a correction set, so its scroll event doesn't re-pick the anchor.
+    let corrected: number | null = null;
+    // The scrollTop the anchor was measured at: a key or find scroll moves it before its scroll event.
+    let measuredAt = 0;
+    // This corrects every shift itself, so the browser's own anchoring would double it.
+    const overflowAnchor = scroller.style.overflowAnchor;
+    scroller.style.overflowAnchor = "none";
+    const pick = () => {
+      anchor = state.isAtBottom ? null : readerAnchor(scroller);
+      measuredAt = scroller.scrollTop;
     };
     const handleScroll = () => {
-      if (fromBottom !== null) {
-        remember();
-      }
-    };
-    const observer = new ResizeObserver(() => {
-      if (fromBottom === null) {
+      if (corrected !== null && Math.abs(scroller.scrollTop - corrected) < 1) {
+        corrected = null;
         return;
       }
-      scroller.scrollTop = scroller.scrollHeight - fromBottom;
-      if (!content.querySelector("[data-older-messages-loading]")) {
-        fromBottom = null;
+      corrected = null;
+      pick();
+      // A scrollbar drag escapes the stick-to-bottom lock a moment after its scroll event.
+      if (!anchor) setTimeout(pick, 2);
+    };
+    const reconcile = () => {
+      if (!anchor || state.isAtBottom) {
+        return;
       }
-    });
-    content.addEventListener("click", handleClick);
-    scroller.addEventListener("scroll", handleScroll);
+      // The reader's own scroll since the anchor was measured stays; only the rows' shift is made up.
+      // A drop to the end is the browser clamping after rows above shrank, not the reader.
+      const clamped = scroller.scrollTop < measuredAt && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1;
+      const scrolled = clamped ? 0 : scroller.scrollTop - measuredAt;
+      if (scrolled !== 0) anchor = anchor.map((point) => ({ ...point, top: point.top - scrolled }));
+      // A row that left hands over to the row enclosing it (a group collapsed), then to
+      // the message row below (the envelope window moved past it).
+      const held = anchor.find((point) => point.element.isConnected);
+      if (held) {
+        const shift = offsetIn(scroller, held.element) - held.top;
+        if (Math.abs(shift) >= 0.5) {
+          scroller.scrollTop += shift;
+          corrected = scroller.scrollTop;
+        }
+      }
+      measuredAt = scroller.scrollTop;
+      // The reader moved: its scroll event may read as this correction's, so pick where it is now.
+      if (scrolled !== 0) {
+        pick();
+        return;
+      }
+      const [primary, ...fallbacks] = anchor;
+      // Picked again after a handover, or once a far reply's rows render under the reader.
+      // A fresh pick can't follow every change: a row that just mounted may still resize.
+      if (held !== primary || (primary.element.hasAttribute("data-thread-message-row") && primary.element.querySelector("[data-offscreen-row]"))) {
+        pick();
+        return;
+      }
+      // The fallbacks follow growth below the reading point; the row read keeps its target.
+      anchor = [primary, ...fallbacks.map((point) => (point.element.isConnected ? { ...point, top: offsetIn(scroller, point.element) } : point))];
+    };
+    reconcileRef.current = reconcile;
+    const observer = new ResizeObserver(reconcile);
+    scroller.addEventListener("scroll", handleScroll, { passive: true });
     observer.observe(content);
     return () => {
-      content.removeEventListener("click", handleClick);
+      reconcileRef.current = null;
+      scroller.style.overflowAnchor = overflowAnchor;
       scroller.removeEventListener("scroll", handleScroll);
       observer.disconnect();
     };
-  }, [scrollRef, contentRef]);
+  }, [scrollRef, contentRef, state]);
+  // A row leaving above and one joining below can keep the content's size: no resize reports it.
+  useLayoutEffect(() => reconcileRef.current?.(), [rows, farRows]);
   return null;
+}
+
+type AnchorPoint = { element: Element; top: number };
+/** The row being read, then the rows enclosing it, then the next message row. */
+type ReaderAnchor = AnchorPoint[];
+
+/** An element's top, from the scroller's viewport top. */
+function offsetIn(scroller: HTMLElement, element: Element): number {
+  return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+}
+
+/** Index of the first of `elements`, in layout order, whose bottom is below `y`. */
+function firstBelow(elements: ArrayLike<Element>, y: number): number {
+  let low = 0;
+  let high = elements.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (elements[middle].getBoundingClientRect().bottom > y) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
+/**
+ * The row at the top of the viewport, descending into a reply's rows and a
+ * group's tools while the first one below the top is on screen; see ReaderAnchor.
+ */
+function readerAnchor(scroller: HTMLElement): ReaderAnchor | null {
+  const viewportTop = scroller.getBoundingClientRect().top;
+  const viewportBottom = viewportTop + scroller.clientHeight;
+  const rows = scroller.querySelectorAll("[data-thread-message-row]");
+  const index = firstBelow(rows, viewportTop);
+  let element: Element | undefined = rows[index];
+  if (!element) {
+    return null;
+  }
+  const path = [element];
+  // `OffscreenRows` rows are flat siblings, so the first one's parent lists them.
+  for (;;) {
+    const list: HTMLCollection | undefined = element.querySelector("[data-offscreen-row]")?.parentElement?.children;
+    const inner: Element | undefined = list?.[firstBelow(list, viewportTop)];
+    if (!inner || inner.getBoundingClientRect().top >= viewportBottom) break;
+    element = inner;
+    path.unshift(element);
+  }
+  const next = rows[index + 1];
+  return [...path, ...(next ? [next] : [])].map((point) => ({ element: point, top: offsetIn(scroller, point) }));
 }
 
 /** Stand-in stream while a thread's first message page loads (OS-1434). */
@@ -343,6 +532,8 @@ interface ThreadMessageListProps {
   /** First load of the thread's messages — placeholders fill the stream. */
   isLoadingMessages?: boolean;
   visibleMessages: ThreadDetailMessage[];
+  /** Rows rendered empty at this height while the reader is away (OS-3177). */
+  farRowHeights?: ReadonlyMap<string, number>;
   /** Every loaded message record, oldest first, so a reply above the cut still marks a model switch. */
   loadedMessages?: ThreadDetailMessage[];
   /** Host-only: the live transcript's "waiting for CLI" row; the fork prefix omits it. */
@@ -462,6 +653,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   isOlderMessagesCutActionable = true,
   isLoadingMessages = false,
   visibleMessages,
+  farRowHeights,
   loadedMessages,
   hasPendingAssistantPlaceholder = false,
   pendingAssistantLabel = "CLI",
@@ -528,7 +720,20 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   const [editingMessageId, setEditingMessageId] =
     useState<Id<"cliMessages"> | null>(null);
   const layoutBodyRef = useRef<HTMLDivElement>(null);
-  usePrintTranscript(layoutBodyRef);
+  const ownRowIds = useMemo(
+    () => visibleMessages.filter((message) => rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)).map((message) => message._id),
+    [visibleMessages, isThreadStreaming, isQueueHeld]
+  );
+  const { focusRef: cutFocusRef, onBlur: onCutBlur, onActivate: onCutActivate, announcement: cutAnnouncement } = useHistoryCutFocus(
+    ownRowIds,
+    Boolean(showOlderMessagesPlaceholder),
+    showOlderMessagesCut
+  );
+  // Printing renders the far rows too (cli-thread-print.md).
+  const [printing, setPrinting] = useState(false);
+  usePrintTranscript(layoutBodyRef, setPrinting);
+  const farHeights = printing ? undefined : farRowHeights;
+  const returnedHeights = useReturnedRowHeights(farHeights, visibleMessages);
 
   const handleSubmitEdit = async (
     messageId: Id<"cliMessages">,
@@ -563,22 +768,33 @@ export const ThreadMessageList = memo(function ThreadMessageList({
       {isLoadingMessages && visibleMessages.length === 0 ? (
         <LoadingMessagesPlaceholder />
       ) : null}
+      <span className="sr-only" aria-live="polite">{cutAnnouncement}</span>
       {showOlderMessagesCut &&
         (showOlderMessagesPlaceholder ? (
-          <OlderMessagesSkeletonRow />
+          <OlderMessagesSkeletonRow focusRef={cutFocusRef} onBlur={onCutBlur} />
         ) : isOlderMessagesCutActionable ? (
           <button
+            ref={cutFocusRef}
             type="button"
             className="flex w-full cursor-pointer items-center gap-3 py-3 text-sm text-muted-foreground transition-colors hover:text-foreground"
             data-older-messages-cut
-            onClick={onShowOlderMessages}
+            onBlur={onCutBlur}
+            onClick={() => {
+              onCutActivate();
+              onShowOlderMessages();
+            }}
           >
             <span className="h-px flex-1 bg-border" />
-            <span>{showOlderMessagesLabel ?? "Show more"}</span>
+            <span>{showOlderMessagesLabel ?? "Show earlier messages"}</span>
             <span className="h-px flex-1 bg-border" />
           </button>
         ) : (
-          <div className="flex w-full items-center gap-3 py-3 text-sm text-muted-foreground">
+          <div
+            ref={cutFocusRef}
+            tabIndex={-1}
+            onBlur={onCutBlur}
+            className="flex w-full items-center gap-3 py-3 text-sm text-muted-foreground"
+          >
             <span className="h-px flex-1 bg-border" />
             <span>{showOlderMessagesLabel}</span>
             <span className="h-px flex-1 bg-border" />
@@ -587,14 +803,11 @@ export const ThreadMessageList = memo(function ThreadMessageList({
       {visibleMessages.map((message, index) => {
         // Steered messages render inline in the assistant stream at their injection position.
         // Queued (streaming) and held (Stop) messages live in the composer strip instead.
-        if (
-          isInlineSteeredMessage(message) ||
-          (message.role === "user" &&
-            message.processedAt === undefined &&
-            (isThreadStreaming || isQueueHeld))
-        ) {
+        if (!rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)) {
           return null;
         }
+        // A far row keeps its element, empty at its height; an open edit form never goes far.
+        const farHeight = message._id === editingMessageId ? undefined : farHeights?.get(message._id);
         const linkedTask = message.task;
         const textContent =
           message.role === "user" ? (userTextById.get(message._id) ?? "") : "";
@@ -682,8 +895,10 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           {modelSwitch && <ModelSwitchDivider {...modelSwitch} timestamp={message.createdAt} />}
           <div
             data-thread-message-row
-            style={THREAD_MESSAGE_ROW_STYLE}
+            data-message-id={message._id}
+            style={farHeight !== undefined ? { height: farHeight } : rowStyle(returnedHeights.get(message._id))}
           >
+            {farHeight === undefined && (
             <Message from={message.role}>
               {message.role === "assistant" ? (
                 <MessageContent>
@@ -970,6 +1185,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                     </div>
                   )}
                 </Message>
+            )}
               </div>
               {transcriptDivider?.afterMessageId === message._id ? transcriptDivider.node : null}
               </Fragment>
@@ -995,7 +1211,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
 
   if (embedded) {
     // `contents`: rows stay flex children of the host transcript and keep its gap.
-    return <div data-testid="thread-fork-prefix" className="contents">{body}</div>;
+    return <div data-testid="thread-fork-prefix" data-thread-fork-prefix className="contents">{body}</div>;
   }
 
   return (
@@ -1015,7 +1231,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
         </ConversationContent>
         <ConversationScrollButton />
-        <KeepViewOnShowMore />
+        <KeepReaderAnchored rows={visibleMessages} farRows={farHeights} />
       </Conversation>
       {onQuoteSelection ? <QuoteSelectionButton rootRef={layoutBodyRef} onQuote={onQuoteSelection} /> : null}
     </div>

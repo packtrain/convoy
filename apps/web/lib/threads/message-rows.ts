@@ -23,6 +23,20 @@ export function isInlineSteeredMessage(
   return message.role === "user" && message.steeredAt !== undefined;
 }
 
+/**
+ * Whether a message draws a transcript row of its own: not an inline steer,
+ * and not a queued or held message while the composer strip shows the queue.
+ */
+export function rendersAsOwnRow(
+  message: Pick<ThreadRowMessage, "role" | "steeredAt"> & { processedAt?: number },
+  queueInStrip: boolean
+): boolean {
+  return (
+    !isInlineSteeredMessage(message) &&
+    !(message.role === "user" && message.processedAt === undefined && queueInStrip)
+  );
+}
+
 function findLatestRow<T extends ThreadRowMessage>(
   messages: T[],
   matches: (message: T) => boolean

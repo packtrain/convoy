@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "convex/react";
+import { useConvex } from "convex/react";
 import { toast } from "sonner";
 import { AttachmentLightbox } from "@/components/blocks/tasks/attachment-lightbox";
 import { AttachmentReferencePreview } from "@/components/blocks/thread/attachment-references";
 import type { ThreadMessageAttachment } from "@/components/blocks/thread/response-attachments";
 import { api } from "@/convex/_generated/api";
+import { useCachedRead, useTranscriptReadCache } from "@/components/blocks/thread/transcript-read-cache-context";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SlashCommandDisplayText, splitSlashCommandDisplayLinks } from "@/lib/slash-commands/display";
 import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
@@ -37,7 +38,16 @@ interface Props {
 export function SentMessageText({ text, messageId, attachments, repos, projectId }: Props) {
   const [requested, setRequested] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const resolved = useQuery(api.cli.messages.getMessageAttachmentUrls, requested ? { messageId: messageId as Id<"cliMessages"> } : "skip");
+  // One-shot through the view's cache: a row the live window remounts reuses
+  // the URLs, even a read still in flight (OS-3176). Edit-last keeps the id and
+  // can swap the files, so the set is part of the key.
+  const convex = useConvex();
+  const cache = useTranscriptReadCache();
+  const resolved = useCachedRead(
+    cache,
+    requested ? `sent-attachments:${messageId}:${attachments.map((attachment) => attachment.storageId).join(",")}` : null,
+    () => convex.query(api.cli.messages.getMessageAttachmentUrls, { messageId: messageId as Id<"cliMessages"> })
+  );
   const files = useMemo(
     () =>
       attachments.map((attachment) => ({

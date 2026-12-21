@@ -24,6 +24,8 @@ export type ProfileDetailsData = {
     kind?: CliProfilePathEntry["kind"];
     parentPathId?: string;
   }>;
+  /** The thread's path; the card lists a worktree only when it is this one. */
+  selectedPathId?: string;
 };
 
 /** Build hover-card data from a profile item (`cli.profiles.listByProject` shape). */
@@ -39,7 +41,7 @@ export function toProfileDetails(profile: {
   availableClis?: AvailableCliInfo[];
   environment?: { name: string };
   paths: ProfileDetailsData["paths"];
-}): ProfileDetailsData {
+}, selectedPathId?: string): ProfileDetailsData {
   return {
     name: profile.name,
     profileKey: profile.profileKey,
@@ -52,6 +54,7 @@ export function toProfileDetails(profile: {
     environmentName: profile.environment?.name,
     runtimes: toRuntimeSummaries(profile.availableClis ?? []),
     paths: profile.paths,
+    selectedPathId,
   };
 }
 
@@ -105,30 +108,36 @@ function DetailLine({ icon: Icon, label, value }: { icon: typeof Monitor; label:
   );
 }
 
+/** The selected worktree under its repo or single-repo path; a profile can have too many to list them all. */
+function WorktreeList({ paths, parent, selectedPathId, className }: { paths: ProfileDetailsData["paths"]; parent: { id: string; label: string }; selectedPathId?: string; className?: string }) {
+  const worktrees = paths.filter((path) => path.kind === "worktree" && path.parentPathId === parent.id && path.id === selectedPathId);
+  if (worktrees.length === 0) return null;
+  return (
+    <ul aria-label={`Worktrees of ${parent.label}`} className={cn("space-y-0.5", className)}>
+      {worktrees.map((worktree) => (
+        <li key={worktree.id} className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={worktree.path}>
+          <GitBranch className="size-3 shrink-0" aria-hidden />
+          <span className="truncate">{worktree.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** A folder's repos, indented under it by relative path, each with its worktrees (cli-multi-repo-projects.md#picking-a-repo). */
-function FolderRepoList({ paths, folder }: { paths: ProfileDetailsData["paths"]; folder: { id: string; label: string } }) {
+function FolderRepoList({ paths, folder, selectedPathId }: { paths: ProfileDetailsData["paths"]; folder: { id: string; label: string }; selectedPathId?: string }) {
   const repos = folderRepos(paths, folder.id);
   if (repos.length === 0) return null;
   return (
     <ul aria-label={`Repos in ${folder.label}`} className="mt-1 space-y-0.5 border-l border-border pl-2">
       {repos.map((repo) => {
-        const worktrees = paths.filter((path) => path.kind === "worktree" && path.parentPathId === repo.id);
         return (
           <li key={repo.id} className="min-w-0 text-xs text-foreground">
             <span className="flex min-w-0 items-center gap-1.5" title={repo.path}>
               <FolderGit2 className="size-3 shrink-0 text-muted-foreground" aria-hidden />
               <span className="truncate">{repo.label}</span>
             </span>
-            {worktrees.length > 0 && (
-              <ul aria-label={`Worktrees of ${repo.label}`} className="ml-[18px] space-y-0.5">
-                {worktrees.map((worktree) => (
-                  <li key={worktree.id} className="flex min-w-0 items-center gap-1.5 text-muted-foreground" title={worktree.path}>
-                    <GitBranch className="size-3 shrink-0" aria-hidden />
-                    <span className="truncate">{worktree.label}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <WorktreeList paths={paths} parent={repo} selectedPathId={selectedPathId} className="ml-[18px]" />
           </li>
         );
       })}
@@ -189,7 +198,8 @@ export function ProfileDetails({ profile, className }: { profile: ProfileDetails
               <div key={path.id} className="min-w-0 text-xs">
                 <div className="truncate font-medium text-foreground">{path.label}</div>
                 <div className="truncate font-mono text-[11px] text-muted-foreground" title={path.path}>{path.path}</div>
-                <FolderRepoList paths={profile.paths} folder={path} />
+                <FolderRepoList paths={profile.paths} folder={path} selectedPathId={profile.selectedPathId} />
+                <WorktreeList paths={profile.paths} parent={path} selectedPathId={profile.selectedPathId} className="mt-1 border-l border-border pl-2" />
               </div>
             ))}
           </div>
