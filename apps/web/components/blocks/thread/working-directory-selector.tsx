@@ -318,7 +318,7 @@ export function WorkingDirectorySelector({
         }}
       >
         {currentProfile ? (
-          <ProfileHoverCard profile={toProfileDetails(currentProfile)} disabled={open || cardSuppressed || setup.dialogOpen} triggerAsChild>
+          <ProfileHoverCard profile={toProfileDetails(currentProfile, pathId)} disabled={open || cardSuppressed || setup.dialogOpen} triggerAsChild>
             {selectorTrigger}
           </ProfileHoverCard>
         ) : (
@@ -364,7 +364,7 @@ export function WorkingDirectorySelector({
                   <span className="group/profile-heading inline-flex w-full items-center gap-1.5">
                     <ProfileHoverCard
                       key={`${profile._id}-${optionsMenu ? "blocked" : "active"}`}
-                      profile={toProfileDetails(profile)}
+                      profile={toProfileDetails(profile, profile._id === profileId ? pathId : undefined)}
                       disabled={optionsMenu !== null}
                     >
                       <StatusDot isOnline={isOnline} />
