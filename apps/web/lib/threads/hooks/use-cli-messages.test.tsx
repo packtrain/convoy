@@ -7,6 +7,7 @@ import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { liveEndStart, useCliMessages } from "./use-cli-messages";
+import { clearThreadBootstrapCache, preloadThreadBootstrap } from "../thread-bootstrap-cache";
 
 const useQueryMock = vi.fn();
 const useMutationMock = vi.fn();
@@ -41,8 +42,26 @@ function liveEnvelopes(args: { threadId: string; from: number }) {
 }
 /** One-time reads (`useConvex().query`), answered by the same fixtures; undefined stays pending. */
 const oneTimeQueryMock = vi.fn((ref: unknown, args: Record<string, unknown>) => {
-  const value = routeQuery(ref, args);
-  return value === undefined ? new Promise(() => {}) : Promise.resolve(value);
+  const direct = routeQuery(ref, args);
+  if (direct !== undefined) {
+    return Promise.resolve(direct);
+  }
+  if (nameOf(ref) === nameOf(api.cli.messageChunks.getThreadBootstrap)) {
+    const window = routeQuery(api.cli.messageChunks.listWindowByThread, args) as
+      | { page: unknown[]; nextOlderCursor: unknown; hasMore: boolean }
+      | undefined;
+    const envelopes = routeQuery(api.cli.messages.listEnvelopesByThread, { threadId: args.threadId }) as
+      | { envelopes: unknown[]; hasOlderEnvelopes: boolean }
+      | undefined;
+    if (window === undefined || envelopes === undefined) {
+      return new Promise(() => {});
+    }
+    return Promise.resolve({
+      ...window,
+      ...envelopes,
+    });
+  }
+  return new Promise(() => {});
 });
 const convexClient = { query: oneTimeQueryMock };
 /** Args of every subscription the hook opened, as opposed to one-time reads. */
@@ -214,6 +233,7 @@ function mockCliQueryRouter(options: QueryRouterOptions): void {
 
 describe("useCliMessages", () => {
   beforeEach(() => {
+    clearThreadBootstrapCache();
     useQueryMock.mockReset();
     oneTimeQueryMock.mockClear();
     stableResults.clear();
@@ -280,10 +300,34 @@ describe("useCliMessages", () => {
     });
 
     expect(result.current.hasOlderChunks).toBe(true);
-    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), {
+    expect(oneTimeQueryMock).toHaveBeenCalledWith(api.cli.messageChunks.getThreadBootstrap, {
       threadId: "thread_1",
       limit: 50,
     });
+    expect(subscribedArgs).not.toContainEqual({
+      threadId: "thread_1",
+      limit: 50,
+    });
+  });
+
+  test("reuses a preloaded bootstrap promise from ThreadRoutePreloader without issuing a duplicate query (OS-3193)", async () => {
+    mockCliQueryRouter({
+      envelopes: [],
+      window: { page: [], nextOlderCursor: null, hasMore: false },
+      live: { page: [], nextCursor: null, resetRequired: false },
+    });
+
+    preloadThreadBootstrap(convexClient as never, "thread_1", 50);
+    expect(oneTimeQueryMock).toHaveBeenCalledTimes(1);
+
+    const { result } = renderHook(() =>
+      useCliMessages("thread_1" as Id<"cliThreads">)
+    );
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+    expect(oneTimeQueryMock).toHaveBeenCalledTimes(1);
   });
 
   test("loads older chunk windows only when requested", async () => {
@@ -428,16 +472,14 @@ describe("useCliMessages", () => {
     });
   });
 
-  test("keeps the bootstrap window subscribed after a chunkless bootstrap so the first streamed chunk still arrives", async () => {
+  test("subscribes to listLiveByThread with after: null after a chunkless bootstrap so the first streamed chunk still arrives", async () => {
     // A thread launched from a task without typed text starts with zero
-    // chunk rows: the bootstrap page is empty and hasMore is false. The
-    // window query must stay subscribed (not flip to "skip"), otherwise no
-    // subscription ever delivers the first streamed chunk and the thread
-    // renders "Streaming..." forever.
+    // chunk rows: bootstrap finishes empty and `listLiveByThread` subscribes
+    // with `after: null` to deliver the first streamed chunk (OS-3193).
     mockCliQueryRouter({
       envelopes: [],
       window: { page: [], nextOlderCursor: null, hasMore: false },
-      live: undefined,
+      live: { page: [], nextCursor: null, resetRequired: false },
     });
 
     const { result, rerender } = renderHook(() =>
@@ -447,12 +489,18 @@ describe("useCliMessages", () => {
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
+    expect(useQueryMock).toHaveBeenCalledWith(api.cli.messageChunks.listLiveByThread, {
+      threadId: "thread_1",
+      after: null,
+      limit: 200,
+    });
 
-    // The agent starts streaming: the still-subscribed bootstrap window
+    // The agent starts streaming: `listLiveByThread({ after: null })`
     // reactively delivers the first chunk.
     mockCliQueryRouter({
       envelopes: [],
-      window: {
+      window: { page: [], nextOlderCursor: null, hasMore: false },
+      live: {
         page: [
           {
             messageId: "assistant_1" as Id<"cliMessages">,
@@ -463,10 +511,13 @@ describe("useCliMessages", () => {
             event: { kind: "text" as const, text: "Working on it." },
           },
         ],
-        nextOlderCursor: null,
-        hasMore: false,
+        nextCursor: {
+          createdAt: 5,
+          messageId: "assistant_1" as Id<"cliMessages">,
+          chunkOrder: 0,
+        },
+        resetRequired: false,
       },
-      live: undefined,
     });
     rerender();
 
@@ -1645,10 +1696,14 @@ describe("useCliMessages", () => {
     });
 
     // The rewind lands: the assistant turn is gone and the user chunk is
-    // rewritten, so the live cursor no longer resolves. The re-subscribed
-    // bootstrap window is still in flight (undefined) — the thread must keep
-    // rendering what it already has instead of dropping to the skeleton.
+    // rewritten, so the live cursor no longer resolves. The one-time
+    // re-bootstrap is still in flight — the thread must keep rendering what it
+    // already has instead of dropping to the skeleton.
     loadingStates.length = 0;
+    let resolveRebootstrap!: (value: unknown) => void;
+    oneTimeQueryMock.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveRebootstrap = resolve; })
+    );
     mockCliQueryRouter({
       envelopes: [userEnvelope],
       window: undefined,
@@ -1657,10 +1712,7 @@ describe("useCliMessages", () => {
     rerender();
 
     await waitFor(() => {
-      expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), {
-        threadId: "thread_1",
-        limit: 50,
-      });
+      expect(oneTimeQueryMock).toHaveBeenCalledTimes(2);
     });
     expect(loadingStates).not.toContain(true);
     // The deleted reply leaves with its envelope; the rest stays rendered.
@@ -1669,7 +1721,11 @@ describe("useCliMessages", () => {
     // Fresh window lands: it replaces the stale rows rather than merging.
     mockCliQueryRouter({
       envelopes: [userEnvelope],
-      window: {
+      window: undefined,
+      live: { page: [], nextCursor: null, resetRequired: false },
+    });
+    act(() => {
+      resolveRebootstrap({
         page: [
           {
             messageId: "message_user" as Id<"cliMessages">,
@@ -1682,8 +1738,9 @@ describe("useCliMessages", () => {
         ],
         nextOlderCursor: null,
         hasMore: false,
-      },
-      live: { page: [], nextCursor: null, resetRequired: true },
+        envelopes: [userEnvelope],
+        hasOlderEnvelopes: false,
+      });
     });
     rerender();
 
@@ -2280,6 +2337,7 @@ describe("useCliMessages", () => {
       const { responses, requested } = setup();
       for (let order = 20; order > 14; order--) responses.set(order, page(order - 1));
       const { result } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+      await settle();
       act(() => result.current.loadOlderChunks());
       await settle();
       expect([...requested]).toEqual([20, 19, 18, 17, 16]);
@@ -2296,6 +2354,7 @@ describe("useCliMessages", () => {
       responses.set(20, page(19));
       responses.set(19, reason === "exhausted" ? page(18, "assistant", false) : page(19));
       const { result } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+      await settle();
       act(() => result.current.loadOlderChunks());
       await settle();
       expect([...requested]).toEqual([20, 19]);
@@ -2310,6 +2369,7 @@ describe("useCliMessages", () => {
       const { result, rerender } = renderHook(({ id }) => useCliMessages(id as Id<"cliThreads">), {
         initialProps: { id: "thread_1" },
       });
+      await settle();
       act(() => result.current.loadOlderChunks());
       await settle();
       expect(result.current.isLoadingOlderChunks).toBe(true);

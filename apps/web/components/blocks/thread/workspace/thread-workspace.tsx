@@ -241,6 +241,12 @@ export function ThreadWorkspace({
   const { thread: chat, isLoading: chatLoading } = useCliThread(activeThreadId, {
     suppressAutoReadThreadId: threadReadState?.suppressedAutoReadThreadId,
   });
+  // Start transcript loading alongside `useCliThread` instead of waiting for both
+  // `get` and `getStreamMetadata` to resolve before mounting `ThreadWorkspaceBody` (OS-3193).
+  const shouldLoadMessages = chat?.kind !== "group" && (chat !== null || chatLoading);
+  const cliMessages = useCliMessages(shouldLoadMessages ? activeThreadId : undefined, {
+    canWrite: threadCanWrite(chat),
+  });
 
   // Group scope, sticky while a Group child's doc loads: the incoming tab is a
   // child of the same container, so the strip, header and panels keep
@@ -374,6 +380,7 @@ export function ThreadWorkspace({
     <ThreadWorkspaceBody
       chat={chat}
       threadId={activeThreadId}
+      cliMessages={cliMessages}
       containerId={containerId}
       group={group}
       groupChild={groupChild}
@@ -452,6 +459,7 @@ function GroupContainerRedirect({
 function ThreadWorkspaceBody({
   chat,
   threadId,
+  cliMessages,
   containerId,
   group,
   groupChild,
@@ -470,6 +478,7 @@ function ThreadWorkspaceBody({
 }: {
   chat: CliThreadDetailItem | null;
   threadId: Id<"cliThreads">;
+  cliMessages: ReturnType<typeof useCliMessages>;
   containerId: Id<"cliThreads"> | undefined;
   group: ThreadGroup | null | undefined;
   groupChild: ThreadGroupChild | undefined;
@@ -524,9 +533,6 @@ function ThreadWorkspaceBody({
   const readOnly = threadIsReadOnly(ownershipChat);
   // The panel a viewer lands on: Changes needs the owner's CLI to serve files.
   const defaultPanel: ThreadWorkspaceTab = readOnly ? "tasks" : "changes";
-  const cliMessages = useCliMessages(threadId, {
-    canWrite: threadCanWrite(chat),
-  });
   const { envelopes, isLoading: messagesLoading, userTextById } = cliMessages;
   // Both detail subscriptions a mutation must keep coherent optimistically.
   const patchTarget = useMemo(

@@ -470,11 +470,16 @@ describe("ThreadComposer", () => {
       />
     );
 
-    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), {
+    expect(useQueryMock).not.toHaveBeenCalledWith(expect.anything(), {
       organizationId: "org_1",
       projectId: "project_1",
     });
     const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.focus(editor);
+    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: "org_1",
+      projectId: "project_1",
+    });
     fireEvent.paste(editor, { clipboardData: { getData: () => "/", items: [] } });
     expect(await screen.findByText("Project")).toBeDefined();
     expect(screen.getByText("Organization")).toBeDefined();

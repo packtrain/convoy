@@ -20,7 +20,7 @@ import {
 } from "./lib/messages/attachments";
 import { createUserMessage, normalizeMessageSelection } from "./lib/messages/normalize";
 import { enrichMessageSummaries } from "./lib/messageSummaries";
-import { serviceRunValidator, toServiceRun, cliExecutionWorkspaceValidator, cliMessageSummaryValidator, cliResumeHandleValidator, cliWorkspaceNoticeValidator, toExecutionWorkspace, type CliExecutionWorkspace } from "./lib/validators";
+import { serviceRunValidator, toServiceRun, cliExecutionWorkspaceValidator, cliMessageEnvelopeValidator, cliMessageSummaryValidator, cliResumeHandleValidator, cliWorkspaceNoticeValidator, toExecutionWorkspace, toMessageEnvelope, type CliExecutionWorkspace } from "./lib/validators";
 import { resolveTaskSummaries, taskSummaryValidator, type TaskSummary } from "../lib/contracts/taskSummaries";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import {
@@ -58,10 +58,8 @@ import {
   cliMessageAttachmentSummaryValidator,
   cliMessageSentByValidator,
   cliMessageThreadSenderValidator,
-  cliRunFailureReasonValidator,
   cliRunFailureValidator,
   cliScheduledMessageSenderValidator,
-  cliRunDiffSummaryPreviewValidator,
   cliRunDiffSummaryValidator,
   cliScriptRequestValidator,
   cliScriptResultValidator,
@@ -71,13 +69,9 @@ import {
   relativePathInside,
   SCRIPT_OUTPUT_TAIL_MAX_CHARS,
   type CliMessageAttachmentInput,
-  type CliMessageAttachmentMetadata,
   type CliMessageAttachmentSummary,
   type CliMessageSentBy,
-  type CliRunDiffRepo,
-  type CliRunDiffRepoPreview,
   type CliRunDiffSummary,
-  type CliRunDiffSummaryPreview,
   cliMessageArtifactValidator,
 } from "../lib/contracts/validators";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -231,51 +225,6 @@ const cliMessageItemFields = {
 // Return validator for a single message
 const cliMessageItemValidator = v.object(cliMessageItemFields);
 
-const cliMessageEnvelopeFields = {
-  _id: v.id("cliMessages"),
-  threadId: v.id("cliThreads"),
-  role: v.union(v.literal("user"), v.literal("assistant")),
-  profileId: v.id("cliProfiles"),
-  cliType: cliTypeValidator,
-  cliMode: v.optional(v.string()),
-  cliModel: v.optional(cliModelValidator),
-  resolvedCliModel: v.optional(v.string()),
-  cliEffort: v.optional(cliEffortValidator),
-  cliVersion: v.optional(v.string()),
-  cliContext: v.optional(cliMessageContextValidator),
-  task: v.optional(taskSummaryValidator),
-  pullRequest: v.optional(attachedPullRequestValidator),
-  issue: v.optional(attachedIssueValidator),
-  artifacts: v.optional(v.array(cliMessageArtifactValidator)),
-  // Metadata only — signed URLs resolve lazily (OS-1600).
-  attachments: v.array(cliMessageAttachmentMetadataValidator),
-  status: cliMessageStatusValidator,
-  claimedBySessionId: v.optional(v.id("cliSessions")),
-  claimedAt: v.optional(v.number()),
-  processedAt: v.optional(v.number()),
-  processedBySessionId: v.optional(v.id("cliSessions")),
-  runId: v.optional(v.string()),
-  steerRequestedAt: v.optional(v.number()),
-  steeredAt: v.optional(v.number()),
-  runtimeCommand: v.optional(v.boolean()),
-  queueFirst: v.optional(v.boolean()),
-  scriptRequest: v.optional(cliScriptRequestValidator),
-  scriptResult: v.optional(cliScriptResultValidator),
-  sentBy: v.optional(cliMessageSentByValidator),
-  stoppedBy: v.optional(cliMessageThreadSenderValidator),
-  errorMessage: v.optional(v.string()),
-  failureReason: v.optional(cliRunFailureReasonValidator),
-  errorDiagnostics: v.optional(v.string()),
-  // Compact preview — the full file list loads on demand (OS-1600).
-  diffSummary: v.optional(cliRunDiffSummaryPreviewValidator),
-  chunkCount: v.number(),
-  hasLegacyContent: v.boolean(),
-  createdAt: v.number(),
-  updatedAt: v.number(),
-};
-
-const cliMessageEnvelopeValidator = v.object(cliMessageEnvelopeFields);
-
 async function resolveMessageAttachments(ctx: MutationCtx | QueryCtx, message: Doc<"cliMessages">): Promise<CliMessageAttachmentSummary[]> {
   const attachments = message.attachments ?? [];
   if (attachments.length === 0) {
@@ -352,103 +301,6 @@ async function toMessageItem(
     stoppedBy: msg.stoppedBy,
     errorMessage: msg.errorMessage,
     diffSummary: msg.diffSummary,
-    createdAt: msg.createdAt,
-    updatedAt: msg.updatedAt,
-  };
-}
-
-/**
- * Number of file rows the envelope's compact diff summary carries. The
- * collapsed Changes card renders 3 (`COLLAPSED_FILE_COUNT` in
- * `run-changes-card.tsx`); a small margin keeps the common case free of a
- * follow-up fetch without shipping 200-file lists on every envelope re-send.
- */
-const DIFF_SUMMARY_PREVIEW_FILES = 5;
-
-/** Compact the stored summary down to the envelope-sized preview (OS-1600). */
-function toDiffSummaryPreview(summary: CliRunDiffSummary): CliRunDiffSummaryPreview {
-  let additions = 0;
-  let deletions = 0;
-  for (const file of summary.files) {
-    additions += file.additions;
-    deletions += file.deletions;
-  }
-  return {
-    preRef: summary.preRef,
-    postRef: summary.postRef,
-    files: summary.files.slice(0, DIFF_SUMMARY_PREVIEW_FILES),
-    fileCount: summary.files.length,
-    additions,
-    deletions,
-    ...(summary.truncated !== undefined ? { truncated: summary.truncated } : {}),
-    ...(summary.repos ? { repos: summary.repos.map((repo) => toRepoPreview(repo, summary.files)) } : {}),
-  };
-}
-
-function toRepoPreview(repo: CliRunDiffRepo, files: CliRunDiffSummary["files"]): CliRunDiffRepoPreview {
-  const own = files.filter((file) => file.repo === repo.path);
-  return {
-    ...repo,
-    fileCount: own.length,
-    additions: own.reduce((sum, file) => sum + file.additions, 0),
-    deletions: own.reduce((sum, file) => sum + file.deletions, 0),
-  };
-}
-
-/**
- * The envelope shape — deliberately free of storage I/O and of the full diff
- * file list. `listLiveEnvelopesByThread` is subscribed while a thread view is
- * open and re-runs on every write to a message in it (OS-1600).
- */
-function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
-  const attachments = (msg.attachments ?? []).map((attachment): CliMessageAttachmentMetadata => ({
-    storageId: attachment.storageId,
-    fileName: attachment.fileName,
-    fileSize: attachment.fileSize,
-    contentType: attachment.contentType,
-    uploadedAt: attachment.uploadedAt,
-    dimensions: attachment.dimensions,
-    display: attachment.display,
-    caption: attachment.caption,
-    annotation: attachment.annotation,
-  }));
-  return {
-    _id: msg._id,
-    threadId: msg.threadId,
-    role: msg.role,
-    profileId: msg.profileId,
-    cliType: msg.cliType,
-    cliMode: msg.cliMode,
-    cliModel: msg.cliModel,
-    resolvedCliModel: msg.role === "assistant" ? msg.codexModelState?.model : undefined,
-    cliEffort: msg.cliEffort,
-    cliVersion: msg.cliVersion,
-    cliContext: msg.cliContext,
-    ...(task ? { task } : {}),
-    ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
-    ...(msg.issue ? { issue: msg.issue } : {}),
-    ...(msg.artifacts ? { artifacts: msg.artifacts } : {}),
-    attachments,
-    status: msg.status,
-    claimedBySessionId: msg.claimedBySessionId,
-    claimedAt: msg.claimedAt,
-    processedAt: msg.processedAt,
-    processedBySessionId: msg.processedBySessionId,
-    runId: msg.runId,
-    steerRequestedAt: msg.steerRequestedAt,
-    steeredAt: msg.steeredAt,
-    runtimeCommand: msg.runtimeCommand,
-    queueFirst: msg.queueFirst,
-    scriptRequest: msg.scriptRequest,
-    scriptResult: msg.scriptResult,
-    sentBy: msg.sentBy,
-    stoppedBy: msg.stoppedBy,
-    errorMessage: msg.errorMessage,
-    failureReason: msg.failureReason,
-    errorDiagnostics: msg.errorDiagnostics,
-    diffSummary: msg.diffSummary ? toDiffSummaryPreview(msg.diffSummary) : undefined,
-    chunkCount: msg.nextChunkOrder ?? 0,
-    hasLegacyContent: msg.content.length > 0,
     createdAt: msg.createdAt,
     updatedAt: msg.updatedAt,
   };

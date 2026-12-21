@@ -227,15 +227,14 @@ export function useThreadWorkspaceTaskSidebar({
     });
   }, [resolvedDetailsTask, selectedTaskLookup, taskRefId]);
 
-  // The selected task is resolved project-wide, so the editable task
-  // collection must be scoped to its owning list — otherwise descendants of
-  // a non-default-list task are missing and the subtask table renders empty
-  // (OS-1520).
+  // Only subscribe to the task collection while the task sidebar is open, and
+  // scope it to the selected task's subtree instead of the whole project list (OS-3193).
   const tasksResult = useTasks(
-    projectId,
+    taskRefId ? projectId : undefined,
     archiveFilter,
     "all",
-    detailsTask?.list?.ref ?? null
+    detailsTask?.list?.ref ?? null,
+    detailsTask?.refId ?? taskRefId
   );
 
   // Both effects below correct the URL, then rely on the corrected URL to stop them re-running. A
