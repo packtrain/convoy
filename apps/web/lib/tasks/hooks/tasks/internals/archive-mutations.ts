@@ -75,5 +75,3 @@ export function useTaskArchiveMutationHandles({
     restoreMutation,
   };
 }
-
-export type TaskArchiveMutationHandles = ReturnType<typeof useTaskArchiveMutationHandles>;
