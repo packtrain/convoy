@@ -757,6 +757,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     cleanup();
     offered.value = undefined;
     createSetupMock.mockClear();
+    createTeamSetupMock.mockClear();
     removeSetupMock.mockClear();
   });
   const environment = { _id: "env_1" as Id<"environments">, name: "devbox", mode: "shared", scope: "user" as const, isOnline: true, request: null };
@@ -811,16 +812,15 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     expect(onChange).toHaveBeenCalledWith("profile_env", "env_path");
   });
 
-  test("Use in a Team row's popover starts the member's workspace without a folder form, then selects it (OS-2685)", async () => {
+  test("Selecting a fresh Team row starts the member's workspace without a folder form, then selects it (OS-2685)", async () => {
     const team = { ...environment, _id: "env_team" as Id<"environments">, name: "Build box", mode: "isolated", scope: "team" as const };
     offered.value = { projectName: "Alpha", environments: [team] };
     const onChange = vi.fn();
     const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
     expect(screen.getByText("Team")).toBeDefined();
     expect(screen.queryByText("Use")).toBeNull();
-    fireEvent.click(screen.getByText("Build box"));
-    expect(createTeamSetupMock).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByText("Use")); });
+    await act(async () => { fireEvent.click(screen.getByText("Build box")); });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(createTeamSetupMock).toHaveBeenCalledWith({ environmentId: "env_team", projectId: "project_1" });
     expect(screen.queryByLabelText("Project folder")).toBeNull();
 
@@ -828,6 +828,58 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     const teamProfile = { ...environmentProfile, _id: "profile_team" as Id<"cliProfiles">, environmentId: "env_team" as Id<"environments">, environment: { name: "Build box", mode: "isolated" as const } };
     view.rerender(<WorkingDirectorySelector profiles={[...singleOptionProfiles, teamProfile]} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
     expect(onChange).toHaveBeenCalledWith("profile_team", "env_path");
+  });
+
+  const teamRunner = { ...environment, name: "CI runner", mode: "isolated", scope: "team" };
+  const pending = { _id: "r1", status: "pending", profileKey: "os-1" };
+  const selector = () => <WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />;
+
+  test.each([[1024, "dialog-content"], [390, "drawer-content"]] as const)("at %i px a preparing team row opens %s without canceling", async (width, slot) => {
+    const previousWidth = window.innerWidth;
+    vi.stubGlobal("innerWidth", width);
+    try {
+      offered.value = { projectName: "Alpha", environments: [{ ...teamRunner, request: pending }] };
+      render(selector());
+      fireEvent.click(screen.getByText("CI runner"));
+      const dialog = screen.getByRole("dialog", { name: "Workspace on CI runner" });
+      expect(dialog.getAttribute("data-slot")).toBe(slot);
+      expect(screen.getByText("Preparing your workspace…")).toBeTruthy();
+      expect(removeSetupMock).not.toHaveBeenCalled();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel" })); });
+      expect(removeSetupMock).toHaveBeenCalledWith({ requestId: "r1" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      vi.stubGlobal("innerWidth", previousWidth);
+    }
+  });
+
+  test("team status follows a failure, offers Retry and Discard, and closes when the request goes away", async () => {
+    const offer = (request: unknown) => { offered.value = { projectName: "Alpha", environments: [{ ...teamRunner, request }] }; };
+    offer(pending);
+    const view = render(selector());
+    fireEvent.click(screen.getByText("CI runner"));
+    offer({ ...pending, status: "failed" });
+    view.rerender(selector());
+    expect(screen.getByText("Setup failed")).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Default profile / project"));
+    expect(removeSetupMock).not.toHaveBeenCalled();
+    expect(createTeamSetupMock).not.toHaveBeenCalled();
+    offer({ ...pending, status: "failed", error: "Clone failed" });
+    view.rerender(selector());
+    fireEvent.click(screen.getByText("CI runner"));
+    expect(screen.getByText("Clone failed")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+    expect(createTeamSetupMock).toHaveBeenCalledWith({ environmentId: "env_1", projectId });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByText("CI runner"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Discard" })); });
+    expect(removeSetupMock).toHaveBeenCalledWith({ requestId: "r1" });
+    fireEvent.click(screen.getByText("CI runner"));
+    offer(null);
+    view.rerender(selector());
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   // The Rename test above covers a user environment; a Space's name is the team environment's (CR round 1 #12).

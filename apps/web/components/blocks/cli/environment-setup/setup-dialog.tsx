@@ -18,6 +18,7 @@ import { ActionButton } from "@/components/custom/action-button";
 import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute } from "@/lib/navigation";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
+import { usePicker } from "@/hooks/ui/use-picker";
 import type { OfferedEnvironment } from "./use-environment-setup";
 
 type SetupDialogProps = {
@@ -42,6 +43,41 @@ const FIELD_ERRORS: Record<string, Field> = {
   [errors.SETUP_PROFILE_KEY_TAKEN]: "profileKey",
 };
 
+function restoreFocus(event: Event, returnFocus: SetupDialogProps["returnFocus"]) {
+  const target = returnFocus?.();
+  if (!target?.isConnected) return;
+  event.preventDefault();
+  target.focus();
+}
+
+export function TeamSetupDialog({ name, status, returnFocus, onClose, onRetry, onDiscard }: Pick<SetupDialogProps, "returnFocus" | "onClose"> & {
+  name: string;
+  status: { failed: boolean; text: string };
+  onRetry: () => void;
+  onDiscard: () => void;
+}) {
+  const { Root, Content, Title, Description } = usePicker();
+  return (
+    <Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Content className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto px-4 pb-4 [overflow-wrap:anywhere]" onCloseAutoFocus={(event) => restoreFocus(event, returnFocus)}>
+        <DialogHeader>
+          <Title className="pr-6 leading-snug">Workspace on {name}</Title>
+          <Description className={cn(status.failed && "text-destructive")} aria-live="polite">
+            {status.failed ? "Setup failed" : status.text}
+          </Description>
+          {status.failed && status.text !== "Setup failed" && (
+            <p className="max-h-40 overflow-y-auto text-sm whitespace-pre-wrap text-muted-foreground">{status.text}</p>
+          )}
+        </DialogHeader>
+        <DialogFooter className="flex-row justify-end max-md:rounded-none max-md:pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <Button variant="outline" onClick={() => { onDiscard(); onClose(); }}>{status.failed ? "Discard" : "Cancel"}</Button>
+          {status.failed && <Button onClick={() => { onRetry(); onClose(); }}>Retry</Button>}
+        </DialogFooter>
+      </Content>
+    </Root>
+  );
+}
+
 /** Set up popup: the source, the project folder (not in isolated mode), and the profile key under Advanced. */
 export function SetupDialog({ projectId, projectName, projectAlias, environment, onClose, onSubmitted, returnFocus }: SetupDialogProps) {
   return (
@@ -51,12 +87,7 @@ export function SetupDialog({ projectId, projectName, projectAlias, environment,
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
         // Shared: the title says it all and the folder explains itself on demand. Isolated has a description line.
         {...(environment?.mode !== "isolated" && { "aria-describedby": undefined })}
-        onCloseAutoFocus={(event) => {
-          const target = returnFocus?.();
-          if (!target?.isConnected) return;
-          event.preventDefault();
-          target.focus();
-        }}
+        onCloseAutoFocus={(event) => restoreFocus(event, returnFocus)}
       >
         {/* Keyed, so each environment's form starts fresh and drops a closed one's pending defaults. */}
         {environment && projectId && (

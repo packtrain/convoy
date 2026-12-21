@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { TeamEnvironmentsSection } from "./index";
@@ -27,7 +27,7 @@ vi.mock("@/convex/_generated/api", () => ({
   },
 }));
 
-// Radix Select calls these, which jsdom lacks.
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 Element.prototype.scrollIntoView = () => {};
 Element.prototype.hasPointerCapture = () => false;
 const organizationId = "org1" as Id<"organizations">;
@@ -212,11 +212,12 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   expect(screen.getByText("Online")).toBeTruthy();
   expect(screen.getByText("Setting up")).toBeTruthy();
   expect(screen.getByText("Setup failed")).toBeTruthy();
+  const removeButton = (label: string) => within(screen.getByRole("group", { name: label })).getByRole<HTMLButtonElement>("button", { name: "Remove workspace" });
   // A missing account keeps a stable, distinct label.
-  expect(screen.getByRole("button", { name: "Remove Former member u4abcd's workspace in Web" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Remove Carol (u5abcd)'s workspace in Web" })).toBeTruthy();
+  expect(removeButton("Former member u4abcd's workspace in Web")).toBeTruthy();
+  expect(removeButton("Carol (u5abcd)'s workspace in Web")).toBeTruthy();
   expect(screen.getByText("Carol (u5abcd)")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Remove dan@x.dev's workspace in Web" })).toBeTruthy();
+  expect(removeButton("dan@x.dev's workspace in Web")).toBeTruthy();
   expect(screen.getByText("dan@x.dev")).toBeTruthy();
   expect(screen.queryByText(error)).toBeNull();
   fireEvent.click(screen.getByText("Setup failed"));
@@ -225,25 +226,31 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
 
   expect(screen.getByText("Project automations")).toBeTruthy();
   expect(screen.queryByText(/Project \(/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Remove the project's automation workspace in Web" }));
+  const automationRemove = removeButton("the project's automation workspace in Web");
+  expect(automationRemove.querySelector("svg")).toBeTruthy();
+  fireEvent.click(automationRemove);
+  expect(automationRemove.isConnected).toBe(true);
+  expect(automationRemove.disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Confirm removing the project's automation workspace in Web" }).querySelector("svg")).toBeTruthy();
   expect(screen.getByText(/skips automations until you set it up again/)).toBeTruthy();
   // Cancel gives focus back to the row's Remove (UXR round 1).
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove the project's automation workspace in Web" }));
+  expect(automationRemove.disabled).toBe(false);
+  expect(document.activeElement).toBe(automationRemove);
 
   // Escape backs out of the confirmation, not the whole dialog (UXR round 2).
-  fireEvent.click(screen.getByRole("button", { name: "Remove alice@y.dev's workspace in Web" }));
+  fireEvent.click(removeButton("alice@y.dev's workspace in Web"));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.getByText("Workspaces on Old box")).toBeTruthy();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove alice@y.dev's workspace in Web" }));
+  expect(document.activeElement).toBe(removeButton("alice@y.dev's workspace in Web"));
 
   // Focus goes back once: reopening it, then confirming the other Alice instead, focuses her Cancel, not the earlier Remove (CR UX fixes #2).
-  fireEvent.click(screen.getByRole("button", { name: "Remove alice@y.dev's workspace in Web" }));
-  fireEvent.click(screen.getByRole("button", { name: "Remove alice@x.dev's workspace in Web" }));
+  fireEvent.click(removeButton("alice@y.dev's workspace in Web"));
+  fireEvent.click(removeButton("alice@x.dev's workspace in Web"));
   expect(document.activeElement?.nextElementSibling).toBe(screen.getByRole("button", { name: "Confirm removing alice@x.dev's workspace in Web" }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-  fireEvent.click(screen.getByRole("button", { name: "Remove alice@y.dev's workspace in Web" }));
+  fireEvent.click(removeButton("alice@y.dev's workspace in Web"));
   expect(removeSpace).not.toHaveBeenCalled();
   expect(document.activeElement?.textContent).toBe("Cancel");
   expect(screen.getByText("Removing this workspace cancels setup and leaves any files on the machine.")).toBeTruthy();
@@ -257,7 +264,7 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
   queries.spaces = listed;
   view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
-  expect(screen.getByRole("button", { name: "Remove alice@y.dev's workspace in Web" })).toBeTruthy();
+  expect(removeButton("alice@y.dev's workspace in Web")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Confirm removing alice@y.dev's workspace in Web" })).toBeNull();
 
   // Closing it gives focus back to the environment's menu button it came from (UXR round 2).

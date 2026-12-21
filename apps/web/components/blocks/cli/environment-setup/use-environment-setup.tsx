@@ -7,7 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { showConvexErrorToast } from "@/lib/errors";
-import { SetupDialog } from "./setup-dialog";
+import { SetupDialog, TeamSetupDialog } from "./setup-dialog";
 
 export type OfferedEnvironment = FunctionReturnType<typeof api.cli.setupRequests.listOffered>["environments"][number];
 
@@ -18,6 +18,7 @@ export type EnvironmentSetup = {
   isLoading: boolean;
   /** Opens the Set up popup; with a failed request, prefilled with its values (Retry). Focus returns to `returnFocus` on close. */
   startSetup: (environment: OfferedEnvironment, returnFocus?: () => HTMLElement | null | undefined) => void;
+  selectFromMenu: (environment: OfferedEnvironment, returnFocus: () => HTMLElement | null | undefined) => void;
   /** The environment whose setup was submitted here, until `settle` clears it or the setup fails or is canceled. */
   awaiting: Id<"environments"> | null;
   settle: () => void;
@@ -51,51 +52,75 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
     else if (!awaiting.seenPending && current.request?.status === "pending") setAwaiting({ ...awaiting, seenPending: true });
   }
 
+  const team = editing?.scope === "team"
+    ? environments.find((environment) => environment.request?._id === editing.request?._id)
+    : undefined;
+  if (editing?.scope === "team" && !team) setEditing(null);
+  const status = team && setupStatus(team);
+
+  const startSetup: EnvironmentSetup["startSetup"] = (environment, target) => {
+    // A team environment's workspace needs no choices: first use and Retry start it at once (cli-team-environments.md).
+    if (environment.scope === "team") {
+      if (!projectId) return;
+      createTeam({ environmentId: environment._id, projectId }).then(
+        () => setAwaiting({ environmentId: environment._id, seenPending: false }),
+        (error: unknown) => showConvexErrorToast(error, "Failed to start your workspace"),
+      );
+      return;
+    }
+    returnFocus.current = target;
+    setEditing(environment);
+  };
+
+  const discard: EnvironmentSetup["discard"] = (environment) => {
+    const request = environment.request;
+    if (!request) return;
+    // Undo brings back the selection this composer was waiting to make.
+    const wasAwaiting = awaiting?.environmentId === environment._id;
+    remove({ requestId: request._id }).then(() => {
+      // Enter cancels a pending row, so a second Enter from habit can be undone.
+      if (request.status !== "pending" || !projectId) return;
+      const toastId = toast.message(`Canceled setup on ${environment.name}`, {
+        duration: 5000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            toast.dismiss(toastId);
+            (environment.scope === "team" ? createTeam({ environmentId: environment._id, projectId })
+              : create({ environmentId: environment._id, projectId, folder: request.folder, profileKey: request.profileKey, ...(request.cloneUrl && { cloneUrl: request.cloneUrl }) })).then(
+              () => { if (wasAwaiting) setAwaiting({ environmentId: environment._id, seenPending: false }); },
+              (error: unknown) => showConvexErrorToast(error, "Failed to set up"),
+            );
+          },
+        },
+      });
+    }, (error: unknown) => showConvexErrorToast(error, "Failed to cancel setup"));
+  };
+
   return {
     projectName: offered?.projectName ?? "",
     environments,
     isLoading: projectId !== undefined && offered === undefined,
-    startSetup: (environment, target) => {
-      // A team environment's workspace needs no choices: first use and Retry start it at once (cli-team-environments.md).
-      if (environment.scope === "team") {
-        if (!projectId) return;
-        createTeam({ environmentId: environment._id, projectId }).then(
-          () => setAwaiting({ environmentId: environment._id, seenPending: false }),
-          (error: unknown) => showConvexErrorToast(error, "Failed to start your workspace"),
-        );
-        return;
-      }
+    selectFromMenu: (environment, target) => {
+      if (environment.scope !== "team" || !environment.request) return startSetup(environment, target);
       returnFocus.current = target;
       setEditing(environment);
     },
+    startSetup,
     awaiting: awaiting?.environmentId ?? null,
     settle: () => setAwaiting(null),
     dialogOpen: editing !== null,
-    discard: (environment) => {
-      const request = environment.request;
-      if (!request) return;
-      // Undo brings back the selection this composer was waiting to make.
-      const wasAwaiting = awaiting?.environmentId === environment._id;
-      remove({ requestId: request._id }).then(() => {
-        // Enter cancels a pending row, so a second Enter from habit can be undone.
-        if (request.status !== "pending" || !projectId) return;
-        const toastId = toast.message(`Canceled setup on ${environment.name}`, {
-          duration: 5000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              toast.dismiss(toastId);
-              (environment.scope === "team" ? createTeam({ environmentId: environment._id, projectId })
-                : create({ environmentId: environment._id, projectId, folder: request.folder, profileKey: request.profileKey, ...(request.cloneUrl && { cloneUrl: request.cloneUrl }) })).then(
-                () => { if (wasAwaiting) setAwaiting({ environmentId: environment._id, seenPending: false }); },
-                (error: unknown) => showConvexErrorToast(error, "Failed to set up"),
-              );
-            },
-          },
-        });
-      }, (error: unknown) => showConvexErrorToast(error, "Failed to cancel setup"));
-    },
-    dialog: (
+    discard,
+    dialog: team && status ? (
+      <TeamSetupDialog
+        name={team.name}
+        status={status}
+        returnFocus={() => returnFocus.current?.()}
+        onClose={() => setEditing(null)}
+        onRetry={() => startSetup(team)}
+        onDiscard={() => discard(team)}
+      />
+    ) : (
       <SetupDialog
         projectId={projectId}
         projectName={offered?.projectName ?? ""}

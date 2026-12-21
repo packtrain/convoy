@@ -23,6 +23,7 @@ vi.mock("convex/react", () => ({
 vi.mock("@/convex/_generated/api", () => ({ api: { organizations: { members: { getMyRole: "role" } }, projects: { core: { listAllForOrganization: "projects" } }, cli: { environments: {
   listForProject: "listForProject", connectProject: "connectProject", listSpaces: "listSpaces", removeSpace: "removeSpace" } } } }));
 
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 const organizationId = "org1" as Id<"organizations">;
 const projectId = "p1" as Id<"projects">;
 const row = { _id: "e1", name: "Build box", isOnline: true, enrolled: true, connected: false };
@@ -72,7 +73,7 @@ test("a connected, enrolled environment's Workspaces lists and removes this proj
   expect(listSpacesArgs.at(-1)).toEqual({ environmentId: "e1", projectId: "p1" });
   // One project here, so the row names no project.
   expect(screen.getByText("alice@x.dev")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Remove alice@x.dev's workspace" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove workspace" }));
   expect(screen.getByText("Removing this workspace stops its runs but leaves its files on the machine.")).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm removing alice@x.dev's workspace" })); });
   expect(removeSpace).toHaveBeenCalledWith({ environmentId: "e1", projectId: "p1", userId: "u1" });

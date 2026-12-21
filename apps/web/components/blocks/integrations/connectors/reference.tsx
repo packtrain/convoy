@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DialogFooter } from "@/components/ui/dialog";
 import { ArrowLeft, Globe } from "lucide-react";
 import { group, Mark, reference, row, SearchBox } from "./presentation";
-import { usePicker } from "./pickers";
+import { usePicker } from "@/hooks/ui/use-picker";
 import { cn } from "@/lib/utils";
 type Project = { projectId: Id<"projects"> };
 export type Sites = Record<ConnectionInfo["kind"], { id: string; name: string }[]>;

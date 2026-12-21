@@ -270,8 +270,8 @@ slice 8 (OS-2691), and only org admins rename or delete the environment.
 
 A member with `CLI_THREAD` in a connected project sees the environment once,
 in the composer's group of environments not set up here
-(`cli/setupRequests.listOffered`), with a status icon after the name and a
-**Team** badge. Click the row or press Enter to open its popover. Every
+(`cli/setupRequests.listOffered`), with a **Team** badge. A status icon
+appears after the name while setup runs or if it fails. Every
 starter built on the working-directory selector gets it: the composer, quick
 thread, a task's composer, workflow runs, and the Generate guide and Run checks
 dialogs. Those two buttons open while no profile is online if an online team
@@ -281,8 +281,10 @@ after the member's first use; it is an ordinary profile from then on. Starting
 a Space from those two is OS-3033. A
 viewer, a stranger and a member of another project never see it.
 
-**Use** sends `cli/setupRequests.createTeam` with the environment and project.
-There is no folder form. The backend picks the profile key:
+On first use, click the row or press Enter to start setup immediately.
+The picker closes without asking for confirmation or a folder. The composer
+sends `cli/setupRequests.createTeam` with the environment and project.
+The backend picks the profile key:
 the project alias lowercased and eight hex characters of the SHA-256 of the
 member's id, like `os-1a2b3c4d`. It is the same on every setup of that member
 and project, so a setup after the environment is deleted and added again on
@@ -291,11 +293,14 @@ never another member's. A key already taken on the environment falls back to
 the org slug in front, then a number. Concurrent first uses by one member, and Retry, land
 on the same request: Convex serializes the transactions, and `createTeam`
 returns the existing request (a failed one goes back to pending). The row
-stays on one line. The popover offers **Use** before setup. During setup it
-shows "Preparing your workspace…" or "Waiting for {environment}" and **Cancel**.
-On failure it shows **Setup failed**, the error if available, **Retry** and
-**Discard**. Opening the popover alone never starts or cancels setup. Escape
-returns keyboard focus to search. On phones the popover opens above or below the row.
+stays on one line.
+
+If a request exists, selecting the row closes the picker and opens a dialog
+or a bottom drawer on phones. It shows “Preparing your workspace…” or
+“Waiting for {environment}” and **Cancel**. On failure it shows **Setup failed**,
+the error if available, **Retry** and **Discard**. Escape returns focus to the
+folder button without changing the request. The dialog follows the request
+and closes when it disappears.
 When the profile registers, the composer selects it, as for a user environment.
 
 The machine's service sees the request through `listPendingByKey`, which on a
@@ -385,9 +390,10 @@ not found".
 
 The dialog goes straight from its title to one bordered list with dividers.
 Each row shows the member's name above their email and, in Organization
-settings, the project. The state and Remove sit beside them. Confirming expands
-the full name and email if either was cut short. Remove and its confirm name
-the email and, in Organization settings, the project. A member with no account
+settings, the project. The status and trash button sit beside them. Confirming
+expands the full name and email if either was cut short. Screen readers announce
+the email and, in Organization settings, the project for both the row and the
+confirmation button. A member with no account
 left reads "Former member" and the end of their id. The states are Online,
 "Last connected …", Offline (never connected),
 "Setting up", "Waiting for the machine" (pending while it is offline) or
@@ -403,12 +409,14 @@ access read per row. The project's own Space, which its Run as Project
 automations use (`isProjectAccount`), reads "Project automations". An open
 dialog follows the live row, and closes when the environment goes.
 
-**Remove** asks once under the row. One sentence explains that runs stop
+The trash button has the tooltip and accessible name **Remove workspace**.
+It stays in place, disabled, while the row shows **Cancel** and a red trash
+button with the tooltip **Confirm removal**. One sentence explains that runs stop
 or pending setup is canceled and files stay on the machine. For the project's
 Space it explains that runs stop and automations skip until the workspace is
-set up again. Cancel or Escape backs out of it and returns focus to the row's
-Remove; a removal shows a toast naming the member. Closing the dialog opened
-from the environment's menu focuses that menu button. Then it:
+set up again. Cancel or Escape returns focus to the row's trash button.
+Closing the dialog returns focus to the environment's menu button.
+After removal, a toast names the member. To remove a workspace, Convoy:
 
 - deletes the member's worker keys for that project on the machine, their
   profile on it and their setup request, so a key minted for an unfinished
@@ -431,7 +439,7 @@ in the web doesn't free a slot on a full machine; an admin removes the
 registration on the machine for that.
 
 A member who may still run threads gets the environment back in the
-composer's not-set-up group, and **Use** sets the Space up again with the
+composer's not-set-up group. Selecting it sets the Space up again with the
 profile key their removed Space had on that machine, fallback included, so the
 machine reuses the folder and registration. Until then no other team machine
 still enrolled takes that key for the member, so a first use elsewhere gets the
