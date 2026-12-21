@@ -183,14 +183,19 @@ describe("useCliMessages", () => {
     cancelMutationMock.mockReset();
     backfillMutationMock.mockReset();
 
-    useMutationMock
-      .mockReturnValueOnce(sendMutationMock)
-      .mockReturnValueOnce(retryMutationMock)
-      .mockReturnValueOnce(steerMutationMock)
-      .mockReturnValueOnce(removeQueuedMutationMock)
-      .mockReturnValueOnce(editLastResendMutationMock)
-      .mockReturnValueOnce(cancelMutationMock)
-      .mockReturnValueOnce(backfillMutationMock);
+    // By function, not call order: a render can run the hook twice before committing (OS-3191).
+    const mutationsByName = new Map([
+      [api.cli.messages.send, sendMutationMock],
+      [api.cli.messages.retry, retryMutationMock],
+      [api.cli.messages.requestSteer, steerMutationMock],
+      [api.cli.messages.removeQueued, removeQueuedMutationMock],
+      [api.cli.messages.editLastResend, editLastResendMutationMock],
+      [api.cli.threads.runControl.cancelProcessing, cancelMutationMock],
+      [api.cli.messages.backfillLegacyContentForThread, backfillMutationMock],
+    ].map(([ref, mock]) => [getFunctionName(ref as Parameters<typeof getFunctionName>[0]), mock]));
+    useMutationMock.mockImplementation((ref: unknown) =>
+      mutationsByName.get(getFunctionName(ref as Parameters<typeof getFunctionName>[0]))
+    );
   });
 
   afterEach(() => {
@@ -806,6 +811,54 @@ describe("useCliMessages", () => {
       expect(result.current.visibleMessageIds).toContain("message_assistant_text");
     });
     expect(result.current.visibleMessageIds).toContain("message_assistant_files");
+  });
+
+  // New test: the OS-2091 one above asserts visibility from one result; this needs a second result.
+  test("keeps unchanged envelopes and the steered lookup when another reply changes (OS-3191)", async () => {
+    const base = {
+      threadId: "thread_1" as Id<"cliThreads">,
+      profileId: "profile_1" as Id<"cliProfiles">,
+      cliType: "claude-code",
+      hasLegacyContent: false,
+      chunkCount: 1,
+    };
+    const file: { storageId: Id<"_storage">; fileName: string; fileSize: number; contentType: string; uploadedAt: number; caption?: string } = { storageId: "storage_1" as Id<"_storage">, fileName: "shot.png", fileSize: 4, contentType: "image/png", uploadedAt: 1 };
+    const envelopesAt = (replyStatus: "streaming" | "completed", steeredFiles = [file], steeredArtifacts?: Array<{ artifactId: Id<"artifacts">; name: string }>) => [
+      { ...base, _id: "message_reply" as Id<"cliMessages">, role: "assistant" as const, status: replyStatus, attachments: [], createdAt: 3, updatedAt: replyStatus === "completed" ? 9 : 3 },
+      { ...base, _id: "message_steer" as Id<"cliMessages">, role: "user" as const, status: "completed" as const, attachments: steeredFiles.map((f) => ({ ...f })), ...(steeredArtifacts ? { artifacts: steeredArtifacts } : {}), createdAt: 2, updatedAt: 2 },
+      { ...base, _id: "message_done" as Id<"cliMessages">, role: "assistant" as const, status: "completed" as const, attachments: [{ ...file }], createdAt: 1, updatedAt: 1 },
+    ];
+    const options = {
+      envelopes: envelopesAt("streaming"),
+      window: { page: [], nextOlderCursor: null, hasMore: false },
+      live: { page: [], nextCursor: null, resetRequired: false },
+    };
+    mockCliQueryRouter(options);
+    const { result, rerender } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+    await waitFor(() => expect(result.current.envelopes).toHaveLength(3));
+    const done = result.current.envelopesById.get("message_done");
+    const getSteered = result.current.getSteeredUserMessage;
+    expect(getSteered("message_steer")?.attachments).toEqual([file]);
+
+    // Reply completion: a fresh result where only message_reply changed.
+    mockCliQueryRouter({ ...options, envelopes: envelopesAt("completed") });
+    rerender();
+    await waitFor(() => expect(result.current.envelopesById.get("message_reply")?.status).toBe("completed"));
+    expect(result.current.envelopesById.get("message_done")).toBe(done);
+    expect(result.current.getSteeredUserMessage).toBe(getSteered);
+
+    // A steered message's files really changing still reaches the lookup.
+    mockCliQueryRouter({ ...options, envelopes: envelopesAt("completed", [{ ...file, caption: "Edited" }]) });
+    rerender();
+    await waitFor(() => expect(result.current.getSteeredUserMessage("message_steer")?.attachments[0]?.caption).toBe("Edited"));
+    // A new identity, or the memoized reply would keep the old bubble.
+    expect(result.current.getSteeredUserMessage).not.toBe(getSteered);
+
+    // A steer with artifacts and no attachments is looked up too.
+    const artifact = { artifactId: "artifact_1" as Id<"artifacts">, name: "Plan" };
+    mockCliQueryRouter({ ...options, envelopes: envelopesAt("completed", [], [artifact]) });
+    rerender();
+    await waitFor(() => expect(result.current.getSteeredUserMessage("message_steer")?.artifacts).toEqual([artifact]));
   });
 
   test("lists a latest failed attachment-only reply once, not as both status row and chunkless row (OS-2091)", async () => {
@@ -2143,7 +2196,7 @@ describe("useCliMessages", () => {
       const initial = page(20);
       const envelopes = { envelopes: [
         { _id: "assistant", role: "assistant", createdAt: 100, status: "completed", attachments: [] },
-        { _id: "user", role: "user", createdAt: 50, chunkCount: 1 },
+        { _id: "user", role: "user", createdAt: 50, chunkCount: 1, attachments: [] },
       ], hasOlderEnvelopes: true };
       useQueryMock.mockImplementation((ref, args) => {
         if (args === "skip") return undefined;

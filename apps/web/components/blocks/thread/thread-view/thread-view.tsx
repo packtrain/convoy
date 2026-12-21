@@ -168,6 +168,7 @@ export function ThreadView({
   const {
     envelopes,
     envelopesById,
+    getSteeredUserMessage,
     visibleMessageIds,
     isLoading: isLoadingMessages,
     loadedChunkCount,
@@ -655,13 +656,6 @@ export function ThreadView({
   const latestUserMessageId = useMemo(
     () => findLatestRowUserMessage(envelopes)?._id,
     [envelopes]
-  );
-
-  // Steered-message inline bubbles resolve attachments and artifacts from the
-  // hidden user message envelope so signed URLs stay fresh.
-  const getSteeredUserMessage = useCallback(
-    (messageId: string) => envelopesById.get(messageId as Id<"cliMessages">),
-    [envelopesById]
   );
 
   // "Mention in reply" (OS-1159): append the file's @path pill to the

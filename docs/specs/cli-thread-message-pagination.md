@@ -396,15 +396,20 @@ keeps its identity unless the state it shows changed:
   keyed by the response texts. `userTextById` is rebuilt on every chunk, so a
   memo on it handed every reply a new map.
 - A chunk-only update leaves `envelopes` alone: a live run advances its stream
-  head row, not the message (OS-1729). So `getSteeredUserMessage`, which follows
-  `envelopesById`, keeps its identity.
+  head row, not the message (OS-1729).
+- An envelope result (a reply starting or completing) keeps the object of
+  every envelope whose content did not change, compared by JSON, so a
+  completed reply's `attachments` and `diffSummary` keep their identity
+  (OS-3191).
+- `getSteeredUserMessage` is keyed by the user envelopes that carry files
+  (`attachments` or `artifacts`), so it changes only when one of those does.
 - The cut oldest message (see above) is filtered once per source state
   (`withoutUnanchoredTaskGroups`), so another reply's chunk keeps its identity.
 
 These shared-state changes still re-render every mounted reply, and are
 expected to:
 
-- an envelope change (send, status change, steer, attachment metadata change)
+- a user message's files changing, or a user message with files arriving,
   changes `getSteeredUserMessage`;
 - a plan or question gate opening or closing changes `onPlanDecision`,
   `pendingProposedPlan` or `submittedAskUserQuestionResponses`;

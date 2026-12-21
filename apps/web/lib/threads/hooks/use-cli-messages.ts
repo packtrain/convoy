@@ -8,6 +8,7 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -80,6 +81,8 @@ type MessageEnvelope = FunctionReturnType<
   typeof api.cli.messages.listEnvelopesByThread
 >["envelopes"][number];
 
+type SteeredUserFiles = Pick<MessageEnvelope, "attachments" | "artifacts">;
+
 type ChunkCursor = NonNullable<
   FunctionReturnType<typeof api.cli.messageChunks.listLiveByThread>["nextCursor"]
 >;
@@ -95,6 +98,8 @@ type LiveQueryResult = FunctionReturnType<
 export interface UseCliMessagesResult {
   envelopes: MessageEnvelope[];
   envelopesById: Map<string, MessageEnvelope>;
+  /** A steered user message's files; keeps its identity until one of them changes (OS-3191). */
+  getSteeredUserMessage: (messageId: string) => SteeredUserFiles | undefined;
   visibleMessageIds: Array<Id<"cliMessages">>;
   renderStateByMessageId: ComposerState["messages"];
   userTextById: Map<string, string>;
@@ -441,6 +446,31 @@ interface UseCliMessagesOptions {
   canWrite?: boolean;
 }
 
+type SharedEnvelopes = {
+  source: MessageEnvelope[] | undefined;
+  envelopes: MessageEnvelope[] | undefined;
+  jsonById: Map<string, string>;
+};
+
+/** Keeps an unchanged envelope's object across results, so its reply row skips re-rendering (OS-3191). */
+function useSharedEnvelopes(source: MessageEnvelope[] | undefined): MessageEnvelope[] | undefined {
+  const [shared, setShared] = useState<SharedEnvelopes>({ source: undefined, envelopes: undefined, jsonById: new Map() });
+  if (shared.source === source) {
+    return shared.envelopes;
+  }
+  const previousById = new Map(shared.envelopes?.map((envelope) => [envelope._id, envelope]));
+  const jsonById = new Map<string, string>();
+  const envelopes = source?.map((envelope) => {
+    const json = JSON.stringify(envelope);
+    jsonById.set(envelope._id, json);
+    const previous = previousById.get(envelope._id);
+    return previous && shared.jsonById.get(envelope._id) === json ? previous : envelope;
+  });
+  // Derived state from the previous result; React re-runs this render before committing it.
+  setShared({ source, envelopes, jsonById });
+  return envelopes;
+}
+
 export function useCliMessages(
   threadId: Id<"cliThreads"> | undefined,
   options?: UseCliMessagesOptions
@@ -478,7 +508,7 @@ export function useCliMessages(
     api.cli.messages.listEnvelopesByThread,
     threadId ? { threadId } : "skip"
   );
-  const newestFirstEnvelopes = envelopeWindow?.envelopes;
+  const newestFirstEnvelopes = useSharedEnvelopes(envelopeWindow?.envelopes);
 
   useEffect(() => {
     if (!threadId || !newestFirstEnvelopes || !canWrite) {
@@ -603,6 +633,23 @@ export function useCliMessages(
     () => new Map(envelopes.map((message) => [message._id, message])),
     [envelopes]
   );
+
+  // Keyed by the user envelopes that carry files, so a reply starting or completing keeps it (OS-3191).
+  const steeredFilesKey = useMemo(
+    () =>
+      JSON.stringify(
+        envelopes.flatMap(({ _id, role, attachments, artifacts }) =>
+          role === "user" && (attachments.length > 0 || (artifacts?.length ?? 0) > 0)
+            ? [[_id, { attachments, artifacts }]]
+            : []
+        )
+      ),
+    [envelopes]
+  );
+  const getSteeredUserMessage = useMemo(() => {
+    const filesById = new Map<string, SteeredUserFiles>(JSON.parse(steeredFilesKey) as Array<[string, SteeredUserFiles]>);
+    return (messageId: string) => filesById.get(messageId);
+  }, [steeredFilesKey]);
 
   const loadedMessageIds = useMemo(
     () => new Set(stream.orderedLoadedMessageIds),
@@ -833,6 +880,7 @@ export function useCliMessages(
   return {
     envelopes,
     envelopesById,
+    getSteeredUserMessage,
       visibleMessageIds,
     renderStateByMessageId,
     userTextById,
