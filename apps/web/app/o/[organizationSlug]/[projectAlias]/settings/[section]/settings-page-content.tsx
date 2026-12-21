@@ -24,11 +24,13 @@ import { ProjectAutomationsSection } from "@/components/blocks/automations";
 import { DangerZoneSection } from "@/components/blocks/project/settings/danger-section";
 import { ProjectUsageDashboard } from "@/components/blocks/project/usage/project-usage-dashboard";
 import { Skeleton } from "@/components/ui/skeleton";
+import { APP_ENVIRONMENT } from "@/lib/environment/config";
+import { SettingsPageHeader } from "@/components/custom/settings-layout";
 import { api } from "@/convex/_generated/api";
 import { appRoute, useNavigation, type ProjectSettingsSection } from "@/lib/navigation";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { useDevSettings } from "@/lib/dev-mode/use-dev-mode";
-import { resolveAvailableSectionId } from "@/components/blocks/project/settings/project-settings-config";
+import { PROJECT_SETTINGS_SECTION_DESCRIPTIONS, PROJECT_SETTINGS_SECTION_LABELS, resolveAvailableSectionId } from "@/components/blocks/project/settings/project-settings-config";
 
 export function ProjectSettingsPageContent({
   organizationSlug,
@@ -50,7 +52,7 @@ export function ProjectSettingsPageContent({
   const project = useQuery(api.projects.core.getByAlias, org ? { organizationId: org._id, alias: projectAlias } : "skip");
   const projectId = project?._id ?? null;
   const organizationId = org?._id ?? null;
-  const { canEditProject, canManageProjectAgents, canManageWorkflows } = useProjectPermissions(projectId);
+  const { canEditProject, canManageProjectAgents, canManageWorkflows, isLoading } = useProjectPermissions(projectId);
 
   if (section === "general") {
     return (
@@ -162,11 +164,28 @@ export function ProjectSettingsPageContent({
       <PullRequestSettingsSection projectId={projectId} canEdit={canEditProject} publishPullRequestChecks={project?.publishPullRequestChecks ?? true} />
     );
   }
-  if (section === "connectors") {
-    return projectId && canEditProject ? <ConnectorsSection key={projectId} projectId={projectId} /> : null;
-  }
-  if (section === "integrations") {
-    return <ProjectIntegrationsPage organizationSlug={organizationSlug} projectAlias={projectAlias} />;
+  if (section === "integrations" || section === "connectors") {
+    if (APP_ENVIRONMENT === "dev" && devSettings.connectionsPreview && (isLoading || canEditProject)) {
+      return (
+        <ConnectorsSection
+          key={projectId}
+          projectId={canEditProject ? projectId : null}
+          organizationSlug={organizationSlug}
+          projectAlias={projectAlias}
+          projectName={project?.name}
+        />
+      );
+    }
+    return (
+      <>
+        <SettingsPageHeader
+          title={PROJECT_SETTINGS_SECTION_LABELS.integrations}
+          description={PROJECT_SETTINGS_SECTION_DESCRIPTIONS.integrations}
+          className="mb-8 hidden md:block"
+        />
+        <ProjectIntegrationsPage organizationSlug={organizationSlug} projectAlias={projectAlias} />
+      </>
+    );
   }
   if (section === "import-export") {
     return <ImportExportSection />;

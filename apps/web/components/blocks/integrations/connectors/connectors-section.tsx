@@ -1,206 +1,297 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
-import { toast } from "sonner";
+import { useId, useState } from "react";
+import { useQuery } from "convex/react";
+import { Check, ChevronDown, ChevronRight, Folder, Github, Plus, Plug, Search, Unplug } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { ConnectionInfo } from "@/convex/integrations/lib/validators";
-import { showConvexErrorToast } from "@/lib/errors";
+import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { ConnectionDetail } from "./connection-detail";
+import { availableServices, ServicePicker, ServiceShortcuts } from "./pickers";
+import { group, Health, Mark, present, reference, row, SearchBox, type Account } from "./presentation";
+import { ReferenceSetup, ReferenceSites } from "./reference";
 
-type Project = { projectId: Id<"projects"> };
-type Sites = Record<ConnectionInfo["kind"], { id: string; name: string }[]>;
+type Props = { projectId: Id<"projects"> | null; organizationSlug: string; projectAlias: string; projectName?: string };
+const filters = ["All connections", "Native viewing on", "Agent reads on"];
 
-export function ConnectorsSection({ projectId }: Project) {
-  const settings = useQuery(api.integrations.connectors.settings, { projectId });
-  const [adding, setAdding] = useState(false);
-  return (
-    <div className="max-w-2xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-medium">Reference connector</h3>
-          <p className="text-sm text-muted-foreground">Local test data only. No external account needed.</p>
-        </div>
-        {!adding && settings?.sites && (
-          <Button size="sm" onClick={() => setAdding(true)}>
-            Add connection
-          </Button>
-        )}
-      </div>
-      {adding && settings?.sites && (
-        <ConnectionForm sites={settings.sites} projectId={projectId} close={() => setAdding(false)} />
-      )}
-      {!settings && (
-        <div className="space-y-2 rounded-lg border p-4">
-          <div className="flex justify-between">
-            <Skeleton className="h-5 w-32" />
-            <Skeleton className="h-5 w-14" />
-          </div>
-          <Skeleton className="h-5 w-44" />
-          <Skeleton className="h-4 w-56 max-w-full" />
-          <div className="flex flex-wrap gap-2">
-            <Skeleton className="h-7 w-14" />
-            <Skeleton className="h-7 w-32" />
-            <Skeleton className="h-7 w-24" />
-          </div>
-        </div>
-      )}
-      {settings?.sites === null && (
-        <p className="text-sm text-muted-foreground">This deployment isn’t configured for reference connections.</p>
-      )}
-      {settings?.accounts.map((account) => (
-        <ConnectionRow key={account.connectionId} sites={settings.sites} account={account} projectId={projectId} />
-      ))}
-      {!adding && settings?.sites && !settings.accounts.length && (
-        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No accounts connected.
-        </p>
-      )}
-    </div>
+export function ConnectorsSection({ projectId, organizationSlug, projectAlias, projectName }: Props) {
+  const settings = useQuery(api.integrations.connectors.settings, projectId ? { projectId } : "skip");
+  const navigation = useNavigation();
+  const params = new URLSearchParams(navigation.location.search);
+  const id = params.get("connection");
+  const tab = params.get("tab");
+  const query = params.get("q") ?? "";
+  const filter = filters.find((label) => label === params.get("filter")) ?? filters[0];
+  const [dialog, show] = useState<"catalog" | "reference" | null>(null);
+  const github = appRoute.projectGithubIntegration(organizationSlug, projectAlias);
+  const directory = (q = query, selected = filter) =>
+    appRoute.projectConnections(organizationSlug, projectAlias, { q, filter: selected === filters[0] ? undefined : selected });
+  const detail = (connection: string, active?: string) =>
+    appRoute.projectConnections(organizationSlug, projectAlias, {
+      connection,
+      tab: active,
+      q: query,
+      filter: filter === filters[0] ? undefined : filter,
+    });
+  const choose = (item: Account) =>
+    navigation.push(detail(item.connectionId, tab === "agent" && item.agent !== null ? "agent" : undefined));
+  if (!projectId || !settings) return <Loading detail={id !== null} agent={tab === "agent"} />;
+  const { sites } = settings;
+  const accounts = settings.accounts.flatMap((item) => present(item, !!sites));
+  const current = accounts.find((item) => item.connectionId === id);
+  const results = accounts.filter(
+    (item) =>
+      [item.name, item.service.name, item.identity, ...item.resources].join(" ").toLowerCase().includes(query.trim().toLowerCase()) &&
+      (filter === filters[0] || (filter === filters[1] ? item.native : item.agent))
   );
-}
-
-function ConnectionRow({ projectId, account, sites }: Project & { account: ConnectionInfo; sites: Sites | null }) {
-  const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const rotate = useMutation(api.integrations.connectors.rotate);
-  const disconnect = useMutation(api.integrations.connectors.disconnect);
-  async function change(remove: boolean) {
-    if (remove && !window.confirm(`Disconnect ${account.name}? Saved reads using this account will stop.`)) return;
-    setBusy(true);
-    try {
-      await (remove ? disconnect : rotate)({ projectId, connectionId: account.connectionId });
-      toast.success(remove ? "Account disconnected" : "Credential rotated");
-    } catch (error) {
-      showConvexErrorToast(error, "Could not update connection");
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (editing && sites)
-    return <ConnectionForm sites={sites} projectId={projectId} account={account} close={() => setEditing(false)} />;
-  return (
-    <div className="space-y-2 rounded-lg border p-4 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="break-all font-medium">{account.name}</span>
-        <span className="text-muted-foreground">{account.kind === "oauth" ? "OAuth" : "API key"}</span>
-      </div>
-      <p>Allowed sites: {account.resources.join(", ")}</p>
-      <code className="block break-all text-xs text-muted-foreground">{account.connectionId}</code>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={busy || !sites} onClick={() => setEditing(true)}>
-          Edit
-        </Button>
-        <Button size="sm" variant="outline" disabled={busy || !sites} onClick={() => change(false)}>
-          Rotate credential
-        </Button>
-        <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => change(true)}>
-          Disconnect
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function ConnectionForm({
-  projectId,
-  account,
-  sites,
-  close,
-}: Project & { account?: ConnectionInfo; sites: Sites; close: () => void }) {
-  const add = useMutation(api.integrations.connectors.add);
-  const edit = useMutation(api.integrations.connectors.edit);
-  const [original] = useState(account);
-  const [name, setName] = useState(account?.name ?? "");
-  const [kind, setKind] = useState<ConnectionInfo["kind"]>(account?.kind ?? "oauth");
-  const [resources, setResources] = useState(account?.resources ?? []);
-  const [busy, setBusy] = useState(false);
-  async function save() {
-    setBusy(true);
-    try {
-      if (original) {
-        const changed = JSON.stringify(resources) !== JSON.stringify(original.resources);
-        await edit({
-          projectId,
-          connectionId: original.connectionId,
-          ...(name !== original.name && { name }),
-          ...(changed && { resources, expectedResources: original.resources }),
-        });
-      } else await add({ projectId, name, resources, kind });
+  const project = projectName ?? projectAlias;
+  const close = () => show(null);
+  const add = () => show("reference");
+  const services = availableServices({
+    count: accounts.filter((item) => item.service === reference).length,
+    reference: sites ? add : undefined,
+    github: () => {
       close();
-    } catch (error) {
-      showConvexErrorToast(error, "Could not save connection");
-    } finally {
-      setBusy(false);
-    }
-  }
+      navigation.push(github);
+    },
+  });
+  const addButton = (
+    <Button size="sm" onClick={() => show("catalog")}>
+      <Plus />
+      Add connection
+    </Button>
+  );
   return (
-    <form
-      className="space-y-4 rounded-lg border p-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <Label className="flex-col items-start">
-        Connection name
-        <Input
-          disabled={busy}
-          required
-          maxLength={80}
-          value={name}
-          placeholder="Marketing"
-          onChange={(event) => setName(event.target.value)}
-        />
-      </Label>
-      {!account && (
-        <fieldset className="flex flex-wrap gap-4">
-          <legend className="mb-2 text-sm font-medium">Authentication</legend>
-          {(["oauth", "apiKey"] as const).map((method) => (
-            <Label key={method} className="cursor-pointer">
-              <input
-                type="radio"
-                disabled={busy}
-                name="kind"
-                checked={kind === method}
-                onChange={() => {
-                  setKind(method);
-                  setResources([]);
-                }}
-              />
-              {method === "oauth" ? "Simulated OAuth" : "API key"}
-            </Label>
-          ))}
-        </fieldset>
+    <div className="min-w-0 text-sm">
+      {id !== null ? (
+        current ? (
+          <ConnectionDetail
+            key={current.connectionId}
+            projectId={projectId}
+            account={current}
+            accounts={accounts}
+            back={directory()}
+            choose={choose}
+            add={add}
+            tab={tab}
+            changeTab={(value) => navigation.replace(detail(current.connectionId, value === "agent" ? value : undefined))}
+            disconnected={() => navigation.replace(directory())}
+          >
+            {current.service === reference && sites && <ReferenceSites projectId={projectId} sites={sites} account={current} />}
+          </ConnectionDetail>
+        ) : (
+          <ConnectionEmpty
+            services={services}
+            icon={Unplug}
+            title="Connection unavailable"
+            description="This connection may have been disconnected or belong to another project."
+          >
+            <Button size="sm" variant="outline" asChild>
+              <AppLink href={directory()}>Back to connections</AppLink>
+            </Button>
+            {addButton}
+          </ConnectionEmpty>
+        )
+      ) : (
+        <>
+          <div className="mb-6 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="mb-1 truncate text-xs text-muted-foreground">{project} · Project</p>
+              <h1 className="hidden text-2xl font-semibold tracking-tight md:block">Connections</h1>
+            </div>
+            {results.length > 0 && addButton}
+          </div>
+          {accounts.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <div className="min-w-40 flex-1">
+                <SearchBox label="Search connections" value={query} change={(value) => navigation.replace(directory(value))} />
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline">
+                    {filter}
+                    <ChevronDown />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {filters.map((label) => (
+                    <DropdownMenuItem key={label} onSelect={() => navigation.replace(directory(query, label))}>
+                      {label}
+                      {filter === label && <Check className="ml-auto" />}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+          {results.length > 0 ? (
+            <section className="mt-6">
+              <h2 className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+                <Folder className="size-3.5" />
+                Project connections <span>{results.length}</span>
+              </h2>
+              <div className={group}>
+                {results.map((item) => (
+                  <AppLink
+                    key={item.connectionId}
+                    href={detail(item.connectionId)}
+                    className={cn(row, "group py-2.5 hover:bg-muted/60 max-sm:gap-2 max-sm:px-3")}
+                  >
+                    <Mark provider={item.service} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium">{item.name}</div>
+                      <div className="truncate text-xs text-muted-foreground">
+                        {item.service.name} · {item.identity}
+                      </div>
+                    </div>
+                    <span className="hidden w-36 text-xs text-muted-foreground sm:block">
+                      {item.service.summary(item.resources.length)}
+                    </span>
+                    <span className="sm:w-24">
+                      <Health account={item} />
+                    </span>
+                    <ChevronRight className="size-4 text-muted-foreground group-hover:text-foreground" />
+                  </AppLink>
+                ))}
+              </div>
+            </section>
+          ) : accounts.length ? (
+            <ConnectionEmpty
+              services={services}
+              icon={Search}
+              title="No matching connections"
+              description="Try another account or service name, or clear your filters to see all connections."
+            >
+              <Button size="sm" variant="outline" onClick={() => navigation.replace(directory("", filters[0]))}>
+                Clear filters
+              </Button>
+              {addButton}
+            </ConnectionEmpty>
+          ) : (
+            <ConnectionEmpty
+              services={services}
+              icon={Plug}
+              title="No project connections yet"
+              description="Connect a service to bring its data into this project. You choose what Convoy can show and what agents can access."
+            >
+              {addButton}
+            </ConnectionEmpty>
+          )}
+          {!sites && (
+            <p className="mt-4 text-muted-foreground">
+              Reference setup is unavailable. Check the deployment configuration and encryption key.
+            </p>
+          )}
+          {results.length > 0 && (
+            <AppLink href={github} className="mt-6 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground">
+              <Github className="size-4" />
+              Manage GitHub repositories
+              <ChevronRight className="size-4" />
+            </AppLink>
+          )}
+        </>
       )}
-      <fieldset className="flex gap-4">
-        <legend className="mb-2 text-sm font-medium">Allowed sites</legend>
-        {sites[kind].map(({ id: site, name: label }) => (
-          <Label key={site} className="cursor-pointer capitalize">
-            <Checkbox
-              disabled={busy}
-              checked={resources.includes(site)}
-              onCheckedChange={(checked) =>
-                setResources((current) => (checked ? [...current, site] : current.filter((id) => id !== site)))
-              }
-            />
-            {label}
-          </Label>
-        ))}
-      </fieldset>
-      <div className="flex gap-2">
-        <Button size="sm" disabled={busy || !name.trim() || !resources.length}>
-          Save connection
-        </Button>
-        <Button size="sm" variant="outline" type="button" disabled={busy} onClick={close}>
-          Cancel
-        </Button>
+      {dialog === "catalog" && <ServicePicker project={project} services={services} close={close} />}
+      {dialog === "reference" && sites && (
+        <ReferenceSetup
+          back={() => show("catalog")}
+          sites={sites}
+          projectId={projectId}
+          close={close}
+          created={(connection) => {
+            close();
+            navigation.push(detail(connection));
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ConnectionEmpty({ icon: Icon, title, description, services, children }: {
+  services: ReturnType<typeof availableServices>;
+  icon: typeof Plug;
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  const heading = useId();
+  return (
+    <section aria-labelledby={heading} className="mt-6 flex flex-col items-center rounded-2xl border bg-gradient-to-b from-muted/30 to-transparent px-4 pt-7 pb-5 text-center sm:pt-10 sm:pb-8">
+      <div aria-hidden className="relative mb-4 flex h-14 w-36 items-center justify-center">
+        <div className="absolute inset-0 bg-[radial-gradient(currentColor_1px,transparent_1px)] bg-size-[8px_8px] text-muted-foreground/30 mask-radial-from-30%" />
+        <div className="relative grid size-12 place-items-center rounded-2xl border bg-background shadow-sm ring-4 ring-muted/60">
+          <Icon className="size-6 text-muted-foreground" strokeWidth={1.6} />
+        </div>
       </div>
-    </form>
+      <h2 id={heading} className="text-lg font-semibold tracking-tight">{title}</h2>
+      <p className="mt-1.5 max-w-sm text-pretty leading-relaxed text-muted-foreground">{description}</p>
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-sm:w-full max-sm:flex-col-reverse max-sm:[&>*]:h-10 max-sm:[&>*]:w-full">
+        {children}
+      </div>
+      <ServiceShortcuts services={services} />
+    </section>
+  );
+}
+
+function Loading({ detail, agent }: { detail: boolean; agent: boolean }) {
+  return (
+    <div aria-label="Loading connections" role="status" className="space-y-5">
+      {detail ? (
+        <>
+          <Skeleton className="h-7 w-56" />
+          <div className="flex items-center gap-5 rounded-2xl border p-4 sm:p-7">
+            <Skeleton className="size-14 rounded-2xl sm:size-20" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-7 w-2/3" />
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-3 w-20" />
+            </div>
+            <Skeleton className="size-7 self-start" />
+          </div>
+          <Skeleton className="h-9 w-44" />
+        </>
+      ) : (
+        <>
+          <div className="flex justify-between">
+            <Skeleton className="h-12 w-36" />
+            <Skeleton className="h-7 w-32" />
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-8 flex-1" />
+            <Skeleton className="h-8 w-32" />
+          </div>
+        </>
+      )}
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-4 w-40" />
+        {detail && !agent && <Skeleton className="h-7 w-24" />}
+      </div>
+      <div className={group}>
+        {(detail ? (agent ? [1] : [1, 2]) : [1, 2, 3]).map((index) => (
+          <div key={index} className={row}>
+            <Skeleton className={detail ? "size-4" : "size-9"} />
+            <div className="flex-1 space-y-1">
+              <Skeleton className="h-4 w-28" />
+              {(!detail || agent) && <Skeleton className="h-3 w-36 max-w-full" />}
+            </div>
+            <Skeleton className={detail ? "h-5 w-10" : "h-4 w-16"} />
+          </div>
+        ))}
+      </div>
+      {detail && !agent && (
+        <>
+          <Skeleton className="h-4 w-24" />
+          <div className="flex items-center justify-between rounded-xl border p-4">
+            <Skeleton className="h-9 w-2/3" />
+            <Skeleton className="h-5 w-10" />
+          </div>
+        </>
+      )}
+    </div>
   );
 }

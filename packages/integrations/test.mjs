@@ -1,8 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registry, referenceAccount, execute } from "./index.ts";
+import { registry, referenceAccount, referenceFixture, execute } from "./index.ts";
 
 test("an in-memory host discovers, refreshes and reads without Convoy", async () => {
+  const native = referenceFixture("native");
+  assert.deepEqual(native.actions, {});
+  assert.deepEqual(native.events, {});
+  assert.equal(native.readSite.run(native.connect("apiKey"), "south").count, 7);
+  assert.deepEqual(Object.keys(referenceFixture("tools").actions), ["read"]);
+  assert.deepEqual(referenceFixture("tools").events, {});
   const reference = referenceAccount();
   const providers = registry([reference]);
   assert.throws(() => registry([reference, reference]));

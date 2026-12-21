@@ -17,9 +17,17 @@ it("passes the discovered IDs to a read without resolving a display name", async
   const projectId = "proj_web_1";
   const projects = [{ _id: projectId, alias: "WEB" }];
   const connectionId = "account_1";
-  query.mockResolvedValueOnce(projects).mockResolvedValueOnce([{ connectionId }]).mockResolvedValueOnce(projects);
   mutation.mockResolvedValue({ count: 12 });
   try {
+    query.mockResolvedValueOnce(projects).mockResolvedValueOnce({ accounts: [{ connectionId, agent: false }] });
+    await connectorsCommand.parseAsync(["permissions", "--project", "WEB"], { from: "user" });
+    expect(query).toHaveBeenCalledWith(api.integrations.connectors.settings, { projectId });
+    for (const state of ["on", "off"]) {
+      query.mockResolvedValueOnce(projects);
+      await connectorsCommand.parseAsync(["access", "--project", "WEB", "--connection", connectionId, "--capability", "agent", "--state", state], { from: "user" });
+      expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, { projectId, connectionId, capability: "agent", enabled: state === "on" });
+    }
+    query.mockResolvedValueOnce(projects).mockResolvedValueOnce([{ connectionId }]).mockResolvedValueOnce(projects);
     await connectorsCommand.parseAsync(["list", "--project", "WEB"], { from: "user" });
     expect(query).toHaveBeenCalledWith(api.integrations.connectors.list, { projectId });
     expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual([{ connectionId }]);

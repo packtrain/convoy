@@ -17,7 +17,20 @@ Check the stored `sealed.keyId` values before retiring `v1`. Restore the
 original key under its original ID after a backup restore. If lost, rotate
 the fixture credential in Settings. Disconnect works without the old key.
 
-Add an OAuth account for North and an API key account for South in Project Settings → Connectors. Run `convoy connectors list
+Enable User settings → Developer → Connections preview in your browser.
+Add a hybrid OAuth account for North and an API key account for South in Project
+Settings → Connections → Add connection → Reference. Turn on Native viewing and click View North. Expect 12.
+Use `convoy connectors permissions --project PROJECT` as a project admin to find
+the ID even when the agent cannot see the account. A null permission means
+unsupported. Both new and legacy permissions default to off.
+
+Run `convoy connectors access --project PROJECT --connection ID --capability agent --state on`
+for each account you want agents to read. Use `off` to revoke. The saved read
+must fail, while View North still works. Use `--capability native` to change
+viewing separately. Native-only fixtures omit agent controls. Tools-only fixtures
+omit viewing. Never infer an event subscription from either setting.
+
+While agent access is enabled, run `convoy connectors list
 --project PROJECT` with the matching deployment profile. Ask the user when
 the account or resource is ambiguous. Use `convoy connectors run --project PROJECT
 --connection ID --resource north --operation read`. Expect count 12 for north,
@@ -27,6 +40,26 @@ Keep the project, connection, operation and resource IDs in scheduled prompts.
 If access fails, stop. Never substitute a different account.
 
 ## Add a provider
+
+Follow OS-3164 V3 in `apps/web/app/playground/connector-directory` and
+`connectors/pickers.tsx` on main. Ignore V1/V2 sharing. Use the shared UI in
+`apps/web/components/blocks/integrations/connectors/`, never a separate settings
+layout. Register the service in `pickers.tsx`, map safe identity, mark and
+resource summary in `presentation.tsx`, and supply the provider panel to
+`ConnectionDetail` in `connectors-section.tsx`. Map each backend provider ID in
+`present` to a stable `Service` object and safe account metadata. Only show
+Expired when the provider requires reauthorization, never for routine refresh.
+Keep setup short. Put repository
+sync, pipelines or ticket previews on the page, like `ReferenceSites` in
+`reference.tsx`. Use `Permission` for supported grants only. GitHub needs no
+synthetic tools. Native display, Convoy agent tools and event subscriptions
+each need their own checks. Never put Convoy UI or policy in the portable package.
+
+Test two named accounts per service, deep links through `appRoute.projectConnections`,
+switching on mobile and desktop, and isolated revocation. Group fixture variants
+as one service. Never group by authentication method or choose by display name.
+Projects own connections. Keep organization reporting read-only and personal
+accounts private. Never infer activity or Automation dependencies from grants.
 
 1. Review upstream examples, scopes and licensing. Record the revision and
    tradeoffs. Write independent code. Keep Convoy imports out of `packages/integrations`.

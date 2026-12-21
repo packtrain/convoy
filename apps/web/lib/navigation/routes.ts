@@ -241,6 +241,8 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/new`),
   projectWorkflowDetail: (organizationSlug: string, projectAlias: string, workflowId: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/${workflowId}`),
+  projectConnections: (organizationSlug: string, projectAlias: string, params: { connection?: string; tab?: string; q?: string; filter?: string } = {}) =>
+    withQuery(`/o/${organizationSlug}/${projectAlias}/settings/integrations`, params),
   /** The GitHub page under Integrations; `setupId` reopens an in-progress connection (docs/specs/github-integration.md). */
   projectGithubIntegration: (organizationSlug: string, projectAlias: string, setupId?: string) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/settings/integrations/github`, { setup: setupId }),

@@ -9,6 +9,7 @@ export const errors = {
   missing: "Choose a connection ID from the project's connection list",
   unknown: "Unknown operation",
   denied: "Resource not granted",
+  unsupported: "This connection does not support that permission",
   credential: "Connector credential unavailable. Restore the key or rotate the credential.",
   provider: "Connector read failed",
 } as const;

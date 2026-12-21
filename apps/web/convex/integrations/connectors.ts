@@ -1,9 +1,9 @@
-import { execute, referenceAccount, registry, type Credential, type Resource } from "@convoy/integrations";
+import { execute, referenceFixture, registry, type Credential, type Resource } from "@convoy/integrations";
 import { internal } from "../_generated/api";
 import { ConvexError, v } from "convex/values";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import type { Doc, Id } from "../_generated/dataModel";
-import { env, internalMutation, mutation, query, type QueryCtx } from "../_generated/server";
+import { env, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { getAuthenticatedAccess } from "../lib/access/auth";
 import { requireAuthorizedProject } from "../lib/access/permissions";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
@@ -21,14 +21,20 @@ import {
 import { errors } from "./errors";
 import { hasCurrentKey, openCredential, seal } from "./lib/credentials";
 import { credentialKind } from "../lib/contracts/integrations";
-import { connectionInfo, toConnectionInfo } from "./lib/validators";
+import { connectionInfo, managedConnection, toConnectionInfo } from "./lib/validators";
 
 const projectId = v.id("projects");
 const connectionId = v.id("connectorConnections");
 const target = { projectId, connectionId };
 const grant = { name: v.string(), resources: v.array(v.string()) };
 const agent = { projectId, apiKey: v.optional(v.string()) };
-const reference = { id: referenceAccount().id, account: referenceAccount };
+const mode = v.union(v.literal("hybrid"), v.literal("native"), v.literal("tools"));
+const fixtures = (["hybrid", "native", "tools"] as const).map((kind) => {
+  const account = (credential?: Credential) => referenceFixture(kind, credential);
+  const { id, actions, events } = account();
+  return { id, kind, account, native: kind !== "tools", agent: !!actions.read, supportsEvents: !!events.changed };
+});
+const [reference] = fixtures;
 type Target = { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> };
 
 function providers() {
@@ -36,7 +42,7 @@ function providers() {
     (env.CONNECTOR_ENV === "dev" || env.CONNECTOR_ENV === "test") &&
     env.REFERENCE_CONNECTOR_URL &&
     env.REFERENCE_CONNECTOR_URL === env.CONVEX_CLOUD_URL;
-  return registry(enabled ? [reference] : []);
+  return registry(enabled ? fixtures : []);
 }
 
 async function authorize(ctx: QueryCtx, args: { projectId: Id<"projects">; apiKey?: string }, admin = false) {
@@ -93,17 +99,28 @@ function preview(provider: typeof reference, kind: Credential["kind"]) {
 
 const sites = v.array(v.object({ id: v.string(), name: v.string() }));
 export const settings = query({
-  args: { projectId },
+  args: agent,
   returns: v.object({
-    accounts: v.array(connectionInfo),
+    accounts: v.array(managedConnection),
     sites: v.union(v.null(), v.object({ oauth: sites, apiKey: sites })),
   }),
   handler: async (ctx, args) => {
     await authorize(ctx, args, true);
-    const provider = providers().get(reference.id);
+    const catalog = providers();
+    const provider = catalog.get(reference.id);
     const rows = await listConnections(ctx, args.projectId);
     return {
-      accounts: rows.filter((row) => granted(row, args.projectId)).map((row) => toConnectionInfo(row, [])),
+      accounts: rows
+        .filter((row) => granted(row, args.projectId))
+        .map((row) => {
+          const support = catalog.get(row.provider);
+          return {
+            ...toConnectionInfo(row, support?.agent && row.agent ? ["read"] : []),
+            native: support?.native ? row.native === true : null,
+            agent: support?.agent ? row.agent === true : null,
+            supportsEvents: support?.supportsEvents ?? false,
+          };
+        }),
       sites:
         provider && (await hasCurrentKey())
           ? { oauth: preview(provider, "oauth"), apiKey: preview(provider, "apiKey") }
@@ -122,7 +139,7 @@ export const list = query({
     const rows = await listConnections(ctx, args.projectId);
     return rows.flatMap((row) => {
       const provider = catalog.get(row.provider);
-      return provider && granted(row, args.projectId)
+      return provider?.agent && row.agent && granted(row, args.projectId)
         ? [toConnectionInfo(row, Object.keys(provider.account().actions))]
         : [];
     });
@@ -130,11 +147,12 @@ export const list = query({
 });
 
 export const add = mutation({
-  args: { projectId, ...grant, kind: credentialKind },
+  args: { projectId, ...grant, kind: credentialKind, mode: v.optional(mode) },
   returns: connectionId,
   handler: async (ctx, args) => {
     const userId = await authorize(ctx, args, true);
-    const provider = await ensure(providers().get(reference.id)).notNull(errors.disabled);
+    const fixture = fixtures.find((item) => item.kind === (args.mode ?? "hybrid"))!;
+    const provider = await ensure(providers().get(fixture.id)).notNull(errors.disabled);
     const account = provider.account();
     const credential = account.connect(args.kind);
     const name = await validateName(ctx, args);
@@ -145,6 +163,8 @@ export const add = mutation({
       projectId: args.projectId,
       owner: { kind: "project", projectId: args.projectId },
       provider: provider.id,
+      native: false,
+      agent: false,
       kind: args.kind,
       sealed: { keyId: "", iv: new ArrayBuffer(0), ciphertext: new ArrayBuffer(0) },
     });
@@ -152,6 +172,25 @@ export const add = mutation({
     await updateConnection(ctx, id, { sealed: await seal(credential, binding(provider.id, identity)) });
     await audit(ctx, { ...identity, userId, operation: "add", added: resources });
     return id;
+  },
+});
+
+export const setAccess = mutation({
+  args: { ...agent, connectionId, capability: v.union(v.literal("native"), v.literal("agent")), enabled: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const userId = await authorize(ctx, args, true);
+    const row = await resolve(ctx, args);
+    const provider = await ensure(providers().get(row.provider)).notNull(errors.disabled);
+    ensure(provider[args.capability]).isTrue(errors.unsupported);
+    await updateConnection(ctx, row._id, { [args.capability]: args.enabled });
+    await audit(ctx, {
+      userId,
+      projectId: args.projectId,
+      connectionId: row._id,
+      operation: `${args.enabled ? "enable" : "disable"}:${args.capability}`,
+    });
+    return null;
   },
 });
 
@@ -231,6 +270,17 @@ export const purgeAudit = internalMutation({
   },
 });
 
+const readResult = v.union(
+  v.object({ connectionId, resourceId: v.string(), count: v.number() }),
+  v.object({ error: v.string() })
+);
+
+export const view = mutation({
+  args: { ...target, resourceId: v.string() },
+  returns: readResult,
+  handler: (ctx, args) => read(ctx, { ...args, operation: "read" }, "native"),
+});
+
 export const run = mutation({
   args: {
     ...agent,
@@ -239,51 +289,62 @@ export const run = mutation({
     resourceId: v.string(),
     operation: v.string(),
   },
-  returns: v.union(
-    v.object({ connectionId, resourceId: v.string(), count: v.number() }),
-    v.object({ error: v.string() })
-  ),
-  handler: async (ctx, args) => {
-    const userId = await authorize(ctx, args);
-    const id = await ensure(args.connectionId ?? null).notNull(errors.missing);
-    const identity = { projectId: args.projectId, connectionId: id };
-    const row = await resolve(ctx, identity);
-    const provider = await ensure(providers().get(row.provider)).notNull(errors.disabled);
-    const actor = { ...identity, userId, attribution: await verifyThreadContext(args.attributionToken, userId) };
-    async function fail(outcome: "unknown" | "denied" | "credential" | "provider") {
-      await audit(ctx, { ...actor, operation: outcome === "unknown" ? "unknown" : "read", outcome });
-      return { error: errors[outcome] };
-    }
-    if (args.operation !== "read") return fail("unknown");
-    if (!row.resources.includes(args.resourceId)) return fail("denied");
-    const key = binding(provider.id, identity);
-    const opened = await openCredential(row.sealed, key).catch(() => null);
-    if (!opened) return fail("credential");
-    const account = provider.account(opened.credential);
-    let saving = false;
-    async function persist(credential: Credential, operation: "refresh" | "rewrap") {
-      saving = true;
-      await updateConnection(ctx, id, { sealed: await seal(credential, key) });
-      await audit(ctx, { ...actor, operation });
-      saving = false;
-    }
-    const now = Date.now();
-    const { credential, rewrap } = opened;
-    let result;
-    try {
-      if (rewrap && (credential.kind !== "oauth" || credential.expiresAt > now)) await persist(credential, "rewrap");
-      result = await execute(account, account.actions[args.operation], {
-        credential,
-        resourceId: args.resourceId,
-        now,
-        save: (next) => persist(next, "refresh"),
-      });
-    } catch (error) {
-      if (!saving) return fail("provider");
-      if (error instanceof ConvexError && error.data === errors.credential) return fail("credential");
-      throw error;
-    }
-    await audit(ctx, { ...actor, operation: args.operation, resourceId: args.resourceId });
-    return { connectionId: id, resourceId: args.resourceId, count: result.count };
-  },
+  returns: readResult,
+  handler: (ctx, args) => read(ctx, args, "agent"),
 });
+
+async function read(
+  ctx: MutationCtx,
+  args: {
+    projectId: Id<"projects">;
+    connectionId?: Id<"connectorConnections">;
+    apiKey?: string;
+    operation: string;
+    resourceId: string;
+    attributionToken?: string;
+  },
+  capability: "native" | "agent"
+) {
+  const userId = await authorize(ctx, args, capability === "native");
+  const id = await ensure(args.connectionId ?? null).notNull(errors.missing);
+  const identity = { projectId: args.projectId, connectionId: id };
+  const row = await resolve(ctx, identity);
+  const provider = await ensure(providers().get(row.provider)).notNull(errors.disabled);
+  const actor = { ...identity, userId, attribution: await verifyThreadContext(args.attributionToken, userId) };
+  const operation = capability === "native" ? "view" : "read";
+  async function fail(outcome: "unknown" | "denied" | "credential" | "provider") {
+    await audit(ctx, { ...actor, operation: outcome === "unknown" ? "unknown" : operation, outcome });
+    return { error: errors[outcome] };
+  }
+  if (args.operation !== "read") return fail("unknown");
+  if (!provider[capability] || !row[capability] || !row.resources.includes(args.resourceId)) return fail("denied");
+  const key = binding(provider.id, identity);
+  const opened = await openCredential(row.sealed, key).catch(() => null);
+  if (!opened) return fail("credential");
+  const account = provider.account(opened.credential);
+  let saving = false;
+  async function persist(credential: Credential, operation: "refresh" | "rewrap") {
+    saving = true;
+    await updateConnection(ctx, id, { sealed: await seal(credential, key) });
+    await audit(ctx, { ...actor, operation });
+    saving = false;
+  }
+  const now = Date.now();
+  const { credential, rewrap } = opened;
+  let result;
+  try {
+    if (rewrap && (credential.kind !== "oauth" || credential.expiresAt > now)) await persist(credential, "rewrap");
+    result = await execute(account, capability === "native" ? account.readSite : account.actions.read, {
+      credential,
+      resourceId: args.resourceId,
+      now,
+      save: (next) => persist(next, "refresh"),
+    });
+  } catch (error) {
+    if (!saving) return fail("provider");
+    if (error instanceof ConvexError && error.data === errors.credential) return fail("credential");
+    throw error;
+  }
+  await audit(ctx, { ...actor, operation, resourceId: args.resourceId });
+  return { connectionId: id, resourceId: args.resourceId, count: result.count };
+}

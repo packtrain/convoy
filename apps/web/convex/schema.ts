@@ -134,6 +134,7 @@ export default defineSchema({
     ),
     projectId: v.id("projects"), provider: v.string(), name: v.string(),
     kind: credentialKind, resources: v.array(v.string()), sealed: sealedCredential,
+    native: v.optional(v.boolean()), agent: v.optional(v.boolean()),
   }).index("by_project", ["projectId"]),
   connectorAudit: defineTable({
     projectId: v.id("projects"), connectionId: v.id("connectorConnections"),

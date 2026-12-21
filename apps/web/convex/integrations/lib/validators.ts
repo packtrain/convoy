@@ -9,6 +9,14 @@ export const connectionInfo = v.object({
 });
 export type ConnectionInfo = Infer<typeof connectionInfo>;
 
+export const managedConnection = v.object({
+  ...connectionInfo.fields,
+  native: v.union(v.boolean(), v.null()),
+  agent: v.union(v.boolean(), v.null()),
+  supportsEvents: v.boolean(),
+});
+export type ManagedConnection = Infer<typeof managedConnection>;
+
 export function toConnectionInfo(row: Doc<"connectorConnections">, operations: string[]): ConnectionInfo {
   const { _id, provider, name, kind, resources } = row;
   return { connectionId: _id, provider, name, kind, resources, operations };

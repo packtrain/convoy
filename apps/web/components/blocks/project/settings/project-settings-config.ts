@@ -147,8 +147,8 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
   {
     id: "connectors",
     icon: Plug,
-    label: "Connectors",
-    description: "Choose which accounts and resources project agents can read.",
+    label: "Connections",
+    description: "Choose which sites to view in Convoy and which accounts agents can read.",
   },
   {
     id: "integrations",
@@ -196,7 +196,7 @@ export const PROJECT_SETTINGS_SECTION_DESCRIPTIONS = Object.fromEntries(
 ) as Record<SectionId, string | undefined>;
 
 export const PROJECT_SETTINGS_NAV_ITEM_CONFIG: readonly SettingsSectionConfig[] =
-  PROJECT_SETTINGS_SECTION_CONFIG;
+  PROJECT_SETTINGS_SECTION_CONFIG.filter((section) => section.id !== "connectors");
 
 export const PROJECT_SETTINGS_CUSTOMIZATION_TAB_CONFIG: readonly CustomizationTabConfig[] =
   [

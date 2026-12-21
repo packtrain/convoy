@@ -134,3 +134,16 @@ export function referenceAccount(active?: Credential) {
     },
   } satisfies Connector & { connect: typeof issue };
 }
+
+export function referenceFixture(mode: "native" | "tools" | "hybrid", active?: Credential) {
+  const account = referenceAccount(active);
+  const actions: Record<string, typeof account.actions.read> = mode === "native" ? {} : account.actions;
+  const events: Record<string, typeof account.events.changed> = mode === "hybrid" ? account.events : {};
+  return {
+    ...account,
+    id: mode === "hybrid" ? account.id : `reference-${mode}`,
+    readSite: account.actions.read,
+    actions,
+    events,
+  } satisfies Connector & { readSite: typeof account.actions.read };
+}

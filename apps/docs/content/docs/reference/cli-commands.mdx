@@ -267,6 +267,21 @@ require a live service and backend access. See [Persistent project service](/doc
 
 ## Integrations
 
+### `convoy connectors permissions` and `convoy connectors access`
+
+Project admins can inspect all connections, including those hidden from agents.
+`null` means unsupported, `false` means off. New and existing reference accounts
+start with native viewing and agent reads off. Each command changes one setting:
+
+```bash
+convoy connectors permissions --project PROJECT
+convoy connectors access --project PROJECT --connection ID --capability native --state on
+convoy connectors access --project PROJECT --connection ID --capability agent --state on
+convoy connectors access --project PROJECT --connection ID --capability agent --state off
+```
+
+The last command leaves native viewing on. Neither permission subscribes to events.
+
 ### `convoy connectors list` and `convoy connectors run`
 
 List the connections, resource IDs and operations available in your project.
