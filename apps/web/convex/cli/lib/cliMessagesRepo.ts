@@ -50,14 +50,18 @@ export async function listNewestThreadMessagesDesc(
   ctx: Ctx,
   threadId: Id<"cliThreads">,
   limit: number,
-  /** Exclusive `createdAt` cutoff: a fork's view of its parent before the copied run (OS-1397). */
-  before?: number
+  /**
+   * `before`: exclusive `createdAt` cutoff, a fork's view of its parent before the copied run (OS-1397).
+   * `upTo`: inclusive cutoff, an older history page.
+   */
+  range: { before?: number; upTo?: number } = {}
 ): Promise<{ messages: Doc<"cliMessages">[]; hasOlder: boolean }> {
   const rows = await ctx.db
     .query("cliMessages")
     .withIndex("by_thread_and_createdAt", (q) => {
       const scoped = q.eq("threadId", threadId);
-      return before === undefined ? scoped : scoped.lt("createdAt", before);
+      if (range.before !== undefined) return scoped.lt("createdAt", range.before);
+      return range.upTo === undefined ? scoped : scoped.lte("createdAt", range.upTo);
     })
     .order("desc")
     .take(limit + 1);
@@ -65,6 +69,25 @@ export async function listNewestThreadMessagesDesc(
     messages: rows.length > limit ? rows.slice(0, limit) : rows,
     hasOlder: rows.length > limit,
   };
+}
+
+/**
+ * Thread messages created at or after `from`, newest first, capped at `limit`:
+ * the live end of a thread view (cli-thread-message-pagination.md). `capped`
+ * when more messages since `from` exist below the cap.
+ */
+export async function listThreadMessagesFromDesc(
+  ctx: Ctx,
+  threadId: Id<"cliThreads">,
+  from: number,
+  limit: number
+): Promise<{ messages: Doc<"cliMessages">[]; capped: boolean }> {
+  const rows = await ctx.db
+    .query("cliMessages")
+    .withIndex("by_thread_and_createdAt", (q) => q.eq("threadId", threadId).gte("createdAt", from))
+    .order("desc")
+    .take(limit + 1);
+  return { messages: rows.slice(0, limit), capped: rows.length > limit };
 }
 
 /** All thread messages, oldest first. */

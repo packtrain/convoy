@@ -41,9 +41,9 @@ message, indexed `by_message` (`messageId`):
 }
 ```
 
-No query reads this table, which is the point: the envelope window is subscribed
-per document, so the cursor cannot live on `cliMessages` without a flush
-re-sending every envelope in the window several times a second (OS-1729).
+No query reads this table, which is the point: the live envelope query is
+subscribed per document, so the cursor cannot live on `cliMessages` without a
+flush re-sending every envelope in it several times a second (OS-1729).
 
 Indexes:
 

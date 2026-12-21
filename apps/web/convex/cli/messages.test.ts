@@ -1577,6 +1577,42 @@ describe("cliMessages", () => {
       expect(result.envelopes.map((envelope) => envelope._id)).toEqual([second._id, first._id]);
       expect(result.hasOlderEnvelopes).toBe(false);
     });
+
+    test("upTo includes messages at the cutoff, so a same-millisecond sibling of the oldest loaded one is read (OS-3188)", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const chat = await ctx.cliThread(user._id, project._id, profile._id);
+      const first = await ctx.cliMessage(chat._id, profile._id, { role: "user", content: [], createdAt: 1000, updatedAt: 1000 });
+      const sibling = await ctx.cliMessage(chat._id, profile._id, { role: "assistant", content: [], createdAt: 2000, updatedAt: 2000 });
+      const loaded = await ctx.cliMessage(chat._id, profile._id, { role: "user", content: [], createdAt: 2000, updatedAt: 2000 });
+
+      const result = await asUser.query(api.cli.messages.listEnvelopesByThread, { threadId: chat._id, upTo: 2000 });
+
+      expect(result.envelopes.map((envelope) => envelope._id)).toEqual([loaded._id, sibling._id, first._id]);
+    });
+  });
+
+  describe("listLiveEnvelopesByThread", () => {
+    test("returns every envelope from the anchor on, newest first, and flags a capped result", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const chat = await ctx.cliThread(user._id, project._id, profile._id);
+      const ids: Id<"cliMessages">[] = [];
+      for (let index = 0; index < ENVELOPE_WINDOW_LIMIT + 2; index += 1) {
+        ids.push((await ctx.cliMessage(chat._id, profile._id, { role: "user", createdAt: 1_000 + index }))._id);
+      }
+
+      const tail = await asUser.query(api.cli.messages.listLiveEnvelopesByThread, { threadId: chat._id, from: 1_000 + ENVELOPE_WINDOW_LIMIT });
+      expect(tail.envelopes.map((envelope) => envelope._id)).toEqual([ids.at(-1), ids.at(-2)]);
+      expect(tail.capped).toBe(false);
+
+      const all = await asUser.query(api.cli.messages.listLiveEnvelopesByThread, { threadId: chat._id, from: 0 });
+      expect(all.envelopes).toHaveLength(ENVELOPE_WINDOW_LIMIT);
+      expect(all.envelopes[0]._id).toBe(ids.at(-1));
+      expect(all.capped).toBe(true);
+    });
   });
 
   describe("getLatestContinuationForThread", () => {
