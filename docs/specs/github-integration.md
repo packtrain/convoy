@@ -1130,7 +1130,8 @@ provider turns each table into a union of complete discriminated objects.
 
 ### Connecting
 
-Settings → Integrations is an index with one GitHub row. Its badge reads
+Development admins who enable Connections preview reach the same GitHub page from the [Connections directory](connectors.md).
+Elsewhere Settings → Integrations is an index with one GitHub row. Its badge reads
 Not set up, Not connected, "N repositories connected", or Disconnected, and
 the row opens `settings/integrations/github`. Other providers get rows when
 they exist, not as "Coming soon" placeholders.

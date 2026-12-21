@@ -1,0 +1,7 @@
+{
+  "name": "@convoy/integrations",
+  "private": true,
+  "type": "module",
+  "exports": "./index.ts",
+  "scripts": { "test": "node --experimental-strip-types --test test.mjs" }
+}

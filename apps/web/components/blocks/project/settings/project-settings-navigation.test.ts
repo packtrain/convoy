@@ -1,18 +1,22 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { href, type RouteTarget } from "@/lib/navigation";
 import type { DevSettingsSnapshot } from "@/lib/dev-mode/use-dev-mode";
 import { getProjectSettingsNavItems } from "./project-settings-navigation";
 import { isSectionPermitted, type SectionId } from "./project-settings-config";
 
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "dev" }));
+
 const toHref = (target: RouteTarget | string) =>
   typeof target === "string" ? target : href(target);
 
 const DEV_SETTINGS_ALL_DISABLED = {
+  connectionsPreview: false,
+  toolCallDebug: false,
   extraProjectSettings: false,
   taskListShowRank: false,
   showUnfinishedItems: false,
-} as unknown as DevSettingsSnapshot;
+} satisfies DevSettingsSnapshot;
 
 function build(
   devSettings: DevSettingsSnapshot,
@@ -33,6 +37,7 @@ describe("getProjectSettingsNavItems", () => {
   test("marks the active section and links to its route", () => {
     const items = build(DEV_SETTINGS_ALL_DISABLED);
     const members = items.find((item) => item.id === "members");
+    expect(ids(items)).not.toContain("connectors");
 
     expect(members?.isActive).toBe(true);
     expect(members && !members.disabled && toHref(members.href)).toBe(
@@ -44,6 +49,7 @@ describe("getProjectSettingsNavItems", () => {
     const items = build(DEV_SETTINGS_ALL_DISABLED);
 
     expect(items.find((item) => item.id === "templates")).toBeUndefined();
+    expect(items.find((item) => item.id === "integrations")?.label).toBe("Integrations");
   });
 
   test("disables dev-gated sections when only unfinished items are shown", () => {
@@ -67,6 +73,10 @@ describe("getProjectSettingsNavItems", () => {
   });
 
   test("enables dev-gated sections when the toggle is on", () => {
+    const preview = { ...DEV_SETTINGS_ALL_DISABLED, connectionsPreview: true };
+    expect(build(preview).find((item) => item.id === "integrations")?.label).toBe("Connections");
+    const viewer = build(preview, (id) => isSectionPermitted(id, "viewer", "member"));
+    expect(viewer.find((item) => item.id === "integrations")?.label).toBe("Integrations");
     const items = build({
       ...DEV_SETTINGS_ALL_DISABLED,
       extraProjectSettings: true,

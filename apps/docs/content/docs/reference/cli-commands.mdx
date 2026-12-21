@@ -267,6 +267,37 @@ require a live service and backend access. See [Persistent project service](/doc
 
 ## Integrations
 
+### `convoy connectors permissions` and `convoy connectors access`
+
+Project admins can inspect all connections, including those hidden from agents.
+`null` means unsupported, `false` means off. New and existing reference accounts
+start with native viewing and agent reads off. Each command changes one setting:
+
+```bash
+convoy connectors permissions --project PROJECT
+convoy connectors access --project PROJECT --connection ID --capability native --state on
+convoy connectors access --project PROJECT --connection ID --capability agent --state on
+convoy connectors access --project PROJECT --connection ID --capability agent --state off
+```
+
+The last command leaves native viewing on. Neither permission subscribes to events.
+
+### `convoy connectors list` and `convoy connectors run`
+
+List the connections, resource IDs and operations available in your project.
+Use the connection ID from the JSON result, not the display name:
+
+```bash
+convoy connectors list --project PROJECT
+convoy connectors run --project PROJECT --connection ID --resource north --operation read
+```
+
+The reference connector runs only on configured development and test deployments.
+North returns a count of 12 and South returns 7. If several accounts match, ask
+which to use. Save the project, connection, resource and operation IDs for retries.
+If access is denied, stop and ask an admin to check the grant in Project Settings
+→ Connectors. Never ask for credentials or switch accounts automatically.
+
 ### `convoy init mcp`
 
 Create or update MCP server config for selected CLI targets (`.mcp.json`,

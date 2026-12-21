@@ -34,6 +34,8 @@ type Env = {
   readonly AUTH_GOOGLE_CLIENT_ID: string | undefined;
   readonly AUTH_GOOGLE_CLIENT_SECRET: string | undefined;
   readonly AUTH_MODE: "clerk" | "convex" | undefined;
+  readonly CONNECTOR_ENV: string | undefined;
+  readonly CONNECTOR_KEYS: string | undefined;
   readonly EMAIL_FROM: string | undefined;
   readonly GITHUB_APP_CLIENT_ID: string | undefined;
   readonly GITHUB_APP_CLIENT_SECRET: string | undefined;
@@ -41,6 +43,7 @@ type Env = {
   readonly GITHUB_APP_PRIVATE_KEY: string | undefined;
   readonly GITHUB_APP_SLUG: string | undefined;
   readonly GITHUB_APP_WEBHOOK_SECRET: string | undefined;
+  readonly REFERENCE_CONNECTOR_URL: string | undefined;
   readonly RESEND_API_KEY: string | undefined;
   readonly SUPPORT_EMAIL: string | undefined;
   readonly THREAD_CONTEXT_SECRET: string | undefined;

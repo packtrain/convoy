@@ -12,6 +12,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { getFrontendAppVersion, type AppVersionInfo } from "@/lib/app-version";
 import { DEV_SETTING_IDS, DEV_SETTINGS } from "@/lib/dev-mode/constants";
+import { APP_ENVIRONMENT } from "@/lib/environment/config";
 import { useDevSettingState } from "@/lib/dev-mode/use-dev-mode";
 import type { DevSettingId } from "@/lib/dev-mode/use-dev-mode";
 
@@ -191,7 +192,9 @@ export function DeveloperSection() {
       <AppVersionSection />
 
       <div className="space-y-3">
-        {DEV_SETTING_IDS.map((settingId) => (
+        {DEV_SETTING_IDS.filter(
+          (id) => id !== "connectionsPreview" || APP_ENVIRONMENT === "dev"
+        ).map((settingId) => (
           <DeveloperSettingRow key={settingId} settingId={settingId} />
         ))}
       </div>

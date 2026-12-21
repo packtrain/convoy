@@ -199,6 +199,8 @@ import type * as events_core from "../events/core.js";
 import type * as events_lib_constants from "../events/lib/constants.js";
 import type * as events_lib_eventsRepo from "../events/lib/eventsRepo.js";
 import type * as http from "../http.js";
+import type * as integrations_connectors from "../integrations/connectors.js";
+import type * as integrations_errors from "../integrations/errors.js";
 import type * as integrations_github_accounts from "../integrations/github/accounts.js";
 import type * as integrations_github_assignees from "../integrations/github/assignees.js";
 import type * as integrations_github_branchChecks from "../integrations/github/branchChecks.js";
@@ -240,6 +242,9 @@ import type * as integrations_github_setup from "../integrations/github/setup.js
 import type * as integrations_github_states from "../integrations/github/states.js";
 import type * as integrations_github_sync from "../integrations/github/sync.js";
 import type * as integrations_github_trackedIssues from "../integrations/github/trackedIssues.js";
+import type * as integrations_lib_connectorConnectionsRepo from "../integrations/lib/connectorConnectionsRepo.js";
+import type * as integrations_lib_credentials from "../integrations/lib/credentials.js";
+import type * as integrations_lib_validators from "../integrations/lib/validators.js";
 import type * as lib_access_apiKeys from "../lib/access/apiKeys.js";
 import type * as lib_access_auth from "../lib/access/auth.js";
 import type * as lib_access_mintApiKey from "../lib/access/mintApiKey.js";
@@ -297,6 +302,7 @@ import type * as mcp_handlers_artifacts_artifactComments from "../mcp/handlers/a
 import type * as mcp_handlers_artifacts_artifacts from "../mcp/handlers/artifacts/artifacts.js";
 import type * as mcp_handlers_checks from "../mcp/handlers/checks.js";
 import type * as mcp_handlers_cliProfiles from "../mcp/handlers/cliProfiles.js";
+import type * as mcp_handlers_connectors from "../mcp/handlers/connectors.js";
 import type * as mcp_handlers_context from "../mcp/handlers/context.js";
 import type * as mcp_handlers_index from "../mcp/handlers/index.js";
 import type * as mcp_handlers_integrations_github from "../mcp/handlers/integrations/github.js";
@@ -655,6 +661,8 @@ declare const fullApi: ApiFromModules<{
   "events/lib/constants": typeof events_lib_constants;
   "events/lib/eventsRepo": typeof events_lib_eventsRepo;
   http: typeof http;
+  "integrations/connectors": typeof integrations_connectors;
+  "integrations/errors": typeof integrations_errors;
   "integrations/github/accounts": typeof integrations_github_accounts;
   "integrations/github/assignees": typeof integrations_github_assignees;
   "integrations/github/branchChecks": typeof integrations_github_branchChecks;
@@ -696,6 +704,9 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/states": typeof integrations_github_states;
   "integrations/github/sync": typeof integrations_github_sync;
   "integrations/github/trackedIssues": typeof integrations_github_trackedIssues;
+  "integrations/lib/connectorConnectionsRepo": typeof integrations_lib_connectorConnectionsRepo;
+  "integrations/lib/credentials": typeof integrations_lib_credentials;
+  "integrations/lib/validators": typeof integrations_lib_validators;
   "lib/access/apiKeys": typeof lib_access_apiKeys;
   "lib/access/auth": typeof lib_access_auth;
   "lib/access/mintApiKey": typeof lib_access_mintApiKey;
@@ -753,6 +764,7 @@ declare const fullApi: ApiFromModules<{
   "mcp/handlers/artifacts/artifacts": typeof mcp_handlers_artifacts_artifacts;
   "mcp/handlers/checks": typeof mcp_handlers_checks;
   "mcp/handlers/cliProfiles": typeof mcp_handlers_cliProfiles;
+  "mcp/handlers/connectors": typeof mcp_handlers_connectors;
   "mcp/handlers/context": typeof mcp_handlers_context;
   "mcp/handlers/index": typeof mcp_handlers_index;
   "mcp/handlers/integrations/github": typeof mcp_handlers_integrations_github;

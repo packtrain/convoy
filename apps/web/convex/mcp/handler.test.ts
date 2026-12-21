@@ -6079,6 +6079,22 @@ describe("handleMcpRequest task labels", () => {
     },
   ];
 
+  test("connector reads forward only the selected IDs and authenticated context", async () => {
+    const { ctx, runQuery, runMutation } = createActionCtx([]);
+    const request = { jsonrpc: "2.0", id: 81, method: "tools/call" };
+    const projectId = "project_123";
+    const apiKey = "sk_user_test";
+    await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "list_connectors", arguments: { projectId } } });
+    expect(runQuery).toHaveBeenCalledWith(api.integrations.connectors.list, { projectId, apiKey });
+    const args = { projectId, connectionId: "conn_1", resourceId: "north", operation: "read" };
+    runMutation.mockResolvedValueOnce({ connectionId: args.connectionId, resourceId: "north", count: 12 });
+    await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: { ...args, apiKey: "forged" } } });
+    expect(runMutation).toHaveBeenCalledWith(api.integrations.connectors.run, { ...args, apiKey });
+    runMutation.mockResolvedValueOnce({ error: "Resource not granted" });
+    const denied = await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: args } });
+    expect(denied?.result).toMatchObject({ isError: true });
+  });
+
   test("list_task_labels projects id, name, and color", async () => {
     const { ctx, runQuery } = createActionCtx(LABELS);
 

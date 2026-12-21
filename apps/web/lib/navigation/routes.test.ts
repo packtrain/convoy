@@ -27,6 +27,9 @@ describe("appRoute", () => {
     );
     expect(href(appRoute.projectIssue("acme", "WEB", "acme/api", 7))).toBe("/o/acme/WEB/issues?repo=acme%2Fapi&issue=7");
     expect(href(appRoute.projectGithubIntegration("acme", "WEB"))).toBe("/o/acme/WEB/settings/integrations/github");
+    expect(href(appRoute.projectConnections("acme", "WEB", { connection: "stable", tab: "agent", q: "A+B" }))).toBe(
+      "/o/acme/WEB/settings/integrations?connection=stable&tab=agent&q=A%2BB"
+    );
     expect(href(appRoute.projectGithubIntegration("acme", "WEB", "setup_1"))).toBe(
       "/o/acme/WEB/settings/integrations/github?setup=setup_1"
     );

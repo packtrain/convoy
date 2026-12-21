@@ -87,6 +87,8 @@ Runtime capabilities differ, and Antigravity runs show no cost estimate yet. See
 
 ## Develop from source
 
+To test agent reads without a provider account, use the [local reference connector](docs/agents/connectors.md).
+
 Convoy uses Next.js, React, TypeScript and Convex. You'll need Node.js 22+, pnpm 10,
 a Convex development deployment and Clerk credentials.
 
