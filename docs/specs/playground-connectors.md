@@ -76,3 +76,52 @@ each account and when it was last used. No personal accounts, organization
 grants or inherited access. Keep personal GitHub identity separate from sync.
 Changes last for the current page session. No CLI or real authentication:
 this is a visual prototype.
+
+## Gateway accounts and services exploration, OS-3209
+
+At `/playground/connector-gateways`, use V3's project directory and full-page
+details. Keep search, service filtering, Expired only, stable URL fragments and
+the breadcrumb switcher. Show the route on each named connection. List gateways enabled for the current project below its connections. Show its
+spend against its own monthly cap. Label external resources by service. Linear
+teams belong to the connected Linear workspace. Convoy access uses projects.
+The Connection tab shows the destination and links to the gateway credential.
+
+Add connection follows the existing split-view picker. Keep the category rail,
+account counts, arrow keys, Enter and Escape. On phones use a bottom drawer
+with a horizontal category strip. Search 240 mock services by name, task or
+method. Show each service once. Keep the search and category on Back.
+The first 12 services use familiar names. The remaining 228 are fictional.
+
+Try Linear to compare native, Composio and Treg. Choose a method explicitly,
+then choose a gateway account if several match. Skip single choices. Show the
+destination, account, cost and monthly cap before simulated authorization.
+Group the account and destination with the price. Show monthly project spend
+and its cap on a separate line with a progress bar. On phones the price sits
+below the route. Use the shared Input and Select controls with full-width
+fields, 8 px between labels and controls and 20 px between groups.
+Keep optional guidance in info popovers beside labels. Show prices, access changes,
+blocking conditions and disconnect warnings without requiring a tap.
+
+A missing or expired credential links to OpenSana settings. A denied
+authorization can be retried. Verify the service identity before warning about
+duplicates. Require a distinct name and explicit confirmation to keep both.
+Review one resource and independent grants, initially off. Keep the warning at
+the top and the action visible while the body scrolls.
+
+This demo explores organization ownership without changing the production
+permission model or the read-only V3 overview. In OpenSana, add a gateway,
+then explicitly enable individual projects and set a monthly USD cap for each.
+No project starts enabled on a new account. The first cap reached, project or
+account, stops paid calls. Revoking a project blocks its existing bindings and
+removes that route from its picker. Other projects keep their own connections,
+grants and spend. The gateway credential grants no service access by itself.
+Account settings show the shared cap, spend and dependent connections. A replacement keeps the original
+account identity. Before disconnect, separate active and paused automations
+from historical thread counts. Keep dependent connections blocked on their
+original route. Never fall back, migrate or merge grants. Removing a single
+connection leaves its siblings alone.
+
+Use Empty demo or Catalog error to try recovery. Lower a monthly cap to
+the amount already spent to preview a blocked budget. Reload resets the demo.
+All support, pricing, usage and authorization results are illustrative. This
+visual exploration has no CLI command, backend, real secrets or provider calls.

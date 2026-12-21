@@ -29,6 +29,7 @@ interface Demo {
 }
 
 const demos: Demo[] = [
+  { topic: "projects", slug: "connector-gateways", title: "Connectors · Gateway accounts & services", ref: "OS-3209" },
   { topic: "projects", slug: "connectors", title: "Connectors · Project & organization", ref: "OS-3164" },
   { topic: "projects", slug: "connector-layouts", title: "Connectors · Workspace & access matrix", ref: "OS-3164" },
   { topic: "projects", slug: "connector-directory", title: "Connectors · Directory & detail (V3)", ref: "OS-3164" },
