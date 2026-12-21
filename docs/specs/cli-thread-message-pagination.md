@@ -134,7 +134,7 @@ whole as soon as a short follow-up arrived (OS-3173).
   first row, a queued message being picked up, an agent's message. If the
   view follows the live end (the stick-to-bottom lock holds), the window then
   slides back to its live size and the oldest rows unmount. While the reader
-  is scrolled away nothing above them unmounts: new rows join the window, and
+  is scrolled away no row leaves the window: new rows join it, and
   a row leaving at the top of the envelope window (a queued message pushing
   it out) changes nothing either. A new row is counted while rendering, so the
   top never drops for a frame before the slide is decided. Streamed parts, a
@@ -144,15 +144,15 @@ whole as soon as a short follow-up arrived (OS-3173).
   loading above a window that ran out of loaded rows (the open, in pieces) grow
   it too. Neither ever shrinks it: the composer strip taking space, or a row
   leaving the top of the envelope window, unmounts nothing.
-- **Revealed rows** stay through every pass until an append slides them out:
-  a pass that changes the live size keeps the shown range.
+- **Revealed rows** stay through every pass until an append or the reader's
+  return slides them out: a pass that changes the live size keeps the shown range.
 - An append is detected commit to commit, so a pass that frames delayed (a
   background tab) still slides even if the row it last saw has left the
   envelope window.
 - **Edit and retry.** A rewritten last message replaces the newest row. It is
   not a new row: the window keeps its size, revealed rows included.
-- **Below the viewport.** At the live end there is nothing below. A window
-  anchored on the reader while they read older history is OS-3177.
+- **Below the viewport.** At the live end there is nothing below. Away from
+  it, see Reading Position.
 - **Row state.** An unmounted row loses its local UI state: a diff card, tool
   group or sub-agent card it shows again comes back collapsed.
 - The window is per thread and resets when the thread changes or the view
@@ -172,7 +172,10 @@ the view, capped at 200 entries:
   (the queue strip's badge stays subscribed). A rename or deletion after that
   read shows when the thread reopens: one subscription per automation above
   the rows costs more than the rare stale name.
-- the fork divider's one-shot read of its parent thread.
+- the fork divider's one-shot read of its parent thread;
+- a check result's files (`getFileUrls`), keyed by the result and its ordered
+  file ids under their own scope (`cacheScope`), since they read through the
+  task, not the message.
 
 A read still in flight when its row unmounts keeps going: the cache holds the
 promise, stores the result, and a remount waits for it (`cachedRead`,
@@ -182,7 +185,10 @@ and can swap the files.
 
 Reads a click starts (`getRunDiffSummary` on expanding a Changes card) run
 again only on a new click. `listLinkTargets` is one org-wide subscription
-shared with the composer.
+shared with the composer. A read-only viewer has no composer, so when every
+user row in view is unmounted or far, the subscription ends and the next
+user row starts it again. Rows have unmounted that way since the live window
+(OS-3176); far rows make it likelier while reading a very long reply.
 
 ### Data window
 
@@ -220,6 +226,98 @@ its message is in the envelope window (`ENVELOPE_WINDOW_LIMIT = 50`).
   removed. Covering them means tracking which displacements a run can still
   undo.
 
+## Reading Position
+
+While the reader is away from the live end (the stick-to-bottom lock is off),
+the row they read stays where it is, and the shown rows stay bounded (OS-3177).
+
+- **Anchor.** `KeepReaderAnchored` (in `thread-message-list.tsx`) keeps the
+  row at the top of the viewport in place, measured from the scroller's top.
+  It descends into a reply's rows, then an open tool group's or agent card's
+  tools, while the first one below the viewport top is on screen
+  (`OffscreenRows` rows are flat siblings). So a page loading into a reply,
+  or tools joining a group's front, keeps the rows being read in place and
+  moves the reply's or group's header up. When the row being read goes (its
+  group collapses), the nearest row enclosing it that is still there holds
+  the view, then the next message row. Descending only into a row that
+  straddles the top stopped at the reply when its first row started just
+  below it, and the reader jumped by the whole page.
+- It is picked on each scroll the reader makes. When the content resizes, or
+  the list's rows or far rows change (a row leaving above and one joining
+  below keep the content's size), the scroller moves by the anchor's shift.
+  The row read keeps its target, and its fallbacks are measured again, so
+  they follow growth below the reading point. The anchor is picked again only
+  after a handover, or when it is a message row whose own rows have rendered
+  (a far reply the reader jumped into). Picking after every correction chose
+  rows that had just mounted at their 240 px placeholder; when they settled,
+  the reader moved 164 px.
+  That covers every change above the reader: Show more, a
+  history page, a reply's rows settling from their 32 px estimate, the fork
+  prefix's cut, far rows. Growth below the reader (a streaming reply, new
+  turns) moves nothing. It replaced two mechanisms: holding the distance from
+  the bottom during a Show more load, and the `OffscreenRows` fallback for
+  browsers without `overflow-anchor`.
+- Holding the distance from the bottom moved the reader by every streamed
+  batch while a page loaded, and Chromium's own anchoring missed a
+  same-reply page: prepended tool rows render at their 32 px estimate, then
+  settle at 20. On the OS-3174 600-tool fixture the reader moved 228 px
+  (180 px at 390×844), and 20–268 px while the reply streamed. A correction
+  is read after layout, so where the browser already anchored, the shift is 0.
+- OS-3182's 30,000–41,000 px figures were the harness, not the app: it set
+  `scrollTop` while a stream resized the content, which doesn't escape the
+  stick-to-bottom lock, and it tracked an element whose top stays put while
+  rows load inside it. A wheel, touch or key scroll escapes the lock.
+- **Envelope boundary.** A row older than the envelope window leaves even
+  while it is read: a new turn or a queued message moves the window past it
+  (Data window). The rows below it stay put: the anchor hands over to the
+  next message row. That fails where the scroll position is smaller than the
+  leaving row's height: the scroller can't go above 0, so the rows below move
+  up by the difference. With all history shown and the reader at scroll
+  position 0, that is the whole row (124 px per short row on the OS-3174
+  fixture, in the builds before and after OS-3177), above the 2 px target.
+  If two rows leave in one update, the second is not compensated. Keeping them would
+  need a snapshot of displaced rows or a pinned envelope window, which
+  changes reads.
+- **Far rows.** While the reader is away and more than 30 rows are shown
+  (Show more, or rows arriving), the shown rows that render are the visible
+  ones, then the nearest within one viewport above or below, up to 30
+  (`farRows`). The others render as an empty row at their measured height,
+  same element, so the layout and the stick-to-bottom geometry don't change.
+  A visible row is never far, and neither is a row holding an open
+  disclosure (`aria-expanded="true"`: a tool group, an expanded Changes
+  card), unsent form state (`data-holds-row`: an unanswered question), the
+  selection, or the edit-last form. The same rule holds an oversized reply's
+  rows (`holdsRow`).
+  Each scroll re-places them in the next frame, and again 2 ms later, after
+  stick-to-bottom updates its lock. A content resize while away (a group
+  collapsing) re-places them too.
+- A far row's height is its placeholder's, possibly a stale or 240 px
+  `content-visibility` one, so the live window sizing treats it as never
+  measured and measures it again once it renders.
+- Known costs: find-in-page, select-all and copy can't see far rows, and a
+  scrollbar drag or Home can show empty rows for a frame before they render.
+- The fork prefix (cli-thread-fork.md) is outside this bound: it renders
+  only while the host shows its whole loaded history, is read once, and
+  grows only by its own Show more.
+- **Return.** Back at the live end (the lock holds again: the scroll button,
+  or scrolling to the bottom) the window slides to its live size, as an
+  append would, and far rows render again. A revealed row that holds (an
+  unanswered question's draft, an open group) keeps the window until the
+  next append, which slides it as before (Row state). A reader who never left, in a
+  thread too short to scroll, keeps Show more's rows until the next append.
+- Nothing here reads data: far rows keep their chunks and composed state
+  (Data window), and Show more's fetch rule is unchanged. A history click
+  still loads at most five pages and stops at the first page that adds a
+  message of the window.
+- Print renders far rows too (`cli-thread-print.md`). A text part mounted
+  for the print renders its Markdown at once instead of after a transition,
+  since the clone is copied right away.
+- Measured on the OS-3174 fixtures (Chromium, 1440×1000 and 390×844, 3 runs
+  each): the reader's row moved 0 px on Show more, on same-reply pages with
+  and without streaming, and while 20 turns or a streamed reply arrived below.
+  With history paged in, 6–19 of 50 shown rows render; back at the live end,
+  10–13. Convex traffic is unchanged (OS-3177 report).
+
 ## Show More
 
 - Clicking the cut:
@@ -228,7 +326,8 @@ its message is in the envelope window (`ENVELOPE_WINDOW_LIMIT = 50`).
   - otherwise requests the next older chunk window, replaces the cut with a
     skeleton, and reserves 10 rows so the page's messages show when it lands.
 - Revealed rows stay until the next appended row arrives while the view
-  follows the live end; then the window slides back to its live size.
+  follows the live end, or the reader returns to it; then the window slides
+  back to its live size.
   Clicking again reveals them from the loaded cache and the read cache above,
   without a read.
 - The skeleton's request marker covers the click's render, before the request
@@ -236,10 +335,10 @@ its message is in the envelope window (`ENVELOPE_WINDOW_LIMIT = 50`).
   cancelled by a live reset, or when the chunk count grows or history runs out.
   A later, smaller re-bootstrap cannot bring it back.
 - The view stays where it was. Older rows load above it and the user scrolls
-  up to them; the scroller is not moved to their top (OS-2170). From the click
-  until the skeleton is gone, the conversation keeps its distance from the
-  bottom, so growth above the viewport does not shift it. The fork prefix's cut
-  (cli-thread-fork.md) shares the scroller and gets the same behavior.
+  up to them; the scroller is not moved to their top (OS-2170). The reader's
+  row is anchored (Reading Position), so growth above the viewport does not
+  shift it. The fork prefix's cut (cli-thread-fork.md) shares the scroller and
+  gets the same behavior.
 - The skeleton remains while an older-history request is in flight.
 - The local optimistic flag covers the initial click until chunks arrive. The
   hook keeps `isLoadingOlderChunks` true throughout the continuation, so an
@@ -321,12 +420,9 @@ tool group's parts and an open sub-agent or Codex agent card's children.
   check runs on each exit and again when the selection clears.
 - A steered bubble's row never unmounts: the bubble reads attachment URLs
   once on mount and on hover, and a remount would read again.
-- Where `overflow-anchor` is unsupported, one page-wide `ResizeObserver`
-  shifts the scroller by any height change of a row above the viewport: a
-  reveal, a later layout (Markdown replacing the first plain render), or none
-  for an equal-height hide. A nested row whose parent row was wholly above the
-  viewport is left to the parent, so a change counts once. Browsers with
-  scroll anchoring do this natively.
+- A row above the viewport that changes height (a reveal, Markdown replacing
+  the first plain render) is compensated by the reader anchor (Reading
+  Position), in browsers with or without `overflow-anchor`.
 - Printing renders every loaded row first (`cli-thread-print.md`).
 - Chunk loading, the live window and history clicks are untouched: the parts
   stay in the composer, so mounting a row reads nothing. Steered bubbles are

@@ -52,8 +52,11 @@ describe("RunChangesCard", () => {
       <RunChangesCard diffSummary={preview} onExpandedChange={onExpandedChange} />
     );
 
+    expect(screen.getByRole("button", { name: /show 37 more files/i }).getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: /show 37 more files/i }));
     expect(onExpandedChange).toHaveBeenCalledWith(true);
+    // An open list holds its transcript row while the reader is away (OS-3177).
+    expect(screen.getByRole("button", { name: /loading files/i }).getAttribute("aria-expanded")).toBe("true");
 
     // Still loading: the preview rows stay put so the card never flashes empty.
     expect(screen.getByText(/loading files/i)).toBeDefined();

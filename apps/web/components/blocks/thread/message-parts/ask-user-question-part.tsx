@@ -264,7 +264,8 @@ export function AskUserQuestionPart({
   };
 
   return (
-    <CardBlock>
+    // An open question keeps its draft: the transcript never empties its row (OS-3177).
+    <CardBlock data-holds-row={isLocked ? undefined : ""}>
       <Tabs
         className="gap-0"
         value={String(activeTabIndex)}

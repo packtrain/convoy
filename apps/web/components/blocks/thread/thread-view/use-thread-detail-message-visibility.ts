@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConversationHandle } from "@/components/ai-elements/conversation";
+import { holdsRow } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
 import { rendersAsOwnRow } from "@/lib/threads/message-rows";
 
 /** Live window bounds, in rows a message draws on its own (OS-3176). */
@@ -10,6 +11,7 @@ const LIVE_MAX_ROWS = 30;
 const SHOW_MORE_ROWS = 10;
 /** A row never measured counts as a short one (84–92 px in OS-3174). */
 const UNMEASURED_ROW_PX = 84;
+const NO_FAR_ROWS: ReadonlyMap<string, number> = new Map();
 
 interface ThreadDetailMessageLike {
   _id: string;
@@ -25,7 +27,11 @@ export interface TranscriptMeasure {
   viewportHeight: number;
   /** Row height including the gap below it, by message id. */
   heightById: Map<string, number>;
+  /** Each row's edges relative to the viewport top, and whether it must stay rendered. */
+  boxById?: Map<string, RowBox>;
 }
+
+type RowBox = { top: number; bottom: number; held: boolean };
 
 /**
  * Reads the mounted rows. A row's height runs to the next row's top, so the
@@ -40,13 +46,18 @@ export function measureTranscriptRows(handle: ConversationHandle | null): Transc
   const rows = [...scroller.querySelectorAll<HTMLElement>("[data-thread-message-row][data-message-id]")].filter(
     (row) => !row.closest("[data-thread-fork-prefix]")
   );
-  const tops = rows.map((row) => row.getBoundingClientRect().top);
+  const viewportTop = scroller.getBoundingClientRect().top;
+  const rects = rows.map((row) => row.getBoundingClientRect());
   const heightById = new Map<string, number>();
+  const boxById = new Map<string, RowBox>();
   rows.forEach((row, index) => {
-    const height = (tops[index + 1] ?? tops[index] + row.getBoundingClientRect().height) - tops[index];
-    heightById.set(row.dataset.messageId ?? "", height);
+    const { top, height } = rects[index];
+    const bottom = top + height;
+    const id = row.dataset.messageId ?? "";
+    heightById.set(id, (rects[index + 1]?.top ?? bottom) - top);
+    boxById.set(id, { top: top - viewportTop, bottom: bottom - viewportTop, held: holdsRow(row) });
   });
-  return { following: handle.isFollowing(), viewportHeight: scroller.clientHeight, heightById };
+  return { following: handle.isFollowing(), viewportHeight: scroller.clientHeight, heightById, boxById };
 }
 
 /**
@@ -72,6 +83,38 @@ function liveRowCount(
   };
 }
 
+/**
+ * While the reader is away, the shown rows that render: the visible ones, then
+ * the nearest within one viewport until 30 render. The rest, unless held, come
+ * back as id → height to render as empty rows (OS-3177).
+ */
+export function farRows(shownIds: string[], { boxById, viewportHeight }: TranscriptMeasure): ReadonlyMap<string, number> {
+  if (!boxById || shownIds.length <= LIVE_MAX_ROWS) return NO_FAR_ROWS;
+  const boxes = shownIds.map((id) => boxById.get(id));
+  const gap = (box: RowBox | undefined) =>
+    box ? Math.max(0, -box.bottom, box.top - viewportHeight) : Number.POSITIVE_INFINITY;
+  const visible = boxes.flatMap((box, index) => (box && box.bottom > 0 && box.top < viewportHeight ? [index] : []));
+  const nearest = boxes.reduce((best, box, index) => (gap(box) < gap(boxes[best]) ? index : best), 0);
+  let first = visible[0] ?? nearest;
+  let last = visible.at(-1) ?? nearest;
+  while (last - first + 1 < LIVE_MAX_ROWS) {
+    const above = first > 0 ? gap(boxes[first - 1]) : Number.POSITIVE_INFINITY;
+    const below = last < boxes.length - 1 ? gap(boxes[last + 1]) : Number.POSITIVE_INFINITY;
+    if (Math.min(above, below) > viewportHeight) break;
+    if (above <= below) first -= 1;
+    else last += 1;
+  }
+  const far = new Map<string, number>();
+  boxes.forEach((box, index) => {
+    if (box && !box.held && (index < first || index > last)) far.set(shownIds[index], box.bottom - box.top);
+  });
+  return far;
+}
+
+function sameFarRows(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>) {
+  return a.size === b.size && [...a].every(([id, height]) => b.get(id) === height);
+}
+
 type WindowState = {
   threadId: string;
   liveRows: number;
@@ -82,10 +125,20 @@ type WindowState = {
   olderRequestStartCount: number | null;
   /** The request has been seen loading; its end clears the marker. */
   olderRequestLoading: boolean;
+  /** Shown rows rendered empty at this height while the reader is away. */
+  far: ReadonlyMap<string, number>;
 };
 
 function initialWindow(threadId: string, newestId: string | null): WindowState {
-  return { threadId, liveRows: LIVE_MIN_ROWS, pinnedRows: 0, newestId, olderRequestStartCount: null, olderRequestLoading: false };
+  return {
+    threadId,
+    liveRows: LIVE_MIN_ROWS,
+    pinnedRows: 0,
+    newestId,
+    olderRequestStartCount: null,
+    olderRequestLoading: false,
+    far: NO_FAR_ROWS,
+  };
 }
 
 /** Own rows after `id`; 0 when `id` is gone (an edit replaced it) or null. */
@@ -108,6 +161,10 @@ type SizingState = {
   /** A second pass reads the rows the first one mounted. */
   remeasure: boolean;
   viewportChanged: boolean;
+  /** The reader left the live end since the window last slid; their return slides it. */
+  away: boolean;
+  /** The reader came back to the live end; the pass slides unless a revealed row holds. */
+  returned: boolean;
   heightById: Map<string, number>;
 };
 
@@ -121,6 +178,8 @@ function initialSizing(threadId: string): SizingState {
     exhausted: false,
     remeasure: false,
     viewportChanged: false,
+    away: false,
+    returned: false,
     heightById: new Map(),
   };
 }
@@ -130,6 +189,7 @@ type Committed = {
   newestId: string | null;
   liveWindow: WindowState;
   measure?: () => TranscriptMeasure | null;
+  isFollowing?: () => boolean;
 };
 
 /**
@@ -139,7 +199,7 @@ type Committed = {
  */
 function needsSizing(sizing: SizingState, { ownRows, liveWindow }: Committed): boolean {
   if (ownRows.length === 0) return false;
-  if (!sizing.sized || sizing.remeasure || sizing.appended) return true;
+  if (!sizing.sized || sizing.remeasure || sizing.appended || sizing.returned) return true;
   const filling =
     ownRows.length > sizing.sizedForRows && (sizing.exhausted || sizing.sizedForRows < liveWindow.liveRows);
   return liveWindow.pinnedRows === 0 && (sizing.viewportChanged || filling);
@@ -151,6 +211,8 @@ function sizeLiveWindow(sizing: SizingState, committed: Committed): WindowState 
   if (!needsSizing(sizing, committed)) return null;
   const measured = measure?.() ?? null;
   measured?.heightById.forEach((height, id) => sizing.heightById.set(id, height));
+  // A far row's height is its placeholder's: it counts as unmeasured until it renders again.
+  liveWindow.far.forEach((_, id) => sizing.heightById.delete(id));
   // Forget rows that left the list, so the memory stays at the loaded window.
   const ownIds = new Set(ownRows.map((message) => message._id));
   for (const id of sizing.heightById.keys()) {
@@ -158,9 +220,12 @@ function sizeLiveWindow(sizing: SizingState, committed: Committed): WindowState 
   }
   const firstPass = !sizing.sized;
   const secondPass = sizing.remeasure;
-  const slide = sizing.appended;
+  const appended = sizing.appended;
+  const returned = sizing.returned;
+  const slide = appended || returned;
   sizing.sized = true;
   sizing.appended = false;
+  sizing.returned = false;
   sizing.sizedForRows = ownRows.length;
   sizing.remeasure = false;
   sizing.viewportChanged = false;
@@ -170,6 +235,12 @@ function sizeLiveWindow(sizing: SizingState, committed: Committed): WindowState 
   }
   const idsNewestFirst = ownRows.map((message) => message._id).reverse();
   const counted = liveRowCount(idsNewestFirst, sizing.heightById, measured?.viewportHeight ?? 0);
+  const cutRows = idsNewestFirst.slice(counted.rows, liveWindow.liveRows + liveWindow.pinnedRows);
+  if (returned && !appended && cutRows.some((id) => measured?.boxById?.get(id)?.held)) {
+    // A revealed row holds an unsent form: it stays until an append slides the window.
+    sizing.away = false;
+    return null;
+  }
   sizing.exhausted = counted.exhausted;
   // Only an append slides the window down; a resize or rows loading above only grow it.
   const growOnly = !firstPass && !secondPass && !slide;
@@ -177,10 +248,34 @@ function sizeLiveWindow(sizing: SizingState, committed: Committed): WindowState 
   // Revealed rows stay revealed until an append slides them out.
   const shownRows = liveWindow.liveRows + liveWindow.pinnedRows;
   const pinnedRows = slide || liveWindow.pinnedRows === 0 ? 0 : Math.max(0, shownRows - liveRows);
-  if (liveRows === liveWindow.liveRows && pinnedRows === liveWindow.pinnedRows) return null;
+  if (slide) sizing.away = false;
+  if (liveRows === liveWindow.liveRows && pinnedRows === liveWindow.pinnedRows && liveWindow.far.size === 0) return null;
   sizing.remeasure =
     !secondPass && measured !== null && idsNewestFirst.slice(0, liveRows).some((id) => !sizing.heightById.has(id));
-  return { ...liveWindow, liveRows, pinnedRows };
+  return { ...liveWindow, liveRows, pinnedRows, far: NO_FAR_ROWS };
+}
+
+/**
+ * The reader pass, on scroll and after rows change: away from the live end,
+ * far rows render empty; back at it, the window slides to its live size.
+ * Returns the far rows, or null when they stay as they are.
+ */
+function placeReader(
+  sizing: SizingState,
+  { ownRows, liveWindow, measure, isFollowing }: Committed
+): ReadonlyMap<string, number> | null {
+  if (isFollowing?.() ?? true) {
+    // Back at the live end: slide as an append would, in the sizing pass.
+    if (sizing.away) sizing.returned = true;
+    return null;
+  }
+  sizing.away = true;
+  const shownIds = ownRows.slice(-(liveWindow.liveRows + liveWindow.pinnedRows)).map((message) => message._id);
+  if (shownIds.length <= LIVE_MAX_ROWS && liveWindow.far.size === 0) return null;
+  const measured = measure?.() ?? null;
+  if (!measured) return null;
+  const far = farRows(shownIds, measured);
+  return sameFarRows(far, liveWindow.far) ? null : far;
 }
 
 interface UseThreadDetailMessageVisibilityArgs<T extends ThreadDetailMessageLike> {
@@ -200,7 +295,9 @@ interface UseThreadDetailMessageVisibilityArgs<T extends ThreadDetailMessageLike
   olderHistoryPaused?: boolean;
   loadOlderChunks: () => void;
   measure?: () => TranscriptMeasure | null;
-  /** The scroller, observed for size changes. */
+  /** The view follows the live end; read on every scroll, so it must be cheap. */
+  isFollowing?: () => boolean;
+  /** The scroller, observed for size changes and scrolling. */
   scrollElement?: () => HTMLElement | null;
 }
 
@@ -221,6 +318,7 @@ export function useThreadDetailMessageVisibility<
   olderHistoryPaused = false,
   loadOlderChunks,
   measure,
+  isFollowing,
   scrollElement,
 }: UseThreadDetailMessageVisibilityArgs<T>) {
   const [storedWindow, setWindow] = useState(() => initialWindow(threadId, null));
@@ -263,29 +361,86 @@ export function useThreadDetailMessageVisibility<
     return { visibleMessages: messages.slice(startIdx), hiddenCount: startIdx };
   }, [messages, ownRows, shownRows]);
 
-  // A taller or shorter scroller re-sizes the live window from loaded rows.
+  // The passes read what the last commit showed, not the render that scheduled them.
+  const committedRef = useRef({ threadId, ownRows, newestId, liveWindow, measure, isFollowing });
+  const frameRef = useRef({ scheduled: false, handle: 0 });
+  const readerFrameRef = useRef({ scheduled: false, handle: 0 });
+  const scheduleSizing = useCallback(() => {
+    const frame = frameRef.current;
+    if (frame.scheduled || !needsSizing(sizingRef.current, committedRef.current)) return;
+    // Two frames on, `content-visibility` has decided which rows render, so heights
+    // are laid out, not 240 px placeholders. Rows sized late sit above the viewport.
+    // Scheduled once per trigger, so streamed renders between frames can't postpone it.
+    frame.scheduled = true;
+    frame.handle = requestAnimationFrame(() => {
+      frame.handle = requestAnimationFrame(() => {
+        frame.scheduled = false;
+        const latest = committedRef.current;
+        if (latest.threadId !== sizingRef.current.threadId) return;
+        const next = sizeLiveWindow(sizingRef.current, latest);
+        if (next) setWindow(next);
+      });
+    });
+  }, []);
+  const scheduleReader = useCallback(() => {
+    const frame = readerFrameRef.current;
+    if (frame.scheduled) return;
+    frame.scheduled = true;
+    frame.handle = requestAnimationFrame(() => {
+      frame.scheduled = false;
+      const latest = committedRef.current;
+      if (latest.threadId !== sizingRef.current.threadId) return;
+      const far = placeReader(sizingRef.current, latest);
+      // Applied to the current window, so a slide not yet committed isn't undone.
+      if (far) setWindow((current) => (current.threadId === latest.threadId ? { ...current, far } : current));
+      scheduleSizing();
+    });
+  }, [scheduleSizing]);
+
+  // A taller or shorter scroller re-sizes the live window from loaded rows; scrolling places the reader.
   const [viewportChanges, setViewportChanges] = useState(0);
   useEffect(() => {
     const element = scrollElement?.();
-    if (!element || typeof ResizeObserver === "undefined") {
+    if (!element) {
       return;
     }
+    // Stick-to-bottom updates its lock 1 ms after a scroll event, so look again after it.
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const handleScroll = () => {
+      scheduleReader();
+      clearTimeout(retry);
+      retry = setTimeout(scheduleReader, 2);
+    };
+    element.addEventListener("scroll", handleScroll, { passive: true });
     let height = element.clientHeight;
-    const observer = new ResizeObserver(() => {
-      if (element.clientHeight === height) return;
-      height = element.clientHeight;
-      sizingRef.current.viewportChanged = true;
-      setViewportChanges((count) => count + 1);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [scrollElement, threadId]);
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (element.clientHeight === height) return;
+            height = element.clientHeight;
+            sizingRef.current.viewportChanged = true;
+            setViewportChanges((count) => count + 1);
+          });
+    observer?.observe(element);
+    // A disclosure that opens or closes moves rows with no scroll: place them again.
+    const content =
+      typeof ResizeObserver === "undefined" || !element.firstElementChild
+        ? null
+        : new ResizeObserver(() => {
+            if (sizingRef.current.away) scheduleReader();
+          });
+    if (element.firstElementChild) content?.observe(element.firstElementChild);
+    return () => {
+      element.removeEventListener("scroll", handleScroll);
+      clearTimeout(retry);
+      observer?.disconnect();
+      content?.disconnect();
+    };
+  }, [scheduleReader, scrollElement, threadId]);
 
-  // The sizing pass reads what the last commit showed, not the render that scheduled it.
-  const committedRef = useRef({ threadId, ownRows, newestId, liveWindow, measure });
-  const frameRef = useRef({ scheduled: false, handle: 0 });
   useEffect(() => {
-    committedRef.current = { threadId, ownRows, newestId, liveWindow, measure };
+    committedRef.current = { threadId, ownRows, newestId, liveWindow, measure, isFollowing };
     if (sizingRef.current.threadId !== threadId) {
       sizingRef.current = initialSizing(threadId);
     }
@@ -296,28 +451,17 @@ export function useThreadDetailMessageVisibility<
       if (rowsAfter(ownRows, sizing.committedNewestId) > 0) sizing.appended = true;
       sizing.committedNewestId = newestId;
     }
-    if (needsSizing(sizingRef.current, committedRef.current) && !frameRef.current.scheduled) {
-      // Two frames on, `content-visibility` has decided which rows render, so heights
-      // are laid out, not 240 px placeholders. Rows sized late sit above the viewport.
-      // Scheduled once per trigger, so streamed renders between frames can't postpone it.
-      const frame = frameRef.current;
-      frame.scheduled = true;
-      frame.handle = requestAnimationFrame(() => {
-        frame.handle = requestAnimationFrame(() => {
-          frame.scheduled = false;
-          const latest = committedRef.current;
-          if (latest.threadId !== sizingRef.current.threadId) return;
-          const next = sizeLiveWindow(sizingRef.current, latest);
-          if (next) setWindow(next);
-        });
-      });
-    }
-  }, [liveWindow, measure, newestId, ownRows, threadId, viewportChanges]);
+    scheduleSizing();
+    // Rows joined or left while the reader is away: place them.
+    if (sizing.away) scheduleReader();
+  }, [isFollowing, liveWindow, measure, newestId, ownRows, scheduleReader, scheduleSizing, threadId, viewportChanges]);
   useEffect(
     () => () => {
       // Strict Mode replays effects: a cancelled pass must be schedulable again.
-      if (frameRef.current.scheduled) cancelAnimationFrame(frameRef.current.handle);
-      frameRef.current.scheduled = false;
+      for (const frame of [frameRef.current, readerFrameRef.current]) {
+        if (frame.scheduled) cancelAnimationFrame(frame.handle);
+        frame.scheduled = false;
+      }
     },
     []
   );
@@ -366,6 +510,7 @@ export function useThreadDetailMessageVisibility<
 
   return {
     visibleMessages,
+    farRowHeights: liveWindow.far,
     showOlderMessagesCut: showOlderMessagesPlaceholder || olderMessagesCut !== null,
     showOlderMessagesLabel: olderMessagesCut?.label,
     showOlderMessagesPlaceholder,

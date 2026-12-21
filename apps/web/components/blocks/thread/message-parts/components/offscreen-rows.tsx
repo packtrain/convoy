@@ -109,6 +109,11 @@ export function renderEveryOffscreenRow() {
   });
 }
 
+/** A print is being prepared: rows mounting now are copied at once. */
+export function isPreparingPrint() {
+  return printing;
+}
+
 /** Returns rows to the viewport bound after printing. */
 export function releaseOffscreenRows() {
   printing = false;
@@ -146,7 +151,7 @@ function Row({ observer, className, alwaysRendered, render }: RowProps) {
     let intersecting = false;
     const leave = (measured?: number) => {
       // An open disclosure or a selection inside keeps the row mounted.
-      if (intersecting || printing || element.querySelector('[aria-expanded="true"]') || isSelected(element)) {
+      if (intersecting || printing || holdsRow(element)) {
         return;
       }
       const height = measured ?? element.getBoundingClientRect().height;
@@ -171,8 +176,6 @@ function Row({ observer, className, alwaysRendered, render }: RowProps) {
     };
   }, [alwaysRendered, observer]);
 
-  useEffect(() => (ref.current ? watchHeight(ref.current) : undefined), []);
-
   return (
     <div
       ref={ref}
@@ -183,6 +186,11 @@ function Row({ observer, className, alwaysRendered, render }: RowProps) {
       {show ? render() : null}
     </div>
   );
+}
+
+/** An open disclosure, unsent form state (`data-holds-row`) or part of the selection keeps a row rendered. */
+export function holdsRow(element: HTMLElement): boolean {
+  return element.querySelector('[aria-expanded="true"], [data-holds-row]') !== null || isSelected(element);
 }
 
 function isSelected(element: HTMLElement): boolean {
@@ -246,54 +254,6 @@ function createRowObserver() {
       intersections?.disconnect();
       onIntersection.clear();
     },
-  };
-}
-
-let sizes: ResizeObserver | null = null;
-let watched = 0;
-const heights = new Map<Element, number>();
-
-/**
- * Where the browser lacks scroll anchoring (`overflow-anchor`), a row above
- * the viewport that changes height shifts its scroller by the change. One
- * observer for the page, so a nested row inside a row wholly above the
- * viewport is left to its parent instead of counted twice.
- */
-function watchHeight(element: HTMLElement) {
-  if (typeof ResizeObserver === "undefined" || (typeof CSS !== "undefined" && CSS.supports("overflow-anchor", "auto"))) {
-    return undefined;
-  }
-  sizes ??= new ResizeObserver((entries) => {
-    const before = new Map(heights);
-    for (const entry of entries) {
-      const target = entry.target as HTMLElement;
-      const height = target.offsetHeight;
-      const previous = before.get(target);
-      heights.set(target, height);
-      const scroller = findScroller(target);
-      if (previous === undefined || previous === height || !scroller) {
-        continue;
-      }
-      const viewportTop = scroller.getBoundingClientRect().top;
-      const wasAbove = (row: Element, rowHeight: number | undefined) =>
-        rowHeight !== undefined && row.getBoundingClientRect().top + rowHeight <= viewportTop;
-      const parent = target.parentElement?.closest("[data-offscreen-row]");
-      if (!wasAbove(target, previous) || (parent && wasAbove(parent, before.get(parent)))) {
-        continue;
-      }
-      scroller.scrollTop += height - previous;
-    }
-  });
-  sizes.observe(element);
-  watched += 1;
-  return () => {
-    heights.delete(element);
-    sizes?.unobserve(element);
-    watched -= 1;
-    if (watched === 0) {
-      sizes?.disconnect();
-      sizes = null;
-    }
   };
 }
 

@@ -125,6 +125,25 @@ describe("ResponseAttachments", () => {
     expect(queryMock).toHaveBeenCalledTimes(1);
   });
 
+  // The remount above reads through the default loader; a check's files bring their own (OS-3177).
+  test("a row whose files read through their own loader is cached under its scope too", async () => {
+    const attachments = [file("s1", "shot.png", "image/png")];
+    const loadUrls = vi.fn().mockResolvedValue(urlsFor(attachments));
+    const row = (key: string) => (
+      <ResponseAttachments key={key} messageId="result_1" attachments={attachments} loadUrls={loadUrls} cacheScope="check-files" />
+    );
+    const { rerender } = render(<TranscriptReadCacheProvider>{row("first")}</TranscriptReadCacheProvider>);
+    act(() => intersect?.());
+    await screen.findByRole("img", { name: "shot.png" });
+
+    rerender(<TranscriptReadCacheProvider><div /></TranscriptReadCacheProvider>);
+    rerender(<TranscriptReadCacheProvider>{row("again")}</TranscriptReadCacheProvider>);
+    act(() => intersect?.());
+
+    await screen.findByRole("img", { name: "shot.png" });
+    expect(loadUrls).toHaveBeenCalledTimes(1);
+  });
+
   test("a read still in flight when the row unmounts serves the remount (OS-3176)", async () => {
     const attachments = [file("s1", "shot.png", "image/png")];
     let resolve: (rows: unknown) => void = () => {};

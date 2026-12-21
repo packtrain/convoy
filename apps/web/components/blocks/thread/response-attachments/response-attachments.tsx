@@ -74,6 +74,7 @@ export function ResponseAttachments({
   attachments,
   className,
   loadUrls,
+  cacheScope,
 }: {
   /** Keys the URL read; the default loader reads this message's URLs. */
   messageId: string;
@@ -81,6 +82,8 @@ export function ResponseAttachments({
   className?: string;
   /** Replaces the thread-gated message read, e.g. task-gated check evidence. */
   loadUrls?: () => Promise<({ storageId: string } & ResolvedUrls)[]>;
+  /** Caches a custom `loadUrls` read under this scope; without it that read isn't cached. */
+  cacheScope?: string;
 }) {
   const convex = useConvex();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -94,7 +97,8 @@ export function ResponseAttachments({
   const readsOnView = attachments.some((attachment) => isImage(attachment) || isInlineHtml(attachment));
   // A row the live window remounts takes its URLs from the view's cache, not a new read (OS-3176).
   const cache = useTranscriptReadCache();
-  const cacheKey = cache && !loadUrls ? `attachments:${key}` : null;
+  const scope = loadUrls ? cacheScope : "attachments";
+  const cacheKey = cache && scope ? `${scope}:${key}` : null;
   const cachedUrls = settledRead<Map<string, ResolvedUrls>>(cache, cacheKey);
   const urls = resolved?.key === key ? resolved.urls : (cachedUrls ?? null);
   const readFailed = failedKey === key;

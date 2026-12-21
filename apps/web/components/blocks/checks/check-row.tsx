@@ -73,6 +73,7 @@ export function ResultFiles({ result }: { result: CheckResult }) {
       messageId={result._id}
       attachments={result.files.map((file) => ({ ...file, display: undefined }))}
       loadUrls={() => convex.query(api.checks.results.getFileUrls, { resultId: result._id })}
+      cacheScope="check-files"
     />
   );
 }

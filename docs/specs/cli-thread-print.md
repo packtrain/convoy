@@ -58,6 +58,11 @@ paginates regardless of what the shell does above it.
   (`cli-thread-message-pagination.md#oversized-reply-rule`). `beforeprint`
   renders every loaded row synchronously (`renderEveryOffscreenRow`) before
   cloning, and `afterprint` releases the far ones again. No history loads.
+- Transcript rows far from a reader away from the live end are empty too
+  (`cli-thread-message-pagination.md#reading-position`); `beforeprint` renders
+  them before cloning, and `afterprint` lets them go. A text part that mounts for the print
+  formats its Markdown on its first render (`isPreparingPrint`); on screen it
+  shows plain text first and formats in a transition.
 - The clone is `display: none` on screen, so nothing shifts while the print
   dialog is open. Nothing is added to the DOM until a print starts.
 - Rules are inert elsewhere in the app: they are all scoped by

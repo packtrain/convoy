@@ -471,8 +471,10 @@ export function ThreadView({
   const isThreadStreaming = chatProcessingState === "streaming";
   const measureTranscript = useCallback(() => measureTranscriptRows(conversationRef.current), []);
   const transcriptScroller = useCallback(() => conversationRef.current?.scrollElement() ?? null, []);
+  const transcriptFollowing = useCallback(() => conversationRef.current?.isFollowing() ?? true, []);
   const {
     visibleMessages,
+    farRowHeights,
     showOlderMessagesCut,
     showOlderMessagesLabel,
     showOlderMessagesPlaceholder,
@@ -489,6 +491,7 @@ export function ThreadView({
     olderHistoryPaused,
     loadOlderChunks,
     measure: measureTranscript,
+    isFollowing: transcriptFollowing,
     scrollElement: transcriptScroller,
   });
   const runtimeSupportsSteering = cliTypeSupportsSteering(chat.cliType);
@@ -1011,6 +1014,7 @@ export function ThreadView({
         isOlderMessagesCutActionable={isOlderMessagesCutActionable}
         isLoadingMessages={isLoadingMessages}
         visibleMessages={visibleMessages}
+        farRowHeights={farRowHeights}
         loadedMessages={cliMessages.envelopes}
         hasPendingAssistantPlaceholder={hasPendingAssistantPlaceholder}
         pendingAssistantLabel={pendingAssistantLabel}
