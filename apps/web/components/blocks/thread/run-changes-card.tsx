@@ -230,6 +230,7 @@ export function RunChangesCard({
         <button
           type="button"
           className="flex w-full cursor-pointer items-center gap-2 border-t px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
+          aria-expanded={expanded}
           onClick={handleToggleExpanded}
         >
           {expanded ? (

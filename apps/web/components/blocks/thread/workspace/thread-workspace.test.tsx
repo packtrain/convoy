@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import type { ConversationHandle } from "@/components/ai-elements/conversation";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -362,12 +363,12 @@ vi.mock("@/components/blocks/thread/response-attachments", () => ({
 
 vi.mock("@/components/ai-elements/conversation", () => ({
   Conversation: forwardRef<
-    { scrollToBottom: typeof scrollToBottomMock },
+    ConversationHandle,
     { children: ReactNode }
   >(function MockConversation({ children }, ref) {
     useImperativeHandle(
       ref,
-      () => ({ scrollToBottom: scrollToBottomMock }),
+      () => ({ scrollToBottom: scrollToBottomMock, isFollowing: () => true, scrollElement: () => null }),
       []
     );
     return <div>{children}</div>;
@@ -3389,19 +3390,19 @@ describe("ThreadWorkspace", () => {
     expect(setTask).toHaveBeenNthCalledWith(2, "OS-42", "active");
   });
 
-  test("uses the generic 'show more' cut when the backend has older chunk pages", () => {
+  test("shows the history cut when the backend has older chunk pages", () => {
     useCliMessagesMock.mockReturnValue(
       buildCliMessagesResultWithHiddenOlderEnvelope()
     );
 
     renderWorkspace();
 
-    fireEvent.click(screen.getByRole("button", { name: /^show more$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^show earlier messages$/i }));
 
     expect(loadOlderChunksMock).toHaveBeenCalledTimes(1);
   });
 
-  test("shows a local 'show more messages' cut when only the render budget is hiding loaded messages", () => {
+  test("shows the history cut when only the live window is hiding loaded messages", () => {
     useCliMessagesMock.mockReturnValue(buildCliMessagesResult({
       messages: Array.from({ length: 101 }, (_, index) => ({
         _id: `message_${index + 1}` as Id<"cliMessages">,
@@ -3427,12 +3428,12 @@ describe("ThreadWorkspace", () => {
     renderWorkspace();
 
     expect(
-      screen.getByRole("button", { name: /show more messages/i })
+      screen.getByRole("button", { name: /^show earlier messages$/i })
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: /show older messages/i })).toBeNull();
   });
 
-  test("shows a generic 'show more' cut when only older chunks remain for the earliest message", () => {
+  test("shows the history cut when only older chunks remain for the earliest message", () => {
     useCliMessagesMock.mockReturnValue(buildCliMessagesResult({
       messages: [
         {
@@ -3467,9 +3468,7 @@ describe("ThreadWorkspace", () => {
 
     renderWorkspace();
 
-    expect(screen.getByRole("button", { name: /^show more$/i })).toBeDefined();
-    expect(screen.queryByRole("button", { name: /show more messages/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /show older messages/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^show earlier messages$/i })).toBeDefined();
   });
 
   test("shows the skeleton immediately after clicking the history cut", () => {
@@ -3479,7 +3478,7 @@ describe("ThreadWorkspace", () => {
 
     renderWorkspace();
 
-    fireEvent.click(screen.getByRole("button", { name: /^show more$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^show earlier messages$/i }));
 
     expect(screen.getByTestId("older-messages-skeleton")).toBeDefined();
     expect(screen.getByTestId("older-messages-skeleton-row")).toBeDefined();
@@ -3516,7 +3515,7 @@ describe("ThreadWorkspace", () => {
     expect(screen.getByTestId("older-messages-skeleton")).toBeDefined();
     expect(screen.getByTestId("older-messages-skeleton-row")).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: /^show more$/i })
+      screen.queryByRole("button", { name: /^show earlier messages$/i })
     ).toBeNull();
   });
 

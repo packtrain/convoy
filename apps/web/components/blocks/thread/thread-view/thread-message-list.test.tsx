@@ -1,10 +1,10 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, test, vi, onTestFinished } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ThreadMessageList } from "./thread-message-list";
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import type { ThreadComposer } from "../thread-composer";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ComposerMessageState } from "@/lib/cli-stream-ui";
@@ -528,6 +528,17 @@ describe("ThreadMessageList edit-last action (OS-1374)", () => {
     });
   });
 
+  // Separate from "edits in place": that one resends; this one checks the draft survives a far pass.
+  test("an edit in progress keeps its draft when its row would go far (OS-3177)", () => {
+    const { props, rerender } = renderList();
+    fireEvent.click(screen.getByLabelText("Edit message"));
+    fireEvent.change(screen.getByDisplayValue("fix the bug"), { target: { value: "fix the bug properly" } });
+
+    rerender(<ThreadMessageList {...props} farRowHeights={new Map([[USER_MESSAGE_ID, 300]])} />);
+
+    expect(screen.getByDisplayValue("fix the bug properly")).toBeTruthy();
+  });
+
   test("hides fixed thread context when editing", () => {
     renderList();
     fireEvent.click(screen.getByLabelText("Edit message"));
@@ -916,6 +927,20 @@ describe("ThreadMessageList printing (OS-1748)", () => {
     expect(document.documentElement.dataset.printing).toBe("thread");
   });
 
+  // Separate from "copies the transcript": far rows need their own far map to render first.
+  test("a far row prints with its content and goes back to empty after (OS-3177)", () => {
+    renderList({
+      renderStateByMessageId: new Map([[ASSISTANT_MESSAGE_ID, createAssistantRenderState()]]),
+      farRowHeights: new Map([[ASSISTANT_MESSAGE_ID, 480]]),
+    });
+    fireEvent(window, new Event("beforeprint"));
+
+    expect(printClone()?.querySelector('[data-testid="assistant-message"]')).not.toBeNull();
+
+    fireEvent(window, new Event("afterprint"));
+    expect(screen.queryByTestId("assistant-message")).toBeNull();
+  });
+
   test("removes the copy on afterprint", () => {
     renderList();
     fireEvent(window, new Event("beforeprint"));
@@ -1079,32 +1104,331 @@ describe("ThreadMessageList embedded fork prefix (OS-1397)", () => {
   });
 });
 
-describe("ThreadMessageList show more keeps the view (OS-2170)", () => {
-  test("older rows load above the viewport without scrolling it", () => {
-    resizeCallbacks.length = 0;
+// Closest: "older rows load above the viewport…" below clicks the cut too, but it checks scroll, not focus.
+describe("ThreadMessageList history cut (OS-3176)", () => {
+  test("keyboard focus stays on the cut while its page loads, and the rows it showed are announced", () => {
     const { props, rerender } = renderList({ showOlderMessagesCut: true });
-    const scroller = screen.getByRole("log").firstElementChild as HTMLElement;
-    let scrollHeight = 1000;
-    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => scrollHeight });
-    scroller.scrollTop = 300;
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
 
-    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+    expect(document.activeElement).toBe(screen.getByRole("status", { name: "Loading earlier messages" }));
+
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show earlier messages" }));
+    expect(screen.getByText("1 earlier message shown")).toBeTruthy();
+  });
+
+  test("focus moves to the end marker when the last page leaves nothing to load", () => {
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesLabel="Beginning of loaded history" isOlderMessagesCutActionable={false} />);
+    expect(document.activeElement).toBe(screen.getByText("Beginning of loaded history").parentElement);
+  });
+
+  test("focus moves to the first row when the last page leaves no cut", () => {
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut={false} />);
+    expect(document.activeElement).toBe(document.querySelector("[data-thread-message-row]"));
+  });
+
+  test("in a fork prefix, focus moves to the prefix's first row when the last page leaves no cut", () => {
+    const { props, rerender } = renderList({ embedded: true, showOlderMessagesCut: true });
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut={false} />);
+    expect(document.activeElement).toBe(document.querySelector("[data-thread-message-row]"));
+  });
+
+  test("a turn arriving while the page loads isn't counted as an earlier message", () => {
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    const arrived = createUserMessage({ _id: "arrived" as Id<"cliMessages"> });
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages, arrived]} />);
+    expect(screen.getByText("1 earlier message shown")).toBeTruthy();
+  });
+});
+
+describe("ThreadMessageList keeps the reader's row in place (OS-2170, OS-3177)", () => {
+  // Row tops in content coordinates; the scroller's viewport starts at 0.
+  let rowTops: Record<string, [number, number]> = {};
+  let scroller: HTMLElement;
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const id = (this as HTMLElement).dataset?.box ?? (this as HTMLElement).dataset?.messageId;
+      const box = id ? rowTops[id] : undefined;
+      const top = box ? box[0] - scroller.scrollTop : 0;
+      const height = box ? box[1] : 0;
+      return { top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function readAway(scrollTop: number) {
+    scroller = screen.getByRole("log").firstElementChild as HTMLElement;
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 5000 });
+    scroller.style.overflow = "auto";
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 1000 });
+    // A wheel up escapes the stick-to-bottom lock, then the scroll picks the row at the top.
+    fireEvent.wheel(scroller, { deltaY: -100 });
+    scroller.scrollTop = scrollTop;
+    fireEvent.scroll(scroller);
+  }
+
+  test("older rows load above the viewport without moving the row being read; growth below leaves it", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { [USER_MESSAGE_ID]: [0, 400], [ASSISTANT_MESSAGE_ID]: [400, 600] };
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    readAway(300);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    rowTops = { older: [0, 600], [USER_MESSAGE_ID]: [600, 400], [ASSISTANT_MESSAGE_ID]: [1000, 600] };
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(900);
+
+    // A streaming reply grows below the reader: nothing moves.
+    rowTops = { older: [0, 600], [USER_MESSAGE_ID]: [600, 400], [ASSISTANT_MESSAGE_ID]: [1000, 2000] };
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(900);
+
+    // Rows above settle smaller after the page (estimated heights replaced): the view follows its row.
+    rowTops = { older: [0, 372], [USER_MESSAGE_ID]: [372, 400], [ASSISTANT_MESSAGE_ID]: [772, 2000] };
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(672);
+  });
+
+  // A key or find scroll moves scrollTop a frame before its scroll event; a resize in between must not undo it.
+  test("a scroll whose event hasn't arrived yet keeps its position when rows change", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { [USER_MESSAGE_ID]: [0, 400], [ASSISTANT_MESSAGE_ID]: [400, 600] };
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    readAway(300);
+
+    scroller.scrollTop = 100;
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(100);
+
+    // Rows load above in the same frame: only their height is made up.
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    scroller.scrollTop = 50;
+    rowTops = { older: [0, 200], [USER_MESSAGE_ID]: [200, 400], [ASSISTANT_MESSAGE_ID]: [600, 600] };
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    expect(scroller.scrollTop).toBe(250);
+  });
+
+  // The combined scroll event is the correction's, so the correction re-picks the row the reader moved to.
+  test("a scroll past a row boundary before its event, then a page above, anchors the row scrolled to", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { [USER_MESSAGE_ID]: [0, 400], [ASSISTANT_MESSAGE_ID]: [400, 600] };
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    readAway(300);
+
+    scroller.scrollTop = 500;
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    rowTops = { older: [0, 200], [USER_MESSAGE_ID]: [200, 400], [ASSISTANT_MESSAGE_ID]: [600, 600] };
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    expect(scroller.scrollTop).toBe(700);
+    fireEvent.scroll(scroller);
+
+    // The row left behind grows: the row being read now is below it.
+    rowTops = { older: [0, 200], [USER_MESSAGE_ID]: [200, 500], [ASSISTANT_MESSAGE_ID]: [700, 600] };
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(800);
+  });
+
+  // The browser clamps scrollTop when rows above shrink the content below the view: not a reader scroll.
+  test("rows above that shrink the content past the view's bottom still keep the reader's row", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { older: [0, 1600], [USER_MESSAGE_ID]: [1600, 400], [ASSISTANT_MESSAGE_ID]: [2000, 1000] };
+    renderList({ showOlderMessagesCut: true });
+    readAway(1700);
+
+    // Settled from 1,600 to 400 px: the content is 1,800 px tall, so the browser clamps scrollTop to 800.
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 1800 });
+    rowTops = { older: [0, 400], [USER_MESSAGE_ID]: [400, 400], [ASSISTANT_MESSAGE_ID]: [800, 1000] };
+    scroller.scrollTop = 800;
+    resizeCallbacks.forEach((notify) => notify());
+
+    expect(scroller.scrollTop).toBe(500);
+  });
+
+  // The case above corrects once; here the revealed row straddles the top after it, then settles.
+  test("a revealed row that settles smaller after the correction doesn't move the row being read", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { [USER_MESSAGE_ID]: [44, 400], [ASSISTANT_MESSAGE_ID]: [476, 600] };
+    const { props, rerender } = renderList({ showOlderMessagesCut: true });
+    readAway(0);
+
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    // Mounted at its 240 px `content-visibility` placeholder.
+    rowTops = { older: [44, 240], [USER_MESSAGE_ID]: [316, 400], [ASSISTANT_MESSAGE_ID]: [748, 600] };
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    expect(scroller.scrollTop).toBe(272);
+
+    rowTops = { older: [44, 84], [USER_MESSAGE_ID]: [160, 400], [ASSISTANT_MESSAGE_ID]: [592, 600] };
+    resizeCallbacks.forEach((notify) => notify());
+
+    expect(scroller.scrollTop).toBe(116);
+  });
+
+  test("inside an open tool group, the tool row being read stays put when a tool above it settles", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { reply: [0, 1000], r1: [0, 100], group: [100, 900], g1: [150, 150], g2: [300, 200], g3: [500, 500], [USER_MESSAGE_ID]: [1000, 400], [ASSISTANT_MESSAGE_ID]: [1400, 600] };
+    const { props, rerender } = renderList({
+      transcriptHeader: (
+        <div data-thread-message-row data-box="reply">
+          <div data-offscreen-row data-box="r1" />
+          <div data-offscreen-row data-box="group">
+            <div data-offscreen-row data-box="g1" />
+            <div data-offscreen-row data-box="g2" />
+            <div data-offscreen-row data-box="g3" />
+          </div>
+        </div>
+      ),
+    });
+    readAway(350);
+
+    // g1 above the viewport settles 12 px smaller; the group's own top stays where it was.
+    rowTops = { ...rowTops, group: [100, 888], g1: [150, 138], g2: [288, 200], g3: [488, 500] };
+    resizeCallbacks.forEach((notify) => notify());
+
+    expect(scroller.scrollTop).toBe(338);
+
+    // Collapsing the group from its header removes the tool being read: the group holds the view.
+    rowTops = { ...rowTops, reply: [0, 150], group: [100, 50], [USER_MESSAGE_ID]: [150, 400], [ASSISTANT_MESSAGE_ID]: [550, 600] };
     rerender(
       <ThreadMessageList
         {...props}
-        showOlderMessagesCut
-        visibleMessages={[createAssistantMessage({ _id: "older" as Id<"cliMessages"> }), ...props.visibleMessages]}
+        transcriptHeader={
+          <div data-thread-message-row data-box="reply">
+            <div data-offscreen-row data-box="r1" />
+            <div data-offscreen-row data-box="group" />
+          </div>
+        }
       />
     );
-    scrollHeight = 1600;
+    resizeCallbacks.forEach((notify) => notify());
+    expect(scroller.scrollTop).toBe(338);
+  });
+
+  test("with a reply's header at the viewport top, its first row on screen stays put when earlier rows load", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { reply: [0, 2000], r1: [100, 300], r2: [400, 400], [USER_MESSAGE_ID]: [2000, 400], [ASSISTANT_MESSAGE_ID]: [2400, 600] };
+    const replyRows = (first: ReactNode) => (
+      <div data-thread-message-row data-box="reply">
+        <div>
+          {first}
+          <div data-offscreen-row data-box="r1" />
+          <div data-offscreen-row data-box="r2" />
+        </div>
+      </div>
+    );
+    const { props, rerender } = renderList({ transcriptHeader: replyRows(null) });
+    readAway(50);
+
+    rowTops = { ...rowTops, reply: [0, 2500], r0: [100, 500], r1: [600, 300], r2: [900, 400] };
+    rerender(<ThreadMessageList {...props} transcriptHeader={replyRows(<div data-offscreen-row data-box="r0" />)} />);
     resizeCallbacks.forEach((notify) => notify());
 
-    expect(scroller.scrollTop).toBe(900);
+    expect(scroller.scrollTop).toBe(550);
+  });
 
-    // The load is done: later growth (a streaming reply) leaves the view alone.
-    scrollHeight = 2000;
+  test("when the row being read leaves the envelope window, the rows below it stay put", () => {
+    resizeCallbacks.length = 0;
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    rowTops = { older: [0, 600], [USER_MESSAGE_ID]: [600, 400], [ASSISTANT_MESSAGE_ID]: [1000, 600] };
+    const { props, rerender } = renderList({ visibleMessages: [older, createUserMessage(), createAssistantMessage()] });
+    readAway(800);
+
+    // The row being read grows below the reading point first: the next row moves down 20 px.
+    rowTops = { older: [0, 600], [USER_MESSAGE_ID]: [600, 420], [ASSISTANT_MESSAGE_ID]: [1020, 600] };
     resizeCallbacks.forEach((notify) => notify());
-    expect(scroller.scrollTop).toBe(900);
+
+    rowTops = { older: [0, 600], [ASSISTANT_MESSAGE_ID]: [600, 600] };
+    rerender(<ThreadMessageList {...props} visibleMessages={[older, createAssistantMessage()]} />);
+    resizeCallbacks.forEach((notify) => notify());
+
+    expect(scroller.scrollTop).toBe(380);
+  });
+
+  test("a row leaving above and one joining below in the same commit keep the reader's row in place", () => {
+    resizeCallbacks.length = 0;
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    const newer = createUserMessage({ _id: "newer" as Id<"cliMessages"> });
+    rowTops = { older: [0, 400], [USER_MESSAGE_ID]: [400, 400], [ASSISTANT_MESSAGE_ID]: [800, 600] };
+    const { props, rerender } = renderList({ visibleMessages: [older, createUserMessage(), createAssistantMessage()] });
+    readAway(500);
+
+    // The content keeps its height, so no resize is reported.
+    rowTops = { [USER_MESSAGE_ID]: [0, 400], [ASSISTANT_MESSAGE_ID]: [400, 600], newer: [1000, 400] };
+    rerender(<ThreadMessageList {...props} visibleMessages={[createUserMessage(), createAssistantMessage(), newer]} />);
+
+    expect(scroller.scrollTop).toBe(100);
+  });
+
+  test("after a jump into an empty far reply, its rows anchor the view once they render", () => {
+    resizeCallbacks.length = 0;
+    rowTops = { reply: [0, 2500], [USER_MESSAGE_ID]: [2500, 400], [ASSISTANT_MESSAGE_ID]: [2900, 600] };
+    const header = (rows: ReactNode) => <div data-thread-message-row data-box="reply"><div>{rows}</div></div>;
+    const { props, rerender } = renderList({ transcriptHeader: header(null), farRowHeights: new Map([["far", 1]]) });
+    readAway(950);
+
+    // The reader pass renders the reply's rows; only the far map changes in the list.
+    rowTops = { ...rowTops, r1: [0, 900], r2: [900, 1600] };
+    const rows = (
+      <>
+        <div data-offscreen-row data-box="r1" />
+        <div data-offscreen-row data-box="r2" />
+      </>
+    );
+    rerender(<ThreadMessageList {...props} transcriptHeader={header(rows)} farRowHeights={new Map()} />);
+    rowTops = { ...rowTops, r1: [0, 888], r2: [888, 1600] };
+    resizeCallbacks.forEach((notify) => notify());
+
+    expect(scroller.scrollTop).toBe(938);
+  });
+
+  test("a far row renders as an empty row at its height and keeps its element", () => {
+    const { props, rerender } = renderList({
+      renderStateByMessageId: new Map([[ASSISTANT_MESSAGE_ID, createAssistantRenderState()]]),
+      farRowHeights: new Map([[ASSISTANT_MESSAGE_ID, 480]]),
+    });
+    const row = document.querySelector(`[data-message-id="${ASSISTANT_MESSAGE_ID}"]`) as HTMLElement;
+    expect(row.childElementCount).toBe(0);
+    expect(row.style.height).toBe("480px");
+    expect(screen.queryByTestId("assistant-message")).toBeNull();
+
+    rerender(<ThreadMessageList {...props} farRowHeights={new Map()} />);
+
+    expect(document.querySelector(`[data-message-id="${ASSISTANT_MESSAGE_ID}"]`)).toBe(row);
+    expect(row.style.height).toBe("");
+    expect(screen.getByTestId("assistant-message")).toBeTruthy();
+    // Skipped offscreen, it keeps that height instead of the 240 px placeholder, so rows above the reader don't jump.
+    expect(row.style.containIntrinsicSize).toBe("auto 480px");
+
+    // Out of the shown rows, its height is dropped.
+    rerender(<ThreadMessageList {...props} farRowHeights={new Map()} visibleMessages={[createUserMessage()]} />);
+    rerender(<ThreadMessageList {...props} farRowHeights={new Map()} />);
+    const back = document.querySelector(`[data-message-id="${ASSISTANT_MESSAGE_ID}"]`) as HTMLElement;
+    expect(back.style.containIntrinsicSize).toBe("240px");
   });
 });

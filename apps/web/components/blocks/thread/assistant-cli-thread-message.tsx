@@ -40,6 +40,7 @@ import type {
 import {
   groupConsecutiveToolParts,
   isToolGroup,
+  type GroupedPart,
 } from "@/lib/threads/group-consecutive-tool-parts";
 import {
   getToolGroupDurationMs,
@@ -50,6 +51,7 @@ import { buildResumeCommand } from "@/lib/threads/resume-commands";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import type { ThreadMessageAttachment } from "./response-attachments";
 import { ConversionFallbackJson } from "./message-parts/components/conversion-fallback-json";
+import { anchoredRowKeys, OffscreenRows } from "./message-parts/components/offscreen-rows";
 import { renderCliUiMessagePart } from "./message-parts/lib/part-renderer-registry";
 import { RawJsonDialog } from "./message-parts/components/raw-json-dialog";
 import { RunStats } from "./message-parts/components/run-stats";
@@ -128,6 +130,28 @@ const INTERACTIVE_TOOL_NAMES = new Set(["AskUserQuestion", "ExitPlanMode"]);
 const EMPTY_TOOL_TIMINGS: ComposerMessageState["toolTimingsByCallId"] =
   new Map();
 const EMPTY_RENDER_STATE = emptyMessageState();
+
+/** A row's stable ids: its tools' call ids, a sub-agent's group key, or a steer's details. */
+function groupedRowIds(item: GroupedPart): string[] {
+  if (isToolGroup(item)) {
+    return item.parts.flatMap((part) => (part.type === "dynamic-tool" ? [part.toolCallId] : []));
+  }
+  if (item.type === "dynamic-tool") {
+    return [item.toolCallId];
+  }
+  if (item.type === "task-notice-group") {
+    // A Claude task's group key changes when its start notice names the task; its launching call does not.
+    return [item.parentToolUseId ? `task:${item.parentToolUseId}` : item.groupKey];
+  }
+  return item.type === "runtime-notice" && item.code === "steered-message"
+    ? [`steered:${item.detailsJson ?? item.message}`]
+    : [];
+}
+
+/** A steered bubble reads its attachments on mount, so its row never unmounts. */
+function isSteeredMessage(item: GroupedPart): boolean {
+  return item.type === "runtime-notice" && item.code === "steered-message";
+}
 
 /**
  * A stopped, failed, or completed run can leave tool calls without a result —
@@ -296,6 +320,13 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
     });
   }, [renderMessage.parts, renderState?.toolTimingsByCallId, status]);
 
+  // Row keys survive earlier chunks loading, so mounted rows keep their state (OS-3182).
+  const [rowKeyMemory] = useState(() => new Map<string, string>());
+  const rowKeys = useMemo(
+    () => anchoredRowKeys(groupedItems.length, (index) => groupedRowIds(groupedItems[index].item), rowKeyMemory),
+    [groupedItems, rowKeyMemory]
+  );
+
   // Shared render context for part renderers. partIndex is set per-item below
   // and reflects the grouped index, not the original index into renderMessage.parts.
   const baseContext = useMemo(
@@ -412,16 +443,14 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
 
   return (
     <div className="flex w-full flex-col gap-3">
-      {groupedItems.map(({ item, isLive, durationMs }, index) => (
-        <div
-          key={
-            isToolGroup(item)
-              ? `${messageId}-group-${index}`
-              : `${messageId}-part-${index}`
-          }
-          className="min-w-0"
-        >
-          {isToolGroup(item) ? (
+      <OffscreenRows
+        count={groupedItems.length}
+        rowClassName="min-w-0"
+        rowKey={(index) => rowKeys[index]}
+        keepRow={(index) => isSteeredMessage(groupedItems[index].item)}
+        renderRow={(index) => {
+          const { item, isLive, durationMs } = groupedItems[index];
+          return isToolGroup(item) ? (
             <ToolGroupPart
               group={item}
               isLive={isLive}
@@ -433,9 +462,9 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
               part: item,
               context: { ...baseContext, partIndex: index },
             })
-          )}
-        </div>
-      ))}
+          );
+        }}
+      />
       <BackgroundTasksStatus
         working={status === "streaming" && !isAwaitingUserDecision}
         snapshot={backgroundTasks}

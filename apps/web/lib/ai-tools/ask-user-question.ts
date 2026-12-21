@@ -255,6 +255,11 @@ function extractResponseJsonBlock(content: string): string | null {
   return content.slice(jsonStart, end).trim();
 }
 
+/** Cheap pre-check: only a text with a response block can parse. */
+export function isAskUserQuestionResponseText(content: string): boolean {
+  return content.includes(RESPONSE_BLOCK_START);
+}
+
 export function parseAskUserQuestionResponse(
   content: string
 ): AskUserQuestionResponsePayload | null {

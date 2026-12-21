@@ -11,6 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import { AskUserQuestionPart } from "./ask-user-question-part";
+import { holdsRow } from "./components/offscreen-rows";
 import type { AskUserQuestionResponsePayload } from "@/lib/ai-tools/ask-user-question";
 
 const basePart = {
@@ -69,6 +70,8 @@ describe("AskUserQuestionPart", () => {
     fireEvent.change(screen.getByPlaceholderText("Other"), {
       target: { value: "Also contract tests with Pact" },
     });
+    // An unsent answer keeps its row rendered when the reader scrolls away (OS-3177).
+    expect(holdsRow(document.body)).toBe(true);
     // OS-3132: the custom answer stays with the options, above the preview.
     const preview = screen.getByRole("region", { name: "Preview of Vitest" });
     expect(
@@ -200,6 +203,7 @@ describe("AskUserQuestionPart", () => {
     expect(
       screen.queryByRole("button", { name: "Submit answers" })
     ).toBeNull();
+    expect(holdsRow(document.body)).toBe(false);
   });
 
   test("keeps later AskUserQuestion radio inputs interactive across messages", () => {

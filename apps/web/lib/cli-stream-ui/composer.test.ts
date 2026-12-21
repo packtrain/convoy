@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DynamicToolUIPart } from "ai";
-import { applyRowsToComposer, hideUnanchoredTaskGroups, initComposerFromStore } from "./composer";
+import { applyRowsToComposer, initComposerFromStore, withoutUnanchoredTaskGroups } from "./composer";
 import { initFromSnapshot } from "./event-store";
 import { isPendingCompaction, summarizeTaskNoticeGroup } from "./runtime-notices";
 import type { NormalizedChunkRow, ComposerState, TaskNoticeGroupPart } from "./types";
@@ -2161,7 +2161,7 @@ describe("explicit collaboration identity", () => {
   });
 });
 
-describe("hideUnanchoredTaskGroups (OS-2285)", () => {
+describe("withoutUnanchoredTaskGroups (OS-2285)", () => {
   const notice = (subtype: string, payload: Record<string, unknown>): CliNormalizedEvent => ({
     kind: "runtime-notice",
     code: `claude-system-${subtype}`,
@@ -2201,8 +2201,7 @@ describe("hideUnanchoredTaskGroups (OS-2285)", () => {
 
   function visibleParts(loaded: NormalizedChunkRow[]) {
     const composer = initComposerFromStore(initFromSnapshot(loaded));
-    return hideUnanchoredTaskGroups(composer.messages, cliMessageId("msg-1"))
-      .get("msg-1")!
+    return withoutUnanchoredTaskGroups(composer.messages.get(cliMessageId("msg-1"))!)
       .parts.map((part) =>
         part.type === "task-notice-group"
           ? `group:${summarizeTaskNoticeGroup(part).title}`
@@ -2228,9 +2227,8 @@ describe("hideUnanchoredTaskGroups (OS-2285)", () => {
     expect(visibleParts(rows.slice(7))).toEqual([]);
   });
 
-  test("leaves the other messages and a null message id untouched", () => {
-    const messages = initComposerFromStore(initFromSnapshot(rows.slice(7))).messages;
-    expect(hideUnanchoredTaskGroups(messages, null)).toBe(messages);
-    expect(hideUnanchoredTaskGroups(messages, cliMessageId("other"))).toBe(messages);
+  test("returns the same message when nothing is hidden", () => {
+    const message = initComposerFromStore(initFromSnapshot(rows)).messages.get(cliMessageId("msg-1"))!;
+    expect(withoutUnanchoredTaskGroups(message)).toBe(message);
   });
 });

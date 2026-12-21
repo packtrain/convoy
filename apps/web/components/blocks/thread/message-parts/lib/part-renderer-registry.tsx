@@ -121,7 +121,7 @@ const renderReasoningPart: CliUiPartRenderer = ({ part, context }) => {
   if (!isCliReasoningPart(part)) {
     return <UnknownPart part={part} />;
   }
-  return <ReasoningPart part={part} partIndex={context.partIndex} isStreaming={context.isMessageStreaming} />;
+  return <ReasoningPart part={part} isStreaming={context.isMessageStreaming} />;
 };
 
 /**

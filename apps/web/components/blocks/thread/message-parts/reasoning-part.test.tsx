@@ -9,32 +9,32 @@ afterEach(cleanup);
 
 describe("ReasoningPart", () => {
   test("renders redacted (empty) reasoning as a plain label, not an accordion", () => {
-    render(<ReasoningPart part={{ type: "reasoning", text: " " }} partIndex={0} />);
+    render(<ReasoningPart part={{ type: "reasoning", text: " " }} />);
     expect(screen.getByText("Reasoning")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
   test("renders reasoning with text as an expandable accordion", () => {
-    render(<ReasoningPart part={{ type: "reasoning", text: "Consider X" }} partIndex={0} />);
+    render(<ReasoningPart part={{ type: "reasoning", text: "Consider X" }} />);
     expect(screen.getByRole("button", { name: "Reasoning" })).toBeTruthy();
   });
 
   test("renders no leading icon", () => {
     const { container } = render(
-      <ReasoningPart part={{ type: "reasoning", text: "Consider X" }} partIndex={0} />
+      <ReasoningPart part={{ type: "reasoning", text: "Consider X" }} />
     );
     expect(container.querySelectorAll("svg:not([data-slot='tool-chevron'])")).toHaveLength(0);
   });
 
   test("uses the shared tool row, with a chevron only when there is text", () => {
     const { container, rerender } = render(
-      <ReasoningPart part={{ type: "reasoning", text: "Consider X" }} partIndex={0} />
+      <ReasoningPart part={{ type: "reasoning", text: "Consider X" }} />
     );
     expect(container.querySelector("[data-slot='tool-chevron']")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Reasoning" }));
     expect(screen.getByText("Consider X")).toBeTruthy();
 
-    rerender(<ReasoningPart part={{ type: "reasoning", text: "" }} partIndex={0} />);
+    rerender(<ReasoningPart part={{ type: "reasoning", text: "" }} />);
     expect(container.querySelector("[data-slot='tool-chevron']")).toBeNull();
     expect(container.querySelector(".cursor-pointer")).toBeNull();
   });

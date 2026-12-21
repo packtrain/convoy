@@ -13,6 +13,9 @@ import {
 
 export type ConversationHandle = {
   scrollToBottom: () => void;
+  /** The view follows the live end: the stick-to-bottom lock holds. */
+  isFollowing: () => boolean;
+  scrollElement: () => HTMLElement | null;
 };
 
 export type ConversationProps = Omit<
@@ -30,6 +33,8 @@ export const Conversation = forwardRef<ConversationHandle, ConversationProps>(
         scrollToBottom: () => {
           void contextRef.current?.scrollToBottom("instant");
         },
+        isFollowing: () => contextRef.current?.state.isAtBottom ?? true,
+        scrollElement: () => contextRef.current?.scrollRef.current ?? null,
       }),
       []
     );

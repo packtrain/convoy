@@ -215,7 +215,7 @@ A fork renders as one seamless transcript, in this order:
 
 The ancestors' messages (1) show only once the fork's own list has no top cut
 of its own (`cli-thread-message-pagination.md`). While the fork's own rows are
-hidden by the part budget, still loading, or beyond the envelope window, the
+hidden by the live window, still loading, or beyond the envelope window, the
 history is hidden so the cut stays at the top of the transcript and never
 between two stretches of messages. It stays mounted, so its loaded pages
 survive a cut that appears mid-session.
