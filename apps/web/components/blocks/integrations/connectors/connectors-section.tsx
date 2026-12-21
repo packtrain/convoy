@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "convex/react";
 import { Check, ChevronDown, ChevronRight, Folder, Github, Plus, Plug, Search, Unplug } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -9,9 +9,10 @@ import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/empty-state";
 import { cn } from "@/lib/utils";
 import { ConnectionDetail } from "./connection-detail";
-import { availableServices, ServicePicker, ServiceShortcuts } from "./pickers";
+import { availableServices, ServicePicker, type Services } from "./pickers";
 import { group, Health, Mark, present, reference, row, SearchBox, type Account } from "./presentation";
 import { ReferenceSetup, ReferenceSites } from "./reference";
 
@@ -89,20 +90,20 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
             icon={Unplug}
             title="Connection unavailable"
             description="This connection may have been disconnected or belong to another project."
-          >
-            <Button size="sm" variant="outline" asChild>
-              <AppLink href={directory()}>Back to connections</AppLink>
-            </Button>
-            {addButton}
-          </ConnectionEmpty>
+            action={
+              <>
+                <Button size="sm" variant="outline" asChild>
+                  <AppLink href={directory()}>Back to connections</AppLink>
+                </Button>
+                {addButton}
+              </>
+            }
+          />
         )
       ) : (
         <>
           <div className="mb-6 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="mb-1 truncate text-xs text-muted-foreground">{project} · Project</p>
-              <h1 className="hidden text-2xl font-semibold tracking-tight md:block">Connections</h1>
-            </div>
+            <h1 className="hidden text-2xl font-semibold tracking-tight md:block">Connections</h1>
             {results.length > 0 && addButton}
           </div>
           {accounts.length > 0 && (
@@ -165,26 +166,23 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
               icon={Search}
               title="No matching connections"
               description="Try another account or service name, or clear your filters to see all connections."
-            >
-              <Button size="sm" variant="outline" onClick={() => navigation.replace(directory("", filters[0]))}>
-                Clear filters
-              </Button>
-              {addButton}
-            </ConnectionEmpty>
+              action={
+                <>
+                  <Button size="sm" variant="outline" onClick={() => navigation.replace(directory("", filters[0]))}>
+                    Clear filters
+                  </Button>
+                  {addButton}
+                </>
+              }
+            />
           ) : (
             <ConnectionEmpty
               services={services}
               icon={Plug}
               title="No project connections yet"
               description="Connect a service to bring its data into this project. You choose what Convoy can show and what agents can access."
-            >
-              {addButton}
-            </ConnectionEmpty>
-          )}
-          {!sites && (
-            <p className="mt-4 text-muted-foreground">
-              Reference setup is unavailable. Check the deployment configuration and encryption key.
-            </p>
+              action={addButton}
+            />
           )}
           {results.length > 0 && (
             <AppLink href={github} className="mt-6 inline-flex items-center gap-2 text-muted-foreground hover:text-foreground">
@@ -212,29 +210,17 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
   );
 }
 
-function ConnectionEmpty({ icon: Icon, title, description, services, children }: {
-  services: ReturnType<typeof availableServices>;
-  icon: typeof Plug;
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
-  const heading = useId();
+function ConnectionEmpty({ services, ...props }: React.ComponentProps<typeof EmptyState> & { services: Services }) {
   return (
-    <section aria-labelledby={heading} className="mt-6 flex flex-col items-center rounded-2xl border bg-gradient-to-b from-muted/30 to-transparent px-4 pt-7 pb-5 text-center sm:pt-10 sm:pb-8">
-      <div aria-hidden className="relative mb-4 flex h-14 w-36 items-center justify-center">
-        <div className="absolute inset-0 bg-[radial-gradient(currentColor_1px,transparent_1px)] bg-size-[8px_8px] text-muted-foreground/30 mask-radial-from-30%" />
-        <div className="relative grid size-12 place-items-center rounded-2xl border bg-background shadow-sm ring-4 ring-muted/60">
-          <Icon className="size-6 text-muted-foreground" strokeWidth={1.6} />
-        </div>
-      </div>
-      <h2 id={heading} className="text-lg font-semibold tracking-tight">{title}</h2>
-      <p className="mt-1.5 max-w-sm text-pretty leading-relaxed text-muted-foreground">{description}</p>
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-sm:w-full max-sm:flex-col-reverse max-sm:[&>*]:h-10 max-sm:[&>*]:w-full">
-        {children}
-      </div>
-      <ServiceShortcuts services={services} />
-    </section>
+    <EmptyState variant="panel" titleAs="h2" className="mt-6" {...props}>
+      <EmptySection label="Quick connect">
+        {services.slice(0, 2).map((service) => (
+          <EmptyShortcut key={service.name} icon={service.icon} onClick={service.open}>
+            {service.name}
+          </EmptyShortcut>
+        ))}
+      </EmptySection>
+    </EmptyState>
   );
 }
 
