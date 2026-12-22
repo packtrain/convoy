@@ -107,12 +107,15 @@ function appendTail(tail: OutputTail, text: string): void {
 const tailText = (tail: OutputTail) => tail.chunks.map((chunk) => chunk.text).join("");
 
 interface TerminalSnapshot {
+  /** The argv it runs, as the approval card shows it. */
+  command: string;
   output: string;
   truncated: boolean;
   exitStatus?: TerminalExitStatus;
 }
 
 interface Terminal {
+  command: string;
   child: ChildProcess;
   output: OutputTail;
   released: boolean;
@@ -147,6 +150,7 @@ export function createAcpTerminals(options: { env: NodeJS.ProcessEnv }) {
   // A command's group is swept once when it exits, so a later kill can't reach a reused group id.
   const kill = (terminal: Terminal) => (hasExited(terminal.child) ? Promise.resolve() : signalProcessTree(terminal.child, "SIGKILL"));
   const snapshot = (terminal: Terminal): TerminalSnapshot => ({
+    command: terminal.command,
     output: tailText(terminal.output),
     truncated: terminal.output.truncated,
     ...(terminal.exitStatus ? { exitStatus: terminal.exitStatus } : {}),
@@ -177,6 +181,7 @@ export function createAcpTerminals(options: { env: NodeJS.ProcessEnv }) {
         detached: process.platform !== "win32",
       });
       const terminal: Terminal = {
+        command: quoteArgv([request.command, ...request.args]),
         child,
         output: { chunks: [], bytes: 0, limit: request.outputByteLimit, truncated: false },
         released: false,

@@ -13,13 +13,13 @@ export const githubCopilotRuntimeUi: CliRuntimeUiDefinition = {
     {
       value: "agent",
       label: "Act",
-      description: "Approves Copilot's requests itself, one time when Copilot offers that",
+      description: "Full access, never asks for approval",
       icon: MousePointerClick,
     },
     {
       value: "default",
       label: "Ask to approve",
-      description: "Asks you when Copilot requests permission, such as for commands and edits",
+      description: "Asks you before commands and edits",
       icon: MessageCircleQuestion,
     },
   ],

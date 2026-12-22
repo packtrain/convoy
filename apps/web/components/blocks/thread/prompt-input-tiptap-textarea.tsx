@@ -1145,7 +1145,7 @@ export function PromptInputTiptapTextarea({
                       {/* The runtime's own argument hint, dimmed after the name the
                           way the agent's own input renders it (OS-1806). */}
                       {item.scope === "runtime" && item.argumentHint ? (
-                        <span className="ml-1.5 text-muted-foreground/70">{item.argumentHint}</span>
+                        <span className="ml-1.5 inline-block max-w-2/5 truncate align-bottom text-muted-foreground/70">{item.argumentHint}</span>
                       ) : null}
                       <span className="ml-2 text-muted-foreground">{getSlashCommandMenuDescription(item)}</span>
                     </span>

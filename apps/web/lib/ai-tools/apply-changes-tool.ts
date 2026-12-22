@@ -112,8 +112,61 @@ function toHunkDiff(change: ApplyChangesFileChange): string {
   return [header, ...lines].join("\n");
 }
 
+/** Whether every hunk holds the lines its `@@ -a,b +c,d @@` header counts, and nothing follows: a cut patch doesn't. */
+export function isWholeDiff(diff: string): boolean {
+  let old = 0;
+  let added = 0;
+  let hunks = 0;
+  for (const line of diff.split("\n")) {
+    const header = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    if (header) {
+      if (old > 0 || added > 0) return false;
+      old = Number(header[1] ?? 1);
+      added = Number(header[2] ?? 1);
+      hunks += 1;
+    } else if (line.startsWith("\\")) {
+      // "\ No newline at end of file"
+    } else if (old === 0 && added === 0) {
+      if (line !== "") return false;
+    } else if (line.startsWith("-")) old -= 1;
+    else if (line.startsWith("+")) added -= 1;
+    else if (line.startsWith(" ") || line === "") {
+      old -= 1;
+      added -= 1;
+    } else return false;
+    if (old < 0 || added < 0) return false;
+  }
+  return hunks > 0 && old === 0 && added === 0;
+}
+
+const NO_FILE = ["/dev/null", "a/dev/null", "b/dev/null"];
+
 /**
- * Build a full unified patch (with `---`/`+++` file headers) for PatchDiff.
+ * An approval card's git patch as a change to `path`. Null when it holds anything the diff view would leave
+ * out (another file, a move, a mode, a cut hunk), so the card shows the patch itself.
+ */
+export function parseSingleFilePatch(path: string, patch: string): { change: ApplyChangesFileChange; operation?: "create" | "delete" } | null {
+  const start = patch.search(/^@@ /m);
+  if (start < 0) return null;
+  const header = patch.slice(0, start).split("\n").filter(Boolean);
+  const diff = patch.slice(start).replace(/\n+$/, "");
+  const name = path.replace(/^\//, "");
+  const [before, after] = [`a/${name}`, `b/${name}`];
+  const from = header.find((line) => line.startsWith("--- "))?.slice(4) ?? "";
+  const to = header.find((line) => line.startsWith("+++ "))?.slice(4) ?? "";
+  const created = NO_FILE.includes(from);
+  const deleted = NO_FILE.includes(to);
+  if ((!created && from !== before) || (!deleted && to !== after) || (created && deleted)) return null;
+  const known = new Set([`--- ${from}`, `+++ ${to}`, "copilot:whole-file-v1", ...(created ? ["create file mode 100644"] : []), ...[before, from].flatMap((a) => [after, to].map((b) => `diff --git ${a} ${b}`))]);
+  // Every header line is one the card accounts for, and only one file has them.
+  if (!header.every((line) => known.has(line) || /^index \S+(?: 100644)?$/.test(line)) || new Set(header).size !== header.length) return null;
+  if (!isWholeDiff(diff)) return null;
+  return { change: { path, diff }, ...(created ? { operation: "create" as const } : deleted ? { operation: "delete" as const } : {}) };
+}
+
+/**
+ * Build a full unified patch (with file headers) for PatchDiff. The `diff --git` line keeps a removed
+ * `-- x` or an added `++ x` from reading as the next file's header.
  */
 export function buildApplyChangePatch(change: ApplyChangesFileChange): string {
   if (change.diff.startsWith("---") || change.diff.startsWith("diff --git")) {
@@ -121,7 +174,7 @@ export function buildApplyChangePatch(change: ApplyChangesFileChange): string {
   }
   const body = toHunkDiff(change);
   const newPath = change.movePath ?? change.path;
-  return `--- a/${change.path}\n+++ b/${newPath}\n${body}${body.endsWith("\n") ? "" : "\n"}`;
+  return `diff --git a/${change.path} b/${newPath}\n--- a/${change.path}\n+++ b/${newPath}\n${body}${body.endsWith("\n") ? "" : "\n"}`;
 }
 
 export function countApplyChangesLines(

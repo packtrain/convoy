@@ -55,6 +55,8 @@ describe("cli runtime ui registry", () => {
     expect(isCliSelectable("github-copilot", { githubCopilot: true })).toBe(true);
     expect(isCliSelectable("antigravity")).toBe(true);
     expect(getCliModes("github-copilot").map((mode) => mode.label)).toEqual(["Act", "Ask to approve"]);
+    // As every agent's Act: the risk, not how it answers.
+    expect(getCliModes("github-copilot")[0]!.description).toMatch(/^Full access/);
     expect(getDefaultMode("github-copilot")).toBe("agent");
     expect(getCliModelOptions("github-copilot").map((option) => option.value)).toEqual(["default"]);
     expect(getCliModelOptions("github-copilot", [{ type: "github-copilot", version: "1.0.129", models: [{ slug: "auto", name: "Auto" }] }])

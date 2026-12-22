@@ -417,15 +417,17 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
         createAssistantMessage({
           status: "failed",
           errorMessage:
-            "Generation stopped\nThe model hit the output limit after 4,096 tokens.",
+            "Generation stopped, run `convoy acp login`\nThe model hit the output limit after 4,096 tokens, at a ` it never closed.",
           errorDiagnostics: "reason=sdk_error stderrTail=boom",
         }),
       ],
     });
 
-    expect(screen.getByText("Generation stopped")).toBeDefined();
+    // The CLI writes commands in backticks.
+    expect(screen.getByText("convoy acp login").tagName).toBe("CODE");
+    // One on its own is text.
     expect(
-      screen.getByText("The model hit the output limit after 4,096 tokens.")
+      screen.getByText("The model hit the output limit after 4,096 tokens, at a ` it never closed.")
     ).toBeDefined();
     const diagnostics = screen.getByText("reason=sdk_error stderrTail=boom").closest("details");
     expect(diagnostics?.open).toBe(false);

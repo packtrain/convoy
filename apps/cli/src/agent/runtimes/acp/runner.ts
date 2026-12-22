@@ -37,8 +37,8 @@ import {
   type AcpHttpMcpServer,
 } from "./client.js";
 import { parseWriteRequest, readWorkspaceFile, resolveWorkspacePath, writeWorkspaceFile } from "./files.js";
-import { createAcpInteractions } from "./interactions.js";
-import { acpEffortLevels, acpErrorReason, currentAcpEffort, currentAcpModel, isAcpRefusal, setAcpEffort, setAcpModel } from "./models.js";
+import { createAcpInteractions, type AlwaysAllowScope } from "./interactions.js";
+import { acpEffortLevels, acpErrorReason, acpModelName, currentAcpEffort, currentAcpModel, isAcpRefusal, setAcpEffort, setAcpModel } from "./models.js";
 import { boundToolUpdate, commandListData } from "./streaming.js";
 import { createAcpTerminals, parseTerminalRequest, quoteArgv, STDIO_DRAIN_MS } from "./terminal.js";
 
@@ -54,6 +54,7 @@ export interface AcpAgent {
   signInMessage: string;
   /** A session config option that must hold `value` for the agent to ask, set in Ask to approve (Copilot's `allow_all`). */
   approvalOption?: { id: string; value: string; unconfirmedMessage: string };
+  alwaysAllowScope?: AlwaysAllowScope;
   /** Takes the Convoy server in a launch file instead of the session, so it wins over the agent's own `convoy` entries (spec: #project-mcp). */
   mcpConfigFile?: { content(server: { url: string; headers: Record<string, string> }): string; args(file: string): string[] };
   /** The model and effort to set on the session it opened; `defaultModel` when the thread is on Default. */
@@ -105,10 +106,10 @@ export const sessionLostMessage = (label: string) =>
 const sentence = (reason: string) => (/[.!?]$/.test(reason) ? reason : `${reason}.`);
 
 export const modelRefusedMessage = (label: string, model: string, defaultModel: boolean, reason: string) =>
-  `${label} can't run ${defaultModel ? "its default model" : "the model"} "${model}": ${sentence(reason)} Pick another model in the composer.`;
+  `${label} can't run ${defaultModel ? "its default model" : "the model"} "${model}": ${sentence(reason)} Pick another model in the composer, then send the message again.`;
 
-export const effortRefusedMessage = (label: string, effort: string, model: string, reason: string) =>
-  `${label} can't use the reasoning effort "${effort}" on "${model}": ${sentence(reason)} Pick another level in the composer.`;
+export const effortRefusedMessage = (label: string, effort: string, model: string, reason: string, pick: "level" | "model" = "level") =>
+  `${label} can't use the reasoning effort "${effort}" on "${model}": ${sentence(reason)} Pick another ${pick} in the composer, then send the message again.`;
 
 export const imagesUnsupportedMessage = (label: string) =>
   `${label} on this machine doesn't accept images, so it would not see the ones attached to this message. Update ${label}, or send the message without images.`;
@@ -315,12 +316,14 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         return content.map((entry) => {
           const terminal = isRecord(entry) && entry.type === "terminal" && typeof entry.terminalId === "string" ? terminals.snapshot(entry.terminalId) : undefined;
           if (!terminal) return entry;
-          const { output: raw, ...status } = terminal;
-          // Redacted before the budget cuts it.
-          const output = redactSecrets(raw, secrets);
-          const cut = status.truncated || output.length > budget;
-          const text = `${cut ? EARLIER_OUTPUT_OMITTED : ""}${output.slice(-budget)}`;
-          return { type: "content", content: { type: "text", text }, _meta: { "convoy/terminal": status } };
+          const { output: raw, command: ran, ...status } = terminal;
+          // Redacted before the budget cuts them; a long command takes at most half.
+          const [output, whole] = [redactSecrets(raw, secrets), redactSecrets(ran, secrets)];
+          const command = whole.length > budget / 2 ? `${whole.slice(0, budget / 2)}…` : whole;
+          const room = budget - command.length;
+          const cut = status.truncated || output.length > room;
+          const text = `${cut ? EARLIER_OUTPUT_OMITTED : ""}${output.slice(-room)}`;
+          return { type: "content", content: { type: "text", text }, _meta: { "convoy/terminal": { command, ...status } } };
         });
       };
       const pushUpdate = (params: Record<string, unknown>, update: Record<string, unknown>) =>
@@ -352,11 +355,13 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       let failure: string | null = null;
       const bridgeAbort = new AbortController();
       abandonInteractions = () => bridgeAbort.abort();
+      const askUser = options.cliMode === "default";
       const interactions = createAcpInteractions({
         bridge: options.interactionBridge,
         signal: bridgeAbort.signal,
-        askUser: options.cliMode === "default",
+        askUser,
         label,
+        alwaysAllowScope: agent.alwaysAllowScope,
       });
 
       let waitsOpen = 0;
@@ -378,9 +383,9 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
               summary: `writing ${request.path}`,
               // The card's copy is redacted before it's cut; the write keeps the content as sent.
               input: { file_path: request.path, content: redactSecrets(request.content, secrets).slice(0, CARD_CONTENT_CHARS) },
-              ...(clipped ? { description: `Shows the first ${CARD_CONTENT_CHARS} of ${request.content.length} characters.` } : {}),
+              description: `${request.exists ? "Replaces this file's content." : "Creates this file."}${clipped ? ` Shows the first ${CARD_CONTENT_CHARS} of ${request.content.length} characters.` : ""}`,
             });
-            const writing = writeWorkspaceFile(workingDirectory, request, bridgeAbort.signal);
+            const writing = writeWorkspaceFile(workingDirectory, askUser ? request : { ...request, exists: undefined }, bridgeAbort.signal);
             writes.add(writing);
             void writing.finally(() => writes.delete(writing)).catch(() => {});
             return writing;
@@ -617,17 +622,18 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
               configOptions = await setAcpModel(acp, openedSession, configOptions, model);
             } catch (error) {
               stopIfAborted();
-              if (isAcpRefusal(error)) throw fail(modelRefusedMessage(label, model, selection.defaultModel, acpErrorReason(error)));
+              if (isAcpRefusal(error)) throw fail(modelRefusedMessage(label, acpModelName(configOptions, model), selection.defaultModel, acpErrorReason(error)));
               throw error;
             }
             stopIfAborted();
             confirmModel();
           }
           const levels = acpEffortLevels(configOptions);
-          const modelName = model ?? "the session's model";
+          const modelName = model ? acpModelName(configOptions, model) : "the session's model";
           // A level the thread chose must run; one inferred for Default is skipped when the model lacks it.
           if (effort && !levels.includes(effort) && effort === options.resolvedCliEffort) {
-            throw fail(effortRefusedMessage(label, effort, modelName, levels.length > 0 ? `it offers ${levels.join(", ")}.` : "it offers no levels."));
+            const reason = levels.length > 0 ? `it offers ${levels.join(", ")}.` : "it offers no levels.";
+            throw fail(effortRefusedMessage(label, effort, modelName, reason, levels.length > 0 ? "level" : "model"));
           }
           if (effort && levels.includes(effort)) {
             try {

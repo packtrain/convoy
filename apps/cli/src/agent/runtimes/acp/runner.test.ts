@@ -61,8 +61,9 @@ const CATALOG = { auto: [], "gpt-5.4": ["low", "medium", "high", "xhigh"] };
 let [model, effort] = (process.env.FAKE_LOADED ?? "auto:").split(":");
 // "listed-refused": a listed model Copilot won't select, like auto under an env-var provider.
 const listed = () => [...Object.keys(CATALOG), ...(behavior === "listed-refused" ? ["gone"] : [])];
+const modelName = (value) => (value === "gone" ? "Gone (Preview)" : value);
 const modelOptions = () => !process.env.FAKE_MODELS ? [] : [
-  { type: "select", id: "model", category: "model", currentValue: model, options: listed().map((value) => ({ value, name: value })) },
+  { type: "select", id: "model", category: "model", currentValue: model, options: listed().map((value) => ({ value, name: modelName(value) })) },
   ...(CATALOG[model]?.length ? [{ type: "select", id: "reasoning_effort", category: "thought_level", currentValue: effort, options: CATALOG[model].map((value) => ({ value, name: value })) }] : []),
 ];
 const shell = { toolCallId: "call_1", title: "printf hi > a.txt && cat a.txt", kind: "execute" };
@@ -445,7 +446,9 @@ describe("createAcpRunner (fake Copilot)", () => {
     vi.stubEnv("FAKE_ALLOW_ALL", "on");
     const { bridge, payloads } = bridgeAnswering(2);
     const { chunks } = await run({ cliMode: "default", interactionBridge: bridge });
-    expect(payloads).toMatchObject([{ title: "Copilot wants to run a command", availableDecisions: [{ label: "Allow once" }, { label: "Always allow" }, { label: "Deny" }] }]);
+    expect(payloads).toMatchObject([{ title: "Copilot wants to run a command", availableDecisions: [{ label: "Allow once", primary: true }, { label: "Always allow" }, { label: "Deny" }],
+      // What Copilot's standing rule covers, verified on 1.0.129 (spec: #permissions).
+      description: "Always allow covers every printf command in this thread." }]);
     expect(permissionReply()).toEqual({ outcome: { outcome: "selected", optionId: "reject_once" } });
     expect(toolUpdates(chunks)[1]).toMatchObject({ status: "failed", rawOutput: { message: "The user rejected this tool call." } });
     expect(recorded().filter((entry) => entry.in?.method === "session/set_config_option").map((entry) => entry.in!.params)).toEqual([
@@ -614,6 +617,8 @@ describe("createAcpRunner (fake Copilot)", () => {
   it("fails with the sign-in message when Copilot is signed out", async () => {
     vi.stubEnv("FAKE_BEHAVIOR", "signed-out");
     await expect(run()).rejects.toThrow(COPILOT_SIGN_IN_MESSAGE);
+    // Retry sits beside the message.
+    expect(COPILOT_SIGN_IN_MESSAGE).toMatch(/, then retry\.$/);
   });
 
   it("fails on an ACP protocol version other than 1", async () => {
@@ -838,14 +843,14 @@ describe("createAcpRunner (fake Copilot)", () => {
     });
 
     it.each([
-      ["a loaded session at another level", { continuationId: "sess-1", resolvedCliModel: "gpt-5.4", resolvedCliEffort: "max" }, "max", "gpt-5.4", "it offers low, medium, high, xhigh."],
-      ["a model with no levels", { resolvedCliModel: "auto", resolvedCliEffort: "high" }, "high", "auto", "it offers no levels."],
+      ["a loaded session at another level", { continuationId: "sess-1", resolvedCliModel: "gpt-5.4", resolvedCliEffort: "max" }, "max", "gpt-5.4", "it offers low, medium, high, xhigh. Pick another level"],
+      ["a model with no levels", { resolvedCliModel: "auto", resolvedCliEffort: "high" }, "high", "auto", "it offers no levels. Pick another model"],
     ])("a level the live model doesn't offer fails before the prompt: %s", async (_label, extra, effort, model, reason) => {
       await inventory();
       writeFileSync(recordFile, "");
       vi.stubEnv("FAKE_LOADED", "gpt-5.4:high");
       const error = await failure(run(extra));
-      expect(error!.message).toBe(`Copilot can't use the reasoning effort "${effort}" on "${model}": ${reason} Pick another level in the composer.`);
+      expect(error!.message).toBe(`Copilot can't use the reasoning effort "${effort}" on "${model}": ${reason} in the composer, then send the message again.`);
       expect(methods()).not.toContain("session/prompt");
     });
 
@@ -892,16 +897,22 @@ describe("createAcpRunner (fake Copilot)", () => {
     ])("a model Copilot refuses fails before the prompt, naming it: %s", async (_label, continuationId) => {
       const error = await failure(run({ resolvedCliModel: "gpt-retired", resolvedCliEffort: "high", ...(continuationId ? { continuationId } : {}) }));
       expect(error!.message).toBe(
-        "Copilot can't run the model \"gpt-retired\": Invalid modelId 'gpt-retired': not one of this session's models. Pick another model in the composer."
+        "Copilot can't run the model \"gpt-retired\": Invalid modelId 'gpt-retired': not one of this session's models. Pick another model in the composer, then send the message again."
       );
       expect(error!.continuationId).toBe(continuationId);
       expect(methods()).not.toContain("session/prompt");
     });
 
+    // The case above has a model Copilot no longer lists, so no name to show.
+    it("names a refused model as the picker does", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "listed-refused");
+      expect((await failure(run({ resolvedCliModel: "gone" })))!.message).toMatch(/^Copilot can't run the model "Gone \(Preview\)": /);
+    });
+
     // Copilot 1.0.129's auto refusal ends without a period.
     it("ends Copilot's reason with a period before the hint", () => {
       expect(modelRefusedMessage("Copilot", "auto", true, "choose a concrete model")).toBe(
-        'Copilot can\'t run its default model "auto": choose a concrete model. Pick another model in the composer.'
+        'Copilot can\'t run its default model "auto": choose a concrete model. Pick another model in the composer, then send the message again.'
       );
     });
   });
@@ -1250,8 +1261,8 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(replies[14]!.error).toMatchObject({ code: -32601 });
       expect(replies[17]!.result).toEqual({ output: "yyyyyy", truncated: true, exitStatus: { exitCode: 0, signal: null } });
       // A released terminal's output and exit still fill the row the agent embedded it in; an unseen final row gets its start too.
-      const row = [{ type: "content", content: { type: "text", text: "x no-key\n" } , _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode: 3, signal: null } } } }];
-      const killed = [{ type: "content", content: { type: "text", text: "started\n" }, _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode: null, signal: "SIGKILL" } } } }];
+      const row = [{ type: "content", content: { type: "text", text: "x no-key\n" } , _meta: { "convoy/terminal": { command: expect.stringContaining("process.env.FAKE_VAR"), truncated: false, exitStatus: { exitCode: 3, signal: null } } } }];
+      const killed = [{ type: "content", content: { type: "text", text: "started\n" }, _meta: { "convoy/terminal": { command: quoteArgv([process.execPath, "-e", "console.log('started'); setInterval(() => {}, 1000)"]), truncated: false, exitStatus: { exitCode: null, signal: "SIGKILL" } } } }];
       expect(toolUpdates(chunks).map((update) => update.content)).toEqual([row, row, killed, killed]);
     });
 
@@ -1310,6 +1321,7 @@ describe("createAcpRunner (fake Copilot)", () => {
 
     it("in Ask to approve, every host write and command gets its own card, after the agent's own too; a malformed one gets none", async () => {
       const version = { command: process.execPath, args: ["--version"] };
+      writeFileSync(join(workspace, "allowed.txt"), "old");
       host([
         { method: "session/request_permission", params: { toolCall: { toolCallId: "call_t", title: "run", kind: "execute", status: "pending", rawInput: { command: `${process.execPath} --version` } },
           options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow once" }, { optionId: "reject_once", kind: "reject_once", name: "Deny" }] } },
@@ -1341,9 +1353,10 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(JSON.parse(payloads[1]!.inputJson as string)).toEqual({ command, cwd: realpathSync(workspace), env: ["SECRET_TOKEN"] });
       // The web card shows the description beside the command (interaction-request-cards.tsx).
       expect(payloads[1]!.description).toBe(`Runs in ${realpathSync(workspace)}. Sets SECRET_TOKEN (values hidden).`);
-      expect(payloads[3]!.description).toBe("Shows the first 2000 of 5000 characters.");
+      expect(payloads[2]!.description).toBe("Creates this file.");
+      expect(payloads[3]!.description).toBe("Replaces this file's content. Shows the first 2000 of 5000 characters.");
       const denied = join(realpathSync(workspace), "denied.txt");
-      expect(payloads[2]).toMatchObject({ toolName: `writing ${denied}`, availableDecisions: [{ label: "Allow once" }, { label: "Deny" }] });
+      expect(payloads[2]).toMatchObject({ toolName: `writing ${denied}`, availableDecisions: [{ label: "Allow once", primary: true }, { label: "Deny" }] });
       expect((JSON.parse(payloads[3]!.inputJson as string) as { content: string }).content).toHaveLength(2000);
       const replies = hostReplies();
       expect(replies[1]!.result).toEqual({ terminalId: "term-1" });
@@ -1373,13 +1386,19 @@ describe("createAcpRunner (fake Copilot)", () => {
       host([
         { method: "fs/write_text_file", params: { path: join(workspace, "link"), content: "x" } },
         { method: "terminal/create", params: { ...node("require('node:fs').writeFileSync('ran', '')"), cwd: join(workspace, "dir") } },
+        // Approved as a new file, then as a replacement.
+        { method: "fs/write_text_file", params: { path: join(workspace, "new.txt"), content: "x" } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "old.txt"), content: "x" } },
       ]);
-      // Each card relinks its target before the user's approval comes back.
-      const relink = [() => symlinkSync(join(workspace, "b.txt"), join(workspace, "link")), () => symlinkSync(join(workspace, "d2"), join(workspace, "dir"))];
+      writeFileSync(join(workspace, "old.txt"), "old");
+      // Each card's target changes before the user's approval comes back.
+      const relink = (name: string, target: string) => {
+        rmSync(join(workspace, name));
+        symlinkSync(join(workspace, target), join(workspace, name));
+      };
+      const changes = [() => relink("link", "b.txt"), () => relink("dir", "d2"), () => writeFileSync(join(workspace, "new.txt"), "theirs"), () => rmSync(join(workspace, "old.txt"))];
       const request = vi.fn(() => {
-        const next = relink.shift()!;
-        rmSync(join(workspace, request.mock.calls.length === 1 ? "link" : "dir"));
-        next();
+        changes.shift()!();
         return Promise.resolve(JSON.stringify({ decisionIndex: 0 }));
       });
       await runIn({ cliMode: "default", interactionBridge: { request, cancel: vi.fn() } });
@@ -1387,6 +1406,11 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(replies[0]!.error?.message).toContain("not the approved");
       expect([readFileSync(join(workspace, "a.txt"), "utf8"), readFileSync(join(workspace, "b.txt"), "utf8")]).toEqual(["a", "b"]);
       expect(replies[1]!.error?.message).toBe(`${join(workspace, "dir")} changed while the card was open.`);
+      expect(replies.slice(2, 4).map((reply) => reply.error?.message)).toEqual([
+        `${join(workspace, "new.txt")} was created while the card was open.`,
+        `${join(workspace, "old.txt")} was removed while the card was open.`,
+      ]);
+      expect([readFileSync(join(workspace, "new.txt"), "utf8"), existsSync(join(workspace, "old.txt"))]).toEqual(["theirs", false]);
       expect([existsSync(join(workspace, "d1", "ran")), existsSync(join(workspace, "d2", "ran"))]).toEqual([false, false]);
     });
 
@@ -1403,7 +1427,7 @@ describe("createAcpRunner (fake Copilot)", () => {
         { method: "terminal/wait_for_exit", params: { terminalId: "term-2" } },
         { method: "terminal/release", params: { terminalId: "term-2" } },
         { update: { sessionUpdate: "tool_call_update", toolCallId: "call_z", title: "z", kind: "execute", status: "completed", content: [{ type: "terminal", terminalId: "term-2" }] } },
-        // 13 terminals in one row would pass the chunk budget at 8,000 characters each, so they share 60,000.
+        // 13 terminals in one row would pass the chunk budget at 8,000 characters each, so they share 60,000, commands included.
         { update: { sessionUpdate: "tool_call_update", toolCallId: "call_m", title: "many", kind: "execute", status: "completed", content: Array(13).fill({ type: "terminal", terminalId: "term-2" }) } },
         // "é" split across two reads: a poll between them never shows half a character.
         { method: "terminal/create", params: node("process.stdout.write(Buffer.from([0x78, 0xc3])); setTimeout(() => process.stdout.write(Buffer.from([0xa9])), 1000)") },
@@ -1411,6 +1435,10 @@ describe("createAcpRunner (fake Copilot)", () => {
         { method: "terminal/output", params: { terminalId: "term-3" } },
         { method: "terminal/wait_for_exit", params: { terminalId: "term-3" } },
         { method: "terminal/output", params: { terminalId: "term-3" } },
+        // Their commands count too: 13 long ones would pass the budget on their own.
+        { method: "terminal/create", params: node(`process.stdout.write('z'.repeat(40000)) /*${"c".repeat(8000)}*/`) },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-4" } },
+        { update: { sessionUpdate: "tool_call_update", toolCallId: "call_l", title: "long", kind: "execute", status: "completed", content: Array(13).fill({ type: "terminal", terminalId: "term-4" }) } },
       ]);
       const { chunks } = await runIn();
 
@@ -1420,14 +1448,16 @@ describe("createAcpRunner (fake Copilot)", () => {
         if (holderPid && isRunning(holderPid)) process.kill(holderPid, "SIGKILL");
       });
       const meta = (update: Record<string, unknown>) => ((update.content as Array<{ _meta: Record<string, unknown> }>)[0]!._meta["convoy/terminal"]);
-      expect(meta(finals[0]!)).toEqual({ truncated: false, exitStatus: { exitCode: null, signal: "SIGKILL" } });
+      expect(meta(finals[0]!)).toMatchObject({ truncated: false, exitStatus: { exitCode: null, signal: "SIGKILL" } });
       // The kept 32 KiB tail, clipped to the transcript's 8,000 characters.
       const released = (finals[1]!.content as Array<{ content: { text: string } }>)[0]!.content.text;
       expect(meta(finals[1]!)).toMatchObject({ truncated: true });
       expect(released).toBe(`[${32 * 1024 + EARLIER_OUTPUT_OMITTED.length - 8000} characters omitted]\n${"z".repeat(8000)}`);
       const replies = hostReplies();
-      const shared = Math.floor(60_000 / 13);
+      const shared = Math.floor(60_000 / 13) - quoteArgv([process.execPath, "-e", "process.stdout.write('z'.repeat(40000))"]).length;
       expect((finals[2]!.content as Array<{ content: { text: string } }>).map((entry) => entry.content.text)).toEqual(Array(13).fill(`${EARLIER_OUTPUT_OMITTED}${"z".repeat(shared)}`));
+      expect(JSON.stringify(finals[3]).length).toBeLessThan(80_000);
+      expect(meta(finals[3]!)).toMatchObject({ command: expect.stringMatching(/c…$/), exitStatus: { exitCode: 0 } });
       expect(replies[6]!.result).toMatchObject({ output: "x" });
       expect(replies[8]!.result).toMatchObject({ output: "x\u00e9" });
     });

@@ -78,13 +78,15 @@ export interface WriteRequest {
   requestedPath: string;
   path: string;
   content: string;
+  /** Whether its card said the file is replaced or created; a write that finds otherwise is refused. Unset without a card. */
+  exists?: boolean;
 }
 
 export async function parseWriteRequest(root: string, params: Record<string, unknown>): Promise<WriteRequest> {
   if (typeof params.content !== "string") throw new Error("fs/write_text_file needs string content.");
   const path = await resolveWorkspacePath(root, params.path);
-  await regularFileSize(path, params.path);
-  return { requestedPath: String(params.path), path, content: params.content };
+  const exists = (await regularFileSize(path, params.path)) !== undefined;
+  return { requestedPath: String(params.path), path, content: params.content, exists };
 }
 
 // ponytail: one queue for every host write in this CLI, since two paths (hard links) can name one file; key by inode if writes need to run in parallel.
@@ -99,10 +101,13 @@ export async function writeWorkspaceFile(root: string, request: WriteRequest, si
     if (signal.aborted) throw new Error("The run has ended.");
     const path = await resolveWorkspacePath(root, request.requestedPath);
     if (path !== request.path) throw new Error(`${request.requestedPath} now points to ${path}, not the approved ${request.path}.`);
-    await regularFileSize(path, request.requestedPath);
+    const exists = (await regularFileSize(path, request.requestedPath)) !== undefined;
+    if (request.exists !== undefined && request.exists !== exists) throw new Error(`${request.requestedPath} was ${exists ? "created" : "removed"} while the card was open.`);
     if (signal.aborted) throw new Error("The run has ended.");
     await mkdir(dirname(path), { recursive: true });
-    const file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0));
+    // The flags hold what was approved also between the check above and the open.
+    const create = request.exists ? 0 : request.exists === false ? constants.O_CREAT | constants.O_EXCL : constants.O_CREAT;
+    const file = await open(path, constants.O_WRONLY | constants.O_TRUNC | create | (constants.O_NOFOLLOW ?? 0));
     try {
       await file.writeFile(request.content);
     } finally {

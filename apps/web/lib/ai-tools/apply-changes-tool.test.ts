@@ -1,9 +1,11 @@
+import { getSingularPatch } from "@pierre/diffs";
 import { describe, expect, test } from "vitest";
 import {
   buildApplyChangePatch,
   countApplyChangesLines,
   getApplyChangesTitle,
   parseApplyChangesToolPart,
+  parseSingleFilePatch,
 } from "./apply-changes-tool";
 
 const EXEC_CHANGE = {
@@ -83,7 +85,7 @@ describe("apply-changes-tool parser", () => {
 
   test("buildApplyChangePatch prepends file headers to hunk-only diffs", () => {
     const patch = buildApplyChangePatch({ path: "a.ts", diff: "@@ -1,1 +1,1 @@\n-x\n+y" });
-    expect(patch).toBe("--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,1 @@\n-x\n+y\n");
+    expect(patch).toBe("diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,1 @@\n-x\n+y\n");
   });
 
   test("buildApplyChangePatch uses movePath for the new file header", () => {
@@ -92,7 +94,7 @@ describe("apply-changes-tool parser", () => {
       movePath: "new.ts",
       diff: "@@ -1,1 +1,1 @@\n-x\n+y\n",
     });
-    expect(patch.startsWith("--- a/old.ts\n+++ b/new.ts\n")).toBe(true);
+    expect(patch.startsWith("diff --git a/old.ts b/new.ts\n--- a/old.ts\n+++ b/new.ts\n")).toBe(true);
   });
 
   test("buildApplyChangePatch synthesizes a hunk for delete-kind raw content", () => {
@@ -102,7 +104,7 @@ describe("apply-changes-tool parser", () => {
       diff: "const a = 1;\nconsole.log(a);\n",
     });
     expect(patch).toBe(
-      "--- a/gone.js\n+++ b/gone.js\n@@ -1,2 +0,0 @@\n-const a = 1;\n-console.log(a);\n"
+      "diff --git a/gone.js b/gone.js\n--- a/gone.js\n+++ b/gone.js\n@@ -1,2 +0,0 @@\n-const a = 1;\n-console.log(a);\n"
     );
   });
 
@@ -112,7 +114,7 @@ describe("apply-changes-tool parser", () => {
       kind: "add",
       diff: "hello",
     });
-    expect(patch).toBe("--- a/new.js\n+++ b/new.js\n@@ -0,0 +1,1 @@\n+hello\n");
+    expect(patch).toBe("diff --git a/new.js b/new.js\n--- a/new.js\n+++ b/new.js\n@@ -0,0 +1,1 @@\n+hello\n");
   });
 
   test("countApplyChangesLines counts raw-content delete changes as deletions", () => {
@@ -155,5 +157,33 @@ describe("apply-changes-tool parser", () => {
       })
     ).toBe("Apply changes to 2 files");
     expect(getApplyChangesTitle({ ...base, changes: [] })).toBe("Apply changes");
+  });
+
+  // The approval card's test covers which patches show as text; this one what the drawn ones say they do.
+  test("parseSingleFilePatch tells a created or deleted file from an edited one, and refuses a patch for another file", () => {
+    const patch = (from: string, to: string, hunk: string, git = `${from} ${to}`) => `\ndiff --git ${git}\nindex 0000000..0000000 100644\n--- ${from}\n+++ ${to}\ncopilot:whole-file-v1\n${hunk}\n\n`;
+    const [added, removed] = ["@@ -0,0 +1,1 @@\n+x", "@@ -1,1 +0,0 @@\n-x"];
+    for (const none of ["/dev/null", "a/dev/null"]) {
+      expect(parseSingleFilePatch("/w/a.md", patch(none, "b/w/a.md", added, "a/w/a.md b/w/a.md"))).toEqual({ change: { path: "/w/a.md", diff: added }, operation: "create" });
+    }
+    // Copilot 1.0.129's own header for a new file.
+    const created = `\ndiff --git a/w/a.md b/w/a.md\ncreate file mode 100644\nindex 0000000..0000000\n--- a/dev/null\n+++ b/w/a.md\ncopilot:whole-file-v1\n${added}\n\n`;
+    expect(parseSingleFilePatch("/w/a.md", created)).toEqual({ change: { path: "/w/a.md", diff: added }, operation: "create" });
+    expect(parseSingleFilePatch("/w/a.md", created.replace("100644", "100755"))).toBeNull();
+    expect(parseSingleFilePatch("/w/a.md", patch("a/w/a.md", "b/dev/null", removed))).toEqual({ change: { path: "/w/a.md", diff: removed }, operation: "delete" });
+    // The same hunk, but the file stays.
+    expect(parseSingleFilePatch("/w/a.md", patch("a/w/a.md", "b/w/a.md", removed))).toEqual({ change: { path: "/w/a.md", diff: removed } });
+    expect(parseSingleFilePatch("/w/other", patch("a/w/a.md", "b/w/a.md", removed))).toBeNull();
+    expect(parseSingleFilePatch("/w/a.md", patch("a/w/a.md", "b/w/a.md", removed, "a/w/a.md b/dev/null"))).toBeNull();
+    expect(parseSingleFilePatch("/w/a.md", patch("a/w/a.md", "b/w/a.md", removed).replace("100644", "100755"))).toBeNull();
+    expect(parseSingleFilePatch("/w/a.md", patch("a/dev/null", "b/w/a.md", added).replace("index", "new file mode 100755\nindex"))).toBeNull();
+  });
+
+  // The cases above compare the patch text; this one needs the viewer's own parser.
+  test("the viewer reads a changed line that looks like a file header", () => {
+    const diff = "@@ -1,2 +1,1 @@\n--- old note\n x\n@@ -9,1 +8,2 @@\n y\n+++ z";
+    const file = getSingularPatch(buildApplyChangePatch({ path: "/w/my query.sql", diff }));
+    expect(file.deletionLines).toEqual(["-- old note\n", "x\n", "y\n"]);
+    expect(file.additionLines).toEqual(["x\n", "y\n", "++ z\n"]);
   });
 });

@@ -17,7 +17,8 @@ interpreted by the agent itself.
   expansion.
 - A row shows the command's own **description** as its secondary text and its
   **argument hint** dimmed after the name (`/review [pr-number] — Review a
-  PR`). A runtime that advertises names only keeps the generic
+  PR`), cut with an ellipsis when it would take over two fifths of the row.
+  A bare ACP hint (`args`) is stored in brackets (`[args]`). A runtime that advertises names only keeps the generic
   `Agent command` label, and a command with no hint shows none.
 - **Autosend (OS-1614):** selecting a *no-argument built-in* from the menu
   submits the message immediately instead of leaving it in the draft. The

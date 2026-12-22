@@ -903,9 +903,10 @@ export function CliTypeSelector({
               {triggerLabel}
               {triggerSignedOut ? <span className="sr-only"> (not logged in)</span> : null}
               {triggerEffortLabel ? (
-                <span className="ml-1 text-muted-foreground">
-                  {triggerEffortLabel}
-                </span>
+                <>
+                  {" "}
+                  <span className="text-muted-foreground">{triggerEffortLabel}</span>
+                </>
               ) : null}
             </span>
           )}

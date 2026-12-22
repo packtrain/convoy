@@ -1,4 +1,5 @@
 import type { CliNormalizedEvent } from "@/convex/lib/contracts/validators";
+import { isWholeDiff } from "@/lib/ai-tools/apply-changes-tool";
 import { getFiniteNumber, isRecord } from "@/lib/type-guards";
 import type { RawCliChunk } from "../contracts";
 import { acpContentText, acpExitError, acpHostedTerminal, defaultAcpTool, getString, normalizeAcpChunk, type AcpToolAdapter, type AcpToolView } from "../acp/normalizeChunk";
@@ -12,6 +13,18 @@ const CLIP_LENGTH = 8_000;
 const CLIPPED_TAIL = /\n\[\d+ characters omitted\]$/;
 /** Copilot's summary of an edit: "Modified 7 file(s): /a, /b". */
 const EDIT_SUMMARY = /(\d+) file\(s\): ([^\n]+)/g;
+
+/** Starts a Convoy terminal's text with the command it ran, when that isn't the one the agent's call names. */
+function withRanCommands(update: Record<string, unknown>, named: string | undefined): Record<string, unknown> {
+  if (!Array.isArray(update.content)) return update;
+  const content = update.content.map((entry: unknown) => {
+    const terminal = isRecord(entry) && isRecord(entry._meta) ? entry._meta["convoy/terminal"] : undefined;
+    const command = isRecord(terminal) ? getString(terminal.command) : undefined;
+    if (!isRecord(entry) || !isRecord(entry.content) || !command || command === named) return entry;
+    return { ...entry, content: { ...entry.content, text: `Ran: ${command}\n\n${getString(entry.content.text) ?? ""}` } };
+  });
+  return { ...update, content };
+}
 
 /** Output and exit: a Convoy terminal's own status, else Copilot's `shell_exit` entry, else its completion line, which is then stripped. */
 function shellResult(update: Record<string, unknown>, raw: Record<string, unknown>, text: string): { output: string; exitCode?: number; signal?: string } {
@@ -58,33 +71,6 @@ function hunkText(patch: string): string {
   const start = patch.indexOf("\n@@");
   if (start < 0) return "";
   return patch.slice(patch.indexOf("\n", start + 1) + 1).replace(/\n+$/, "").split("\n").filter(Boolean).map((line) => line.slice(1)).join("\n");
-}
-
-/** Whether every hunk holds the lines its `@@ -a,b +c,d @@` header counts, and nothing follows: a cut patch doesn't. */
-function isWholeDiff(diff: string): boolean {
-  let old = 0;
-  let added = 0;
-  let hunks = 0;
-  for (const line of diff.split("\n")) {
-    const header = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
-    if (header) {
-      if (old > 0 || added > 0) return false;
-      old = Number(header[1] ?? 1);
-      added = Number(header[2] ?? 1);
-      hunks += 1;
-    } else if (line.startsWith("\\")) {
-      // "\ No newline at end of file"
-    } else if (old === 0 && added === 0) {
-      if (line !== "") return false;
-    } else if (line.startsWith("-")) old -= 1;
-    else if (line.startsWith("+")) added -= 1;
-    else if (line.startsWith(" ") || line === "") {
-      old -= 1;
-      added -= 1;
-    } else return false;
-    if (old < 0 || added < 0) return false;
-  }
-  return hunks > 0 && old === 0 && added === 0;
 }
 
 /**
@@ -163,24 +149,36 @@ function fileChanges(update: Record<string, unknown>, raw: Record<string, unknow
   return changes;
 }
 
+const PATCH_FILE = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm;
+
+/** The files an edit names before it runs, from a patch's headers, its path or its locations; no diffs yet. */
+function plannedChanges(update: Record<string, unknown>, input: Record<string, unknown>): FileChange[] {
+  const named = typeof update.rawInput === "string" ? [...update.rawInput.matchAll(PATCH_FILE)].map(([, path]) => path?.trim()) : [getString(input.path) ?? getString(input.fileName)];
+  const located = Array.isArray(update.locations) ? update.locations.map((entry) => (isRecord(entry) ? getString(entry.path) : undefined)) : [];
+  // A patch the runner cut can name fewer files than the call's locations.
+  const paths = located.length > named.length || !named.some(Boolean) ? located : named;
+  return [...new Set(paths)].flatMap((path) => (path ? [{ path, diff: "" }] : []));
+}
+
 /**
  * Commands, file views and edits use the thread's rich rows when Copilot's own data has what
  * they need: a command, a path, a diff. Anything else is a titled row showing the tool's text.
  */
-export const copilotTool: AcpToolAdapter = (update) => {
+export const copilotTool: AcpToolAdapter = (sent) => {
+  const input = isRecord(sent.rawInput) ? sent.rawInput : {};
+  const command = getString(input.command);
+  const update = withRanCommands(sent, command ?? getString(sent.title));
   const base = defaultAcpTool(update);
   const raw = isRecord(update.rawOutput) ? update.rawOutput : {};
-  const input = isRecord(update.rawInput) ? update.rawInput : {};
   // An empty read is still a read: its `content` string wins over the object fallback.
   const text = acpContentText(update) || getString(raw.content);
   const failed = update.status === "failed" ? { errorText: getString(raw.message) || (acpHostedTerminal(update) && base.errorText) || text || "Tool failed." } : {};
-  const command = getString(input.command);
   const path = getString(input.path);
 
   if (update.kind === "execute" && command) return bashTool(base, update, input, raw, command);
   // A glob is a `read` too, with a pattern.
   if (update.kind === "read" && path && input.pattern === undefined) return { ...readTool(base, update, raw, path, input), ...failed };
-  if (update.kind === "edit") return { ...base, toolName: "Apply changes", input: { changes: [] }, output: { changes: fileChanges(update, raw) }, ...failed };
+  if (update.kind === "edit") return { ...base, toolName: "Apply changes", input: { changes: plannedChanges(update, input) }, output: { changes: fileChanges(update, raw) }, ...failed };
   return { ...base, output: text ?? base.output, ...failed };
 };
 

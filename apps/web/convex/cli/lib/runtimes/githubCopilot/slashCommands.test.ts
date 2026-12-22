@@ -16,6 +16,6 @@ describe("Copilot slash commands", () => {
     const result = getSlashCommandsFromIncomingChunks({ cliType: "github-copilot", chunks: [chunk] });
     expect(result?.fromInit).toBe(false);
     expect(result?.commands.map((command) => command.name)).toEqual(["compact", "review", "context", "usage", "hello-ws", "Hello-WS"]);
-    expect(result?.commands[0]).toEqual({ name: "compact", description: "compact it", argumentHint: "args" });
+    expect(result?.commands[0]).toEqual({ name: "compact", description: "compact it", argumentHint: "[args]" });
   });
 });

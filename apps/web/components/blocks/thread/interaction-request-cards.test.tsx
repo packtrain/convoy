@@ -22,6 +22,11 @@ vi.mock("@/components/ai-elements/message", () => ({
   ),
 }));
 
+// jsdom can't lay out the real viewer; the patch it gets is what matters here.
+vi.mock("@pierre/diffs/react", () => ({
+  PatchDiff: ({ patch }: { patch: string }) => <pre data-testid="diff">{patch}</pre>,
+}));
+
 const threadId = "thread_1" as Id<"cliThreads">;
 
 function questionRequest(questions: unknown[]) {
@@ -70,7 +75,9 @@ describe("ToolApprovalCard input preview", () => {
       }),
     ];
     render(<InteractionRequestCards threadId={threadId} />);
-    expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === "/w/a.txt\n\nhello\nworld")).toBeTruthy();
+    // The path is its own line, so it can't read as the file's first one.
+    expect(screen.getByText("/w/a.txt")).toBeTruthy();
+    expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === "hello\nworld")).toBeTruthy();
     expect(screen.getByText("Content: the first 2,000 of 5,000 characters.")).toBeTruthy();
   });
 
@@ -78,7 +85,39 @@ describe("ToolApprovalCard input preview", () => {
   test("an empty write says so under its path", () => {
     pendingRequests = [toolRequest({ toolName: "writing /w/a.txt", inputJson: JSON.stringify({ file_path: "/w/a.txt", content: "" }) })];
     render(<InteractionRequestCards threadId={threadId} />);
-    expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === "/w/a.txt\n\n(empty file)")).toBeTruthy();
+    expect(screen.getByText("/w/a.txt")).toBeTruthy();
+    expect(screen.getByText("(empty file)")).toBeTruthy();
+  });
+
+  // The write tests above send the whole content; an edit sends a git patch, drawn by the diff view or as text.
+  test("an edit shows its diff under the path, and the whole patch when the diff view would leave something out", () => {
+    const patch = "\ndiff --git a/w/m.js b/w/m.js\nindex 0000000..0000000 100644\n--- a/w/m.js\n+++ b/w/m.js\n@@ -1,1 +1,1 @@\n-old\n+new\n";
+    const show = (input: Record<string, unknown>) => {
+      cleanup();
+      pendingRequests = [toolRequest({ toolName: "Update file", description: "Always allow covers every file edit.", inputJson: JSON.stringify(input) })];
+      render(<InteractionRequestCards threadId={threadId} />);
+    };
+    // Without a location, the path is the request's `fileName`; a content beside the diff doesn't hide it.
+    for (const input of [{ file_path: "/w/m.js", diff: patch }, { fileName: "/w/m.js", diff: patch }, { file_path: "/w/m.js", content: "", diff: patch }]) {
+      show(input);
+      expect(screen.getByText("/w/m.js")).toBeTruthy();
+      expect(screen.getByTestId("diff").textContent).toContain("@@ -1,1 +1,1 @@\n-old\n+new");
+      expect(screen.getByText("Always allow covers every file edit.")).toBeTruthy();
+    }
+    show({ file_path: "/w/m.js", diff: patch.replace("+++ b/w/m.js", "+++ b/dev/null").replace("b/w/m.js", "b/dev/null").replace("+1,1", "+0,0").replace("+new\n", "") });
+    expect(screen.getByText("Deletes this file. Always allow covers every file edit.")).toBeTruthy();
+    // As text the patch names its own files, so no path line names just one of them, and nothing is cut or trimmed.
+    const moved = patch.replace("+++ b/w/m.js", "+++ b/w/other.js");
+    const cut = patch.replace("+new\n", "");
+    const long = patch + patch.replaceAll("m.js", "n.js").replace("+new", `+${"n".repeat(2000)}  `);
+    for (const other of [long, moved, cut, "\ndiff --git a/w/m.js b/w/m.js\nold mode 100644\nnew mode 100755\n", patch.replaceAll("m.js", "elsewhere.js")]) {
+      show({ file_path: "/w/m.js", diff: other });
+      expect(screen.queryByTestId("diff")).toBeNull();
+      expect(screen.queryByText("/w/m.js")).toBeNull();
+      expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === other.slice(1))).toBeTruthy();
+    }
+    show({ diff: long });
+    expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === long.slice(1))).toBeTruthy();
   });
 
   test("shows the input preview on the shared tool surface", () => {
@@ -539,8 +578,9 @@ describe("Codex input semantics", () => {
 
   // An ACP agent names its own options (OS-3213); the card shows exactly those, in order.
   test("labels an ACP agent's options with its own names and keeps them out of the details", () => {
-    pendingRequests = [toolRequest({ availableDecisions: [{ label: "Allow once" }, { label: "Always allow" }, { label: "Deny" }] })];
+    pendingRequests = [toolRequest({ availableDecisions: [{ label: "Allow once", primary: true }, { label: "Always allow" }, { label: "Deny" }] })];
     render(<InteractionRequestCards threadId={threadId} />);
+    expect(["Allow once", "Always allow", "Deny"].map((name) => screen.getByRole("button", { name }).dataset.variant)).toEqual(["default", "outline", "outline"]);
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(expect.arrayContaining(["Allow once", "Always allow", "Deny"]));
     expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
     expect(screen.queryByText("Permission details")).toBeNull();

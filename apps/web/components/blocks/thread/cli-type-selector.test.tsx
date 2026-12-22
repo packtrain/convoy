@@ -359,7 +359,8 @@ describe("CliTypeSelector", () => {
     expect(trigger.classList.contains("min-w-0")).toBe(true);
     expect(trigger.classList.contains("shrink")).toBe(true);
     expect(trigger.classList.contains("shrink-0")).toBe(false);
-    expect(trigger.textContent).toContain("High");
+    // A space between them, so the button's accessible name isn't "OpusHigh".
+    expect(trigger.textContent).toBe("Opus High");
     expect(trigger.querySelector("span.truncate")?.textContent).toContain("Opus");
   });
 

@@ -14,7 +14,7 @@ import {
 import { CollapsibleToolPart } from "./components/collapsible-tool-part";
 import { useDiffTheme } from "@/lib/threads/hooks/use-diff-theme";
 
-function ChangeDiff({
+export function ChangeDiff({
   change,
   showPath,
 }: {
@@ -96,8 +96,8 @@ export function ApplyChangesToolPart({
       errorText={payload.errorText}
       onDebug={onDebug}
       trailing={renderTrailing()}
-      // No changes yet (or none at all) means nothing to disclose (OS-1769).
-      hasBody={payload.changes.length > 0}
+      // One file without a diff is all in the title: nothing to disclose (OS-1769).
+      hasBody={payload.changes.length > 1 || payload.changes.some((change) => change.diff !== "")}
       renderChildren={() => <ApplyChangesContent payload={payload} />}
     />
   );

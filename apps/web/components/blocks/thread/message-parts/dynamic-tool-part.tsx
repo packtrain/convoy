@@ -65,7 +65,9 @@ function getToolSummary(part: DynamicToolUIPart): string {
   }
 
   const preview = getGenericInputPreview(input);
-  return preview ? `${toolName} '${preview}'` : toolName;
+  // An ACP agent's own title often names its input already.
+  const named = preview !== undefined && (toolName.includes(`'${preview}'`) || toolName.includes(`"${preview}"`) || toolName.endsWith(` ${preview}`));
+  return preview && !named ? `${toolName} '${preview}'` : toolName;
 }
 
 export function DynamicToolPart({ part, onDebug }: DynamicToolPartProps) {

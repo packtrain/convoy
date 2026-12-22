@@ -23,8 +23,10 @@ import {
   QuestionOptionRow,
   type QuestionOptionItem,
 } from "@/components/blocks/thread/question-option-list";
+import { parseSingleFilePatch, type ApplyChangesFileChange } from "@/lib/ai-tools/apply-changes-tool";
 import { isRecord } from "@/lib/type-guards";
 import { McpElicitationCard } from "./mcp-elicitation-card";
+import { ChangeDiff } from "./message-parts/apply-changes-tool-part";
 import { ToolSurface } from "./message-parts/components/tool-surface";
 import { InteractionRequestStack } from "./interaction-request-stack";
 import { cn } from "@/lib/utils";
@@ -70,27 +72,41 @@ function parseQuestions(payload: Record<string, unknown>): Question[] {
   }));
 }
 
+/** Text, or a file's path with the content or diff the user approves; `note` says what happens to the file. */
+type InputPreview = { path?: string; text?: string; change?: ApplyChangesFileChange; note?: string };
+
+const OPERATION_NOTES = { create: "Creates this file.", delete: "Deletes this file." };
+
+/** An edit's diff under its path; else the whole patch as text, which names its own files. */
+function diffPreview(input: Record<string, unknown>, diff: string): InputPreview {
+  const path = [input.file_path, input.fileName, input.path].find((value): value is string => typeof value === "string" && value !== "");
+  const parsed = path === undefined ? null : parseSingleFilePatch(path, diff);
+  if (!parsed) return { text: diff.replace(/^\n+/, "") };
+  return { path, change: parsed.change, note: parsed.operation && OPERATION_NOTES[parsed.operation] };
+}
+
 /**
  * Human-readable preview of what the tool will actually do, from the runtime's
  * `inputJson`. Without it the card only says "Claude wants to use Bash" and the
  * user has no idea which command they are approving.
  */
-function toolInputPreview(payload: Record<string, unknown>): string | undefined {
+function toolInputPreview(payload: Record<string, unknown>): InputPreview {
   if (typeof payload.inputJson !== "string") {
-    return undefined;
+    return {};
   }
   const input = safeJsonParse(payload.inputJson);
   if (!isRecord(input)) {
-    return payload.inputJson.slice(0, 600) || undefined;
+    return { text: payload.inputJson.slice(0, 600) };
   }
+  if (typeof input.diff === "string" && input.diff.trim() && !input.command) return diffPreview(input, input.diff);
   // ponytail: first matching key wins; add more when a runtime needs it.
   for (const key of ["command", "file_path", "path", "url", "pattern"]) {
-    if (typeof input[key] === "string" && input[key]) {
-      // A write's content is what the user approves, so it shows under the path.
-      return typeof input.content === "string" ? `${input[key]}\n\n${input.content || "(empty file)"}` : input[key];
-    }
+    const value = input[key];
+    if (typeof value !== "string" || !value) continue;
+    if (typeof input.content === "string") return { path: value, text: input.content || "(empty file)" };
+    return { text: value };
   }
-  return JSON.stringify(input, null, 2).slice(0, 600);
+  return { text: JSON.stringify(input, null, 2).slice(0, 600) };
 }
 
 function questionsToMarkdown(questions: Question[]): string {
@@ -180,8 +196,8 @@ function CardShell({
   );
 }
 
-/** An ACP agent's option carries its own name; Codex's decisions get ours. */
-const isLabeledDecision = (decision: unknown): decision is { label: string } =>
+/** An ACP agent's option carries its own name, and `primary` on the one-time allow; Codex's decisions get ours. */
+const isLabeledDecision = (decision: unknown): decision is { label: string; primary?: unknown } =>
   isRecord(decision) && typeof decision.label === "string" && decision.label.length > 0;
 
 function approvalDecisionLabel(decision: unknown): string | null {
@@ -208,10 +224,9 @@ function ToolApprovalCard({
   const title =
     (typeof payload.title === "string" && payload.title) ||
     `Claude wants to use ${typeof payload.toolName === "string" ? payload.toolName : "a tool"}`;
-  const description =
-    typeof payload.description === "string" ? payload.description : undefined;
   const hasSuggestions = payload.hasSuggestions === true;
   const preview = toolInputPreview(payload);
+  const description = [preview.note, payload.description].filter((text) => typeof text === "string" && text).join(" ");
   const decisions = Array.isArray(payload.availableDecisions) ? payload.availableDecisions : null;
   // Named options say everything in their buttons; Codex's raw decisions can hold amendments worth showing.
   const detailKeys = ["permissions", "additionalPermissions", "networkApprovalContext", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments"];
@@ -220,10 +235,15 @@ function ToolApprovalCard({
 
   return (
     <CardShell icon={<ShieldQuestion className="size-4 shrink-0" />} title={title}>
-      {preview ? (
+      {preview.path ? <p className="mb-1 break-all font-mono text-xs text-muted-foreground">{preview.path}</p> : null}
+      {preview.change ? (
+        <div className="mb-2 max-h-72 overflow-auto rounded-md border border-border *:rounded-none *:border-0">
+          <ChangeDiff change={preview.change} showPath={false} />
+        </div>
+      ) : preview.text ? (
         <ToolSurface className="mb-2 max-h-48 overflow-auto p-2">
           <pre className="whitespace-pre-wrap break-all font-mono text-xs text-foreground">
-            {preview}
+            {preview.text}
           </pre>
         </ToolSurface>
       ) : null}
@@ -241,7 +261,7 @@ function ToolApprovalCard({
       <div className="flex flex-wrap items-center gap-2">
         {decisions ? decisions.map((decision, index) => {
           const label = approvalDecisionLabel(decision);
-          return label ? <Button key={index} size="sm" variant="outline" className="cursor-pointer" disabled={disabled}
+          return label ? <Button key={index} size="sm" variant={isLabeledDecision(decision) && decision.primary === true ? "default" : "outline"} className="cursor-pointer" disabled={disabled}
             onClick={() => onRespond(JSON.stringify({ decisionIndex: index }))}>{label}</Button> : null;
         }) : <>
         <Button

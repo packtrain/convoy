@@ -74,6 +74,16 @@ describe("Copilot chunk normalization", () => {
       content: [{ type: "content", content: { type: "text", text: "boom\n" }, _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode: 3, signal: null } } } }] }));
     expect(failed(shellFinal)).toMatchObject({ kind: "tool-error", errorText: "Command exited with code 3.\n\nboom" });
     expect(failed({ toolCallId: "call_1", title: "Run tests", kind: "execute" })).toMatchObject({ kind: "tool-error", errorText: "Command exited with code 3.\n\nboom" });
+    // The agent's label isn't always what Convoy ran; the row says what did.
+    const titled = { toolCallId: "call_1", title: "Run tests", kind: "execute" };
+    const ran = (command: string, exitCode: number, base: Record<string, unknown> = shellFinal) => normalize(update({ sessionUpdate: "tool_call_update", ...base, status: "completed",
+      content: [{ type: "content", content: { type: "text", text: "ok\n" }, _meta: { "convoy/terminal": { truncated: false, command, exitStatus: { exitCode, signal: null } } } }] }));
+    expect(ran("node --test a.js", 0)).toMatchObject({ outputJson: JSON.stringify({ stdout: "Ran: node --test a.js\n\nok\n" }) });
+    expect(ran("node --test a.js", 2)).toMatchObject({ errorText: "Command exited with code 2.\n\nRan: node --test a.js\n\nok" });
+    expect(ran("node --test a.js", 0, titled)).toMatchObject({ outputJson: JSON.stringify("Ran: node --test a.js\n\nok\n") });
+    expect(ran("node --test a.js", 2, titled)).toMatchObject({ errorText: "Command exited with code 2.\n\nRan: node --test a.js\n\nok" });
+    expect(ran("Run tests", 0, titled)).toMatchObject({ outputJson: JSON.stringify("ok\n") });
+    expect(ran((shellFinal.rawInput as { command: string }).command, 0)).toMatchObject({ outputJson: JSON.stringify({ stdout: "ok\n" }) });
     // Two terminals in one row: a failing one shows, in either order.
     const block = (text: string, exitCode: number) => ({ type: "content", content: { type: "text", text }, _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode, signal: null } } } });
     for (const content of [[block("failure\n", 3), block("success\n", 0)], [block("success\n", 0), block("failure\n", 3)]]) {
@@ -224,8 +234,19 @@ describe("Copilot chunk normalization", () => {
       kind: "tool-input",
       toolCallId: "custom_1",
       toolName: "Apply changes",
-      inputJson: JSON.stringify({ changes: [] }),
+      // The files are known before the edit is; their diffs aren't.
+      inputJson: JSON.stringify({ changes: [{ path: "lines.txt", diff: "" }, { path: "gone.txt", diff: "" }] }),
     });
+    const started = (call: Record<string, unknown>) => normalize(update({ sessionUpdate: "tool_call", toolCallId: "c", title: "Write", kind: "edit", status: "pending", ...call }));
+    for (const call of [{ rawInput: { path: "/w/a.md" } }, { rawInput: { fileName: "/w/a.md" } }, { locations: [{ path: "/w/a.md" }] }]) {
+      expect(started(call)).toMatchObject({ inputJson: JSON.stringify({ changes: [{ path: "/w/a.md", diff: "" }] }) });
+    }
+    // The runner's bound cut the patch before its second file.
+    const locations = [{ path: "/w/lines.txt" }, { path: "/w/gone.txt" }];
+    expect(started({ rawInput: "*** Begin Patch\n*** Update File: lines.txt\n@@\n-tw\n[9000 characters omitted]", locations })).toMatchObject({
+      inputJson: JSON.stringify({ changes: [{ path: "/w/lines.txt", diff: "" }, { path: "/w/gone.txt", diff: "" }] }),
+    });
+    expect(started({})).toMatchObject({ inputJson: JSON.stringify({ changes: [] }) });
     const detailedContent =
       "\ndiff --git a/w/lines.txt b/w/lines.txt\nindex 0000000..0000000 100644\n--- a/w/lines.txt\n+++ b/w/lines.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n \n\n\n" +
       "diff --git a/w/gone.txt b/dev/null\nindex 0000000..0000000 100644\n--- a/w/gone.txt\n+++ b/dev/null\ncopilot:whole-file-v1\n@@ -1,1 +0,0 @@\n-x\n\n";

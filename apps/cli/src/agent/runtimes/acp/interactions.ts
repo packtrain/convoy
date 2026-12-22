@@ -24,9 +24,13 @@ export function selectAcpOptionByKind(options: AcpPermissionOption[], kinds: str
   return selected(kinds?.map((kind) => options.find((entry) => entry.kind === kind)).find(Boolean));
 }
 
+/** What the agent's Always allow covers, for the card to say; undefined when not known. */
+export type AlwaysAllowScope = (toolCall: AcpPermissionRequest["toolCall"]) => string | undefined;
+
 /** The card's title names the agent, so it never falls back to Claude's; its buttons are the agent's options, in order. */
-export function acpApprovalPayload(request: AcpPermissionRequest, label: string) {
+export function acpApprovalPayload(request: AcpPermissionRequest, label: string, alwaysAllowScope?: AlwaysAllowScope) {
   const { toolCall, options } = request;
+  const scope = options.some((option) => option.kind === "allow_always") ? alwaysAllowScope?.(toolCall) : undefined;
   const input = isRecord(toolCall.rawInput) ? toolCall.rawInput : {};
   const location = Array.isArray(toolCall.locations) && isRecord(toolCall.locations[0]) ? getString(toolCall.locations[0].path) : undefined;
   const command = getString(input.command);
@@ -37,11 +41,12 @@ export function acpApprovalPayload(request: AcpPermissionRequest, label: string)
     toolName,
     title,
     inputJson: JSON.stringify({ ...(command ? { command } : {}), ...(location ? { file_path: location } : {}), ...input }),
-    availableDecisions: options.map((option) => ({ label: option.name || option.optionId })),
+    ...(scope ? { description: scope } : {}),
+    availableDecisions: options.map((option) => ({ label: option.name || option.optionId, ...(option.kind === "allow_once" ? { primary: true } : {}) })),
   };
 }
 
-const HOST_ACTION_DECISIONS = [{ label: "Allow once" }, { label: "Deny" }];
+const HOST_ACTION_DECISIONS = [{ label: "Allow once", primary: true }, { label: "Deny" }];
 
 export function createAcpInteractions(options: {
   bridge?: InteractionBridge;
@@ -49,6 +54,7 @@ export function createAcpInteractions(options: {
   /** Ask to approve; otherwise (Act) each request gets `allow_once`, else `allow_always`. */
   askUser: boolean;
   label: string;
+  alwaysAllowScope?: AlwaysAllowScope;
 }) {
   const pending = new Map<string, AbortController>();
   let promptOpen = false;
@@ -106,7 +112,7 @@ export function createAcpInteractions(options: {
       // No options means no answer to give: never a card nobody can answer.
       if (!promptOpen || options.signal.aborted || request.options.length === 0) return ACP_PERMISSION_CANCELLED;
       if (!options.askUser) return selectAcpOptionByKind(request.options, ACP_DECISION_KINDS.allow);
-      const index = await ask(acpApprovalPayload(request, options.label));
+      const index = await ask(acpApprovalPayload(request, options.label, options.alwaysAllowScope));
       return selected(index === undefined ? undefined : request.options[index]);
     },
 

@@ -156,6 +156,9 @@ export async function setAcpModel(acp: Pick<AcpClient, "setConfigOption">, sessi
   return acp.setConfigOption(sessionId, modelOption(configOptions)?.id ?? "model", model);
 }
 
+/** The model's name as the picker shows it, else its id. */
+export const acpModelName = (options: AcpConfigOption[], model: string) => modelOption(options)?.options.find((choice) => choice.value === model)?.name || model;
+
 export const acpEffortLevels = (options: AcpConfigOption[]) => levelOption(options)?.options.map((choice) => choice.value) ?? [];
 export const currentAcpEffort = (options: AcpConfigOption[]) => levelOption(options)?.currentValue;
 

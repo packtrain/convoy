@@ -63,7 +63,7 @@ describe("createAcpInteractions", () => {
       expect(request!.payload).toMatchObject({
         title: "Copilot wants to run a command",
         toolName: "printf hi > a.txt",
-        availableDecisions: [{ label: "Always allow" }, { label: "Allow once" }, { label: "Deny" }],
+        availableDecisions: [{ label: "Always allow" }, { label: "Allow once", primary: true }, { label: "Deny" }],
       });
       expect(JSON.parse(request!.payload.inputJson as string)).toMatchObject({ command: "printf hi > a.txt" });
       request!.answer(JSON.stringify({ decisionIndex }));
