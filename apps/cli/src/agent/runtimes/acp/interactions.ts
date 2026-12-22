@@ -41,6 +41,8 @@ export function acpApprovalPayload(request: AcpPermissionRequest, label: string)
   };
 }
 
+const HOST_ACTION_DECISIONS = [{ label: "Allow once" }, { label: "Deny" }];
+
 export function createAcpInteractions(options: {
   bridge?: InteractionBridge;
   signal: AbortSignal;
@@ -51,19 +53,19 @@ export function createAcpInteractions(options: {
   const pending = new Map<string, AbortController>();
   let promptOpen = false;
 
-  const ask = async (request: AcpPermissionRequest): Promise<AcpPermissionReply> => {
+  /** The card's chosen `decisionIndex`; undefined when the run, a Stop or the prompt's end settled it. */
+  const ask = async (payload: Record<string, unknown>): Promise<number | undefined> => {
     const { bridge, signal } = options;
-    if (!bridge || signal.aborted) return ACP_PERMISSION_CANCELLED;
+    if (!bridge || signal.aborted) return undefined;
     const requestId = randomUUID();
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal.addEventListener("abort", abort, { once: true });
     pending.set(requestId, controller);
     try {
-      const payloadJson = JSON.stringify(acpApprovalPayload(request, options.label));
-      const text = await bridge.request({ requestId, kind: "tool-approval", payloadJson }, controller.signal);
+      const text = await bridge.request({ requestId, kind: "tool-approval", payloadJson: JSON.stringify(payload) }, controller.signal);
       // A Stop or the prompt's end in the meantime wins over the answer.
-      if (controller.signal.aborted || !pending.has(requestId)) return ACP_PERMISSION_CANCELLED;
+      if (controller.signal.aborted || !pending.has(requestId)) return undefined;
       let response: unknown;
       try {
         response = JSON.parse(text);
@@ -71,11 +73,11 @@ export function createAcpInteractions(options: {
         response = null;
       }
       const index = isRecord(response) ? response.decisionIndex : undefined;
-      return selected(typeof index === "number" && Number.isInteger(index) ? request.options[index] : undefined);
+      return typeof index === "number" && Number.isInteger(index) ? index : undefined;
     } catch {
       // Still pending means the run, not the agent, ended the request.
       if (pending.has(requestId)) bridge.cancel(requestId, { abandoned: true, reason: "run ended" });
-      return ACP_PERMISSION_CANCELLED;
+      return undefined;
     } finally {
       pending.delete(requestId);
       signal.removeEventListener("abort", abort);
@@ -103,7 +105,24 @@ export function createAcpInteractions(options: {
     async onRequestPermission(request: AcpPermissionRequest): Promise<AcpPermissionReply> {
       // No options means no answer to give: never a card nobody can answer.
       if (!promptOpen || options.signal.aborted || request.options.length === 0) return ACP_PERMISSION_CANCELLED;
-      return options.askUser ? ask(request) : selectAcpOptionByKind(request.options, ACP_DECISION_KINDS.allow);
+      if (!options.askUser) return selectAcpOptionByKind(request.options, ACP_DECISION_KINDS.allow);
+      const index = await ask(acpApprovalPayload(request, options.label));
+      return selected(index === undefined ? undefined : request.options[index]);
+    },
+
+    /** Whether a host write or command may run. Act: yes. Ask to approve: on its own card, always, so the card shows what runs (OS-3232). */
+    async authorizeHostAction(action: { kind: "edit" | "execute"; summary: string; input: Record<string, unknown>; description?: string }): Promise<boolean> {
+      if (!promptOpen || options.signal.aborted) return false;
+      if (!options.askUser) return true;
+      const title = action.kind === "execute" ? `${options.label} wants to run a command` : `${options.label} wants to write a file`;
+      const index = await ask({
+        toolName: action.summary,
+        title,
+        inputJson: JSON.stringify(action.input),
+        ...(action.description ? { description: action.description } : {}),
+        availableDecisions: HOST_ACTION_DECISIONS,
+      });
+      return index === 0;
     },
   };
 }

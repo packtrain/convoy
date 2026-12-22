@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { RunnerExecutionError, type ContentChunk, type InteractionBridge, type RunnerExecutionOptions } from "../contracts.js";
@@ -10,7 +10,9 @@ import { ALLOW_ALL_STUCK_MESSAGE, COPILOT_SIGN_IN_MESSAGE, githubCopilotRuntime 
 import { isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
 import { copilotModelDefaults, detectCopilot, INVENTORY_CACHE_MS, loadCopilotModels, resetCopilotInventoryCache, resolveCopilotExecutablePath } from "../githubCopilot/detect.js";
 import { DEFAULT_UNKNOWN_MESSAGE, isCopilotModel } from "../githubCopilot/models.js";
-import { continuationUnsupportedMessage, createAcpRunner, modelRefusedMessage, sessionLostMessage } from "./runner.js";
+import { continuationUnsupportedMessage, createAcpRunner, EARLIER_OUTPUT_OMITTED, modelRefusedMessage, sessionLostMessage } from "./runner.js";
+import { parseWriteRequest, readWorkspaceFile, writeWorkspaceFile } from "./files.js";
+import { createAcpTerminals, MAX_OPEN_TERMINALS, parseTerminalRequest, quoteArgv } from "./terminal.js";
 
 // Replays Copilot CLI 1.0.129 ACP shapes recorded for OS-3213 (docs/specs/cli-acp-runtime.md#github-copilot).
 const FAKE_COPILOT = String.raw`
@@ -61,6 +63,35 @@ const shell = { toolCallId: "call_1", title: "printf hi > a.txt && cat a.txt", k
 const output = "hi\n<shellId: 0 completed with exit code 0>";
 let prompt = null;
 let permissionOpen = false;
+// FAKE_HOST: steps a "host" prompt runs in order, as Convoy's fixture for callbacks Copilot 1.0.129 never sends:
+// a request, answered before the next step (withAnswer: in one write with the prompt's answer); { batch } of
+// requests in one write, all answered before the next step; { update }; { wait } ms; or a request with
+// until, resent every 20 ms until its result's output includes that text. Then the turn ends.
+let hostSteps = [];
+let hostId = 0;
+let batchLeft = 0;
+let polling = null;
+const nextHostStep = (reply) => {
+  if (polling && !String(reply?.result?.output ?? "").includes(polling.until)) {
+    hostSteps.unshift(polling);
+    polling = null;
+    return setTimeout(nextHostStep, 20);
+  }
+  polling = null;
+  const step = hostSteps.shift();
+  if (!step) return send({ id: prompt, result: { stopReason: "end_turn" } });
+  if (step.update) return update(step.update), nextHostStep();
+  if (step.wait) return setTimeout(nextHostStep, step.wait);
+  if (step.batch) {
+    batchLeft = step.batch.length;
+    return sendAll(step.batch.map((entry) => ({ id: "host-" + hostId++, method: entry.method, params: { sessionId: "sess-1", ...entry.params } })));
+  }
+  const request = { id: "host-" + hostId++, method: step.method, params: { sessionId: "sess-1", ...step.params } };
+  if (step.withAnswer) return (hostSteps = [{ wait: 1e9 }]), sendAll([request, { id: prompt, result: { stopReason: "end_turn" } }]);
+  // Polls are left out of the replies tests read.
+  if (step.until) return (polling = step), send({ ...request, id: "poll-" + hostId });
+  send({ id: "host-" + hostId++, method: step.method, params: { sessionId: "sess-1", ...step.params } });
+};
 let cancelRequested = false;
 // FAKE_HOLD names a request answered only once the test writes FAKE_RECORD + ".release".
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
@@ -70,6 +101,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const poll = setInterval(() => fs.existsSync(process.env.FAKE_RECORD + ".release") && (clearInterval(poll), handle(msg)), 20);
 });
 function handle(msg) {
+  if (typeof msg.id === "string" && msg.id.startsWith("poll-")) return nextHostStep(msg);
+  if (typeof msg.id === "string" && msg.id.startsWith("host-")) return batchLeft > 0 && --batchLeft > 0 ? undefined : nextHostStep(msg);
   if (msg.id === "perm-1" && msg.result) {
     permissionOpen = false;
     // Copilot answers a cancel once its open request is settled.
@@ -230,6 +263,10 @@ function handle(msg) {
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "one." } });
       return send({ id: prompt, result: { stopReason: "end_turn" } });
     }
+    if (behavior === "host") {
+      hostSteps = JSON.parse(process.env.FAKE_HOST);
+      return nextHostStep();
+    }
     if (behavior === "stream") {
       update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Planning." } });
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Rivers carve" } });
@@ -255,7 +292,15 @@ async function collect(gen: AsyncGenerator<ContentChunk, unknown, unknown>, onCh
   return { chunks, result: step.value };
 }
 
-type Recorded = { version?: string; pid?: number; streamed?: boolean; orphan?: number; argv?: string[]; env?: Record<string, string | null>; in?: { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown } };
+type Recorded = {
+  version?: string;
+  pid?: number;
+  streamed?: boolean;
+  orphan?: number;
+  argv?: string[];
+  env?: Record<string, string | null>;
+  in?: { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code: number; message: string } };
+};
 const parse = (chunk: ContentChunk) => JSON.parse(chunk.data) as Record<string, unknown>;
 const toolUpdates = (chunks: ContentChunk[]) =>
   chunks.flatMap((chunk) => {
@@ -964,6 +1009,364 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(error!.message).toBe(continuationUnsupportedMessage("Copilot"));
       expect(error!.continuationId).toBe("sess-1");
       expect(recorded().some((entry) => entry.in?.method === "session/new" || entry.in?.method === "session/load")).toBe(false);
+    });
+  });
+  describe("host files and terminals (OS-3219)", () => {
+    let workspace: string;
+    const host = (steps: unknown[]) => {
+      vi.stubEnv("FAKE_BEHAVIOR", "host");
+      vi.stubEnv("FAKE_HOST", JSON.stringify(steps));
+    };
+    const runIn = (extra?: Partial<RunnerExecutionOptions>, onChunk?: (chunk: ContentChunk, runner: ReturnType<typeof githubCopilotRuntime.createRunner>) => unknown) => {
+      const runner = githubCopilotRuntime.createRunner({});
+      return collect(runner.execute(workspace, "Work in the workspace", options(extra)), onChunk && ((chunk) => onChunk(chunk, runner)));
+    };
+    const hostReplies = () => recorded().flatMap((entry) => (String(entry.in?.id).startsWith("host-") ? [entry.in!] : []));
+    const node = (script: string) => ({ command: process.execPath, args: ["-e", script] });
+    /** A bridge that answers each card with the next index. */
+    const bridgeAnsweringInTurn = (answers: number[]) => {
+      const payloads: Array<Record<string, unknown>> = [];
+      const bridge: InteractionBridge = {
+        request: (input) => {
+          payloads.push(JSON.parse(input.payloadJson) as Record<string, unknown>);
+          return Promise.resolve(JSON.stringify({ decisionIndex: answers.shift() }));
+        },
+        cancel: vi.fn(),
+      };
+      return { bridge, payloads };
+    };
+
+    beforeEach(() => {
+      workspace = join(tmpDir, "ws");
+      mkdirSync(workspace);
+      writeFileSync(join(workspace, "notes.txt"), "line1\nline2\nline3\n");
+    });
+
+    // POSIX: the kill's SIGKILL status; Windows ends a tree with exit code 1.
+    it.skipIf(process.platform === "win32")("in Act, reads and writes workspace files and runs commands with bounded output the tool row shows", async () => {
+      host([
+        { method: "fs/read_text_file", params: { path: join(workspace, "notes.txt") } },
+        { method: "fs/read_text_file", params: { path: join(workspace, "notes.txt"), line: 2, limit: 1 } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "new/dir/out.txt"), content: "written" } },
+        { method: "terminal/create", params: { ...node("console.log(process.env.FAKE_VAR, process.env.CONVOY_API_KEY ?? 'no-key'); process.exit(3)"), env: [{ name: "FAKE_VAR", value: "x" }] } },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-1" } },
+        { update: { sessionUpdate: "tool_call", toolCallId: "call_t", title: "run", kind: "execute", status: "pending", rawInput: { command: "run" }, content: [{ type: "terminal", terminalId: "term-1" }] } },
+        { method: "terminal/output", params: { terminalId: "term-1" } },
+        { method: "terminal/release", params: { terminalId: "term-1" } },
+        { update: { sessionUpdate: "tool_call_update", toolCallId: "call_t", status: "completed", content: [{ type: "terminal", terminalId: "term-1" }] } },
+        { method: "terminal/output", params: { terminalId: "term-1" } },
+        // The agent stops a command; its output and status stay readable.
+        { method: "terminal/create", params: node("console.log('started'); setInterval(() => {}, 1000)") },
+        { method: "terminal/output", params: { terminalId: "term-2" }, until: "started" },
+        { method: "terminal/kill", params: { terminalId: "term-2" } },
+        // Finalized right after the kill's reply: the row already has the kill.
+        { update: { sessionUpdate: "tool_call_update", toolCallId: "call_k", title: "loop", kind: "execute", status: "completed", content: [{ type: "terminal", terminalId: "term-2" }] } },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-2" } },
+        { method: "terminal/output", params: { terminalId: "term-2" } },
+        // An argument that isn't a string is refused, never dropped from what runs.
+        { method: "terminal/create", params: { command: process.execPath, args: ["-e", 5] } },
+        { method: "fs/read_text_file", params: { path: join(workspace, "big.bin") } },
+        { method: "fs/no_such_method", params: {} },
+        // 10 bytes, cut to the last 7: the cut lands inside "é", so the output starts after it.
+        { method: "terminal/create", params: { ...node("process.stdout.write('xx\u00e9yyyyyy')"), outputByteLimit: 7 } },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-3" } },
+        { method: "terminal/output", params: { terminalId: "term-3" } },
+      ]);
+      // Sparse, so it costs no disk: one byte past the read limit.
+      writeFileSync(join(workspace, "big.bin"), "");
+      truncateSync(join(workspace, "big.bin"), 10 * 1024 * 1024 + 1);
+      const { chunks } = await runIn();
+
+      const initialize = recorded().find((entry) => entry.in?.method === "initialize")!.in!.params!;
+      expect(initialize.clientCapabilities).toEqual({ fs: { readTextFile: true, writeTextFile: true }, terminal: true });
+      const replies = hostReplies();
+      expect(replies.slice(0, 3).map((reply) => reply.result)).toEqual([{ content: "line1\nline2\nline3\n" }, { content: "line2" }, {}]);
+      expect(readFileSync(join(workspace, "new/dir/out.txt"), "utf8")).toBe("written");
+      expect(replies[3]!.result).toEqual({ terminalId: "term-1" });
+      expect(replies[4]!.result).toEqual({ exitCode: 3, signal: null });
+      // The agent's env, without Convoy's key, plus the request's.
+      expect(replies[5]!.result).toEqual({ output: "x no-key\n", truncated: false, exitStatus: { exitCode: 3, signal: null } });
+      expect(replies[6]!.result).toEqual({});
+      expect(replies[7]!.error).toMatchObject({ code: -32603, message: 'Unknown terminal "term-1".' });
+      expect(replies[8]!.result).toEqual({ terminalId: "term-2" });
+      expect(replies[9]!.result).toEqual({});
+      expect(replies[10]!.result).toEqual({ exitCode: null, signal: "SIGKILL" });
+      expect(replies[11]!.result).toEqual({ output: "started\n", truncated: false, exitStatus: { exitCode: null, signal: "SIGKILL" } });
+      expect(replies[12]!.error).toMatchObject({ code: -32603, message: "terminal/create args must be strings without NUL characters." });
+      expect(replies[13]!.error?.message).toContain("bytes; the limit is 10485760");
+      expect(replies[14]!.error).toMatchObject({ code: -32601 });
+      expect(replies[17]!.result).toEqual({ output: "yyyyyy", truncated: true, exitStatus: { exitCode: 0, signal: null } });
+      // A released terminal's output and exit still fill the row the agent embedded it in; an unseen final row gets its start too.
+      const row = [{ type: "content", content: { type: "text", text: "x no-key\n" } , _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode: 3, signal: null } } } }];
+      const killed = [{ type: "content", content: { type: "text", text: "started\n" }, _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode: null, signal: "SIGKILL" } } } }];
+      expect(toolUpdates(chunks).map((update) => update.content)).toEqual([row, row, killed, killed]);
+    });
+
+    // Symlinks need privileges Windows hosts can lack.
+    it.skipIf(process.platform === "win32")("refuses paths outside the workspace, relative or through symlinks, and another session's requests", async () => {
+      writeFileSync(join(tmpDir, "secret.txt"), "secret");
+      symlinkSync(tmpDir, join(workspace, "link"));
+      symlinkSync(join(tmpDir, "nowhere"), join(workspace, "dangling"));
+      host([
+        { method: "fs/read_text_file", params: { path: join(tmpDir, "secret.txt") } },
+        { method: "fs/read_text_file", params: { path: join(workspace, "link", "secret.txt") } },
+        { method: "fs/read_text_file", params: { path: "notes.txt" } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "..", "escape.txt"), content: "x" } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "link", "escape.txt"), content: "x" } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "dangling"), content: "x" } },
+        { method: "terminal/create", params: { ...node(""), cwd: tmpDir } },
+        { method: "fs/read_text_file", params: { path: join(workspace, "notes.txt"), sessionId: "other" } },
+        { method: "fs/read_text_file", params: { path: join(workspace, "missing.txt") } },
+        { method: "fs/read_text_file", params: { path: join(workspace, "fifo") } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "fifo"), content: "x" } },
+      ]);
+      if (process.platform !== "win32") execFileSync("mkfifo", [join(workspace, "fifo")]);
+      await runIn();
+
+      const errors = hostReplies().map((reply) => reply.error);
+      expect(errors.slice(0, 8).map((error) => error?.code)).toEqual(Array(8).fill(-32603));
+      expect(errors[0]!.message).toContain("is outside the workspace");
+      expect(errors[1]!.message).toContain("is outside the workspace");
+      expect(errors[2]!.message).toBe('"notes.txt" is not an absolute path.');
+      expect(errors[5]!.message).toContain("is a broken symlink");
+      expect(errors[7]!.message).toBe("fs/read_text_file is answered only during this session's prompt.");
+      // A missing file is ACP's resource-not-found.
+      expect(errors[8]!.code).toBe(-32002);
+      // A FIFO would block the read or the write forever.
+      if (process.platform !== "win32") expect(errors.slice(9).map((error) => error?.message)).toEqual([`${join(workspace, "fifo")} is not a regular file.`, `${join(workspace, "fifo")} is not a regular file.`]);
+      expect(existsSync(join(tmpDir, "escape.txt")) || existsSync(join(tmpDir, "nowhere"))).toBe(false);
+    });
+
+    it("in Ask to approve, every host write and command gets its own card, after the agent's own too; a malformed one gets none", async () => {
+      const version = { command: process.execPath, args: ["--version"] };
+      host([
+        { method: "session/request_permission", params: { toolCall: { toolCallId: "call_t", title: "run", kind: "execute", status: "pending", rawInput: { command: `${process.execPath} --version` } },
+          options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow once" }, { optionId: "reject_once", kind: "reject_once", name: "Deny" }] } },
+        // Approved on the agent's card, asked again as what runs (OS-3232).
+        { method: "terminal/create", params: { ...version, env: [{ name: "SECRET_TOKEN", value: "hidden" }] } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "denied.txt"), content: "x" } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "allowed.txt"), content: "y".repeat(5000) } },
+        // Refused before a card: a NUL, a cwd that doesn't exist or is a file.
+        { method: "terminal/create", params: { command: "echo", args: ["a\0b"] } },
+        { method: "terminal/create", params: { command: "echo", cwd: join(workspace, "missing") } },
+        { method: "terminal/create", params: { command: "echo", cwd: join(workspace, "notes.txt") } },
+        // Malformed limits.
+        ...["1", -1].map((outputByteLimit) => ({ method: "terminal/create", params: { command: "echo", outputByteLimit } })),
+        ...[{ line: "1" }, { line: 0 }, { line: 1.5 }, { limit: -1 }].map((range) => ({ method: "fs/read_text_file", params: { path: join(workspace, "notes.txt"), ...range } })),
+        // Another session's permission request shows no card.
+        { method: "session/request_permission", params: { sessionId: "other", toolCall: { toolCallId: "call_x", kind: "execute" }, options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow once" }] } },
+      ]);
+      const { bridge, payloads } = bridgeAnsweringInTurn([0, 0, 1, 0]);
+      await runIn({ cliMode: "default", interactionBridge: bridge });
+
+      expect(payloads.map((payload) => payload.title)).toEqual([
+        "Copilot wants to run a command",
+        "Copilot wants to run a command",
+        "Copilot wants to write a file",
+        "Copilot wants to write a file",
+      ]);
+      // The argv with its bounds, the resolved cwd and env names only.
+      const command = quoteArgv([process.execPath, "--version"]);
+      expect(JSON.parse(payloads[1]!.inputJson as string)).toEqual({ command, cwd: realpathSync(workspace), env: ["SECRET_TOKEN"] });
+      // The web card shows the description beside the command (interaction-request-cards.tsx).
+      expect(payloads[1]!.description).toBe(`Runs in ${realpathSync(workspace)}. Sets SECRET_TOKEN (values hidden).`);
+      expect(payloads[3]!.description).toBe("Shows the first 2000 of 5000 characters.");
+      const denied = join(realpathSync(workspace), "denied.txt");
+      expect(payloads[2]).toMatchObject({ toolName: `writing ${denied}`, availableDecisions: [{ label: "Allow once" }, { label: "Deny" }] });
+      expect((JSON.parse(payloads[3]!.inputJson as string) as { content: string }).content).toHaveLength(2000);
+      const replies = hostReplies();
+      expect(replies[1]!.result).toEqual({ terminalId: "term-1" });
+      expect(replies[2]!.error?.message).toBe(`The user did not approve writing ${denied}.`);
+      expect(replies.slice(4, 7).map((reply) => reply.error?.message)).toEqual([
+        "terminal/create args must be strings without NUL characters.",
+        `${join(workspace, "missing")} is not a directory.`,
+        `${join(workspace, "notes.txt")} is not a directory.`,
+      ]);
+      expect(replies.slice(7, 13).map((reply) => reply.error?.message)).toEqual([
+        ...Array(2).fill("terminal/create outputByteLimit must be a whole number of bytes."),
+        ...Array(3).fill("fs/read_text_file line must be a whole number from 1."),
+        "fs/read_text_file limit must be a whole number from 0.",
+      ]);
+      expect(replies[13]!.result).toEqual({ outcome: { outcome: "cancelled" } });
+      expect(existsSync(join(workspace, "denied.txt"))).toBe(false);
+      expect(readFileSync(join(workspace, "allowed.txt"), "utf8")).toHaveLength(5000);
+    });
+
+    it.skipIf(process.platform === "win32")("a write or command whose target moves while its card is open is refused", async () => {
+      writeFileSync(join(workspace, "a.txt"), "a");
+      writeFileSync(join(workspace, "b.txt"), "b");
+      symlinkSync(join(workspace, "a.txt"), join(workspace, "link"));
+      mkdirSync(join(workspace, "d1"));
+      mkdirSync(join(workspace, "d2"));
+      symlinkSync(join(workspace, "d1"), join(workspace, "dir"));
+      host([
+        { method: "fs/write_text_file", params: { path: join(workspace, "link"), content: "x" } },
+        { method: "terminal/create", params: { ...node("require('node:fs').writeFileSync('ran', '')"), cwd: join(workspace, "dir") } },
+      ]);
+      // Each card relinks its target before the user's approval comes back.
+      const relink = [() => symlinkSync(join(workspace, "b.txt"), join(workspace, "link")), () => symlinkSync(join(workspace, "d2"), join(workspace, "dir"))];
+      const request = vi.fn(() => {
+        const next = relink.shift()!;
+        rmSync(join(workspace, request.mock.calls.length === 1 ? "link" : "dir"));
+        next();
+        return Promise.resolve(JSON.stringify({ decisionIndex: 0 }));
+      });
+      await runIn({ cliMode: "default", interactionBridge: { request, cancel: vi.fn() } });
+      const replies = hostReplies();
+      expect(replies[0]!.error?.message).toContain("not the approved");
+      expect([readFileSync(join(workspace, "a.txt"), "utf8"), readFileSync(join(workspace, "b.txt"), "utf8")]).toEqual(["a", "b"]);
+      expect(replies[1]!.error?.message).toBe(`${join(workspace, "dir")} changed while the card was open.`);
+      expect([existsSync(join(workspace, "d1", "ran")), existsSync(join(workspace, "d2", "ran"))]).toEqual([false, false]);
+    });
+
+    it.skipIf(process.platform === "win32")("release answers once the command closed, so the row finalized next shows its exit; output keeps whole characters", async () => {
+      // A child in its own session holds the pipes, so the close comes only after the drain grace.
+      const holder = node("const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { detached: true, stdio: 'inherit' }); console.log(c.pid); setInterval(() => {}, 1000)");
+      host([
+        { method: "terminal/create", params: holder },
+        { method: "terminal/output", params: { terminalId: "term-1" }, until: "\n" },
+        { method: "terminal/release", params: { terminalId: "term-1" } },
+        { update: { sessionUpdate: "tool_call_update", toolCallId: "call_t", title: "run", kind: "execute", status: "completed", rawInput: { command: "sleep 30" }, content: [{ type: "terminal", terminalId: "term-1" }] } },
+        // 40,000 bytes, released after it finished: the kept tail says it was cut.
+        { method: "terminal/create", params: node("process.stdout.write('z'.repeat(40000))") },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-2" } },
+        { method: "terminal/release", params: { terminalId: "term-2" } },
+        { update: { sessionUpdate: "tool_call_update", toolCallId: "call_z", title: "z", kind: "execute", status: "completed", content: [{ type: "terminal", terminalId: "term-2" }] } },
+        // 13 terminals in one row would pass the chunk budget at 8,000 characters each, so they share 60,000.
+        { update: { sessionUpdate: "tool_call_update", toolCallId: "call_m", title: "many", kind: "execute", status: "completed", content: Array(13).fill({ type: "terminal", terminalId: "term-2" }) } },
+        // "é" split across two reads: a poll between them never shows half a character.
+        { method: "terminal/create", params: node("process.stdout.write(Buffer.from([0x78, 0xc3])); setTimeout(() => process.stdout.write(Buffer.from([0xa9])), 1000)") },
+        { method: "terminal/output", params: { terminalId: "term-3" }, until: "x" },
+        { method: "terminal/output", params: { terminalId: "term-3" } },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-3" } },
+        { method: "terminal/output", params: { terminalId: "term-3" } },
+      ]);
+      const { chunks } = await runIn();
+
+      const finals = toolUpdates(chunks).filter((update) => update.sessionUpdate === "tool_call_update");
+      onTestFinished(() => {
+        const holderPid = Number((finals[0]?.content as Array<{ content: { text: string } }> | undefined)?.[0]?.content.text.trim());
+        if (holderPid && isRunning(holderPid)) process.kill(holderPid, "SIGKILL");
+      });
+      const meta = (update: Record<string, unknown>) => ((update.content as Array<{ _meta: Record<string, unknown> }>)[0]!._meta["convoy/terminal"]);
+      expect(meta(finals[0]!)).toEqual({ truncated: false, exitStatus: { exitCode: null, signal: "SIGKILL" } });
+      // The kept 32 KiB tail, clipped to the transcript's 8,000 characters.
+      const released = (finals[1]!.content as Array<{ content: { text: string } }>)[0]!.content.text;
+      expect(meta(finals[1]!)).toMatchObject({ truncated: true });
+      expect(released).toBe(`[${32 * 1024 + EARLIER_OUTPUT_OMITTED.length - 8000} characters omitted]\n${"z".repeat(8000)}`);
+      const replies = hostReplies();
+      const shared = Math.floor(60_000 / 13);
+      expect((finals[2]!.content as Array<{ content: { text: string } }>).map((entry) => entry.content.text)).toEqual(Array(13).fill(`${EARLIER_OUTPUT_OMITTED}${"z".repeat(shared)}`));
+      expect(replies[6]!.result).toMatchObject({ output: "x" });
+      expect(replies[8]!.result).toMatchObject({ output: "x\u00e9" });
+    });
+
+    it("a Stop while a host card is open refuses the request and writes nothing", async () => {
+      host([{ method: "fs/write_text_file", params: { path: join(workspace, "never.txt"), content: "x" } }]);
+      const { bridge, payloads } = bridgeAnswering();
+      const runner = githubCopilotRuntime.createRunner({});
+      const execution = collect(runner.execute(workspace, "Write", options({ cliMode: "default", interactionBridge: bridge })));
+      await vi.waitFor(() => expect(payloads).toHaveLength(1));
+      runner.abort();
+      await expect(execution).rejects.toThrow("Copilot run aborted");
+      expect(bridge.cancel).toHaveBeenCalledWith(expect.any(String), { abandoned: true, reason: "run ended" });
+      expect(existsSync(join(workspace, "never.txt"))).toBe(false);
+    });
+
+    it.skipIf(process.platform === "win32")("caps open terminals, also for two creates in one write, and a released one frees its slot", async () => {
+      const sleep = { command: "sleep", args: ["30"] };
+      host([
+        ...Array.from({ length: 31 }, () => ({ method: "terminal/create", params: sleep })),
+        { batch: [{ method: "terminal/create", params: sleep }, { method: "terminal/create", params: sleep }] },
+        { method: "terminal/release", params: { terminalId: "term-1" } },
+        { method: "terminal/create", params: sleep },
+      ]);
+      await runIn();
+      const replies = hostReplies().slice(31);
+      expect(replies.filter((reply) => reply.result).length).toBe(1 + 2);
+      expect(replies.find((reply) => reply.error)!.error!.message).toBe("At most 32 terminals may be open at once; release one first.");
+    });
+
+    // The fixture can't overlap two writes on demand or pause one mid-way, so these drive files.ts directly.
+    it.skipIf(process.platform === "win32")("two writes to one file at once, also through two hard links, leave one of them whole, never a mix", async () => {
+      const target = join(workspace, "raced.txt");
+      writeFileSync(target, "");
+      linkSync(target, join(workspace, "twin.txt"));
+      const live = new AbortController().signal;
+      for (let round = 0; round < 20; round++) {
+        const [long, short] = await Promise.all([
+          parseWriteRequest(workspace, { path: target, content: "a".repeat(200_000) }),
+          parseWriteRequest(workspace, { path: round % 2 ? target : join(workspace, "twin.txt"), content: "b".repeat(9) }),
+        ]);
+        await Promise.all([writeWorkspaceFile(workspace, long, live), writeWorkspaceFile(workspace, short, live)]);
+        expect([long.content, short.content]).toContain(readFileSync(target, "utf8"));
+      }
+    });
+
+    it("a write still queued when the run stops never reaches the file", async () => {
+      const target = join(workspace, "stopped.txt");
+      const first = await parseWriteRequest(workspace, { path: target, content: "a".repeat(5_000_000) });
+      const queued = await parseWriteRequest(workspace, { path: target, content: "late" });
+      const run = new AbortController();
+      const writing = writeWorkspaceFile(workspace, first, new AbortController().signal);
+      const late = writeWorkspaceFile(workspace, queued, run.signal);
+      run.abort();
+      await writing;
+      await expect(late).rejects.toThrow("The run has ended.");
+      expect(readFileSync(target, "utf8")).toHaveLength(5_000_000);
+    });
+
+    it.skipIf(process.platform === "win32")("a path through a symlink and .. is refused rather than read as another file", async () => {
+      mkdirSync(join(workspace, "inner", "deep"), { recursive: true });
+      writeFileSync(join(workspace, "inner", "file"), "inner");
+      writeFileSync(join(workspace, "file"), "root");
+      symlinkSync(join(workspace, "inner", "deep"), join(workspace, "alias"));
+      const viaAlias = `${join(workspace, "alias")}/../file`;
+      await expect(readWorkspaceFile(workspace, { path: viaAlias })).rejects.toThrow("is not a normalized absolute path");
+      await expect(parseWriteRequest(workspace, { path: viaAlias, content: "x" })).rejects.toThrow("is not a normalized absolute path");
+      await expect(parseWriteRequest(workspace, { path: `${join(workspace, "file")}/`, content: "x" })).rejects.toThrow("is not a normalized absolute path");
+    });
+
+    // Not folded into the cap test: the fixture's requests can't overlap deterministically, so this drives the terminals directly.
+    it.skipIf(process.platform === "win32")("a command that can't start frees its slot; two creates racing for the last one start one command", async () => {
+      const terminals = createAcpTerminals({ env: process.env });
+      onTestFinished(() => terminals.killAll());
+      const request = await parseTerminalRequest(workspace, { command: "sleep", args: ["30"] });
+      for (let index = 1; index < MAX_OPEN_TERMINALS; index++) await terminals.create(request);
+      await expect(terminals.create(await parseTerminalRequest(workspace, { command: "no-such-command-os3219" }))).rejects.toThrow("ENOENT");
+      const results = await Promise.allSettled([terminals.create(request), terminals.create(request)]);
+      expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected"]);
+    });
+
+    it.skipIf(process.platform === "win32")("a Stop kills a running command and what it started; so does the end of a turn that left one running", async () => {
+      const pidFile = join(tmpDir, "pids");
+      const spawnPair = { command: "sh", args: ["-c", `sleep 30 & echo $$ $! > ${pidFile}; wait`] };
+      const pids = () => readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
+      host([
+        { method: "terminal/create", params: spawnPair },
+        { update: { sessionUpdate: "tool_call", toolCallId: "call_t", title: "run", kind: "execute", status: "pending" } },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-1" } },
+      ]);
+      const error = await runIn({}, async (chunk, runner) => {
+        if (chunk.type !== "session/update" || !chunk.data.includes("call_t")) return;
+        await vi.waitFor(() => expect(existsSync(pidFile) && pids().length === 2).toBe(true));
+        runner.abort();
+      }).then(() => null, (caught: unknown) => caught);
+      expect((error as RunnerExecutionError).message).toBe("Copilot run aborted");
+      await vi.waitFor(() => expect(pids().map(isRunning)).toEqual([false, false]));
+
+      rmSync(pidFile);
+      host([{ method: "terminal/create", params: spawnPair }, { wait: 300 }]);
+      await runIn();
+      await vi.waitFor(() => expect(pids().map(isRunning)).toEqual([false, false]));
+    });
+
+    it.skipIf(process.platform === "win32")("a command whose create is still starting when the turn ends doesn't outlive the run", async () => {
+      const pidFile = join(tmpDir, "pids");
+      host([{ method: "terminal/create", params: { command: "sh", args: ["-c", `echo $$ > ${pidFile}; sleep 30`] }, withAnswer: true }]);
+      await runIn();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (existsSync(pidFile)) expect(isRunning(Number(readFileSync(pidFile, "utf8").trim()))).toBe(false);
     });
   });
 });

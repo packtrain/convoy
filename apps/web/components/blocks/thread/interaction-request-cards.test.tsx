@@ -60,6 +60,27 @@ describe("ToolApprovalCard input preview", () => {
     expect(screen.getByText("rm -rf node_modules")).toBeTruthy();
   });
 
+  test("shows a write's content under its path, with the card's description", () => {
+    pendingRequests = [
+      toolRequest({
+        toolName: "writing /w/a.txt",
+        title: "Copilot wants to write a file",
+        inputJson: JSON.stringify({ file_path: "/w/a.txt", content: "hello\nworld" }),
+        description: "Content: the first 2,000 of 5,000 characters.",
+      }),
+    ];
+    render(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === "/w/a.txt\n\nhello\nworld")).toBeTruthy();
+    expect(screen.getByText("Content: the first 2,000 of 5,000 characters.")).toBeTruthy();
+  });
+
+  // Not folded into the test above: an empty write is a different request, and its own render keeps both previews findable.
+  test("an empty write says so under its path", () => {
+    pendingRequests = [toolRequest({ toolName: "writing /w/a.txt", inputJson: JSON.stringify({ file_path: "/w/a.txt", content: "" }) })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === "/w/a.txt\n\n(empty file)")).toBeTruthy();
+  });
+
   test("shows the input preview on the shared tool surface", () => {
     pendingRequests = [
       toolRequest({

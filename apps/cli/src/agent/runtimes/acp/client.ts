@@ -1,6 +1,6 @@
 import type { Readable, Writable } from "node:stream";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
-import { createJsonRpc } from "../json-rpc.js";
+import { createJsonRpc, JsonRpcError } from "../json-rpc.js";
 
 /** Typed Agent Client Protocol calls over JSON-RPC 2.0 stdio. Protocol only, no agent quirks. */
 
@@ -114,7 +114,14 @@ export interface AcpClientHandlers {
   onPromptAnswerRead?(): void;
   /** Never sees a malformed request; the client answers those `cancelled`. */
   onRequestPermission(request: AcpPermissionRequest, readState?: unknown): Promise<AcpPermissionReply>;
+  /** `fs/*` and `terminal/*`, for a client that advertised them; without it they are unsupported. */
+  onHostRequest?(method: string, params: Record<string, unknown>): Promise<unknown>;
 }
+
+/** ACP's error code for an internal error, which a refused host request gets too. */
+const ACP_INTERNAL_ERROR_CODE = -32603;
+
+const isHostMethod = (method: string) => method.startsWith("fs/") || method.startsWith("terminal/");
 
 export interface AcpClient {
   initialize(clientCapabilities: Record<string, unknown>): Promise<AcpInitializeResult>;
@@ -145,6 +152,13 @@ export function createAcpClient(
         if (method === "session/prompt") handlers.onPromptAnswerRead?.();
       },
       onRequest: async (method, params) => {
+        if (isHostMethod(method) && handlers.onHostRequest) {
+          return handlers.onHostRequest(method, params).catch((error: unknown) => {
+            // A coded error keeps its code (resource not found, method not found); any other is internal.
+            if (error instanceof JsonRpcError && error.code !== undefined) throw error;
+            throw new JsonRpcError(error instanceof Error ? error.message : String(error), method, ACP_INTERNAL_ERROR_CODE);
+          });
+        }
         if (method !== "session/request_permission") throw new Error(`Unsupported ACP request "${method}"`);
         const readState = handlers.onPermissionRead?.();
         // A prompt answer read just before must settle first, so a late request finds the prompt closed.

@@ -84,12 +84,45 @@ export function acpContentText(update: Record<string, unknown>): string {
     .join("");
 }
 
-export const defaultAcpTool: AcpToolAdapter = (update) => ({
-  toolName: getString(update.title) ?? getString(update.kind) ?? "Tool",
-  input: update.rawInput ?? {},
-  output: update.rawOutput ?? acpContentText(update),
-  ...(update.status === "failed" ? { errorText: acpContentText(update) || "Tool failed." } : {}),
-});
+/**
+ * Convoy-run terminals the runner embedded as text (`_meta["convoy/terminal"]`): undefined when there are none,
+ * else the exit to show, a failing one first. Spec: docs/specs/cli-acp-runtime.md#host-files-and-terminals.
+ */
+export function acpHostedTerminal(update: Record<string, unknown>): { exit?: { exitCode?: number; signal?: string } } | undefined {
+  if (!Array.isArray(update.content)) return undefined;
+  let hosted = false;
+  const exits: Array<{ exitCode?: number; signal?: string }> = [];
+  for (const entry of update.content) {
+    const terminal = isRecord(entry) && isRecord(entry._meta) ? entry._meta["convoy/terminal"] : undefined;
+    if (!isRecord(terminal)) continue;
+    hosted = true;
+    if (isRecord(terminal.exitStatus)) exits.push({ exitCode: getFiniteNumber(terminal.exitStatus.exitCode), signal: getString(terminal.exitStatus.signal) });
+  }
+  if (!hosted) return undefined;
+  const failing = exits.find((exit) => acpExitError(exit, "") !== undefined);
+  return { exit: failing ?? exits.at(-1) };
+}
+
+/** A command's failure as an error row's text: a non-zero code or a signal, then its output. */
+export function acpExitError(exit: { exitCode?: number; signal?: string }, output: string): string | undefined {
+  const reason =
+    exit.exitCode !== undefined ? (exit.exitCode !== 0 ? `Command exited with code ${exit.exitCode}.` : undefined) : exit.signal ? `Command was killed by ${exit.signal}.` : undefined;
+  if (!reason) return undefined;
+  const shown = output.trimEnd();
+  return `${reason}${shown ? `\n\n${shown}` : ""}`;
+}
+
+export const defaultAcpTool: AcpToolAdapter = (update) => {
+  const exit = acpHostedTerminal(update)?.exit;
+  const exitText = exit && acpExitError(exit, acpContentText(update));
+  const errorText = update.status === "failed" ? exitText ?? (acpContentText(update) || "Tool failed.") : exitText;
+  return {
+    toolName: getString(update.title) ?? getString(update.kind) ?? "Tool",
+    input: update.rawInput ?? {},
+    output: update.rawOutput ?? acpContentText(update),
+    ...(errorText !== undefined ? { errorText } : {}),
+  };
+};
 
 function normalizeToolUpdate(update: Record<string, unknown>, adapter: AcpToolAdapter): CliNormalizedEvent {
   const toolCallId = getString(update.toolCallId);

@@ -86,7 +86,8 @@ function toolInputPreview(payload: Record<string, unknown>): string | undefined 
   // ponytail: first matching key wins; add more when a runtime needs it.
   for (const key of ["command", "file_path", "path", "url", "pattern"]) {
     if (typeof input[key] === "string" && input[key]) {
-      return input[key];
+      // A write's content is what the user approves, so it shows under the path.
+      return typeof input.content === "string" ? `${input[key]}\n\n${input.content || "(empty file)"}` : input[key];
     }
   }
   return JSON.stringify(input, null, 2).slice(0, 600);

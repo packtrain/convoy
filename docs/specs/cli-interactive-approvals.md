@@ -65,6 +65,10 @@ connection lives in the CLI process; Convex is the signaling bus.
   order. The card shows one button per option, and the answer's
   `decisionIndex` picks that option's own id. An index outside the list is
   `cancelled`.
+- Every host write or command the agent asks Convoy to run gets a card of
+  Convoy's own with **Allow once** and **Deny**, also after Copilot's own card
+  (see `docs/specs/cli-acp-runtime.md#host-files-and-terminals`). The card's
+  preview shows a write's content under its path.
 - In Act the runner answers every request itself with `allow_once`, else
   `allow_always`, without asking. Without a bridge, Ask to approve requests
   are `cancelled`.
@@ -192,7 +196,9 @@ No URL opens automatically. Completion-only notifications remain silent.
    it: `ExitPlanMode` → `plan-approval` (payload: plan markdown),
    `AskUserQuestion` → `question` (payload: questions), else `tool-approval`
    (payload: toolName, inputJson, SDK `title`/`displayName`/`description`/
-   `decisionReason`/`blockedPath`, hasSuggestions).
+   `decisionReason`/`blockedPath`, hasSuggestions). The web card previews
+   the first of `inputJson`'s `command`, `file_path`, `path`, `url` and
+   `pattern`, with a string `content` (a write's) under it, else the JSON.
 2. CLI parks the resolver by requestId (register **before** the create
    mutation so an instant answer cannot be missed) and inserts the row.
 3. One standing per-session subscription (`listAnsweredBySession`) routes

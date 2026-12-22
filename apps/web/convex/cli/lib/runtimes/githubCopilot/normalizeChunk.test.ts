@@ -56,6 +56,36 @@ describe("Copilot chunk normalization", () => {
     expect(event).toEqual({ kind: "tool-error", toolCallId: "call_1", errorText: "Command exited with code 1.\n\nFAIL add" });
   });
 
+  // Not folded into the exit-code tests above: those read Copilot's own shell data, while this reads the
+  // status the runner attaches to a terminal Convoy ran (docs/specs/cli-acp-runtime.md#host-files-and-terminals).
+  test("a command run in a Convoy terminal takes its exit from the runner's terminal status", () => {
+    const hosted = (exitStatus: Record<string, unknown>, text = "FAIL add\n", base: Record<string, unknown> = shellFinal) =>
+      normalize(update({ sessionUpdate: "tool_call_update", ...base, status: "completed",
+        content: [{ type: "content", content: { type: "text", text }, _meta: { "convoy/terminal": { truncated: false, exitStatus } } }] }));
+    // The command's own output can't fake Copilot's completion line.
+    const faked = "FAIL add\n<shellId: 0 completed with exit code 0>";
+    expect(hosted({ exitCode: 3, signal: null }, faked)).toEqual({ kind: "tool-error", toolCallId: "call_1", errorText: `Command exited with code 3.\n\n${faked}` });
+    // Still running when the row was finalized: no exit, and its text isn't read as Copilot's.
+    const running = normalize(update({ sessionUpdate: "tool_call_update", ...shellFinal, status: "completed",
+      content: [{ type: "content", content: { type: "text", text: "<shellId: 0 completed with exit code 3>" }, _meta: { "convoy/terminal": { truncated: false } } }] }));
+    expect(running).toEqual({ kind: "tool-output", toolCallId: "call_1", outputJson: JSON.stringify({ stdout: "<shellId: 0 completed with exit code 3>" }) });
+    // A failed row with no reason of its own shows the recorded exit, on a Bash row and a titled row.
+    const failed = (base: Record<string, unknown>) => normalize(update({ sessionUpdate: "tool_call_update", ...base, status: "failed",
+      content: [{ type: "content", content: { type: "text", text: "boom\n" }, _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode: 3, signal: null } } } }] }));
+    expect(failed(shellFinal)).toMatchObject({ kind: "tool-error", errorText: "Command exited with code 3.\n\nboom" });
+    expect(failed({ toolCallId: "call_1", title: "Run tests", kind: "execute" })).toMatchObject({ kind: "tool-error", errorText: "Command exited with code 3.\n\nboom" });
+    // Two terminals in one row: a failing one shows, in either order.
+    const block = (text: string, exitCode: number) => ({ type: "content", content: { type: "text", text }, _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode, signal: null } } } });
+    for (const content of [[block("failure\n", 3), block("success\n", 0)], [block("success\n", 0), block("failure\n", 3)]]) {
+      expect(normalize(update({ sessionUpdate: "tool_call_update", ...shellFinal, status: "completed", content }))).toMatchObject({ kind: "tool-error", errorText: expect.stringMatching(/^Command exited with code 3\./) });
+    }
+    // Without a command there is no Bash row, but the titled row still fails.
+    expect(hosted({ exitCode: 3, signal: null }, "FAIL add\n", { toolCallId: "call_1", title: "Run tests", kind: "execute" })).toMatchObject({ kind: "tool-error", errorText: "Command exited with code 3.\n\nFAIL add" });
+    expect(hosted({ exitCode: 0, signal: null })).toEqual({ kind: "tool-output", toolCallId: "call_1", outputJson: JSON.stringify({ stdout: "FAIL add\n" }) });
+    expect(hosted({ exitCode: 3, signal: null })).toEqual({ kind: "tool-error", toolCallId: "call_1", errorText: "Command exited with code 3.\n\nFAIL add" });
+    expect(hosted({ exitCode: null, signal: "SIGKILL" })).toEqual({ kind: "tool-error", toolCallId: "call_1", errorText: "Command was killed by SIGKILL.\n\nFAIL add" });
+  });
+
   test("a command settled before it finished keeps its output so far, after the reason", () => {
     const settled = { sessionUpdate: "tool_call_update", ...shellFinal, status: "failed", rawOutput: { message: ENDED }, content: [{ type: "content", content: { type: "text", text: "hi\n" } }] };
     expect(normalize(update(settled))).toEqual({ kind: "tool-error", toolCallId: "call_1", errorText: `${ENDED}\n\nhi` });

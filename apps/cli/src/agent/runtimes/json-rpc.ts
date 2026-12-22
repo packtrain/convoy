@@ -11,7 +11,7 @@ export interface JsonRpcHandlers {
   onNotification?: (method: string, params: Record<string, unknown>) => void;
   /** Called as a response line is read, before its promise settles a microtask later. */
   onResponse?: (method: string) => void;
-  /** Resolve with the `result` payload; throw to reply with an error. */
+  /** Resolve with the `result` payload; throw to reply with an error, a `JsonRpcError`'s code or -32601. */
   onRequest?: (
     method: string,
     params: Record<string, unknown>,
@@ -41,7 +41,7 @@ export class JsonRpcError extends Error {
   constructor(
     message: string,
     public readonly method?: string,
-    /** The peer's JSON-RPC error code, when it replied with one. */
+    /** The JSON-RPC error code: the peer's in a reply, or the one to answer a peer's request with. */
     public readonly code?: number
   ) {
     super(message);
@@ -91,7 +91,7 @@ export function createJsonRpc(
         write({
           id,
           error: {
-            code: -32601,
+            code: error instanceof JsonRpcError && error.code !== undefined ? error.code : -32601,
             message: error instanceof Error ? error.message : String(error),
           },
         });

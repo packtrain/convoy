@@ -1,7 +1,7 @@
 import type { CliNormalizedEvent } from "@/convex/lib/contracts/validators";
 import { getFiniteNumber, isRecord } from "@/lib/type-guards";
 import type { RawCliChunk } from "../contracts";
-import { acpContentText, defaultAcpTool, getString, normalizeAcpChunk, type AcpToolAdapter, type AcpToolView } from "../acp/normalizeChunk";
+import { acpContentText, acpExitError, acpHostedTerminal, defaultAcpTool, getString, normalizeAcpChunk, type AcpToolAdapter, type AcpToolView } from "../acp/normalizeChunk";
 
 /** Copilot's ACP quirks over the generic mapping. Spec: docs/specs/cli-acp-runtime.md#event-normalization. */
 
@@ -13,8 +13,11 @@ const CLIPPED_TAIL = /\n\[\d+ characters omitted\]$/;
 /** Copilot's summary of an edit: "Modified 7 file(s): /a, /b". */
 const EDIT_SUMMARY = /(\d+) file\(s\): ([^\n]+)/g;
 
-/** Output without Copilot's completion line, and the exit code: its `shell_exit` entry, else that line. */
-function shellResult(raw: Record<string, unknown>, text: string): { output: string; exitCode?: number } {
+/** Output and exit: a Convoy terminal's own status, else Copilot's `shell_exit` entry, else its completion line, which is then stripped. */
+function shellResult(update: Record<string, unknown>, raw: Record<string, unknown>, text: string): { output: string; exitCode?: number; signal?: string } {
+  // The hosted command's own output could end in a fake completion line, with or without an exit yet.
+  const hosted = acpHostedTerminal(update);
+  if (hosted) return { output: text, ...hosted.exit };
   const exit = Array.isArray(raw.contents) ? raw.contents.find((entry) => isRecord(entry) && entry.type === "shell_exit") : undefined;
   const match = SHELL_COMPLETION.exec(text);
   const output = match ? text.slice(0, match.index) : text;
@@ -22,19 +25,15 @@ function shellResult(raw: Record<string, unknown>, text: string): { output: stri
   return { output, ...(exitCode !== undefined ? { exitCode } : {}) };
 }
 
-function exitError(exitCode: number | undefined, output: string): string | undefined {
-  if (exitCode === undefined || exitCode === 0) return undefined;
-  const shown = output.trimEnd();
-  return `Command exited with code ${exitCode}.${shown ? `\n\n${shown}` : ""}`;
-}
-
 function bashTool(base: AcpToolView, update: Record<string, unknown>, input: Record<string, unknown>, raw: Record<string, unknown>, command: string): AcpToolView {
-  const { output, exitCode } = shellResult(raw, acpContentText(update) || getString(raw.content) || "");
+  const { output, exitCode, signal } = shellResult(update, raw, acpContentText(update) || getString(raw.content) || "");
   const shown = output.trimEnd();
+  const exitText = acpExitError({ exitCode, signal }, output);
+  const message = getString(raw.message);
   const errorText =
     update.status === "failed"
-      ? `${getString(raw.message) || "Command did not finish."}${shown ? `\n\n${shown}` : ""}`
-      : exitError(exitCode, output);
+      ? message ? `${message}${shown ? `\n\n${shown}` : ""}` : exitText ?? `Command did not finish.${shown ? `\n\n${shown}` : ""}`
+      : exitText;
   const description = getString(input.description);
   return {
     ...base,
@@ -174,7 +173,7 @@ export const copilotTool: AcpToolAdapter = (update) => {
   const input = isRecord(update.rawInput) ? update.rawInput : {};
   // An empty read is still a read: its `content` string wins over the object fallback.
   const text = acpContentText(update) || getString(raw.content);
-  const failed = update.status === "failed" ? { errorText: getString(raw.message) || text || "Tool failed." } : {};
+  const failed = update.status === "failed" ? { errorText: getString(raw.message) || (acpHostedTerminal(update) && base.errorText) || text || "Tool failed." } : {};
   const command = getString(input.command);
   const path = getString(input.path);
 

@@ -12,6 +12,15 @@ import {
 import { getDebugLevel } from "../debug.js";
 import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { JsonRpcError } from "../json-rpc.js";
+
+/** JSON-RPC's code for a method the client doesn't offer. */
+const METHOD_NOT_FOUND_CODE = -32601;
+/** How much of a write's content its approval card shows. */
+const CARD_CONTENT_CHARS = 2_000;
+/** Characters of terminal output one tool row carries, split between its terminals; under the 100,000-character chunk budget. */
+const TERMINAL_TEXT_BUDGET = 60_000;
+/** Starts a terminal's text in a row when its earlier output was cut. */
+export const EARLIER_OUTPUT_OMITTED = "[earlier output omitted]\n";
 import {
   ACP_AUTH_REQUIRED_CODE,
   ACP_PERMISSION_CANCELLED,
@@ -21,9 +30,11 @@ import {
   parseAcpConfigOptions,
   type AcpConfigOption,
 } from "./client.js";
+import { parseWriteRequest, readWorkspaceFile, resolveWorkspacePath, writeWorkspaceFile } from "./files.js";
 import { createAcpInteractions } from "./interactions.js";
 import { acpEffortLevels, acpErrorReason, currentAcpEffort, currentAcpModel, isAcpRefusal, setAcpEffort, setAcpModel } from "./models.js";
 import { boundToolUpdate, commandListData } from "./streaming.js";
+import { createAcpTerminals, parseTerminalRequest, quoteArgv, STDIO_DRAIN_MS } from "./terminal.js";
 
 /** One ACP agent process per run; a follow-up loads the thread's session. Spec: docs/specs/cli-acp-runtime.md. */
 
@@ -51,8 +62,6 @@ const ABORT_FORCE_KILL_MS = 5_000;
 const STDERR_TAIL_LINES = 12;
 /** How long setup waits for the rest of a line the agent began writing. */
 const LINE_END_TIMEOUT_MS = 2_000;
-/** After the agent exits, how long a command that inherited its pipes may hold them. */
-const STDIO_DRAIN_MS = 2_000;
 
 /** Updates nothing reads. */
 const UNFORWARDED_UPDATES = new Set(["session_info_update", "current_mode_update", "config_option_update"]);
@@ -92,6 +101,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
   let forceKillTimer: NodeJS.Timeout | null = null;
   /** Rejects a setup step that waits on more than the agent, such as Copilot's model inventory. */
   let wakeOnAbort: (() => void) | null = null;
+  let killTerminals: (() => void) | null = null;
 
   const debugLog = (kind: string, payload: string) => {
     if (getDebugLevel() >= 1) console.log(`[${label}:${kind}] ${payload.slice(0, 400)}`);
@@ -102,6 +112,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
     wakeOnAbort?.();
     // Before session/cancel, so the prompt's end cannot withdraw them first.
     abandonInteractions?.();
+    killTerminals?.();
     cancelActive?.();
     const child = activeChild;
     if (!child || !activeOpen || forceKillTimer) return;
@@ -191,8 +202,28 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       // Tool patches merged by id: one input row, then one final row (spec: #tool-calls).
       const tools = new Map<string, { params: Record<string, unknown>; update: Record<string, unknown> }>();
       const finishedTools = new Set<string>();
+      const terminals = createAcpTerminals({ env: agent.env(options) });
+      killTerminals = terminals.killAll;
+      // A terminal the agent embeds lives only here, so the row carries its output as text, and its exit in `_meta`.
+      // The terminals share one budget, so the row stays under the chunk limit however many it embeds.
+      const withTerminalText = (content: unknown) => {
+        if (!Array.isArray(content)) return content;
+        const count = content.filter((entry) => isRecord(entry) && entry.type === "terminal").length;
+        const budget = Math.floor(TERMINAL_TEXT_BUDGET / Math.max(count, 1));
+        return content.map((entry) => {
+          const terminal = isRecord(entry) && entry.type === "terminal" && typeof entry.terminalId === "string" ? terminals.snapshot(entry.terminalId) : undefined;
+          if (!terminal) return entry;
+          const { output, ...status } = terminal;
+          const cut = status.truncated || output.length > budget;
+          const text = `${cut ? EARLIER_OUTPUT_OMITTED : ""}${output.slice(-budget)}`;
+          return { type: "content", content: { type: "text", text }, _meta: { "convoy/terminal": status } };
+        });
+      };
       const pushUpdate = (params: Record<string, unknown>, update: Record<string, unknown>) =>
-        push({ type: "session/update", data: JSON.stringify({ ...params, update: boundToolUpdate(update) }) });
+        push({
+          type: "session/update",
+          data: JSON.stringify({ ...params, update: boundToolUpdate(update.content === undefined ? update : { ...update, content: withTerminalText(update.content) }) }),
+        });
       // The turn is over: close the text segment and fail each open tool with its output so far.
       const settle = () => {
         closeSegment();
@@ -222,6 +253,59 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         askUser: options.cliMode === "default",
         label,
       });
+
+      let waitsOpen = 0;
+      // Writes this run started; the run ends only once each has finished or been refused.
+      const writes = new Set<Promise<unknown>>();
+      // Each request is parsed once, before any card, so the card shows what runs and no card asks about a refused request.
+      const hostRequest = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
+        const allow = async (action: Parameters<typeof interactions.authorizeHostAction>[0]) => {
+          if (!(await interactions.authorizeHostAction(action))) throw new Error(`The user did not approve ${action.summary}.`);
+        };
+        switch (method) {
+          case "fs/read_text_file":
+            return readWorkspaceFile(workingDirectory, params);
+          case "fs/write_text_file": {
+            const request = await parseWriteRequest(workingDirectory, params);
+            const clipped = request.content.length > CARD_CONTENT_CHARS;
+            await allow({
+              kind: "edit",
+              summary: `writing ${request.path}`,
+              input: { file_path: request.path, content: request.content.slice(0, CARD_CONTENT_CHARS) },
+              ...(clipped ? { description: `Shows the first ${CARD_CONTENT_CHARS} of ${request.content.length} characters.` } : {}),
+            });
+            const writing = writeWorkspaceFile(workingDirectory, request, bridgeAbort.signal);
+            writes.add(writing);
+            void writing.finally(() => writes.delete(writing)).catch(() => {});
+            return writing;
+          }
+          case "terminal/create": {
+            const request = await parseTerminalRequest(workingDirectory, params);
+            terminals.assertCanCreate();
+            const command = quoteArgv([request.command, ...request.args]);
+            const envNames = Object.keys(request.env);
+            await allow({
+              kind: "execute",
+              summary: `running ${command}`,
+              input: { command, cwd: request.cwd, ...(envNames.length > 0 ? { env: envNames } : {}) },
+              description: `Runs in ${request.cwd}.${envNames.length > 0 ? ` Sets ${envNames.join(", ")} (values hidden).` : ""}`,
+            });
+            // The card may have stayed open a while: the directory must still be the one it showed.
+            if ((await resolveWorkspacePath(workingDirectory, request.requestedCwd)) !== request.cwd) throw new Error(`${request.requestedCwd} changed while the card was open.`);
+            return terminals.create(request);
+          }
+          case "terminal/output":
+            return terminals.output(params);
+          case "terminal/wait_for_exit":
+            return terminals.waitForExit(params);
+          case "terminal/kill":
+            return terminals.kill(params);
+          case "terminal/release":
+            return terminals.release(params);
+          default:
+            throw new JsonRpcError(`Unsupported ACP request "${method}"`, method, METHOD_NOT_FOUND_CODE);
+        }
+      };
 
       // Whether stdout's last read ended inside a line, which the line reader holds until its newline.
       let partialLine = false;
@@ -298,7 +382,20 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
           },
           onRequestPermission(request, readDuringPrompt) {
             lastActivityAt = Date.now();
-            return readDuringPrompt === true ? interactions.onRequestPermission(request) : Promise.resolve(ACP_PERMISSION_CANCELLED);
+            return readDuringPrompt === true && request.sessionId === sessionId ? interactions.onRequestPermission(request) : Promise.resolve(ACP_PERMISSION_CANCELLED);
+          },
+          async onHostRequest(method, params) {
+            lastActivityAt = Date.now();
+            // Judged as the line is read, so a request after the prompt's answer belongs to no prompt.
+            if (!prompting || params.sessionId !== sessionId) throw new Error(`${method} is answered only during this session's prompt.`);
+            const waiting = method === "terminal/wait_for_exit";
+            if (waiting) waitsOpen++;
+            try {
+              return await hostRequest(method, params);
+            } finally {
+              if (waiting) waitsOpen--;
+              lastActivityAt = Date.now();
+            }
           },
         },
         label
@@ -347,8 +444,8 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       });
 
       const idleWatchdog = setInterval(() => {
-        // A run parked on a card is waiting for the user, not idle (OS-1463).
-        if (interactions.pendingCount() > 0) lastActivityAt = Date.now();
+        // A run parked on a card, or waiting for a command it asked Convoy to run, is not idle (OS-1463).
+        if (interactions.pendingCount() > 0 || waitsOpen > 0) lastActivityAt = Date.now();
         if (Date.now() - lastActivityAt > IDLE_TIMEOUT_MS && !idleTimedOut) {
           idleTimedOut = true;
           abort();
@@ -365,7 +462,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       };
 
       try {
-        const initialized = await acp.initialize({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
+        const initialized = await acp.initialize({ fs: { readTextFile: true, writeTextFile: true }, terminal: true });
         stopIfAborted();
         if (initialized.protocolVersion !== 1) {
           throw fail(`${label} speaks ACP protocol version ${initialized.protocolVersion ?? "unknown"}; Convoy needs version 1. Update ${label}.`);
@@ -497,6 +594,9 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         clearInterval(idleWatchdog);
         bridgeAbort.abort();
         abandonInteractions = null;
+        await Promise.allSettled(writes);
+        terminals.killAll();
+        killTerminals = null;
         if (forceKillTimer) clearTimeout(forceKillTimer);
         forceKillTimer = null;
         cancelActive = null;
