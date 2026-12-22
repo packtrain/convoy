@@ -1231,10 +1231,10 @@ export function createMessageHandler(
             } catch (error) {
               console.warn(chalk.yellow(`[Stop] chat ${shortId} shutdown confirmation failed: ${error instanceof Error ? error.message : String(error)}`));
             }
-          } else if (claimLost) {
-            // Close the generator so the runner's own cleanup runs (watchdog, process).
+          } else {
+            // Every exit closes an unfinished generator: its finally clears its watchdog and kills the agent.
             await execution?.return({}).catch(() => undefined);
-            await sweep();
+            if (claimLost) await sweep();
           }
           await stoppedUpload;
           flushBuffer?.stop();

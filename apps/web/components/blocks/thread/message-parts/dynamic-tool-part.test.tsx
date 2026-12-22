@@ -32,6 +32,16 @@ describe("DynamicToolPart", () => {
     expect(screen.queryByText(/output-available/)).toBeNull();
   });
 
+  // The tests above open a row; this one reads its title.
+  test("doesn't repeat an input the tool's own title already names", () => {
+    const row = (toolName: string, pattern: string) => <DynamicToolPart part={{ type: "dynamic-tool", toolName, toolCallId: "call-1", state: "input-available", input: { pattern } }} />;
+    render(<>{row("Searching for 'add'", "add")}{row("Finding files matching *.js", "*.js")}{row("Find", "in")}</>);
+    expect(screen.getByText("Searching for 'add'")).toBeTruthy();
+    expect(screen.getByText("Finding files matching *.js")).toBeTruthy();
+    // Only letters in common.
+    expect(screen.getByText("Find 'in'")).toBeTruthy();
+  });
+
   test("caps a long payload with a show-all control", () => {
     const output = Array.from({ length: TOOL_OUTPUT_LINE_LIMIT + 20 }, (_, index) => `line ${index + 1}`).join("\n");
     renderPart({

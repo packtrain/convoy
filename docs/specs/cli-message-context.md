@@ -122,10 +122,14 @@ everything above it is stranded. A turn is settled when any of these holds:
 | `status === "completed"` | The runtime received the messages and completed the run. A first run can complete with no continuation id (`requireContinuation` is false when resuming was not requested), so completion is independent evidence. |
 | `status === "streaming"` | A live run owns its messages before it reports a session id. |
 
-A `failed` turn with no continuation id is normally stranded. User-stopped Claude
-and Codex turns are an exception, OS-2046: their prompts are never automatically
-requeued as executable work with a later send. The walk skips them while looking for an older
-continuation. Explicit Retry still requeues those messages.
+A `failed` turn with no continuation id is normally stranded. User-stopped Claude,
+Codex and GitHub Copilot turns are an exception, OS-2046 and OS-3213: their prompts are never automatically
+requeued as executable work with a later send. When the stopped run's session id
+reached Convex, Copilot's next send loads the session, which already holds the prompt; otherwise
+the input is left out (cli-acp-runtime.md#run-lifecycle). The walk skips them while looking for an older
+continuation. Explicit Retry still requeues those messages. Two Copilot refusals before
+a session are skipped the same way: a command in a thread with no session (OS-3216) and
+images Copilot doesn't advertise (OS-3218, cli-acp-runtime.md#images), matched by their exact text.
 
 Consequences:
 - `cliMessages.listUnprocessedUserMessages` returns the stranded tail's user

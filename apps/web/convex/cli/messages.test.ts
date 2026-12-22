@@ -4,7 +4,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { errors } from "./errors";
 import { createTestContext, readThreadStreamMetadata, type TestContext } from "../../convex-testing";
-import { STRANDED_ASSISTANT_SCAN_LIMIT } from "./lib/cliMessagesRepo";
+import { resolveResumeHandle, STRANDED_ASSISTANT_SCAN_LIMIT } from "./lib/cliMessagesRepo";
 import { CHUNK_DELETE_BATCH_SIZE } from "./lib/chunks/lifecycle";
 import { ENVELOPE_WINDOW_LIMIT, PENDING_UPLOAD_RETENTION_MS } from "./lib/constants";
 import { MAX_ATTACHMENT_CAPTION_LENGTH } from "../lib/constants";
@@ -2003,6 +2003,23 @@ describe("cliMessages", () => {
       expect(result[1]?.content[0]?.data).toBe("second");
     });
 
+    // Closest test is the queueFirst one below; this is the runtime's hidden list, not queue order.
+    test("a Copilot thread refuses a hidden command sent as a runtime command, whatever its case", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const chat = await ctx.cliThread(user._id, project._id, profile._id, { cliType: "github-copilot" });
+
+      for (const content of ["/autopilot", "/AutoPilot on", "/share gist"]) {
+        await expect(asUser.mutation(api.cli.messages.send, { threadId: chat._id, content, runtimeCommand: true })).rejects.toThrow(errors.RUNTIME_COMMAND_HIDDEN);
+      }
+      // As prose it goes in the run envelope, which Copilot doesn't run; a listed command is still a command.
+      await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "/autopilot" });
+      await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "/review", runtimeCommand: true });
+      const result = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id });
+      expect(result.map((message) => [message.content[0]?.data, message.runtimeCommand])).toEqual([["/autopilot", undefined], ["/review", true]]);
+    });
+
     test("a queueFirst runtime command is delivered ahead of the queue (OS-2339)", async () => {
       const ctx = createTestContext();
       const { user, project, asUser } = await ctx.setupProject();
@@ -2119,9 +2136,11 @@ describe("cliMessages", () => {
           continuationId?: string;
           queueFollowUp?: boolean;
           assistantStatus?: "failed" | "completed";
-          stoppedRuntime?: "claude-code" | "codex";
+          stoppedRuntime?: "claude-code" | "codex" | "github-copilot";
           /** Extra user rows in the stopped run, e.g. a trailing runtime command. */
           extraRunMessages?: { content: string; runtimeCommand?: boolean }[];
+          /** The failed run's runtime, error and runtime command, in place of a stop's. */
+          failedRun?: { cliType: "github-copilot"; errorMessage: string; command: string };
         }
       ) {
         const { user, project, asUser, t } = await ctx.setupProject();
@@ -2129,11 +2148,13 @@ describe("cliMessages", () => {
         const profile = await ctx.cliProfile(user._id, project._id);
         const chat = await ctx.cliThread(user._id, project._id, profile._id, {
           ...(hasQueue ? { hasPendingUserMessages: true, status: "pending" as const } : {}),
+          ...(opts?.failedRun ? { cliType: opts.failedRun.cliType } : {}),
         });
 
         const strandedUser = await ctx.cliMessage(chat._id, profile._id, {
           role: "user",
-          content: [{ type: "text", data: "My name is Robin", timestamp: 1000 }],
+          content: [{ type: "text", data: opts?.failedRun?.command ?? "My name is Robin", timestamp: 1000 }],
+          ...(opts?.failedRun?.command.startsWith("/") ? { runtimeCommand: true } : {}),
           processedAt: 1100,
           runId: "run-stranded",
           createdAt: 1000,
@@ -2158,6 +2179,7 @@ describe("cliMessages", () => {
           status: opts?.assistantStatus ?? "failed",
           ...(opts?.stoppedRuntime ? { cliType: opts.stoppedRuntime } : {}),
           ...(opts?.assistantStatus === "completed" ? {} : { errorMessage: opts?.stoppedRuntime ? "Response stopped by user" : "Launch failed" }),
+          ...(opts?.failedRun ? { cliType: opts.failedRun.cliType, errorMessage: opts.failedRun.errorMessage } : {}),
           runId: "run-stranded",
           ...(opts?.continuationId ? { cliContext: { continuationId: opts.continuationId } } : {}),
           createdAt: 1100,
@@ -2192,7 +2214,7 @@ describe("cliMessages", () => {
         return { session, apiKey: apiKeyResult.key };
       }
 
-      test.each(["claude-code", "codex"] as const)("does not replay a cancelled %s run when the user continues", async (stoppedRuntime) => {
+      test.each(["claude-code", "codex", "github-copilot"] as const)("does not replay a cancelled %s run when the user continues", async (stoppedRuntime) => {
         const ctx = createTestContext();
         const setup = await setupStrandedThread(ctx, { stoppedRuntime });
         const result = await setup.asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: setup.chat._id });
@@ -2201,6 +2223,22 @@ describe("cliMessages", () => {
         await expect(setup.t.mutation(api.cli.messages.startRunResponse, {
           threadId: setup.chat._id, sessionId: session._id, userMessageIds: [setup.strandedUser._id], apiKey,
         })).rejects.toThrow();
+      });
+
+      // Closest test is the cancelled-run one above; a refusal is not a stop, so it needs its own error.
+      // The CLI's own texts (runner.test.ts pins the same strings), so a server-only rewording fails here.
+      test.each([
+        ["a command refused because the thread had no session yet", "/context",
+          "Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command."],
+        ["images refused because Copilot doesn't accept them", "What is in this image?",
+          "Copilot on this machine doesn't accept images, so it would not see the ones attached to this message. Update Copilot, or send the message without images."],
+      ])("does not replay a Copilot run with %s", async (_label, command, errorMessage) => {
+        const ctx = createTestContext();
+        const setup = await setupStrandedThread(ctx, { failedRun: { cliType: "github-copilot", command, errorMessage } });
+        const result = await setup.asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: setup.chat._id });
+        expect(result.map((message) => message._id)).toEqual([setup.followUp!._id]);
+        // The next message opens a fresh session, so it carries the agent instructions.
+        expect(await setup.t.run(async (dbCtx) => resolveResumeHandle(dbCtx, (await dbCtx.db.get("cliThreads", setup.chat._id))!))).toBeNull();
       });
 
       test.each([

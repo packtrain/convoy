@@ -29,6 +29,9 @@ This document defines the rendering rules for specialized tool-call parts inside
 - The debug action that copies the raw tool call JSON renders only under the
   `Threads: Tool call debug` developer setting
   (`user-settings-developer-section.md#tool-call-debug`).
+- A generic row's title is the tool's name and its first input value
+  (`Find 'add'`), or the name alone when it already shows that value in quotes or as its
+  last word (`Searching for 'add'`).
 - Tool approval cards and MCP elicitation cards show their input previews on
   the shared tool surface and use the same header row as the other
   interaction cards.
@@ -110,14 +113,17 @@ accordion once they are done (OS-1440).
   as the `<system-reminder>` blocks Claude wraps around file contents — are
   preserved.
 
-## Apply Changes Tool (Codex)
+## Apply Changes Tool (Codex, Copilot)
 
-- Codex file changes surface as a `dynamic-tool` part named `Apply changes` whose input/output carries `changes: [{ path, kind, diff }]`.
+- Codex file changes, and Copilot edits, surface as a `dynamic-tool` part named `Apply changes` whose input/output carries `changes: [{ path, kind, diff }]`. Copilot's input names the files with empty diffs, and its diffs come only in the output, hunk-only and without `kind` (wire details: [cli-acp-runtime.md](cli-acp-runtime.md#event-normalization)); the `kind`, raw-content and input-diff rules below are Codex's.
+- Line counts take every `+` or `-` line inside a hunk, so a hunk line `---i` (a removed `--i`) counts; file headers before the first hunk don't.
 - `kind` may be a plain string (app-server events) or an object `{ type, move_path }` (exec events); both forms are recognized.
 - The part renders a collapsible row titled `Apply changes to <filename>` for a single file, or `Apply changes to <N> files` for multiple.
 - Completed rows include the compact `+N -N` line-change summary derived from the diffs.
-- The expanded body renders each change's diff through the standard unified diff component; hunk-only diffs get synthesized `---`/`+++` file headers (using `move_path` for the new-file side when present).
+- The expanded body renders each change's diff through the standard unified diff component; hunk-only diffs get synthesized `diff --git`, `---` and `+++` file headers (the first keeps a removed `-- x` line from reading as another header; using `move_path` for the new-file side when present).
 - `add`/`delete` diffs arrive as raw file content with no hunk markers; the UI synthesizes a whole-file hunk (all lines `+` for add, all `-` for delete) so the body is never empty and line counts stay accurate.
+- A row with one file and no diff for it has no body to open: its title names the file.
+- In an opened row, a change with an empty `diff` (Copilot's, when its patch was cut) shows the file with "No diff to show.", and the row shows no `+N -N` summary, which would read as the whole patch's.
 - With multiple files, each diff is preceded by a header showing the file path (and `old → new` for moves).
 - Failed/declined calls keep the diffs from the tool input visible, so the attempted changes stay readable; the error message is on the row.
 

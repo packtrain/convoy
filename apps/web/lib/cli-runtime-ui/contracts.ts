@@ -1,3 +1,4 @@
+import type { DevSettingId } from "@/lib/dev-mode/constants";
 import type React from "react";
 import type { LucideIcon } from "lucide-react";
 import type {
@@ -44,6 +45,8 @@ export type CliRuntimeUiDefinition = {
   type: CliTypeSlug;
   icon?: CliIconComponent;
   availableInSelector?: boolean;
+  /** Offered only where this Developer setting is on (docs/specs/user-settings-developer-section.md). */
+  devSettingId?: DevSettingId;
   modes?: CliModeDefinition[];
   getModelTooltip?: (model: CliModel | undefined) => string | undefined;
   /**

@@ -143,6 +143,28 @@ not a placeholder for the secret.
 
 Show configuration and connection status.
 
+### `convoy acp`
+
+Install coding agents from the [ACP registry](https://agentclientprotocol.com).
+GitHub Copilot (`github-copilot`) is the only agent so far. Convoy installs the
+exact npm version the registry lists under `~/.convoy/acp`, and threads run it
+ahead of the one on `PATH`. npm is required. Restart `convoy connect` after a change,
+or for the Convoy service run `convoy service reload --profile <key> --interrupt`,
+which stops that connection's active runs.
+The web app offers Copilot only while **Agents: GitHub Copilot** is on in the
+Developer settings.
+
+| Command | Purpose |
+|---|---|
+| `acp install <agent>` | Install the version the registry lists |
+| `acp update <agent>` | Replace the installed version with the listed one |
+| `acp remove <agent>` | Remove what Convoy installed; threads and sign-in stay |
+| `acp login <agent>` | Sign in to the agent that threads run |
+| `acp status` | Show the installed version, the listed version and what threads run |
+| `acp refresh` | Read the registry again, then show the status |
+
+All but `login` accept `--json`.
+
 ## Agent bridge
 
 ### `convoy connect`
@@ -1292,7 +1314,7 @@ Queues a user message for the thread's next run.
 | `--in <duration>` | Schedule it after a delay: a number and `s`, `m`, `h`, `d` or `w` (`30m`, `7d`) |
 | `--cli-model <model>` | Switch the thread to this model from its next run on. Same values as `threads create`. Not with `--at` or `--in` |
 | `--cli-effort <effort>` | Reasoning effort from the next run on. Not with `--at` or `--in` |
-| `--cli-mode <mode>` | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor and Antigravity: `agent`, `default`). Not with `--at` or `--in` |
+| `--cli-mode <mode>` | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor, Antigravity and Copilot: `agent`, `default`). Not with `--at` or `--in` |
 
 A scheduled message shows in the thread with its send time until it is sent,
 up to a year ahead.

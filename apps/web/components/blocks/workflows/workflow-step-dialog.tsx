@@ -19,7 +19,8 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ThreadAgentSelectorAgent } from "@/components/blocks/thread/thread-agent-selector";
 import type { LaneDefinition, StepAction, StepOverrides, WorkflowStep } from "@/convex/lib/contracts/workflowDefinition";
 import { MAX_WORKFLOW_BASH_SCRIPT_LENGTH } from "@/convex/workflows/lib/invariants";
-import { DEFAULT_FALLBACK_CLI_TYPE } from "@/lib/cli-runtime-ui/registry";
+import { DEFAULT_FALLBACK_CLI_TYPE, isCliGatedOff } from "@/lib/cli-runtime-ui/registry";
+import { useDevSettings, type DevSettingsSnapshot } from "@/lib/dev-mode/use-dev-mode";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
 import { loadRememberedNewThreadCliSelection } from "@/lib/threads/remembered-new-thread-cli-models";
 import { reconcileStepOverrides, type StepInput } from "@/lib/workflows/draft";
@@ -79,6 +80,7 @@ export function WorkflowStepDialog({
   const [script, setScript] = useState(bash?.script ?? "");
   const [timeoutMinutes, setTimeoutMinutes] = useState(bash ? String(bash.timeoutMs / 60_000) : "");
   const [reportOutput, setReportOutput] = useState<BashReportOutput>(bash?.reportOutput ?? "on_failure");
+  const devSettings = useDevSettings();
   const [prompt, setPrompt] = useState<PromptDraft>(() => ({
     text: promptAction?.content.displayContent ?? "",
     document: promptAction?.content.composerDocument ?? createEmptyThreadComposerDocument(),
@@ -89,7 +91,7 @@ export function WorkflowStepDialog({
     ...(step === null && lane?.type === "parallel"
       ? seedOverrides?.cliType
         ? { cliType: seedOverrides.cliType, cliModel: seedOverrides.cliModel, cliEffort: seedOverrides.cliEffort }
-        : rememberedRuntime()
+        : rememberedRuntime(devSettings)
       : {
           cliType: promptAction?.overrides?.cliType,
           cliModel: promptAction?.overrides?.cliModel,
@@ -267,10 +269,10 @@ export function WorkflowStepDialog({
   );
 }
 
-function rememberedRuntime(): Pick<PromptDraft, "cliType" | "cliModel" | "cliEffort"> {
+function rememberedRuntime(devSettings: DevSettingsSnapshot): Pick<PromptDraft, "cliType" | "cliModel" | "cliEffort"> {
   const remembered = loadRememberedNewThreadCliSelection();
   const cliType = remembered.lastCliType;
-  return cliType
+  return cliType && !isCliGatedOff(cliType, devSettings)
     ? { cliType, cliModel: remembered.modelsByCliType[cliType], cliEffort: remembered.effortsByCliType[cliType] }
     : {};
 }

@@ -190,8 +190,9 @@ runner was still holding (Antigravity's open segment; with `convoy connect
   (idle watchdog, process) runs. Shutdown, the process sweep and
   `acknowledgeStop` do not wait for that upload.
 - `takeUnsent()`: Antigravity closes its open text segment and returns it with
-  any chunks it queued but had not yielded. Codex app-server returns the
-  notifications it queued. OpenCode in buffered mode returns each unfinished
+  any chunks it queued but had not yielded. GitHub Copilot does the same, and
+  adds a `failed` row for each tool still open, with its output so far. Codex
+  app-server returns the notifications it queued. OpenCode in buffered mode returns each unfinished
   text or reasoning part as one delta; with partial streaming those deltas were
   already sent. Both keep it through the aborted run's cleanup, until it is
   taken or the next run starts.

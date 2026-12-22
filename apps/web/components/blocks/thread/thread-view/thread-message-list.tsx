@@ -94,6 +94,7 @@ import { formatKeyUsageLimit } from "@/lib/cli-stream-ui";
 import { useMinuteClock } from "@/lib/threads/hooks/use-minute-clock";
 import { findKeyUsageLimit } from "@/convex/cli/lib/keyUsageLimits";
 import type { CliKeyUsageLimit } from "@/convex/lib/contracts/validators";
+import { InlineCode } from "../message-parts/runtime-notice-part";
 import { ToolSurface } from "../message-parts/components/tool-surface";
 import type { ContinueOnKey } from "./use-thread-detail-message-actions";
 
@@ -1010,7 +1011,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                       <DangerCallout
                         title={
                           stoppedByThreadId === undefined
-                            ? failure.title
+                            ? <InlineCode text={failure.title} />
                             : AGENT_STOP_TITLES[stoppedBySelf ? "self" : "other"]
                         }
                         description={
@@ -1020,7 +1021,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                               organizationSlug={organizationSlug}
                               projectAlias={projectAlias}
                             />
-                          ) : failure.detail || undefined
+                          ) : failure.detail ? <InlineCode text={failure.detail} /> : undefined
                         }
                         details={
                           // Raw reason and stderr, for troubleshooting only (OS-2840).

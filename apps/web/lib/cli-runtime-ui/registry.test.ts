@@ -48,6 +48,22 @@ describe("cli runtime ui registry", () => {
     expect(CLI_TYPE_MAP.gemini).toBe("Gemini CLI");
   });
 
+  test("offers Copilot behind its Developer setting, with Act and Ask to approve and the machine's models (OS-3213, OS-3217)", () => {
+    expect(CLI_TYPE_SELECTOR_ORDER).toContain("github-copilot");
+    expect(isCliSelectable("github-copilot")).toBe(false);
+    expect(isCliSelectable("github-copilot", { githubCopilot: false })).toBe(false);
+    expect(isCliSelectable("github-copilot", { githubCopilot: true })).toBe(true);
+    expect(isCliSelectable("antigravity")).toBe(true);
+    expect(getCliModes("github-copilot").map((mode) => mode.label)).toEqual(["Act", "Ask to approve"]);
+    // As every agent's Act: the risk, not how it answers.
+    expect(getCliModes("github-copilot")[0]!.description).toMatch(/^Full access/);
+    expect(getDefaultMode("github-copilot")).toBe("agent");
+    expect(getCliModelOptions("github-copilot").map((option) => option.value)).toEqual(["default"]);
+    expect(getCliModelOptions("github-copilot", [{ type: "github-copilot", version: "1.0.129", models: [{ slug: "auto", name: "Auto" }] }])
+      .map((option) => option.value)).toEqual(["default", "auto"]);
+    expect(CLI_TYPE_MAP["github-copilot"]).toBe("Copilot");
+  });
+
   test("returns undefined when cli type has no configured modes", () => {
     expect(getDefaultMode("other")).toBeUndefined();
   });

@@ -56,6 +56,26 @@ connection lives in the CLI process; Convex is the signaling bus.
   Questions reach the bridge in both modes. Without a bridge, tool requests get
   `allow_once` and questions get `cancelled`.
 
+### GitHub Copilot
+
+- Copilot runs are a bridge consumer in `default` ("Ask to approve") only (see
+  `docs/specs/cli-acp-runtime.md#permissions`). Each
+  `session/request_permission` becomes a `tool-approval` request whose
+  `availableDecisions` are Copilot's options as `{ label, primary? }`, in
+  Copilot's order. The card shows one button per option, filled when
+  `primary` (the one-time allow), and the answer's
+  `decisionIndex` picks that option's own id. An index outside the list is
+  `cancelled`.
+- Every host write or command the agent asks Convoy to run gets a card of
+  Convoy's own with **Allow once** and **Deny**, also after Copilot's own card
+  (see `docs/specs/cli-acp-runtime.md#host-files-and-terminals`). The card's
+  preview shows a write's content under its path. An edit with conflicting
+  paths lists them above the complete patch. See the [ACP card rules](cli-acp-runtime.md#permissions)
+  for the diff view and Always allow scope.
+- In Act the runner answers every request itself with `allow_once`, else
+  `allow_always`, without asking. Without a bridge, Ask to approve requests
+  are `cancelled`.
+
 ### Codex (app-server transport only — the connect default)
 
 - Codex runs join the bridge on the default app-server transport (see
@@ -179,7 +199,10 @@ No URL opens automatically. Completion-only notifications remain silent.
    it: `ExitPlanMode` → `plan-approval` (payload: plan markdown),
    `AskUserQuestion` → `question` (payload: questions), else `tool-approval`
    (payload: toolName, inputJson, SDK `title`/`displayName`/`description`/
-   `decisionReason`/`blockedPath`, hasSuggestions).
+   `decisionReason`/`blockedPath`, hasSuggestions). The web card previews
+   the first of `inputJson`'s `command`, `file_path`, `path`, `url` and
+   `pattern`, with a string `content` (a write's) or git `diff` (an edit's) under the
+   path, else the JSON.
 2. CLI parks the resolver by requestId (register **before** the create
    mutation so an instant answer cannot be missed) and inserts the row.
 3. One standing per-session subscription (`listAnsweredBySession`) routes

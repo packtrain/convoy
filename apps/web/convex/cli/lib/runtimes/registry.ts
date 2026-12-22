@@ -24,10 +24,12 @@ import type { ClaudeCodeAvailableCli } from "./claudeCode/contracts";
 import type { CodexAvailableCli } from "./codex/validators";
 import type { RuntimeSlashCommand } from "./validators";
 import type { AntigravityAvailableCli } from "./antigravity/validators";
+import type { GithubCopilotAvailableCli } from "./githubCopilot/validators";
 import { antigravityRuntime } from "./antigravity/runtime";
 import { claudeCodeRuntime } from "./claudeCode/runtime";
 import { codexRuntime } from "./codex/runtime";
 import { cursorRuntime } from "./cursor/runtime";
+import { githubCopilotRuntime } from "./githubCopilot/runtime";
 import type { OpencodeAvailableCli } from "./opencode/contracts";
 import { opencodeRuntime } from "./opencode/runtime";
 export {
@@ -42,6 +44,7 @@ export type CliRuntimeAvailableCli =
   | CodexAvailableCli
   | OpencodeAvailableCli
   | AntigravityAvailableCli
+  | GithubCopilotAvailableCli
   | GenericAvailableCli;
 
 /**
@@ -69,6 +72,8 @@ export type CliRuntimeDefinition = {
    * forever. Spec: `docs/specs/cli-runtime-commands.md`.
    */
   supportsFirstMessageRuntimeCommand?: boolean;
+  /** Advertised commands a thread can't run: left out of the composer list and refused as runtime commands. */
+  hiddenRuntimeCommands?: ReadonlySet<string>;
   /** Oldest @useconvoy/cli that runs this runtime safely; older CLIs register without it. */
   minAppVersion?: string;
   parseAvailableCli: (
@@ -173,10 +178,7 @@ const RUNTIME_DEFINITIONS: Record<CliRuntimeSlug, CliRuntimeDefinition> = {
     type: "coderabbit",
     label: "CodeRabbit",
   }),
-  "github-copilot": createGenericCliRuntime({
-    type: "github-copilot",
-    label: "Copilot",
-  }),
+  "github-copilot": githubCopilotRuntime,
   other: createGenericCliRuntime({ type: "other", label: "Other" }),
 };
 
@@ -425,6 +427,12 @@ export function supportsResumeLocally(cliType: CliRuntimeSlug): boolean {
 
 export function cliTypeSupportsSteering(cliType: CliRuntimeSlug): boolean {
   return getCliRuntime(cliType).supportsSteering === true;
+}
+
+/** Whether a runtime command ("/name args") names one the runtime hides. */
+export function isHiddenRuntimeCommand(cliType: CliRuntimeSlug, content: string): boolean {
+  const name = /^\/(\S+)/.exec(content.trim())?.[1]?.toLowerCase();
+  return name !== undefined && getCliRuntime(cliType).hiddenRuntimeCommands?.has(name) === true;
 }
 
 /** Whether a thread may open on a runtime command rather than a prompt. */

@@ -2,7 +2,7 @@ import type { PaginationResult } from "convex/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 
-import { STREAM_CANCELLED_BY_USER_REASON } from "./constants";
+import { COPILOT_COMMAND_NEEDS_SESSION_REASON, COPILOT_IMAGES_UNSUPPORTED_REASON, STREAM_CANCELLED_BY_USER_REASON } from "./constants";
 import type { CliResumeHandle } from "./validators";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -169,9 +169,13 @@ export async function scanStrandedTail(
     if (assistant.status === "completed" || assistant.status === "streaming") {
       return { strandedRunIds, continuationId: null, resumable: null, stoppedClaudeSessions };
     }
-    // Stop must not replay cancelled work on the next send (OS-2046).
+    // Stop must not replay cancelled work on the next send (OS-2046, OS-3213).
     if (assistant.errorMessage === STREAM_CANCELLED_BY_USER_REASON &&
-      (assistant.cliType === "claude-code" || assistant.cliType === "codex")) continue;
+      (assistant.cliType === "claude-code" || assistant.cliType === "codex" || assistant.cliType === "github-copilot")) continue;
+    // A command refused for want of a session is history too, or it would run ahead of the message sent to open one (OS-3216).
+    // So are refused images, or every later send would carry them again (OS-3218).
+    if ((assistant.errorMessage === COPILOT_COMMAND_NEEDS_SESSION_REASON || assistant.errorMessage === COPILOT_IMAGES_UNSUPPORTED_REASON) &&
+      assistant.cliType === "github-copilot") continue;
     const runId = assistant.runId;
     if (runId !== undefined) {
       strandedRunIds.add(runId);

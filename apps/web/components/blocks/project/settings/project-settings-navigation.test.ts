@@ -17,6 +17,7 @@ const DEV_SETTINGS_ALL_DISABLED = {
   extraProjectSettings: false,
   taskListShowRank: false,
   showUnfinishedItems: false,
+  githubCopilot: false,
 } satisfies DevSettingsSnapshot;
 
 function build(

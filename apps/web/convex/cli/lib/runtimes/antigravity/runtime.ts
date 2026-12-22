@@ -1,24 +1,12 @@
 import type { CliRuntimeModel, ParseResult, RawCliChunk } from "../contracts";
-import type { CliRuntimeAvailableCli, CliRuntimeDefinition, CliRuntimeEffortContext } from "../registry";
+import type { CliRuntimeAvailableCli, CliRuntimeDefinition } from "../registry";
 import { extractAntigravityCostUsage } from "./costUsage";
 import { getAcpContinuationIdFromIncomingChunks, isAcpEphemeralChunk } from "../acp/normalizeChunk";
-import {
-  getAntigravityEffortOptions,
-  isAntigravityEffortSupported,
-  normalizeAntigravityStoredEffort,
-  resolveAntigravityRunEffort,
-} from "./effort";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL_SLOT,
-  getAntigravityModelOption,
-  getAntigravityModelOptions,
-  isAntigravityModel,
-  normalizeAntigravityModel,
-  resolveAntigravityRunModel,
-} from "./models";
+import { antigravityEffort } from "./effort";
+import { ANTIGRAVITY_DEFAULT_MODEL_SLOT, antigravityModels } from "./models";
 import { normalizeAntigravityChunk } from "./normalizeChunk";
 import { parseAntigravityAvailableCli } from "./parseAvailableCli";
-import { getAntigravitySlashCommandsFromIncomingChunks } from "./slashCommands";
+import { ANTIGRAVITY_HIDDEN_COMMANDS, getAntigravitySlashCommandsFromIncomingChunks } from "./slashCommands";
 
 /**
  * Antigravity CLI over ACP, one `agy acp` process per run. Models and thinking levels
@@ -35,23 +23,21 @@ export const antigravityRuntime: CliRuntimeDefinition = {
   supportsSteering: true,
   parseAvailableCli: (cli: Record<string, unknown>, version: string): ParseResult<CliRuntimeAvailableCli> =>
     parseAntigravityAvailableCli(cli, version),
-  normalizeStoredModel: normalizeAntigravityModel,
-  isSupportedModel: (value: unknown): value is CliRuntimeModel => isAntigravityModel(value),
+  normalizeStoredModel: antigravityModels.normalize,
+  isSupportedModel: antigravityModels.isModel,
   getDefaultModel: () => ANTIGRAVITY_DEFAULT_MODEL_SLOT,
-  getModelOptions: (availableClis?: readonly CliRuntimeAvailableCli[]) => getAntigravityModelOptions(availableClis),
-  getModelOption: (value: CliRuntimeModel | undefined, availableClis?: readonly CliRuntimeAvailableCli[]) =>
-    getAntigravityModelOption(value, availableClis),
-  resolveRunModel: ({ cliModel }: { cliModel: CliRuntimeModel | undefined }) => resolveAntigravityRunModel(cliModel),
-  isSupportedEffort: (value: unknown, context?: CliRuntimeEffortContext): value is string =>
-    isAntigravityEffortSupported(value, context),
+  getModelOptions: antigravityModels.getModelOptions,
+  getModelOption: antigravityModels.getModelOption,
+  resolveRunModel: ({ cliModel }: { cliModel: CliRuntimeModel | undefined }) => antigravityModels.resolveRunModel(cliModel),
+  isSupportedEffort: antigravityEffort.isSupportedEffort,
   getDefaultEffort: () => "default",
-  getEffortOptions: (context?: CliRuntimeEffortContext) => getAntigravityEffortOptions(context),
-  normalizeStoredEffort: (value: string | undefined) => normalizeAntigravityStoredEffort(value),
-  resolveRunEffort: (value: string | undefined, context?: CliRuntimeEffortContext) =>
-    resolveAntigravityRunEffort(value, context),
+  getEffortOptions: antigravityEffort.getEffortOptions,
+  normalizeStoredEffort: antigravityEffort.normalizeStoredEffort,
+  resolveRunEffort: antigravityEffort.resolveRunEffort,
   normalizeChunk: (chunk: RawCliChunk) => normalizeAntigravityChunk(chunk),
   isEphemeralChunk: (chunk: RawCliChunk) => isAcpEphemeralChunk(chunk),
   extractContinuationIdFromChunks: (chunks: RawCliChunk[]) => getAcpContinuationIdFromIncomingChunks(chunks),
+  hiddenRuntimeCommands: ANTIGRAVITY_HIDDEN_COMMANDS,
   extractSlashCommandsFromChunks: (chunks: RawCliChunk[]) => getAntigravitySlashCommandsFromIncomingChunks(chunks),
   extractCostUsageFromChunks: (chunks: RawCliChunk[]) => {
     const usage = extractAntigravityCostUsage(chunks);

@@ -259,6 +259,7 @@ against a fake MCP server that logged request headers.
 | Codex, app-server (built) | same | the full `mcp_servers.convoy` entry in the `config` of `thread/start`, `thread/resume`, and `thread/fork` | 0.169.0, live turns |
 | Codex, exec | same | not supplied; calls are credited as `mcpClient` | 0.169.0 |
 | Antigravity (built) | same | the `convoy` entry in the `mcp_config.json` of a per-run config directory, passed with `--gemini-dir` | 1.5.14, live turns |
+| GitHub Copilot (built) | same | a private per-run config file passed with `--additional-mcp-config @<file>` ([cli-acp-runtime.md](cli-acp-runtime.md#project-mcp)) | 1.0.129, live turns, 2026-12-22 |
 | opencode (built) | a Convoy plugin sets the variable per session (`shell.env` hook) | not supplied: the `convoy init` entry, and the plugin adds the context to each `convoy_*` tool call as the argument `_convoyThreadContext` (`tool.execute.before` hook) | 1.19.5, live turns, two threads at once |
 | Cursor | same as Claude Code | the `convoy` entry `convoy init --cli cursor` writes to `.cursor/mcp.json`, plus a context header (see below) | 2026.11.13, no live turn |
 
@@ -291,6 +292,11 @@ Notes per runtime:
   without the flag and MCP calls are credited as `mcpClient`. This mirrors
   Antigravity's directory layout, so a test pins the tested version. Details:
   [cli-antigravity-runtime.md](cli-antigravity-runtime.md#mcp).
+- **GitHub Copilot (built).** A server passed in the ACP session loses to
+  a `convoy` entry in the user's `~/.copilot/mcp-config.json` or a trusted
+  workspace's `.mcp.json`, so the CLI passes a launch file, which Copilot
+  reads last. The key is on neither the command line nor in the agent's
+  environment. Details in [cli-acp-runtime.md](cli-acp-runtime.md#project-mcp).
 - **opencode (built).** One `opencode serve` process serves every thread,
   so nothing per run can go in its environment. The CLI lists the plugin
   (`apps/cli/src/agent/runtimes/opencode/plugin.ts`) in

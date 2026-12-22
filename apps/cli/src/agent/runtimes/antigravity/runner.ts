@@ -21,6 +21,7 @@ import {
   type AcpContentBlock,
 } from "../acp/client.js";
 import { JsonRpcError } from "../json-rpc.js";
+import { applyModelSelection } from "../acp/models.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
 import type { ConvoyMcpServer } from "../../../lib/constants.js";
 import {
@@ -106,30 +107,6 @@ async function openSession(
   } catch {
     throw new RunnerExecutionError(ANTIGRAVITY_SIGN_IN_MESSAGE, { continuationId: options.continuationId });
   }
-}
-
-/**
- * Applies the thread's model, then its thinking level when the model offers it, and returns
- * the model agy will run. Runs on every session, since `session/resume` comes back on the
- * account default. A value agy refuses rejects with agy's message and fails the run.
- */
-export async function applyModelSelection(
-  acp: Pick<AcpClient, "setConfigOption">,
-  sessionId: string,
-  configOptions: AcpConfigOption[],
-  options: Pick<RunnerExecutionOptions, "resolvedCliModel" | "resolvedCliEffort">
-): Promise<string | undefined> {
-  let current = configOptions;
-  if (options.resolvedCliModel) {
-    const modelId = current.find((option) => option.category === "model")?.id ?? "model";
-    current = await acp.setConfigOption(sessionId, modelId, options.resolvedCliModel);
-  }
-  const effort = options.resolvedCliEffort;
-  const level = current.find((option) => option.category === "thought_level");
-  if (effort && level?.options.some((choice) => choice.value === effort) && level.currentValue !== effort) {
-    await acp.setConfigOption(sessionId, level.id, effort);
-  }
-  return current.find((option) => option.category === "model")?.currentValue || undefined;
 }
 
 export function createAntigravityRunner(factoryOptions: {
@@ -342,7 +319,9 @@ export function createAntigravityRunner(factoryOptions: {
           type: "convoy/acp_session",
           data: JSON.stringify({ sessionId, agentVersion: initialized.agentInfo?.version ?? null }),
         };
-        const effectiveModel = await applyModelSelection(acp, sessionId, opened.configOptions, options);
+        // Set on every run: session/resume comes back on the account default.
+        const selected = await applyModelSelection(acp, sessionId, opened.configOptions, { model: options.resolvedCliModel, effort: options.resolvedCliEffort });
+        const effectiveModel = selected.find((option) => option.category === "model")?.currentValue || undefined;
 
         if (aborted) throw fail("Antigravity run aborted");
         const openedSession = sessionId;

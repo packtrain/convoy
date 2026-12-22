@@ -615,6 +615,11 @@ it("defers live config changes until targeted interruption and leaves other work
   expect(launches).toEqual(["a", "b"]);
   expect((await serviceRequest(p.socket, { op: "reconcile", profile: "a", interrupt: true })).applied).toBe(true);
   expect(launches).toEqual(["a", "b", "a"]);
+  // Same config: a plain reload keeps the worker, and only an interrupt reconnects it (what `convoy acp` tells the user).
+  expect((await serviceRequest(p.socket, { op: "reconcile" })).applied).toBe(true);
+  expect(launches).toEqual(["a", "b", "a"]);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "b", interrupt: true });
+  expect(launches).toEqual(["a", "b", "a", "b"]);
 });
 
 it("saves a project's concurrency and applies it to a running worker only on interrupt (OS-2612)", async () => {

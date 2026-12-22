@@ -22,14 +22,17 @@ it("spawns the worker as this account with a trimmed environment, the runtimes' 
   // Status and sign-in honor these, so the worker must launch the same executables (CR1 #15).
   vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", "bin/my-claude");
   vi.stubEnv("CONVOY_CODEX_EXECUTABLE", "/opt/codex/codex");
+  vi.stubEnv("CONVOY_COPILOT_EXECUTABLE", "/opt/copilot");
+  vi.stubEnv("COPILOT_HOME", "/home/node/.copilot-local");
   let output = "";
   const child = spawnSharedWorker({ key: "a", identity: "a".repeat(64), path: "/code/a",
     config: { convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a", mode: "shared" } }, worker, []);
   child.stdout!.on("data", (chunk: Buffer) => { output += chunk; });
   await new Promise(resolve => child.once("close", resolve));
   const result = JSON.parse(output);
-  expect(Object.keys(result.env).filter(key => !key.startsWith("__CF")).sort()).toEqual(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE", "HOME", "LANG", "PATH", "TERM"].filter(key => key !== "LANG" || process.env.LANG));
+  expect(Object.keys(result.env).filter(key => !key.startsWith("__CF")).sort()).toEqual(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE", "CONVOY_COPILOT_EXECUTABLE", "COPILOT_HOME", "HOME", "LANG", "PATH", "TERM"].filter(key => key !== "LANG" || process.env.LANG));
   expect(result.env.CODEX_HOME).toBe("/home/node/.codex-local");
+  expect(result.env).toMatchObject({ CONVOY_COPILOT_EXECUTABLE: resolve("/opt/copilot"), COPILOT_HOME: resolve("/home/node/.copilot-local") });
   // The worker runs in /, so a relative override is made absolute against the caller's folder.
   expect(result.env.CONVOY_CLAUDE_EXECUTABLE).toBe(resolve("bin/my-claude"));
   expect(result.env.PATH.startsWith("/opt/homebrew/bin:")).toBe(true);

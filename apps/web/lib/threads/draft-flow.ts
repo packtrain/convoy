@@ -7,6 +7,7 @@ import {
   getDefaultCliEffort,
   getDefaultCliModel,
   getDefaultMode,
+  isCliGatedOff,
   isCliType,
   isSupportedCliEffort,
   isSupportedCliModel,
@@ -18,6 +19,7 @@ import {
   type CliTypeSlug,
 } from "./types";
 import { buildComposerJsonFromPromptContent, type ThreadComposerCommandRef } from "@/lib/slash-commands/composer";
+import type { DevSettingId } from "@/lib/dev-mode/constants";
 import type { ThreadComposerDraft, ThreadDraftPatch } from "./draft-storage";
 import type { RememberedNewThreadCliEfforts, RememberedNewThreadCliModels, RememberedNewThreadCliSelection } from "./remembered-new-thread-cli-models";
 import { isBaseRefSelectionValid, type BaseRefSelection } from "./base-ref-selection";
@@ -97,21 +99,25 @@ function resolveCliType({
   rememberedCliType,
   canUseRememberedCliType,
   fallbackCliType,
+  devSettings,
 }: {
   draftCliType: ThreadComposerDraft["cliType"];
   rememberedCliType: CliTypeSlug | undefined;
   canUseRememberedCliType: boolean;
   fallbackCliType: CliTypeSlug;
+  devSettings: Partial<Record<DevSettingId, boolean>> | undefined;
 }): CliTypeSlug {
-  if (draftCliType) {
+  // A runtime its Developer setting hides is not picked for the user.
+  const offered = (cliType: CliTypeSlug) => devSettings === undefined || !isCliGatedOff(cliType, devSettings);
+  if (draftCliType && offered(draftCliType)) {
     return draftCliType;
   }
 
-  if (rememberedCliType && canUseRememberedCliType) {
+  if (rememberedCliType && canUseRememberedCliType && offered(rememberedCliType)) {
     return rememberedCliType;
   }
 
-  return fallbackCliType;
+  return offered(fallbackCliType) ? fallbackCliType : DEFAULT_FALLBACK_CLI_TYPE;
 }
 
 function resolveCliModel({
@@ -199,6 +205,7 @@ export function resolveNewThreadDraftState({
   rememberedCliEfforts = {},
   rememberedCliType,
   projectAgents,
+  devSettings,
 }: {
   profiles: DraftProfile[];
   draft: ThreadComposerDraft | undefined;
@@ -210,6 +217,8 @@ export function resolveNewThreadDraftState({
   rememberedCliEfforts?: RememberedNewThreadCliEfforts;
   rememberedCliType?: CliTypeSlug;
   projectAgents?: readonly ThreadProjectAgentOption[];
+  /** The browser's Developer settings; omitted, gated runtimes are kept (a stored automation config). */
+  devSettings?: Partial<Record<DevSettingId, boolean>>;
 }): ResolvedNewThreadDraftState {
   const draftProfileId = draft?.profileId;
   const draftPathId = draft?.pathId;
@@ -231,6 +240,7 @@ export function resolveNewThreadDraftState({
       selectedProfile !== undefined &&
       getAvailableCli(selectedProfile.availableClis, rememberedCliType) !== undefined,
     fallbackCliType,
+    devSettings,
   });
 
   const rememberedCliModel = rememberedCliModels[cliType];

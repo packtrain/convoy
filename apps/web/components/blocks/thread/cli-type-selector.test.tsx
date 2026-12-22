@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CliTypeSelector } from "./cli-type-selector";
+import { setStoredDevSetting } from "@/lib/dev-mode/storage";
 
 vi.mock("@/components/custom/tooltip-ext", () => ({
   TooltipExt: ({ children, content }: { children: ReactNode; content: string }) => (
@@ -358,7 +359,8 @@ describe("CliTypeSelector", () => {
     expect(trigger.classList.contains("min-w-0")).toBe(true);
     expect(trigger.classList.contains("shrink")).toBe(true);
     expect(trigger.classList.contains("shrink-0")).toBe(false);
-    expect(trigger.textContent).toContain("High");
+    // A space between them, so the button's accessible name isn't "OpusHigh".
+    expect(trigger.textContent).toBe("Opus High");
     expect(trigger.querySelector("span.truncate")?.textContent).toContain("Opus");
   });
 
@@ -1009,6 +1011,16 @@ describe("CliTypeSelector", () => {
       expect(screen.queryByText(name)).toBeNull();
     }
     expect(screen.queryByText("Soon")).toBeNull();
+  });
+
+  test("offers Copilot only where its Developer setting is on (OS-3213)", () => {
+    setStoredDevSetting("githubCopilot", true);
+    try {
+      render(<CliTypeSelector value="claude-code" onChange={vi.fn()} />);
+      expect(screen.getByRole("button", { name: /Copilot/ }).hasAttribute("disabled")).toBe(false);
+    } finally {
+      setStoredDevSetting("githubCopilot", false);
+    }
   });
 
   test("selecting an advertised OpenCode model switches the type and model", () => {

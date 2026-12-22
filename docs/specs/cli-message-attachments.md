@@ -451,3 +451,7 @@ the prompt — both threads run on the same machine.
   over 10 MiB, or past 50 MiB for the run's images in total, stays a
   local-path line, as do all other attachments. See
   [cli-antigravity-runtime.md](cli-antigravity-runtime.md#attachments).
+- GitHub Copilot does the same for `image/png`, `image/jpeg`, `image/gif` and
+  `image/webp`, with the same limits. A run with images fails before the
+  prompt when the agent doesn't advertise image input. See
+  [cli-acp-runtime.md](cli-acp-runtime.md#images).

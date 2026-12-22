@@ -21,6 +21,7 @@ import { useCliProfiles, useOnlineThreadTarget } from "@/lib/threads/hooks/use-c
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembered-new-thread-cli-models";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "@/lib/threads/types";
+import { useDevSettings } from "@/lib/dev-mode/use-dev-mode";
 import { guidePrompt } from "@/lib/github/guide-prompt";
 import type { PullRequestOverview } from "./types";
 
@@ -216,6 +217,7 @@ function AutoStartRunner({ viewerId, revision, buildPrompt, guidePrompt, base, o
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, { projectId: target.projectId });
   const { draft, setDraft } = useThreadDraft(draftKey(viewerId));
   const { rememberedCliModels, rememberedCliEfforts, rememberedCliType } = useRememberedNewThreadCliModels();
+  const devSettings = useDevSettings();
   // A removed worktree must not fall back to its parent checkout, where the agent would check out the PR.
   const remembered = profiles.some(
     (profile) =>
@@ -237,8 +239,9 @@ function AutoStartRunner({ viewerId, revision, buildPrompt, guidePrompt, base, o
         rememberedCliEfforts,
         rememberedCliType,
         projectAgents,
+        devSettings,
       }),
-    [draft, profiles, projectAgents, rememberedCliEfforts, rememberedCliModels, rememberedCliType]
+    [devSettings, draft, profiles, projectAgents, rememberedCliEfforts, rememberedCliModels, rememberedCliType]
   );
   const { handleSubmit } = useCreateThreadSubmit({
     profiles,

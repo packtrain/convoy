@@ -2,8 +2,8 @@ import AmpIcon from "@/components/icons/amp";
 import CodeRabbitIcon from "@/components/icons/coderabbit";
 import DroidIcon from "@/components/icons/droid";
 import GeminiColorIcon from "@/components/icons/gemini-color";
-import GithubCopilotIcon from "@/components/icons/github-copilot";
 import { createElement, type ReactNode } from "react";
+import type { DevSettingId } from "@/lib/dev-mode/constants";
 import {
   CLI_RUNTIME_LABELS,
   getCliModelOption as getCliModelOptionFromBackend,
@@ -31,6 +31,7 @@ import type {
 import { antigravityRuntimeUi } from "./antigravity";
 import { codexRuntimeUi } from "./codex";
 import { cursorRuntimeUi } from "./cursor";
+import { githubCopilotRuntimeUi } from "./github-copilot";
 import { opencodeRuntimeUi } from "./opencode";
 
 const CLI_RUNTIME_UI_DEFINITIONS: Partial<
@@ -53,11 +54,7 @@ const CLI_RUNTIME_UI_DEFINITIONS: Partial<
     icon: CodeRabbitIcon,
     availableInSelector: false,
   },
-  "github-copilot": {
-    type: "github-copilot",
-    icon: GithubCopilotIcon,
-    availableInSelector: false,
-  },
+  "github-copilot": githubCopilotRuntimeUi,
   other: { type: "other", availableInSelector: false },
 };
 
@@ -67,6 +64,7 @@ export const CLI_TYPE_SELECTOR_ORDER: CliTypeSlug[] = [
   "opencode",
   "cursor",
   "antigravity",
+  "github-copilot",
 ];
 
 export const CLI_TYPE_MAP: Record<CliTypeSlug, string> = Object.fromEntries(
@@ -143,8 +141,15 @@ export function getCliLoginCommand(runtime: { type: string } | undefined): strin
   return runtime && isCliSignedOut(runtime) && isCliType(runtime.type) ? getCliRuntimeUi(runtime.type)?.loginCommand : undefined;
 }
 
-export function isCliSelectable(cliType: CliTypeSlug): boolean {
-  return getCliRuntimeUi(cliType)?.availableInSelector ?? false;
+/** A runtime behind a Developer setting that is off; without `devSettings` every gated runtime is off. */
+export function isCliGatedOff(cliType: CliTypeSlug, devSettings?: Partial<Record<DevSettingId, boolean>>): boolean {
+  const settingId = getCliRuntimeUi(cliType)?.devSettingId;
+  return settingId !== undefined && devSettings?.[settingId] !== true;
+}
+
+/** `devSettings` are the browser's Developer settings; without them a gated runtime is not offered. */
+export function isCliSelectable(cliType: CliTypeSlug, devSettings?: Partial<Record<DevSettingId, boolean>>): boolean {
+  return (getCliRuntimeUi(cliType)?.availableInSelector ?? false) && !isCliGatedOff(cliType, devSettings);
 }
 
 export function getCliModes(cliType: CliTypeSlug): CliModeDefinition[] {

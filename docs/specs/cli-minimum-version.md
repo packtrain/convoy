@@ -44,6 +44,13 @@ permission (OS-2469), and 0.152.x ignores the thread's model and thinking level,
 so it would run on agy's default model while the thread shows another (OS-2470).
 0.153.x wraps slash commands in the run envelope, so a command the composer
 offers before discovery would reach agy as prose (OS-2471).
+GitHub Copilot sets `0.267.0`: older CLIs ignore the thread's model and
+reasoning effort, so a run would use Copilot's default while the thread shows
+another (OS-3217).
+The gate applies at registration only. Claiming queued work doesn't check
+`availableClis`, so a CLI downgraded below the minimum still claims a thread
+of that runtime already queued on its machine (found in OS-3217 review; a
+claim-time check would cover every runtime, not just these two).
 
 ## CLI handling
 

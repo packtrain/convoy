@@ -9,6 +9,7 @@ export type ProviderId =
   | "coderabbit"
   | "gemini"
   | "antigravity"
+  | "copilot"
   | "generic";
 
 export interface ResolvedExecutable {
