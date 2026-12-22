@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -128,31 +128,30 @@ def managed(command, **options):
         child.wait(timeout=5)
 
 
-@contextmanager
-def configured_idle(home, env):
+def process_table():
+    return subprocess.check_output(["ps", "-ww", "-axo", "pid=,ppid=,rss=,vsz=,comm="], text=True, timeout=4)
+
+
+def web_contents(table):
+    return {int(line.split(None, 1)[0]) for line in table.splitlines() if "WebKit.WebContent" in line}
+
+
+def configured_idle(home, others):
+    """Saves two profiles, then checks that Desktop starts neither a webview nor an agent."""
     directory = home / ".config/convoy"
-    command = ["node", "--max-old-space-size=128", SCRIPTS / "desktop-memory-profiles.mjs", home]
-    with managed(command, env=env) as feed:
-        deadline = time.monotonic() + 10
-        while not (directory / "config.toml").exists():
-            if feed.poll() is not None or time.monotonic() >= deadline:
-                raise RuntimeError("Could not prepare temporary profiles")
-            time.sleep(0.1)
+    directory.mkdir(parents=True)
+    (directory / "config.toml").write_text("\n".join(
+        f'[profiles.{key}]\nname = "{key}"\nurl = "http://127.0.0.1:9"\napi_key = "{key}"\nproject_id = "{key}"\npaths = []\n'
+        for key in ("idle-one", "idle-two")
+    ))
 
-        def check(elapsed):
-            if feed.poll() is not None:
-                raise RuntimeError("Loopback thread feed exited")
-            if any((directory / "logs").glob("desktop-agent-*.log")):
-                raise RuntimeError("Unexpected agent launch during configured idle")
-            if elapsed >= 30:
-                try:
-                    age = time.time() - (home / "subscribed").stat().st_mtime
-                except FileNotFoundError:
-                    age = float("inf")
-                if age > 15:
-                    raise RuntimeError("Expected two live tray subscriptions")
+    def check(table):
+        if web_contents(table) - others:
+            raise RuntimeError("Unexpected webview while no window is open")
+        if any((directory / "logs").glob("desktop-agent-*.log")):
+            raise RuntimeError("Unexpected agent launch during configured idle")
 
-        yield check
+    return check
 
 
 def measure(phase, duration, baseline, footprint, desktop, fixture=None, check_idle=None):
@@ -177,15 +176,15 @@ def measure(phase, duration, baseline, footprint, desktop, fixture=None, check_i
             break
         if fixture and elapsed > duration + 30:
             raise RuntimeError("Workload failed to finish")
-        table = subprocess.check_output(["ps", "-ww", "-axo", "pid=,ppid=,rss=,vsz=,comm="], text=True, timeout=4)
+        table = process_table()
         rows = snapshot(table, desktop.pid, fixture.pid if fixture else None, footprint)
         swap = swap_now()
         number += 1
         write_sample(REPORTS / f"{phase}.csv", number, rows, swap)
         check_limits(rows, swap - baseline)
         if check_idle:
-            check_idle(elapsed)
-        if phase == "idle":
+            check_idle(table)
+        elif phase == "idle":  # an empty home opens onboarding
             saw_content |= any(row[2].endswith("-webcontent") for row in rows)
             if elapsed >= 30 and not saw_content:
                 raise RuntimeError("No WebKit content process observed during startup")
@@ -204,11 +203,11 @@ def run(name):
     baseline = swap_now()
     with tempfile.TemporaryDirectory() as home:
         env = {"HOME": home, "PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir(), "LANG": "en_US.UTF-8"}
-        profiles = nullcontext()
+        check_idle = None
         if name == "configured-idle":
             env["SHELL"] = "/usr/bin/false"
-            profiles = configured_idle(Path(home), env)
-        with profiles as check_idle, managed(
+            check_idle = configured_idle(Path(home), web_contents(process_table()))
+        with managed(
             [contents / "MacOS" / executable], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         ) as desktop:
             measure("idle", idle, baseline, footprint, desktop, check_idle=check_idle)
@@ -229,5 +228,5 @@ if __name__ == "__main__":
         raise
     result = "Completed offline test."
     if sys.argv[1] == "configured-idle":
-        result = "Completed configured idle with two simulated tray subscriptions and no agent starts."
+        result = "Completed configured idle with two saved profiles, no webview and no agent starts."
     (REPORTS / "status.txt").write_text(f"{result} Real connected idle and live runs remain unverified.\n")

@@ -169,6 +169,9 @@ exit code are authoritative.
 
 ## Implementation
 
+- Desktop consumer: `apps/desktop/src-tauri/src/events.rs`. It sends stdout to a
+  file and follows it, so a connection survives a Desktop crash
+  ([desktop-app.md](desktop-app.md#runner-events)).
 - Emitter: `apps/cli/src/lib/connect-events.ts` — module-level singleton;
   no-op unless `--json` enabled, so non-connect code paths and tests are
   unaffected.

@@ -209,7 +209,7 @@ fn run_captured(
     })
 }
 
-// Unlike tails_a_large_log_without_reading_it_all, a pipe must keep draining after the cap.
+// A pipe must keep draining after the cap.
 #[test]
 fn installer_retains_only_a_bounded_tail() {
     let mut command = Command::new("/bin/sh");

@@ -1139,6 +1139,28 @@ describe("cliProfiles", () => {
       ).rejects.toThrow("Hostname and profile key unavailable. Enter a name.");
     });
 
+    // Every other rename case signs in; an API key also carries a scope.
+    test("an API key renames its owner's profile, unless it is scoped elsewhere", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser, t } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id, { name: "macbook.local" });
+      const otherOrg = await ctx.organization(user._id, { name: "Other Org", slug: "other-org" });
+      const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+      const scoped = await asUser.mutation(api.apiKeys.core.create, {
+        name: "Other-org key",
+        expiresAt,
+        scope: { organizationId: otherOrg._id, projectIds: [] },
+      });
+      const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "Desktop", expiresAt });
+      const args = { profileId: profile._id, name: "Work Mac" };
+
+      await expect(t.mutation(api.cli.profiles.rename, { ...args, apiKey: scoped.key })).rejects.toThrow("Permission denied");
+      expect((await t.run((runCtx) => runCtx.db.get("cliProfiles", profile._id)))?.name).toBe("macbook.local");
+
+      await t.mutation(api.cli.profiles.rename, { ...args, apiKey: key });
+      expect((await t.run((runCtx) => runCtx.db.get("cliProfiles", profile._id)))?.name).toBe("Work Mac");
+    });
+
     test("should reject rename from non-owner", async () => {
       const ctx = createTestContext();
       const { user, project, org } = await ctx.setupProject();

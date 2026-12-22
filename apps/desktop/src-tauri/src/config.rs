@@ -1,11 +1,8 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use toml_edit::{value, Array, DocumentMut, Item, Table};
-
-const MIN_PROFILE_CONCURRENCY: i64 = 1;
-const MAX_PROFILE_CONCURRENCY: i64 = 50;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,33 +13,16 @@ pub struct ProfileInfo {
     pub api_key: String,
     pub project_id: String,
     pub paths: Vec<String>,
-    pub streaming: Option<bool>,
-    pub isolated: Option<bool>,
-    pub concurrency: Option<i64>,
-    pub provider_key: Option<String>,
-    /// Codex's own `[keys.*]` assignment (Mantle/Bedrock), independent of `provider_key`.
-    pub codex_provider_key: Option<String>,
 }
 
-/// A `[keys.<name>]` entry: a local model provider assignable to profiles via
-/// `provider_key`. Never leaves this machine. `token` is absent for the
-/// credential-free `anthropic` provider, which pins agents to this machine's
-/// Claude sign-in; `anthropic-api` holds an Anthropic API key.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderKeyInfo {
-    pub name: String,
-    pub provider: String,
-    pub token: Option<String>,
-    pub region: Option<String>,
-}
-
+/// The profiles Desktop can run. Ones registered with the CLI service are left
+/// out: the service owns them.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigInfo {
     pub profiles: Vec<ProfileInfo>,
-    pub default_profile: Option<String>,
-    pub keys: Vec<ProviderKeyInfo>,
+    /// Whose first folder is the work folder: the default profile, else the first.
+    pub primary_profile: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -53,10 +33,6 @@ pub struct SaveProfileArgs {
     pub api_key: String,
     pub project_id: String,
     pub paths: Vec<String>,
-    pub profile_key: Option<String>,
-    pub streaming: Option<bool>,
-    pub isolated: Option<bool>,
-    pub concurrency: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -99,43 +75,6 @@ fn string_field(table: &dyn toml_edit::TableLike, key: &str) -> Option<String> {
     table.get(key)?.as_str().map(|s| s.to_string())
 }
 
-fn validate_profile_concurrency(concurrency: i64) -> Result<i64, String> {
-    if !(MIN_PROFILE_CONCURRENCY..=MAX_PROFILE_CONCURRENCY).contains(&concurrency) {
-        return Err(format!(
-            "Concurrency must be an integer from {MIN_PROFILE_CONCURRENCY} to {MAX_PROFILE_CONCURRENCY}"
-        ));
-    }
-    Ok(concurrency)
-}
-
-fn profile_concurrency(table: &dyn toml_edit::TableLike) -> Option<i64> {
-    table
-        .get("concurrency")
-        .and_then(|item| item.as_integer())
-        .and_then(|concurrency| validate_profile_concurrency(concurrency).ok())
-}
-
-fn apply_optional_runtime_settings(
-    profile: &mut dyn toml_edit::TableLike,
-    streaming: Option<bool>,
-    isolated: Option<bool>,
-    concurrency: Option<i64>,
-) -> Result<(), String> {
-    if let Some(streaming) = streaming {
-        profile.insert("streaming", value(streaming));
-    }
-    if let Some(isolated) = isolated {
-        profile.insert("isolated", value(isolated));
-    }
-    if let Some(concurrency) = concurrency {
-        profile.insert(
-            "concurrency",
-            value(validate_profile_concurrency(concurrency)?),
-        );
-    }
-    Ok(())
-}
-
 fn profile_from_item(key: &str, item: &Item) -> Option<ProfileInfo> {
     let table = item.as_table_like()?;
     let paths = table
@@ -151,71 +90,139 @@ fn profile_from_item(key: &str, item: &Item) -> Option<ProfileInfo> {
         api_key: string_field(table, "api_key")?,
         project_id: string_field(table, "project_id")?,
         paths,
-        streaming: table.get("streaming").and_then(|v| v.as_bool()),
-        isolated: table.get("isolated").and_then(|v| v.as_bool()),
-        concurrency: profile_concurrency(table),
-        provider_key: string_field(table, "provider_key"),
-        codex_provider_key: string_field(table, "codex_provider_key"),
     })
 }
 
-fn provider_key_from_item(name: &str, item: &Item) -> Option<ProviderKeyInfo> {
-    let table = item.as_table_like()?;
-    Some(ProviderKeyInfo {
-        name: name.to_string(),
-        provider: string_field(table, "provider")?,
-        token: string_field(table, "token"),
-        region: string_field(table, "region"),
+fn is_service_managed(item: &Item) -> bool {
+    item.as_table_like().is_some_and(|table| {
+        table.get("project_mode").is_some() || table.get("project_isolation").is_some()
     })
 }
 
-#[tauri::command]
-pub fn load_config() -> ConfigInfo {
-    let empty = ConfigInfo {
-        profiles: Vec::new(),
-        default_profile: None,
-        keys: Vec::new(),
-    };
-    let Some(path) = config_path() else {
-        return empty;
-    };
-    // Match the CLI: an unreadable/unparseable file behaves like an empty one.
-    let Ok(doc) = read_document(&path) else {
-        return empty;
-    };
-
-    let profiles = doc
+fn config_info(doc: &DocumentMut) -> ConfigInfo {
+    let profiles: Vec<ProfileInfo> = doc
         .get("profiles")
         .and_then(Item::as_table_like)
         .map(|table| {
             table
                 .iter()
+                .filter(|(_, item)| !is_service_managed(item))
                 .filter_map(|(key, item)| profile_from_item(key, item))
                 .collect()
         })
         .unwrap_or_default();
-
-    let default_profile = doc
-        .get("settings")
-        .and_then(Item::as_table_like)
-        .and_then(|settings| string_field(settings, "default_profile"));
-
-    let keys = doc
-        .get("keys")
-        .and_then(Item::as_table_like)
-        .map(|table| {
-            table
-                .iter()
-                .filter_map(|(name, item)| provider_key_from_item(name, item))
-                .collect()
-        })
-        .unwrap_or_default();
-
+    let primary = default_profile(doc)
+        .and_then(|key| profiles.iter().find(|profile| profile.key == key))
+        .or_else(|| profiles.first())
+        .map(|profile| profile.key.clone());
     ConfigInfo {
         profiles,
-        default_profile,
-        keys,
+        primary_profile: primary,
     }
+}
+
+fn default_profile(doc: &DocumentMut) -> Option<String> {
+    string_field(doc.get("settings")?.as_table_like()?, "default_profile")
+}
+
+impl ConfigInfo {
+    /// The profiles in `keys`; the first stands in for a primary that isn't among them.
+    fn only(mut self, keys: &[String]) -> Self {
+        self.profiles.retain(|profile| keys.contains(&profile.key));
+        self.primary_profile = self
+            .primary_profile
+            .filter(|key| keys.contains(key))
+            .or_else(|| self.profiles.first().map(|profile| profile.key.clone()));
+        self
+    }
+}
+
+/// Matches the CLI: an unreadable or unparseable file behaves like an empty one.
+fn current_document() -> DocumentMut {
+    config_path()
+        .and_then(|path| read_document(&path).ok())
+        .unwrap_or_default()
+}
+
+pub fn load_config() -> ConfigInfo {
+    config_info(&current_document())
+}
+
+/// What Settings shows: the profiles Desktop runs.
+pub fn load_own(keys: &[String]) -> ConfigInfo {
+    load_config().only(keys)
+}
+
+/// Whether anything is set up here, including profiles the CLI service runs.
+pub fn is_configured() -> bool {
+    current_document()
+        .get("profiles")
+        .and_then(Item::as_table_like)
+        .is_some_and(|profiles| !profiles.is_empty())
+}
+
+pub fn work_folder(keys: &[String]) -> Option<String> {
+    let config = load_own(keys);
+    let primary = config.primary_profile?;
+    let profile = config.profiles.into_iter().find(|profile| profile.key == primary)?;
+    profile.paths.into_iter().next()
+}
+
+/// Replaces the profile's first folder, keeping its other folders, unknown keys and comments.
+fn replace_work_folder(doc: &mut DocumentMut, profile_key: &str, folder: &str) -> Result<(), String> {
+    let paths = doc
+        .get_mut("profiles")
+        .and_then(Item::as_table_like_mut)
+        .and_then(|profiles| profiles.get_mut(profile_key))
+        .and_then(Item::as_table_like_mut)
+        .and_then(|profile| profile.get_mut("paths"))
+        .and_then(Item::as_array_mut)
+        .ok_or(format!("Unknown profile: {profile_key}"))?;
+    let previous = (!paths.is_empty()).then(|| paths.remove(0));
+    // The new folder may already be one of the profile's others.
+    paths.retain(|path| path.as_str() != Some(folder));
+    paths.insert(0, folder);
+    if let (Some(previous), Some(first)) = (previous, paths.get_mut(0)) {
+        *first.decor_mut() = previous.decor().clone();
+    }
+    Ok(())
+}
+
+pub fn set_work_folder(profile_key: &str, folder: &str) -> Result<(), String> {
+    if !Path::new(folder).is_dir() {
+        return Err("That folder doesn't exist.".into());
+    }
+    let path = config_path().ok_or("Could not resolve home directory")?;
+    let mut doc = read_document(&path)?;
+    replace_work_folder(&mut doc, profile_key, folder)?;
+    write_document(&path, &doc)
+}
+
+/// Whether the system refuses to list a folder. On macOS the first call asks the
+/// user, and waits for the answer.
+pub fn is_blocked(folder: &str) -> bool {
+    fs::read_dir(folder).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+fn remove_profiles(doc: &mut DocumentMut, keys: &[String]) {
+    if let Some(profiles) = doc.get_mut("profiles").and_then(Item::as_table_like_mut) {
+        for key in keys {
+            profiles.remove(key);
+        }
+    }
+    if default_profile(doc).is_some_and(|key| keys.contains(&key)) {
+        if let Some(settings) = doc.get_mut("settings").and_then(Item::as_table_like_mut) {
+            settings.remove("default_profile");
+        }
+    }
+}
+
+/// Removes the profiles and their Convoy keys. Provider keys and folders stay.
+pub fn sign_out(keys: &[String]) -> Result<(), String> {
+    let path = config_path().ok_or("Could not resolve home directory")?;
+    let mut doc = read_document(&path)?;
+    remove_profiles(&mut doc, keys);
+    write_document(&path, &doc)
 }
 
 // Matches the CLI profile key pattern ^[a-z][a-z0-9_-]*$.
@@ -249,10 +256,7 @@ pub fn save_profile(args: SaveProfileArgs) -> Result<SaveProfileResult, String> 
     // Read-modify-write: a parse failure must not clobber the user's file.
     let mut doc = read_document(&path)?;
 
-    let base_key = match args.profile_key.as_deref() {
-        Some(k) if !k.is_empty() => k.to_string(),
-        _ => slugify(&args.name),
-    };
+    let base_key = slugify(&args.name);
 
     // Same project_id → overwrite (re-onboarding); different → append -2, -3, …
     let mut key = base_key.clone();
@@ -287,12 +291,6 @@ pub fn save_profile(args: SaveProfileArgs) -> Result<SaveProfileResult, String> 
         existing.insert("api_key", value(&args.api_key));
         existing.insert("project_id", value(&args.project_id));
         existing.insert("paths", value(paths));
-        apply_optional_runtime_settings(
-            existing,
-            args.streaming,
-            args.isolated,
-            args.concurrency,
-        )?;
     } else {
         let mut profile = Table::new();
         profile["name"] = value(&args.name);
@@ -300,21 +298,10 @@ pub fn save_profile(args: SaveProfileArgs) -> Result<SaveProfileResult, String> 
         profile["api_key"] = value(&args.api_key);
         profile["project_id"] = value(&args.project_id);
         profile["paths"] = value(paths);
-        apply_optional_runtime_settings(
-            &mut profile,
-            args.streaming,
-            args.isolated,
-            args.concurrency,
-        )?;
         profiles.insert(&key, Item::Table(profile));
     }
 
-    let has_default = doc
-        .get("settings")
-        .and_then(Item::as_table_like)
-        .and_then(|settings| string_field(settings, "default_profile"))
-        .is_some();
-    if !has_default {
+    if default_profile(&doc).is_none() {
         doc["settings"]["default_profile"] = value(&key);
     }
 
@@ -323,271 +310,88 @@ pub fn save_profile(args: SaveProfileArgs) -> Result<SaveProfileResult, String> 
     Ok(SaveProfileResult { key })
 }
 
-/// Create or overwrite a `[keys.<name>]` provider key.
-#[tauri::command]
-pub fn save_provider_key(
-    name: String,
-    provider: String,
-    token: String,
-    region: Option<String>,
-) -> Result<(), String> {
-    if name.trim().is_empty() {
-        return Err("Key name cannot be empty".to_string());
-    }
-    if !["bedrock", "mantle", "anthropic", "anthropic-api"].contains(&provider.as_str()) {
-        return Err(format!("Unknown provider: {provider}"));
-    }
-    // `anthropic` carries no credential — it pins agents to this machine's
-    // Claude sign-in, so token/region are never stored for it.
-    let credential_free = provider == "anthropic";
-    if !credential_free && token.trim().is_empty() {
-        return Err("Token cannot be empty".to_string());
-    }
-
-    let path = config_path().ok_or("Could not resolve home directory")?;
-    let mut doc = read_document(&path)?;
-
-    // Same guard as the CLI: an edit must not break a Codex assignment.
-    if !profiles_using_key_for_codex(&doc, name.trim()).is_empty() {
-        let region = region.as_deref().map(str::trim).unwrap_or_default();
-        if let Some(issue) = codex_key_issue(name.trim(), &provider, region) {
-            return Err(format!("{issue} Unassign it from Codex first."));
-        }
-    }
-
-    let keys = doc.entry("keys").or_insert(Item::Table({
-        let mut t = Table::new();
-        t.set_implicit(true);
-        t
-    }));
-    let keys = keys
-        .as_table_mut()
-        .ok_or("Config `keys` section is not a table")?;
-
-    let mut entry = Table::new();
-    entry["provider"] = value(&provider);
-    if !credential_free {
-        entry["token"] = value(token.trim());
-        // An API key takes no AWS region.
-        if let Some(region) = region.as_deref().map(str::trim).filter(|r| !r.is_empty() && provider != "anthropic-api") {
-            entry["region"] = value(region);
-        }
-    }
-    keys.insert(name.trim(), Item::Table(entry));
-
-    write_document(&path, &doc)
-}
-
-fn profiles_with_field(doc: &DocumentMut, field: &str, name: &str) -> Vec<String> {
-    doc.get("profiles")
-        .and_then(Item::as_table_like)
-        .map(|table| {
-            table
-                .iter()
-                .filter(|(_, item)| {
-                    item.as_table_like()
-                        .and_then(|profile| string_field(profile, field))
-                        .is_some_and(|key| key == name)
-                })
-                .map(|(key, _)| key.to_string())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn profiles_using_key_for_codex(doc: &DocumentMut, name: &str) -> Vec<String> {
-    profiles_with_field(doc, "codex_provider_key", name)
-}
-
-/// Profiles referencing a key from either runtime; Codex users are labeled.
-fn profiles_using_key(doc: &DocumentMut, name: &str) -> Vec<String> {
-    let mut used_by = profiles_with_field(doc, "provider_key", name);
-    used_by.extend(
-        profiles_using_key_for_codex(doc, name)
-            .into_iter()
-            .map(|key| format!("{key} (Codex)")),
-    );
-    used_by
-}
-
-/// Why a key cannot serve Codex: only AWS keys, and bearer auth needs a Region (OS-2105).
-fn codex_key_issue(name: &str, provider: &str, region: &str) -> Option<String> {
-    if provider != "mantle" && provider != "bedrock" {
-        return Some(format!("Key \"{name}\" cannot be used by Codex: it needs a Mantle or Bedrock key."));
-    }
-    if region.trim().is_empty() {
-        return Some(format!("Key \"{name}\" cannot be used by Codex: it needs an AWS region."));
-    }
-    None
-}
-
-/// Delete a provider key; refuses while any profile still references it.
-#[tauri::command]
-pub fn delete_provider_key(name: String) -> Result<(), String> {
-    let path = config_path().ok_or("Could not resolve home directory")?;
-    let mut doc = read_document(&path)?;
-
-    let used_by = profiles_using_key(&doc, &name);
-    if !used_by.is_empty() {
-        return Err(format!(
-            "Key \"{name}\" is used by profile(s): {}. Unassign it first.",
-            used_by.join(", ")
-        ));
-    }
-
-    let removed = doc
-        .get_mut("keys")
-        .and_then(Item::as_table_like_mut)
-        .and_then(|keys| keys.remove(&name))
-        .is_some();
-    if !removed {
-        return Err(format!("Unknown key: {name}"));
-    }
-
-    write_document(&path, &doc)
-}
-
-/// Assign a provider key to a profile's runtime (`claude-code` when `runtime`
-/// is absent, or `codex`), or clear it with `key_name: None`.
-#[tauri::command]
-pub fn set_profile_provider_key(
-    profile_key: String,
-    key_name: Option<String>,
-    runtime: Option<String>,
-) -> Result<(), String> {
-    let codex = match runtime.as_deref() {
-        None | Some("claude-code") => false,
-        Some("codex") => true,
-        Some(other) => return Err(format!("Unknown runtime: {other}")),
-    };
-    let field = if codex { "codex_provider_key" } else { "provider_key" };
-    let path = config_path().ok_or("Could not resolve home directory")?;
-    let mut doc = read_document(&path)?;
-
-    if let Some(name) = key_name.as_deref() {
-        let key = doc
-            .get("keys")
-            .and_then(Item::as_table_like)
-            .and_then(|keys| keys.get(name))
-            .and_then(Item::as_table_like)
-            .ok_or(format!("Unknown key: {name}"))?;
-        if codex {
-            let provider = string_field(key, "provider").unwrap_or_default();
-            let region = string_field(key, "region").unwrap_or_default();
-            if let Some(issue) = codex_key_issue(name, &provider, &region) {
-                return Err(issue);
-            }
-        }
-    }
-
-    let profile = doc
-        .get_mut("profiles")
-        .and_then(Item::as_table_like_mut)
-        .and_then(|table| table.get_mut(&profile_key))
-        .and_then(Item::as_table_like_mut)
-        .ok_or(format!("Unknown profile: {profile_key}"))?;
-    if codex && profile.get("project_isolation").is_some() {
-        return Err("Isolated project profiles manage Codex credentials with convoy keys.".to_string());
-    }
-
-    match key_name {
-        Some(name) => {
-            profile.insert(field, value(name));
-        }
-        None => {
-            profile.remove(field);
-        }
-    }
-
-    write_document(&path, &doc)
-}
-
-#[tauri::command]
-pub fn set_default_profile(key: String) -> Result<(), String> {
-    let path = config_path().ok_or("Could not resolve home directory")?;
-    let mut doc = read_document(&path)?;
-
-    let exists = doc
-        .get("profiles")
-        .and_then(Item::as_table_like)
-        .is_some_and(|table| table.get(&key).is_some());
-    if !exists {
-        return Err(format!("Unknown profile: {key}"));
-    }
-
-    doc["settings"]["default_profile"] = value(&key);
-    write_document(&path, &doc)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const CONFIG: &str = r#"[settings]
+default_profile = "work"
+theme = "keep"
+
+[profiles.service]
+name = "Service"
+url = "u"
+api_key = "k"
+project_id = "p"
+paths = ["/s"]
+project_mode = "shared"
+
+[profiles.work]
+# keep this comment
+name = "Work"
+url = "u"
+api_key = "k"
+project_id = "p"
+paths = ["/a", "/b"]
+unknown = "keep"
+
+[keys.bedrock]
+provider = "bedrock"
+token = "t"
+"#;
+
     #[test]
-    fn counts_both_runtimes_when_a_key_is_in_use() {
-        let doc: DocumentMut = "[profiles.a]\nprovider_key = \"k\"\n[profiles.b]\ncodex_provider_key = \"k\"\n"
-            .parse()
-            .expect("valid TOML");
-        assert_eq!(profiles_using_key(&doc, "k"), vec!["a".to_string(), "b (Codex)".to_string()]);
-        assert!(profiles_using_key(&doc, "other").is_empty());
+    fn leaves_service_profiles_out_and_picks_the_primary() {
+        let mut doc: DocumentMut = CONFIG.parse().unwrap();
+        let config = config_info(&doc);
+        assert_eq!(config.profiles.len(), 1);
+        assert_eq!(config.primary_profile.as_deref(), Some("work"));
+        doc["settings"]["default_profile"] = value("service");
+        assert_eq!(config_info(&doc).primary_profile.as_deref(), Some("work"));
     }
 
     #[test]
-    fn accepts_only_aws_keys_with_a_region_for_codex() {
-        assert_eq!(codex_key_issue("k", "mantle", "us-east-1"), None);
-        assert_eq!(codex_key_issue("k", "bedrock", "us-west-2"), None);
-        assert!(codex_key_issue("k", "anthropic", "").is_some());
-        assert!(codex_key_issue("k", "mantle", " ").is_some());
+    fn settings_cover_only_the_profiles_desktop_runs() {
+        let doc: DocumentMut = CONFIG.replace("project_mode = \"shared\"", "").parse().unwrap();
+        let own = config_info(&doc).only(&["service".to_string()]);
+        assert_eq!(own.profiles.len(), 1);
+        assert_eq!(own.primary_profile.as_deref(), Some("service"));
+        assert_eq!(config_info(&doc).only(&["work".to_string()]).primary_profile.as_deref(), Some("work"));
+        assert!(config_info(&doc).only(&[]).primary_profile.is_none());
     }
 
     #[test]
-    fn validates_profile_concurrency_bounds() {
-        assert_eq!(validate_profile_concurrency(1), Ok(1));
-        assert_eq!(validate_profile_concurrency(50), Ok(50));
-        assert!(validate_profile_concurrency(0).is_err());
-        assert!(validate_profile_concurrency(51).is_err());
+    fn only_a_refused_folder_is_blocked() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::env::temp_dir().join(format!("convoy-blocked-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.to_str().unwrap();
+        assert!(!is_blocked(path));
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).unwrap();
+        let refused = is_blocked(path);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir(&folder).unwrap();
+        assert!(refused);
+        assert!(!is_blocked(path), "a missing folder is not a permission problem");
     }
 
     #[test]
-    fn reads_only_valid_profile_concurrency() {
-        let valid: DocumentMut = "[profiles.local]\nconcurrency = 8\n"
-            .parse()
-            .expect("valid TOML");
-        let valid_profile = valid["profiles"]["local"]
-            .as_table_like()
-            .expect("profile table");
-        assert_eq!(profile_concurrency(valid_profile), Some(8));
-
-        let invalid: DocumentMut = "[profiles.local]\nconcurrency = 0\n"
-            .parse()
-            .expect("valid TOML");
-        let invalid_profile = invalid["profiles"]["local"]
-            .as_table_like()
-            .expect("profile table");
-        assert_eq!(profile_concurrency(invalid_profile), None);
+    fn replaces_only_the_first_folder() {
+        let mut doc: DocumentMut = CONFIG.parse().unwrap();
+        replace_work_folder(&mut doc, "work", "/new").unwrap();
+        assert_eq!(doc.to_string(), CONFIG.replace("\"/a\"", "\"/new\""));
+        replace_work_folder(&mut doc, "work", "/b").unwrap();
+        assert_eq!(config_info(&doc).profiles[0].paths, ["/b"]);
+        assert!(replace_work_folder(&mut doc, "missing", "/new").is_err());
     }
 
     #[test]
-    fn updates_concurrency_without_removing_unknown_fields_or_comments() {
-        let mut doc: DocumentMut =
-            "[profiles.local]\n# keep this comment\nunknown = \"keep\"\nconcurrency = 5\n"
-                .parse()
-                .expect("valid TOML");
-        let profile = doc["profiles"]["local"]
-            .as_table_like_mut()
-            .expect("profile table");
-
-        apply_optional_runtime_settings(profile, None, None, Some(9))
-            .expect("valid concurrency");
-
-        assert_eq!(
-            doc["profiles"]["local"]["concurrency"].as_integer(),
-            Some(9)
-        );
-        assert_eq!(
-            doc["profiles"]["local"]["unknown"].as_str(),
-            Some("keep")
-        );
-        assert!(doc.to_string().contains("# keep this comment"));
+    fn signing_out_removes_only_the_given_profiles_and_a_dangling_default() {
+        let mut doc: DocumentMut = CONFIG.parse().unwrap();
+        remove_profiles(&mut doc, &["work".to_string()]);
+        let text = doc.to_string();
+        assert!(config_info(&doc).profiles.is_empty());
+        assert!(!text.contains("default_profile") && text.contains("theme = \"keep\""));
+        assert!(text.contains("[profiles.service]") && text.contains("[keys.bedrock]"));
     }
 }

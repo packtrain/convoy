@@ -406,17 +406,20 @@ export const listForUser = query({
 
 /**
  * Rename a profile.
- * User can rename their own profiles.
+ * User can rename their own profiles. `apiKey` is for the CLI and Desktop's computer name.
  */
 export const rename = mutation({
   args: {
     profileId: v.id("cliProfiles"),
     name: v.string(),
+    apiKey: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const user = await getAuthenticatedUser(ctx);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const profile = await requireOwnedActiveProfile(ctx, args.profileId, user._id);
+    // A signed-in owner may rename a profile whose project they left; a key stays within its scope.
+    if (args.apiKey) await requireAuthorizedProject(ctx, principal, profile.projectId, ProjectPermission.TASK_VIEW);
 
     const normalizedName = args.name.trim();
     if (normalizedName.length > 0) {

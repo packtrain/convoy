@@ -2,9 +2,7 @@ import { useCallback, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Button } from "@/components/ui/button";
 import { DragStrip } from "@/components/drag-strip";
-import { saveProfile, startAgent } from "@/lib/backend";
-import { getCliBin } from "@/lib/cli-bin";
-import { getVerboseLoggingPref } from "@/lib/verbose-logging";
+import { connectProfile, saveProfile } from "@/lib/backend";
 import { StepConnect, type Credentials } from "./step-connect";
 import { StepAgents } from "./step-agents";
 import { StepWorkspace, type WorkspaceSelection } from "./step-workspace";
@@ -12,8 +10,7 @@ import { StepDone, type LaunchState } from "./step-done";
 
 const STEP_COUNT = 4;
 
-/** `onCancel` is set when re-entered from settings ("New profile") — first-run onboarding has no way out. */
-export function Onboarding({ onComplete, onCancel }: { onComplete: () => void; onCancel?: () => void }) {
+export function Onboarding() {
   const [step, setStep] = useState(1);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const [readyAgents, setReadyAgents] = useState(0);
@@ -38,13 +35,12 @@ export function Onboarding({ onComplete, onCancel }: { onComplete: () => void; o
           paths: workspace.paths,
         });
         setLaunch({ phase: "starting" });
-        const started = await startAgent(saved.key, getCliBin(), getVerboseLoggingPref());
-        if (started.ok) {
+        try {
+          await connectProfile(saved.key);
           setLaunch({ phase: "online", profileKey: saved.key });
-        } else if (started.error === "cli-not-found") {
+        } catch (error) {
+          if (error !== "cli-not-found") throw error;
           setLaunch({ phase: "cli-missing", profileKey: saved.key });
-        } else {
-          setLaunch({ phase: "error", message: started.error ?? "Could not start the agent." });
         }
       } catch (error) {
         setLaunch({ phase: "error", message: error instanceof Error ? error.message : String(error) });
@@ -60,8 +56,7 @@ export function Onboarding({ onComplete, onCancel }: { onComplete: () => void; o
       return;
     }
     if (step === 4) {
-      void getCurrentWindow().hide().catch(() => {});
-      onComplete();
+      void getCurrentWindow().close();
       return;
     }
     setStep((value) => Math.min(STEP_COUNT, value + 1));
@@ -88,20 +83,14 @@ export function Onboarding({ onComplete, onCancel }: { onComplete: () => void; o
       </div>
 
       <footer className="flex shrink-0 items-center justify-between px-6 pb-4.5 pt-4">
-        {step === 1 && onCancel ? (
-          <Button variant="quiet" size="pill" onClick={onCancel}>
-            Cancel
-          </Button>
-        ) : (
-          <Button
-            variant="quiet"
-            size="pill"
-            className={step > 1 && step < 4 ? "" : "invisible"}
-            onClick={() => setStep((value) => Math.max(1, value - 1))}
-          >
-            ‹&nbsp;&nbsp;Go back
-          </Button>
-        )}
+        <Button
+          variant="quiet"
+          size="pill"
+          className={step > 1 && step < 4 ? "" : "invisible"}
+          onClick={() => setStep((value) => Math.max(1, value - 1))}
+        >
+          ‹&nbsp;&nbsp;Go back
+        </Button>
         <div className="flex gap-1.5">
           {Array.from({ length: STEP_COUNT }, (_, index) => (
             <span

@@ -2,7 +2,6 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CommandLine } from "@/components/command-line";
 import { StatusCircle } from "@/components/status-circle";
-import { getCliBin } from "@/lib/cli-bin";
 
 export type LaunchState =
   | { phase: "saving" }
@@ -37,14 +36,10 @@ export function StepDone({ launch, onRetry }: { launch: LaunchState; onRetry: ()
           <h2 className="mb-1.5 text-[19px] font-semibold tracking-tight">Profile saved — CLI missing</h2>
           <p className="mb-4 text-[13.5px] leading-relaxed text-muted-foreground">
             Your profile <span className="font-mono text-foreground/80">{launch.profileKey}</span> is ready, but{" "}
-            <span className="font-mono text-foreground/80">{getCliBin()}</span> isn't resolvable in your shell, so the
-            agent can't start yet.{" "}
-            {getCliBin() === "convoy-dev" ? "Check the alias/PATH entry and retry:" : "Install it and retry:"}
+            <span className="font-mono text-foreground/80">convoy</span> isn't resolvable in your shell, so the
+            agent can't start yet. Install it and retry:
           </p>
-          <CommandLine
-            className="mb-4 w-full"
-            command={getCliBin() === "convoy-dev" ? "command -v convoy-dev" : "npm install -g @useconvoy/cli"}
-          />
+          <CommandLine className="mb-4 w-full" command="npm install -g @useconvoy/cli" />
           <Button variant="quiet" size="pill" onClick={onRetry}>
             Retry start
           </Button>
@@ -66,8 +61,8 @@ export function StepDone({ launch, onRetry }: { launch: LaunchState; onRetry: ()
 function TrayHint() {
   return (
     <div className="w-full rounded-lg border border-border bg-card px-4 py-3.5 text-left text-[12.5px] text-muted-foreground">
-      <span className="font-semibold text-foreground">Where did the window go?</span> Convoy lives in your menu bar
-      and Dock. Closing this window keeps agents running.
+      <span className="font-semibold text-foreground">Where did the window go?</span> Convoy lives in your menu bar.
+      Closing this window keeps agents running.
       <div className="mt-2.5 flex items-center justify-end gap-3.5 rounded-md border border-border bg-code px-3 py-1.5 text-[11.5px] text-faint">
         <span>◐</span>
         <span>▲</span>

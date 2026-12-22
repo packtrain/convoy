@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 
 /**
- * Typed bridge to the Rust commands (src-tauri/src/{config,agents,supervisor}.rs)
+ * Typed bridge to the Rust commands (src-tauri/src/{lib,config,agents}.rs)
  * and to the backend's CLI login HTTP endpoints. HTTP goes through the Tauri
  * http plugin because the Convex login routes have no CORS headers.
  */
@@ -16,29 +16,13 @@ export interface ProfileInfo {
   apiKey: string;
   projectId: string;
   paths: string[];
-  streaming?: boolean | null;
-  isolated?: boolean | null;
-  concurrency?: number | null;
-  providerKey?: string | null;
-  /** Codex's own assignment (Bedrock/Mantle with a region), independent of `providerKey`. */
-  codexProviderKey?: string | null;
 }
 
-/**
- * A `[keys.<name>]` entry in config.toml — a local Bedrock/Mantle credential,
- * or a credential-free `anthropic` entry pinning this machine's Claude sign-in.
- */
-export interface ProviderKeyInfo {
-  name: string;
-  provider: "bedrock" | "mantle" | "anthropic" | "anthropic-api" | string;
-  token?: string | null;
-  region?: string | null;
-}
-
+/** The connections Desktop runs, not every profile in config.toml. */
 export interface ConfigInfo {
   profiles: ProfileInfo[];
-  defaultProfile?: string | null;
-  keys: ProviderKeyInfo[];
+  /** Whose first folder is the work folder. */
+  primaryProfile?: string | null;
 }
 
 export function loadConfig(): Promise<ConfigInfo> {
@@ -51,72 +35,23 @@ export function saveProfile(args: {
   apiKey: string;
   projectId: string;
   paths: string[];
-  profileKey?: string | null;
-  streaming?: boolean | null;
-  isolated?: boolean | null;
-  concurrency?: number | null;
 }): Promise<{ key: string }> {
   return invoke<{ key: string }>("save_profile", { args });
 }
 
-export function setDefaultProfile(key: string): Promise<void> {
-  return invoke<void>("set_default_profile", { key });
+/** Desktop runs this profile from now on. Rejects with "cli-not-found" when the CLI is missing. */
+export function connectProfile(profileKey: string): Promise<void> {
+  return invoke<void>("connect_profile", { profileKey });
 }
 
-export function saveProviderKey(args: {
-  name: string;
-  provider: "bedrock" | "mantle" | "anthropic" | "anthropic-api";
-  /** Ignored for `anthropic`, which stores no credential. */
-  token: string;
-  region?: string | null;
-}): Promise<void> {
-  return invoke<void>("save_provider_key", args);
+/** Replaces the profile's first folder and reconnects it if it is running. */
+export function setWorkFolder(profileKey: string, folder: string): Promise<void> {
+  return invoke<void>("set_work_folder", { profileKey, folder });
 }
 
-/** Fails while any profile still references the key. */
-export function deleteProviderKey(name: string): Promise<void> {
-  return invoke<void>("delete_provider_key", { name });
-}
-
-/** `keyName: null` clears the runtime's assignment (back to the machine's own config). */
-export function setProfileProviderKey(
-  profileKey: string,
-  keyName: string | null,
-  runtime: "claude-code" | "codex" = "claude-code"
-): Promise<void> {
-  return invoke<void>("set_profile_provider_key", { profileKey, keyName, runtime });
-}
-
-/** macOS: false switches to tray-only (ActivationPolicy::Accessory), applied live. */
-export function setDockIconVisible(visible: boolean): Promise<void> {
-  return invoke<void>("set_dock_icon_visible", { visible });
-}
-
-/** Opens ~/.config/convoy/config.toml in the default editor. */
-export function openConfigFile(): Promise<void> {
-  return invoke<void>("open_config_file");
-}
-
-// ---------- tray (OS-1237) ----------
-
-/** Tray state text: title renders next to the icon, tooltip on hover. Empty clears. */
-export function setTrayStatus(title: string, tooltip: string): Promise<void> {
-  return invoke<void>("set_tray_status", { title, tooltip });
-}
-
-/** One entry of the native tray menu; the webview owns the menu content. */
-export interface TrayMenuEntry {
-  kind: "item" | "header" | "separator";
-  id?: string;
-  text?: string;
-  /** Gray second line inside the row (NSMenuItem.subtitle, macOS 14.4+). */
-  subtext?: string;
-}
-
-/** Replaces the native tray menu. Static ids (open-web, settings, quit) are
- * handled in Rust; any other id comes back via the "tray-menu-action" event. */
-export function setTrayMenu(entries: TrayMenuEntry[]): Promise<void> {
-  return invoke<void>("set_tray_menu", { entries });
+/** Stops these connections, then removes them and their Convoy keys from config.toml. */
+export function signOut(profileKeys: string[]): Promise<void> {
+  return invoke<void>("sign_out", { profileKeys });
 }
 
 // ---------- agents ----------
@@ -135,64 +70,6 @@ export function detectAgents(): Promise<AgentStatus[]> {
 
 export function installAgent(kind: AgentKind): Promise<{ ok: boolean; error?: string | null }> {
   return invoke<{ ok: boolean; error?: string | null }>("install_agent", { kind });
-}
-
-// ---------- supervisor ----------
-
-/** `verboseLogging` sets CONVOY_CLI_DEBUG=1 on the child (Advanced toggle):
- * a log line per stream chunk, so it is off unless the user asks for it. */
-export function startAgent(
-  profileKey: string,
-  cliBin?: string,
-  verboseLogging?: boolean
-): Promise<{ ok: boolean; error?: string | null }> {
-  return invoke<{ ok: boolean; error?: string | null }>("start_agent", {
-    profileKey,
-    cliBin,
-    verboseLogging,
-  });
-}
-
-/** Profile keys the user stopped on purpose (OS-1240): the tray engine skips
- * the "agent disconnected" notification for these. */
-export const expectedAgentStops = new Set<string>();
-
-export function stopAgent(profileKey: string): Promise<void> {
-  expectedAgentStops.add(profileKey);
-  return invoke<void>("stop_agent", { profileKey });
-}
-
-/** Profile keys with a live `convoy connect` child (OS-1274: one per profile). */
-export function runningAgents(): Promise<string[]> {
-  return invoke<string[]>("running_agents");
-}
-
-export interface LocalAgentInfo {
-  /** Stable only while the underlying process identity is alive. */
-  id: string;
-  pid: number;
-  processGroupId: number;
-  profileKey?: string | null;
-  workingDirectory?: string | null;
-  startedAt: string;
-  processCount: number;
-  managed: boolean;
-}
-
-/** Every `convoy connect` process group visible on the local machine. */
-export function listLocalAgents(): Promise<LocalAgentInfo[]> {
-  return invoke<LocalAgentInfo[]>("list_local_agents");
-}
-
-/** Revalidates the local process identity before stopping it. */
-export function stopLocalAgent(agent: Pick<LocalAgentInfo, "id" | "profileKey">): Promise<void> {
-  if (agent.profileKey) expectedAgentStops.add(agent.profileKey);
-  return invoke<void>("stop_local_agent", { id: agent.id });
-}
-
-/** Tail of ~/.config/convoy/desktop-agent.log (child stdout+stderr). */
-export function readAgentLog(): Promise<string> {
-  return invoke<string>("read_agent_log");
 }
 
 // ---------- browser login (mirrors apps/cli/src/lib/browser-login.ts) ----------

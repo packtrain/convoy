@@ -79,8 +79,8 @@ profile's `paths` and applies it to every agent it spawns: agents can
 write only inside the granted folders (plus the run's working directory,
 so worktrees keep working). The flag wins when both are set; default off.
 The desktop app launches `convoy connect` without flags, so for
-desktop-managed connections enable it with the **Isolate agents** toggle in
-Settings → Profiles (which writes `isolated = true` to the profile).
+desktop-managed connections enable it by setting `isolated = true` on the
+profile in `~/.config/convoy/config.toml`, then choose Pause and Resume.
 
 Per runtime:
 

@@ -347,7 +347,7 @@ report `anthropic`.
   of **Claude.ai**.
   A runtime a shared service found logged out adds "Not logged in" here; see
   [Runtimes and logins](cli-shared-environments.md#runtimes-and-logins).
-  The desktop app and `convoy keys` output use the same map, except that a
+  `convoy keys` output uses the same map, except that a
   stored `anthropic` entry reads **Claude.ai subscription** — there it names a
   chosen provider rather than a detected one.
 - The connect banner logs the detected provider per runtime as
@@ -356,19 +356,9 @@ report `anthropic`.
 
 ## Desktop app
 
-The desktop settings window manages the same config (see
-`desktop-app.md` → Settings window): a dedicated **API keys** tab
-adds/lists/deletes `[keys.<name>]` entries in one shared list, with the same
-delete-while-referenced guard as `convoy keys remove` (Codex users are labeled
-`profile (Codex)`) and stores **Anthropic API key** entries with a key and no
-region; each profile card has a **Claude Code provider**
-select bound to `provider_key` ("This machine's Claude config" = unset,
-listed entries use a `key:` value prefix so a key named like the sentinel
-cannot collide with it) and a **Codex provider** select bound to
-`codex_provider_key` that lists only Bedrock/Mantle keys with a region. Selecting **Claude.ai subscription** in the API keys
-form hides the token/region inputs and stores a credential-free entry.
-Changing a profile's provider restarts its running agent so the change
-applies immediately.
+Desktop has no provider key screen (removed in OS-3158). Its connections use the
+profile's `provider_key` and `codex_provider_key` like any `convoy connect`;
+manage them with `convoy keys`.
 
 ## Security
 
@@ -642,7 +632,6 @@ fail closed for new launches, while the service retains valid running workers.
 Mixed old/new execution is unsupported. New clients require service and launcher
 credential capabilities before mutation or delivery. Old binaries cannot enforce
 new bindings. Upgrade the service and installed privileged launcher together.
-The desktop continues to edit only legacy TOML; it does not manage this store.
 
 From another machine, `--env <name>` ([cli-environments.md](cli-environments.md))
 or `--remote <name>` ([cli-remote.md](cli-remote.md#managed-credentials-cli-01190-os-2020))
