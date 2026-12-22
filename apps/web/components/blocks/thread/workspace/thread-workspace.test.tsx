@@ -16,6 +16,7 @@ import {
 import { getFunctionName } from "convex/server";
 import type { Id } from "@/convex/_generated/dataModel";
 import { THREAD_TASKS_SIDEBAR_HOTKEY, THREAD_TOGGLE_DONE_HOTKEY } from "@/lib/browser/hotkeys";
+import { rememberNewThreadCliModel } from "@/lib/threads/remembered-new-thread-cli-models";
 import type { ThreadStatus } from "@/lib/threads/types";
 import { api } from "@/convex/_generated/api";
 import { useOpenThreadWorkspaceTask } from "@/lib/threads/hooks/use-open-thread-workspace-task";
@@ -3967,6 +3968,7 @@ describe("ThreadWorkspace", () => {
           : { draft: draftValue, setDraft: setDraftMock }
       );
 
+      rememberNewThreadCliModel("claude-code", "opus-5-5", "high");
       renderWorkspace();
 
       // Plain thread in split view: no strip yet, the "+" rides the title.
@@ -3978,7 +3980,9 @@ describe("ThreadWorkspace", () => {
           text: "",
           profileId: "profile_1",
           pathId: "path_1",
-          cliType: "codex",
+          cliType: "claude-code",
+          cliModel: "opus-5-5",
+          cliEffort: "high",
         })
       );
       const tabs = screen.getByTestId("thread-header-tabs");

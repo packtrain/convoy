@@ -42,7 +42,19 @@ describe("buildAddToGroupDraftSeed", () => {
   });
 
   test("a worktree source selects the existing worktree instead of spawning a new one", () => {
-    const seed = buildAddToGroupDraftSeed({ ...baseChat, pathId: "wt-1" }, profiles);
+    const source = { ...baseChat, pathId: "wt-1" };
+    const remembered = {
+      lastCliType: "codex" as const,
+      modelsByCliType: { codex: "gpt-6.3-astra" },
+      effortsByCliType: { codex: "high" },
+      combosByCliType: {},
+    };
+    const seed = buildAddToGroupDraftSeed(source, [
+      { ...profiles[0], availableClis: [{ type: "codex", version: "0.156.1" }] },
+    ], remembered);
+
+    expect(seed).toMatchObject({ cliType: "codex", cliModel: "gpt-6.3-astra", cliEffort: "high" });
+    expect(buildAddToGroupDraftSeed(source, profiles, remembered)).toEqual(buildAddToGroupDraftSeed(source, profiles));
 
     expect(seed.pathId).toBe("path-1");
     expect(seed.baseRef).toEqual({ type: "worktree", pathId: "wt-1" });
