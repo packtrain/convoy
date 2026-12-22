@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 
@@ -20,6 +20,7 @@ def profile(name):
     windows = {
         "smoke": (30, 30, 30),
         "idle": (7200, 0, 0),
+        "configured-idle": (7200, 0, 0),
         "stress": (60, 1800, 60),
         "endurance": (60, 18000, 60),
     }
@@ -127,7 +128,34 @@ def managed(command, **options):
         child.wait(timeout=5)
 
 
-def measure(phase, duration, baseline, footprint, desktop, fixture=None):
+@contextmanager
+def configured_idle(home, env):
+    directory = home / ".config/convoy"
+    command = ["node", "--max-old-space-size=128", SCRIPTS / "desktop-memory-profiles.mjs", home]
+    with managed(command, env=env) as feed:
+        deadline = time.monotonic() + 10
+        while not (directory / "config.toml").exists():
+            if feed.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("Could not prepare temporary profiles")
+            time.sleep(0.1)
+
+        def check(elapsed):
+            if feed.poll() is not None:
+                raise RuntimeError("Loopback thread feed exited")
+            if any((directory / "logs").glob("desktop-agent-*.log")):
+                raise RuntimeError("Unexpected agent launch during configured idle")
+            if elapsed >= 30:
+                try:
+                    age = time.time() - (home / "subscribed").stat().st_mtime
+                except FileNotFoundError:
+                    age = float("inf")
+                if age > 15:
+                    raise RuntimeError("Expected two live tray subscriptions")
+
+        yield check
+
+
+def measure(phase, duration, baseline, footprint, desktop, fixture=None, check_idle=None):
     print(f"Measuring {phase} for {duration}s", flush=True)
     started = time.monotonic()
     number = 0
@@ -155,6 +183,8 @@ def measure(phase, duration, baseline, footprint, desktop, fixture=None):
         number += 1
         write_sample(REPORTS / f"{phase}.csv", number, rows, swap)
         check_limits(rows, swap - baseline)
+        if check_idle:
+            check_idle(elapsed)
         if phase == "idle":
             saw_content |= any(row[2].endswith("-webcontent") for row in rows)
             if elapsed >= 30 and not saw_content:
@@ -174,8 +204,14 @@ def run(name):
     baseline = swap_now()
     with tempfile.TemporaryDirectory() as home:
         env = {"HOME": home, "PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir(), "LANG": "en_US.UTF-8"}
-        with managed([contents / "MacOS" / executable], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as desktop:
-            measure("idle", idle, baseline, footprint, desktop)
+        profiles = nullcontext()
+        if name == "configured-idle":
+            env["SHELL"] = "/usr/bin/false"
+            profiles = configured_idle(Path(home), env)
+        with profiles as check_idle, managed(
+            [contents / "MacOS" / executable], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ) as desktop:
+            measure("idle", idle, baseline, footprint, desktop, check_idle=check_idle)
             if workload:
                 command = ["node", "--max-old-space-size=192", "--import", "tsx", SCRIPTS / "desktop-memory-workload.mjs", str(workload)]
                 with (REPORTS / "cycles.csv").open("w") as cycles, managed(command, env=env, stdout=cycles) as fixture:
@@ -191,4 +227,7 @@ if __name__ == "__main__":
     except BaseException as error:
         (REPORTS / "status.txt").write_text(f"Stopped: {error}\n")
         raise
-    (REPORTS / "status.txt").write_text("Completed offline test. Connected idle and live runs remain unverified.\n")
+    result = "Completed offline test."
+    if sys.argv[1] == "configured-idle":
+        result = "Completed configured idle with two simulated tray subscriptions and no agent starts."
+    (REPORTS / "status.txt").write_text(f"{result} Real connected idle and live runs remain unverified.\n")

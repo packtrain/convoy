@@ -196,6 +196,9 @@ importers:
       vite:
         specifier: ^7.3.7
         version: 7.3.7(@types/node@25.5.2)(jiti@2.6.1)(lightningcss@1.33.0)(sass@1.97.2)(tsx@4.21.0)
+      ws:
+        specifier: 8.21.0
+        version: 8.21.0
 
   apps/docs:
     dependencies:

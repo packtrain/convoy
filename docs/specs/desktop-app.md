@@ -416,12 +416,24 @@ The last option reserves time for compilation and uploads within GitHub's
 six-hour job limit.
 
 The workflow builds the release app, runs native tests and checks CLI
-re-registration and disconnect behavior with mocked clients. It launches
-Desktop with an empty home and measures first-launch idle. Except in `idle`,
-a separate Node process repeatedly exercises the CLI script runner and output
+re-registration and disconnect behavior with mocked clients. By default it
+launches Desktop with an empty home and measures first-launch idle. In
+`smoke`, `stress` and `endurance`, a separate Node process repeatedly
+exercises the CLI script runner and output
 buffer with local scripts, cancellation, stalled sends and transient transport
 failures. A final idle window measures what remains after that process exits.
 This does not drive a signed-in Desktop session or measure connected idle.
+
+Use `configured-idle` to test saved profiles with all agents stopped.
+It opens Settings for two hours by overriding initial window
+visibility only in the test build. A temporary home holds two synthetic
+profiles with distinct keys. A loopback WebSocket fixture answers the tray's
+active-thread subscriptions with empty lists and sends keepalives. The
+monitor requires both subscriptions after 30 seconds, blocks agent shell
+launches and fails on an agent start log. It measures Desktop and WebKit,
+not the fixture. Compare `idle.csv` against the empty-home `idle` run. This
+isolates configured polling and idle subscriptions without real account
+data, live thread updates or an agent workload.
 
 An external monitor samples every two seconds. It stops the test at 2 GiB
 combined RSS or observed footprint, or 512 MiB of additional system swap.

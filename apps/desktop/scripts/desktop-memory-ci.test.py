@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -69,9 +70,35 @@ class MonitorTest(unittest.TestCase):
 
     def test_no_local_launch(self):
         with patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), patch.object(monitor, "managed") as start:
-            with self.assertRaisesRegex(RuntimeError, "GitHub-hosted Mac"):
-                monitor.run("smoke")
+            for name in ("smoke", "configured-idle"):
+                with self.assertRaisesRegex(RuntimeError, "GitHub-hosted Mac"):
+                    monitor.run(name)
             start.assert_not_called()
+
+    def test_configured_idle_requires_live_subscriptions_and_stopped_agents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            with monitor.configured_idle(home, {"HOME": folder, "PATH": os.environ["PATH"]}) as check:
+                config = home / ".config/convoy"
+                profiles = tomllib.loads((config / "config.toml").read_text())["profiles"]
+                self.assertEqual(len(profiles), 2)
+                self.assertEqual(len({profile["api_key"] for profile in profiles.values()}), 2)
+                for profile in profiles.values():
+                    self.assertRegex(profile["url"], r"^http://127\.0\.0\.1:\d+$")
+                check(0)
+                with self.assertRaisesRegex(RuntimeError, "subscriptions"):
+                    check(31)
+                heartbeat = home / "subscribed"
+                heartbeat.touch()
+                check(31)
+                os.utime(heartbeat, (1, 1))
+                with self.assertRaisesRegex(RuntimeError, "subscriptions"):
+                    check(60)
+                heartbeat.touch()
+                (config / "logs").mkdir()
+                (config / "logs/desktop-agent-test.log").touch()
+                with self.assertRaisesRegex(RuntimeError, "agent"):
+                    check(61)
 
     @unittest.skipUnless(sys.platform == "darwin", "Darwin process metrics")
     def test_native_metrics(self):
@@ -91,6 +118,7 @@ class MonitorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.profile("unbounded")
         self.assertEqual(monitor.profile("idle")[1], 0)
+        self.assertEqual(monitor.profile("configured-idle"), (7200, 0, 0))
         self.assertEqual(monitor.profile("endurance")[1], 18000)
 
 
