@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { realpath, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import { signalProcessTree } from "../../sdk/runtime/process-group.js";
 import type { ResolvedExecutable } from "../../sdk/types.js";
@@ -9,6 +11,9 @@ import {
   type RunnerExecutionOptions,
   type RunnerExecutionResult,
 } from "../contracts.js";
+import { redactSecrets } from "../../../lib/config/convex-client.js";
+import { convoyMcpHeaders, type ConvoyMcpServer } from "../../../lib/constants.js";
+import { makePrivateTempDir, removeStaleTempDirs } from "../../../lib/paths.js";
 import { getDebugLevel } from "../debug.js";
 import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { JsonRpcError } from "../json-rpc.js";
@@ -29,6 +34,7 @@ import {
   isAcpContentBlock,
   parseAcpConfigOptions,
   type AcpConfigOption,
+  type AcpHttpMcpServer,
 } from "./client.js";
 import { parseWriteRequest, readWorkspaceFile, resolveWorkspacePath, writeWorkspaceFile } from "./files.js";
 import { createAcpInteractions } from "./interactions.js";
@@ -48,11 +54,33 @@ export interface AcpAgent {
   signInMessage: string;
   /** A session config option that must hold `value` for the agent to ask, set in Ask to approve (Copilot's `allow_all`). */
   approvalOption?: { id: string; value: string; unconfirmedMessage: string };
+  /** Takes the Convoy server in a launch file instead of the session, so it wins over the agent's own `convoy` entries (spec: #project-mcp). */
+  mcpConfigFile?: { content(server: { url: string; headers: Record<string, string> }): string; args(file: string): string[] };
   /** The model and effort to set on the session it opened; `defaultModel` when the thread is on Default. */
   modelSelection?(
     options: RunnerExecutionOptions,
     configOptions: AcpConfigOption[]
   ): Promise<{ model?: string; effort?: string; defaultModel: boolean }>;
+}
+
+const MCP_DIR_PREFIX = "convoy-acp-mcp-";
+const MCP_DIR_PATTERN = /^convoy-acp-mcp-(\d+)-[A-Za-z0-9]{6}$/;
+const MCP_FILE = "mcp.json";
+/** Characters of a stderr line held while its newline is awaited; past this it counts as a line. */
+const STDERR_PARTIAL_CHARS = 8_192;
+
+/** Removes launch-file folders a CLI process that's gone left behind. */
+function sweepStaleMcpDirs(): void {
+  void removeStaleTempDirs((name) => {
+    const pid = Number(MCP_DIR_PATTERN.exec(name)?.[1]);
+    if (!pid) return false;
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ESRCH";
+    }
+  }, [MCP_FILE]).catch(() => {});
 }
 
 /** No ACP traffic for this long mid-run fails the run. */
@@ -85,11 +113,16 @@ export const effortRefusedMessage = (label: string, effort: string, model: strin
 export const imagesUnsupportedMessage = (label: string) =>
   `${label} on this machine doesn't accept images, so it would not see the ones attached to this message. Update ${label}, or send the message without images.`;
 
+export const mcpTransportUnsupportedMessage = (label: string) =>
+  `${label} on this machine can't connect to an MCP server over HTTP, so it can't reach this project's Convoy tools. Update ${label}.`;
+
 export const commandNeedsSessionMessage = (label: string) =>
   `${label} runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.`;
 
-export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStreaming?: boolean }): CliRuntimeRunner {
+export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStreaming?: boolean; convoyMcp?: ConvoyMcpServer }): CliRuntimeRunner {
   const { label } = agent;
+  const { convoyMcp } = factoryOptions;
+  if (convoyMcp && agent.mcpConfigFile) sweepStaleMcpDirs();
   const partialStreaming = factoryOptions.partialStreaming ?? false;
   let aborted = false;
   let activeChild: ChildProcess | null = null;
@@ -103,8 +136,10 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
   let wakeOnAbort: (() => void) | null = null;
   let killTerminals: (() => void) | null = null;
 
+  /** The run's MCP bearer; no failure or debug line shows it. */
+  let secrets: string[] = [];
   const debugLog = (kind: string, payload: string) => {
-    if (getDebugLevel() >= 1) console.log(`[${label}:${kind}] ${payload.slice(0, 400)}`);
+    if (getDebugLevel() >= 1) console.log(`[${label}:${kind}] ${redactSecrets(payload, secrets).slice(0, 400)}`);
   };
 
   const abort = (): void => {
@@ -123,6 +158,13 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
   return {
     async *execute(workingDirectory: string, prompt: string, options: RunnerExecutionOptions): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
       aborted = false;
+      // The project's Convoy server, under the name `convoy init` writes (spec: #project-mcp).
+      const mcpHeaders = convoyMcp && convoyMcpHeaders(convoyMcp, options.threadContext);
+      const mcpServers: AcpHttpMcpServer[] =
+        convoyMcp && mcpHeaders && !agent.mcpConfigFile
+          ? [{ type: "http", name: "convoy", url: convoyMcp.url, headers: Object.entries(mcpHeaders).map(([name, value]) => ({ name, value })) }]
+          : [];
+      secrets = mcpHeaders ? [mcpHeaders.Authorization.replace(/^Bearer /, "")] : [];
       // A command must be the whole prompt, so a fresh session would never get the first-message instructions.
       if (options.rawRuntimeCommand && !options.continuationId) throw new RunnerExecutionError(commandNeedsSessionMessage(label));
       let executable: ResolvedExecutable;
@@ -135,12 +177,48 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         });
       }
       if (aborted) throw new RunnerExecutionError(`${label} run aborted`, { continuationId: options.continuationId });
-      const child = spawn(executable.command, [...executable.args, ...agent.args], {
-        cwd: workingDirectory,
-        env: agent.env(options),
-        stdio: ["pipe", "pipe", "pipe"],
-        detached: process.platform !== "win32",
-      });
+      const launchArgs = [...agent.args];
+      let mcpDir: string | undefined;
+      if (convoyMcp && mcpHeaders && agent.mcpConfigFile) {
+        try {
+          mcpDir = await makePrivateTempDir(`${MCP_DIR_PREFIX}${process.pid}-`);
+          // A TMPDIR in the checkout would put the key where the agent's tools and `git add` reach it.
+          // A workspace that's gone fails at spawn instead, as a launch failure the processor recovers from.
+          const workspace = await realpath(workingDirectory).catch(() => undefined);
+          const fromWorkspace = workspace === undefined ? ".." : relative(workspace, mcpDir);
+          if (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace)) {
+            throw new Error(`the temp folder ${mcpDir} is inside the workspace; set ${process.platform === "win32" ? "TEMP and TMP" : "TMPDIR"} to a folder outside it`);
+          }
+          const file = join(mcpDir, MCP_FILE);
+          // "wx": a planted file or link fails the write instead of receiving the key.
+          await writeFile(file, agent.mcpConfigFile.content({ url: convoyMcp.url, headers: mcpHeaders }), { mode: 0o600, flag: "wx" });
+          launchArgs.push(...agent.mcpConfigFile.args(file));
+          if (aborted) throw new Error("aborted");
+        } catch (error) {
+          if (mcpDir) await rm(mcpDir, { recursive: true, force: true });
+          if (aborted) throw new RunnerExecutionError(`${label} run aborted`, { continuationId: options.continuationId });
+          throw new RunnerExecutionError(
+            `Convoy can't keep ${label}'s MCP config private: ${error instanceof Error ? error.message : String(error)}. It holds a key, so the run did not start.`,
+            { continuationId: options.continuationId }
+          );
+        }
+      }
+      let child: ChildProcess;
+      try {
+        child = spawn(executable.command, [...executable.args, ...launchArgs], {
+          cwd: workingDirectory,
+          env: agent.env(options),
+          stdio: ["pipe", "pipe", "pipe"],
+          detached: process.platform !== "win32",
+        });
+      } catch (error) {
+        // Thrown before the run's finally exists (E2BIG, say), so the file goes here.
+        if (mcpDir) await rm(mcpDir, { recursive: true, force: true });
+        throw new RunnerExecutionError(`${label} could not start (${executable.command}): ${error instanceof Error ? error.message : String(error)}`, {
+          launchFailed: true,
+          continuationId: options.continuationId,
+        });
+      }
       activeChild = child;
       activeOpen = true;
       let closed = false;
@@ -154,11 +232,34 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       });
 
       const stderrTail: string[] = [];
+      // Whole lines only, redacted before any cut, so a key split across reads can't slip through.
+      let stderrPartial = "";
+      const omittedLine = `[a stderr line over ${STDERR_PARTIAL_CHARS} characters was left out]`;
+      const addStderrLine = (raw: string) => {
+        const line = raw.length > STDERR_PARTIAL_CHARS ? omittedLine : redactSecrets(raw.trim(), secrets);
+        if (!line) return;
+        debugLog("stderr", line);
+        stderrTail.push(line.slice(0, 512));
+        if (stderrTail.length > STDERR_TAIL_LINES) stderrTail.shift();
+      };
+      // A line past the limit is dropped through its newline, so no cut can split a key.
+      let stderrOverlong = false;
+      const flushStderr = () => {
+        if (!stderrOverlong) addStderrLine(stderrPartial);
+        stderrPartial = "";
+        stderrOverlong = false;
+      };
       child.stderr?.setEncoding("utf8").on("data", (data: string) => {
-        for (const line of data.split("\n").map((entry) => entry.trim()).filter(Boolean)) {
-          debugLog("stderr", line);
-          stderrTail.push(line.slice(0, 512));
-          if (stderrTail.length > STDERR_TAIL_LINES) stderrTail.shift();
+        const lines = (stderrPartial + data).split("\n");
+        stderrPartial = lines.pop() ?? "";
+        for (const line of lines) {
+          if (stderrOverlong) stderrOverlong = false;
+          else addStderrLine(line);
+        }
+        if (stderrPartial.length > STDERR_PARTIAL_CHARS) {
+          if (!stderrOverlong) addStderrLine(omittedLine);
+          stderrOverlong = true;
+          stderrPartial = "";
         }
       });
       child.stdin?.on("error", () => {});
@@ -166,8 +267,9 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       const chunks: ContentChunk[] = [];
       let done = false;
       let wake: (() => void) | null = null;
+      // Uploads redact the key too, but only whole: a chunk cut later (a split text block) could keep a piece.
       const push = (chunk: ContentChunk) => {
-        chunks.push(chunk);
+        chunks.push(secrets.length > 0 ? { ...chunk, data: redactSecrets(chunk.data, secrets) } : chunk);
         wake?.();
       };
 
@@ -213,7 +315,9 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         return content.map((entry) => {
           const terminal = isRecord(entry) && entry.type === "terminal" && typeof entry.terminalId === "string" ? terminals.snapshot(entry.terminalId) : undefined;
           if (!terminal) return entry;
-          const { output, ...status } = terminal;
+          const { output: raw, ...status } = terminal;
+          // Redacted before the budget cuts it.
+          const output = redactSecrets(raw, secrets);
           const cut = status.truncated || output.length > budget;
           const text = `${cut ? EARLIER_OUTPUT_OMITTED : ""}${output.slice(-budget)}`;
           return { type: "content", content: { type: "text", text }, _meta: { "convoy/terminal": status } };
@@ -222,7 +326,8 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       const pushUpdate = (params: Record<string, unknown>, update: Record<string, unknown>) =>
         push({
           type: "session/update",
-          data: JSON.stringify({ ...params, update: boundToolUpdate(update.content === undefined ? update : { ...update, content: withTerminalText(update.content) }) }),
+          // Redacted before the string bounds cut a key in two.
+          data: JSON.stringify({ ...params, update: boundToolUpdate(redactSecrets(update.content === undefined ? update : { ...update, content: withTerminalText(update.content) }, secrets)) }),
         });
       // The turn is over: close the text segment and fail each open tool with its output so far.
       const settle = () => {
@@ -271,7 +376,8 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
             await allow({
               kind: "edit",
               summary: `writing ${request.path}`,
-              input: { file_path: request.path, content: request.content.slice(0, CARD_CONTENT_CHARS) },
+              // The card's copy is redacted before it's cut; the write keeps the content as sent.
+              input: { file_path: request.path, content: redactSecrets(request.content, secrets).slice(0, CARD_CONTENT_CHARS) },
               ...(clipped ? { description: `Shows the first ${CARD_CONTENT_CHARS} of ${request.content.length} characters.` } : {}),
             });
             const writing = writeWorkspaceFile(workingDirectory, request, bridgeAbort.signal);
@@ -326,9 +432,11 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         {
           onSessionUpdate(params) {
             lastActivityAt = Date.now();
-            if (getDebugLevel() >= 1) debugLog("update", JSON.stringify(params));
             const update = isRecord(params.update) ? params.update : {};
             const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : "";
+            // A delta is logged by size only: pieces redacted one at a time could still spell a key together.
+            const delta = (kind === "agent_message_chunk" || kind === "agent_thought_chunk") && isRecord(update.content) ? String(update.content.text ?? "") : undefined;
+            if (getDebugLevel() >= 1) debugLog("update", delta === undefined ? JSON.stringify(params) : `${kind} (${delta.length} characters)`);
             // Each snapshot is complete: an option it leaves out is gone.
             if (kind === "config_option_update" && approval) {
               notifiedApproval = parseAcpConfigOptions(update.configOptions).find((option) => option.id === approval.id)?.currentValue;
@@ -411,6 +519,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       let answered = false;
       const exitedEarly = (code: number | null, signal: NodeJS.Signals | null) => {
         acp.close(`${label} exited`);
+        flushStderr();
         if (!answered) {
           failure ??= `${label} exited before the turn completed (${code !== null ? `exit code ${code}` : `signal ${signal ?? "unknown"}`}).${
             stderrTail.length > 0 ? ` Stderr: ${stderrTail.join(" | ")}` : ""
@@ -453,7 +562,8 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       }, IDLE_CHECK_INTERVAL_MS);
       idleWatchdog.unref();
 
-      const fail = (message: string) => new RunnerExecutionError(message, { continuationId: reportedSessionId, launchFailed: child.pid === undefined });
+      const fail = (message: string) =>
+        new RunnerExecutionError(redactSecrets(message, secrets), { continuationId: reportedSessionId, launchFailed: child.pid === undefined });
       const stoppedError = () =>
         fail(idleTimedOut ? `${label} produced no output for ${IDLE_TIMEOUT_MS / 60_000} minutes and was terminated.` : `${label} run aborted`);
       // Stop can land during any setup request; nothing after it may reach the agent.
@@ -471,14 +581,16 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         const attachedBlocks = (options.bootstrapInput ?? []).filter(isAcpContentBlock);
         const promptCapabilities = isRecord(initialized.agentCapabilities?.promptCapabilities) ? initialized.agentCapabilities.promptCapabilities : {};
         if (attachedBlocks.some((block) => block.type === "image") && promptCapabilities.image !== true) throw fail(imagesUnsupportedMessage(label));
+        const mcpCapabilities = isRecord(initialized.agentCapabilities?.mcpCapabilities) ? initialized.agentCapabilities.mcpCapabilities : {};
+        if (mcpHeaders && mcpCapabilities.http !== true) throw fail(mcpTransportUnsupportedMessage(label));
         let configOptions: AcpConfigOption[];
         try {
           if (sessionId) {
             // Never a fresh session in place of a lost one.
             if (initialized.agentCapabilities?.loadSession !== true) throw fail(continuationUnsupportedMessage(label));
-            ({ configOptions } = await acp.loadSession({ sessionId, cwd: workingDirectory }));
+            ({ configOptions } = await acp.loadSession({ sessionId, cwd: workingDirectory, mcpServers }));
           } else {
-            ({ sessionId, configOptions } = await acp.newSession({ cwd: workingDirectory }));
+            ({ sessionId, configOptions } = await acp.newSession({ cwd: workingDirectory, mcpServers }));
           }
         } catch (error) {
           if (error instanceof JsonRpcError && error.code === ACP_AUTH_REQUIRED_CODE) throw fail(agent.signInMessage);
@@ -603,6 +715,8 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         acp.close("run finished");
         if (!closed) void signalProcessTree(child, "SIGKILL");
         if (activeChild === child) activeChild = null;
+        // Read at launch; best effort, the next runner's sweep takes what's left.
+        if (mcpDir) await rm(mcpDir, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
       }
     },
 

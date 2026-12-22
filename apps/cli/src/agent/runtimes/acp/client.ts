@@ -123,13 +123,21 @@ const ACP_INTERNAL_ERROR_CODE = -32603;
 
 const isHostMethod = (method: string) => method.startsWith("fs/") || method.startsWith("terminal/");
 
+/** An ACP `McpServer` over HTTP; the agent must advertise `mcpCapabilities.http`. */
+export interface AcpHttpMcpServer {
+  type: "http";
+  name: string;
+  url: string;
+  headers: Array<{ name: string; value: string }>;
+}
+
 export interface AcpClient {
   initialize(clientCapabilities: Record<string, unknown>): Promise<AcpInitializeResult>;
   authenticate(methodId: string): Promise<void>;
-  newSession(params: { cwd: string; _meta?: Record<string, unknown> }): Promise<{ sessionId: string; configOptions: AcpConfigOption[] }>;
+  newSession(params: { cwd: string; mcpServers?: AcpHttpMcpServer[]; _meta?: Record<string, unknown> }): Promise<{ sessionId: string; configOptions: AcpConfigOption[] }>;
   resumeSession(params: { sessionId: string; cwd: string; _meta?: Record<string, unknown> }): Promise<{ configOptions: AcpConfigOption[] }>;
   /** Needs `agentCapabilities.loadSession`; the agent replays the session's history as updates before it answers. */
-  loadSession(params: { sessionId: string; cwd: string }): Promise<{ configOptions: AcpConfigOption[] }>;
+  loadSession(params: { sessionId: string; cwd: string; mcpServers?: AcpHttpMcpServer[] }): Promise<{ configOptions: AcpConfigOption[] }>;
   /** Resolves with the session's updated config options. */
   setConfigOption(sessionId: string, configId: string, value: string): Promise<AcpConfigOption[]>;
   prompt(sessionId: string, prompt: AcpContentBlock[]): Promise<AcpPromptResult>;
@@ -178,8 +186,8 @@ export function createAcpClient(
     async authenticate(methodId) {
       await rpc.request("authenticate", { methodId });
     },
-    async newSession({ cwd, _meta }) {
-      const result = await rpc.request("session/new", { cwd, mcpServers: [], ...(_meta ? { _meta } : {}) });
+    async newSession({ cwd, mcpServers = [], _meta }) {
+      const result = await rpc.request("session/new", { cwd, mcpServers, ...(_meta ? { _meta } : {}) });
       const sessionId = isRecord(result) && typeof result.sessionId === "string" ? result.sessionId : "";
       if (!sessionId) throw new Error(`${label} did not return a session id`);
       return { sessionId, configOptions: parseAcpConfigOptions(isRecord(result) ? result.configOptions : undefined) };
@@ -188,8 +196,8 @@ export function createAcpClient(
       const result = await rpc.request("session/resume", { sessionId, cwd, mcpServers: [], ...(_meta ? { _meta } : {}) });
       return { configOptions: parseAcpConfigOptions(isRecord(result) ? result.configOptions : undefined) };
     },
-    async loadSession({ sessionId, cwd }) {
-      const result = await rpc.request("session/load", { sessionId, cwd, mcpServers: [] });
+    async loadSession({ sessionId, cwd, mcpServers = [] }) {
+      const result = await rpc.request("session/load", { sessionId, cwd, mcpServers });
       return { configOptions: parseAcpConfigOptions(isRecord(result) ? result.configOptions : undefined) };
     },
     async setConfigOption(sessionId, configId, value) {

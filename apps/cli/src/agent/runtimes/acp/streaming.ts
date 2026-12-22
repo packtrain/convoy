@@ -5,6 +5,8 @@ import type { ChunkStreamPolicy, ContentChunk } from "../contracts.js";
 export const MAX_TOOL_STRING_CHARS = 8_000;
 
 const DELTA_UPDATES = new Set(["agent_message_chunk", "agent_thought_chunk"]);
+/** Updates the runner sends without closing the text segment (runner.ts). */
+const SEGMENT_SIDE_UPDATES = /"sessionUpdate":"(?:usage_update|plan|available_commands_update)"/;
 
 function parseDelta(chunk: ContentChunk): { params: Record<string, unknown>; kind: string; text: string } | null {
   if (chunk.type !== "session/update") return null;
@@ -42,6 +44,8 @@ export const acpChunkStreamPolicy: ChunkStreamPolicy = {
     const delta = parseDelta(chunk);
     return delta ? withDeltaText(delta.params, text) : chunk;
   },
+  // These don't end a text segment, so they leave a held ending for the next delta (OS-3220).
+  stream: (chunk) => (chunk.type === "session/update" && SEGMENT_SIDE_UPDATES.test(chunk.data) ? "side" : ""),
 };
 
 /**

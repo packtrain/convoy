@@ -17,7 +17,13 @@ const INLINE_IMAGE_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "ima
 const copilotAgent: AcpAgent = {
   label: "Copilot",
   resolveExecutable: resolveCopilotExecutablePath,
-  args: ["--acp"],
+  // Convoy's server instructions (default project, link formats) reach the model only with this flag (spec: #project-mcp).
+  args: ["--acp", "--allow-all-mcp-server-instructions"],
+  // Last in Copilot's order (user, workspace, plugins, this), so it wins over a `convoy` entry in their files.
+  mcpConfigFile: {
+    content: ({ url, headers }) => JSON.stringify({ mcpServers: { convoy: { type: "http", url, headers, tools: ["*"] } } }),
+    args: (file) => ["--additional-mcp-config", `@${file}`],
+  },
   env: buildCopilotSubprocessEnv,
   signInMessage: COPILOT_SIGN_IN_MESSAGE,
   approvalOption: { id: "allow_all", value: "off", unconfirmedMessage: ALLOW_ALL_STUCK_MESSAGE },
@@ -31,7 +37,7 @@ export const githubCopilotRuntime: CliRuntimeDefinition = {
   detectAvailableCli: detectCopilot,
   // ACP approval is not an OS sandbox, so isolation fails fast.
   createRunner: (options) =>
-    options.sandbox ? createSandboxUnsupportedRunner("github-copilot") : createAcpRunner(copilotAgent, { partialStreaming: options.partialStreaming }),
+    options.sandbox ? createSandboxUnsupportedRunner("github-copilot") : createAcpRunner(copilotAgent, { partialStreaming: options.partialStreaming, convoyMcp: options.convoyMcp }),
   normalizeCliModel: (model) => (isCopilotModel(model) ? model : undefined),
   isInlineImageAttachment: (contentType) => INLINE_IMAGE_TYPES.has(contentType.toLowerCase()),
   // Raw commands go as-is, so Copilot runs them ("/review").

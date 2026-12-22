@@ -62,12 +62,14 @@ describe("createConvexClient", () => {
 describe("createConvexClient secrets", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("redacts provider secrets from every uploaded string but keeps the API key arg", async () => {
+  it("redacts provider secrets and the client's own key from every uploaded string but keeps the API key arg", async () => {
     const token = "ABSKbedrock+token/42==";
     const client = createConvexClient({ url: "https://example.convex.cloud", apiKey: KEY, secrets: [token, undefined] });
     clientMock.mutation.mockResolvedValueOnce(null);
 
     await client.mutation("m" as never, {
+      // A tool row that echoed the MCP bearer, which is the connection key (OS-3220).
+      output: `Authorization: Bearer ${KEY}`,
       errorMessage: `401 for ${token}`,
       chunks: [{ type: "item/agentMessage/delta", data: JSON.stringify({ delta: `key=${token}` }), timestamp: 1 }],
     } as never);
@@ -75,6 +77,7 @@ describe("createConvexClient secrets", () => {
     const sent = clientMock.mutation.mock.calls[0][1];
     expect(JSON.stringify(sent)).not.toContain(token);
     expect(sent.errorMessage).toBe("401 for [redacted]");
+    expect(sent.output).toBe("Authorization: Bearer [redacted]");
     expect(JSON.parse(sent.chunks[0].data)).toEqual({ delta: "key=[redacted]" });
     expect(sent.chunks[0].timestamp).toBe(1);
     expect(sent.apiKey).toBe(KEY);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { RunnerExecutionError, type ContentChunk, type InteractionBridge, type RunnerExecutionOptions } from "../contracts.js";
@@ -10,7 +10,7 @@ import { ALLOW_ALL_STUCK_MESSAGE, COPILOT_SIGN_IN_MESSAGE, githubCopilotRuntime 
 import { isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
 import { copilotModelDefaults, detectCopilot, INVENTORY_CACHE_MS, loadCopilotModels, resetCopilotInventoryCache, resolveCopilotExecutablePath } from "../githubCopilot/detect.js";
 import { DEFAULT_UNKNOWN_MESSAGE, isCopilotModel } from "../githubCopilot/models.js";
-import { continuationUnsupportedMessage, createAcpRunner, EARLIER_OUTPUT_OMITTED, modelRefusedMessage, sessionLostMessage } from "./runner.js";
+import { continuationUnsupportedMessage, createAcpRunner, EARLIER_OUTPUT_OMITTED, mcpTransportUnsupportedMessage, modelRefusedMessage, sessionLostMessage } from "./runner.js";
 import { parseWriteRequest, readWorkspaceFile, writeWorkspaceFile } from "./files.js";
 import { createAcpTerminals, MAX_OPEN_TERMINALS, parseTerminalRequest, quoteArgv } from "./terminal.js";
 
@@ -25,7 +25,13 @@ if (process.argv.includes("--version")) {
   if (process.env.FAKE_HOLD !== "--version") answer();
   else { record({ version: "held" }); setInterval(() => fs.existsSync(process.env.FAKE_RECORD + ".release") && answer(), 20); }
 } else {
-record({ pid: process.pid, argv: process.argv.slice(2), env: { thread: process.env.CONVOY_THREAD_ID ?? null, key: process.env.CONVOY_API_KEY ?? null, allowAll: process.env.COPILOT_ALLOW_ALL ?? null } });
+// The config Convoy passed with --additional-mcp-config, read as Copilot reads it at launch.
+const mcpFlag = process.argv.indexOf("--additional-mcp-config");
+const mcpConfigPath = mcpFlag > 0 && process.argv[mcpFlag + 1].startsWith("@") ? process.argv[mcpFlag + 1].slice(1) : null;
+const mcpConfigText = mcpConfigPath && fs.readFileSync(mcpConfigPath, "utf8");
+const bearer = () => JSON.parse(mcpConfigText).mcpServers.convoy.headers.Authorization;
+record({ mcpMode: mcpConfigPath && fs.statSync(mcpConfigPath).mode & 0o777, pid: process.pid, argv: process.argv.slice(2), env: { thread: process.env.CONVOY_THREAD_ID ?? null, key: process.env.CONVOY_API_KEY ?? null, allowAll: process.env.COPILOT_ALLOW_ALL ?? null },
+  keyInEnv: Object.values(process.env).some((value) => value?.includes("sk_live_key")), mcpConfig: mcpConfigText && JSON.parse(mcpConfigText) });
 // Writes wait while a split line is open, as Copilot writes whole lines.
 let queued = null;
 const write = (text) => (queued ? queued.push(text) : process.stdout.write(text));
@@ -119,7 +125,8 @@ function handle(msg) {
     return send({ id: prompt, result: { stopReason: "end_turn", usage: { inputTokens: 33371, outputTokens: 73 } } });
   }
   if (msg.method === "initialize") {
-    const agentCapabilities = { loadSession: behavior !== "no-load", promptCapabilities: { image: behavior !== "no-image", audio: false, embeddedContext: true } };
+    const agentCapabilities = { loadSession: behavior !== "no-load", promptCapabilities: { image: behavior !== "no-image", audio: false, embeddedContext: true },
+      mcpCapabilities: { http: behavior !== "no-http-mcp", sse: true } };
     return send({ id: msg.id, result: { protocolVersion: behavior === "protocol-2" ? 2 : 1, agentCapabilities, agentInfo: { name: "Copilot", version: "1.0.129" } } });
   }
   // Copilot replays the saved history before it answers a load (verified on 1.0.129).
@@ -149,6 +156,19 @@ function handle(msg) {
       fs.writeFileSync(folder + "/workspace.yaml", "id: made-by-probe\ncwd: " + msg.params.cwd + "\n");
     }
     if (behavior === "new-missing") return send({ id: msg.id, error: { code: -32002, message: "Resource not found: model" } });
+    // An error that quotes the MCP entry it was given, headers included.
+    if (behavior === "mcp-echo") return send({ id: msg.id, error: { code: -32603, message: "MCP server failed: " + (mcpConfigText ?? JSON.stringify(msg.params.mcpServers)) } });
+    // The bearer on stderr in two writes, cut mid-key, then gone.
+    // A whole line past the limit in one write, then a short line.
+    if (behavior === "stderr-long-whole") {
+      process.stderr.write("y".repeat(8193) + bearer() + " rejected\nshort line\n");
+      return setTimeout(() => process.exit(3), 20);
+    }
+    // "stderr-long": the same, past the held line's limit.
+    if (behavior === "stderr-key" || behavior === "stderr-long") {
+      process.stderr.write((behavior === "stderr-long" ? "y".repeat(8193) : "auth ") + bearer().slice(0, 12));
+      return setTimeout(() => (process.stderr.write(bearer().slice(12) + " rejected\n"), setTimeout(() => process.exit(3), 20)), 20);
+    }
     const allowAll = allowAllOption(currentValue);
     // A descendant in its own session that inherited Copilot's pipes.
     if (behavior.startsWith("inventory-holder")) record({ orphan: require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "inherit", detached: true }).pid });
@@ -263,6 +283,14 @@ function handle(msg) {
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "one." } });
       return send({ id: prompt, result: { stopReason: "end_turn" } });
     }
+    // A failed tool whose message ends in the bearer, cut by the string bound; then a reply that repeats it in three deltas.
+    if (behavior === "echo-key") {
+      update({ sessionUpdate: "tool_call", toolCallId: "call_9", title: "convoy-get_task", kind: "read", status: "pending" });
+      update({ sessionUpdate: "tool_call_update", toolCallId: "call_9", status: "failed", rawOutput: { message: "x".repeat(7988) + bearer() } });
+      const text = bearer();
+      for (const piece of [text.slice(0, 11), text.slice(11, 16), text.slice(16)]) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: piece } });
+      return send({ id: prompt, result: { stopReason: "end_turn" } });
+    }
     if (behavior === "host") {
       hostSteps = JSON.parse(process.env.FAKE_HOST);
       return nextHostStep();
@@ -299,6 +327,9 @@ type Recorded = {
   orphan?: number;
   argv?: string[];
   env?: Record<string, string | null>;
+  keyInEnv?: boolean;
+  mcpMode?: number | null;
+  mcpConfig?: { mcpServers: { convoy: { headers: Record<string, string> } } } | null;
   in?: { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code: number; message: string } };
 };
 const parse = (chunk: ContentChunk) => JSON.parse(chunk.data) as Record<string, unknown>;
@@ -368,7 +399,7 @@ describe("createAcpRunner (fake Copilot)", () => {
     // Act takes the one-time option.
     expect(permissionReply()).toEqual({ outcome: { outcome: "selected", optionId: "allow_once" } });
     const [launch] = recorded();
-    expect(launch!.argv).toEqual(["--acp"]);
+    expect(launch!.argv).toEqual(["--acp", "--allow-all-mcp-server-instructions"]);
     expect(launch!.env).toEqual({ thread: "thread_1", key: null, allowAll: null });
     const promptText = (recorded().find((entry) => entry.in?.method === "session/prompt")!.in!.params!.prompt as Array<{ text: string }>)[0]!.text;
     expect(promptText).toContain("Be terse.");
@@ -1011,6 +1042,128 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(recorded().some((entry) => entry.in?.method === "session/new" || entry.in?.method === "session/load")).toBe(false);
     });
   });
+  // Closest is the follow-up load test, which pins `mcpServers: []` for a runner given no project MCP; these need one.
+  describe("project MCP (OS-3220)", () => {
+    const convoyMcp = { url: "https://site.example/api/mcp?project=acme/OS", apiKey: "sk_live_key" };
+    const runWith = (extra?: Partial<RunnerExecutionOptions>) =>
+      collect(githubCopilotRuntime.createRunner({ convoyMcp }).execute(tmpDir, "Create a.txt", options(extra)));
+    const failureOf = (extra?: Partial<RunnerExecutionOptions>) => runWith(extra).then(() => null, (caught: unknown) => caught as RunnerExecutionError);
+    const sessionParams = (method: string) => recorded().find((entry) => entry.in?.method === method)?.in?.params;
+    const launch = () => recorded().find((entry) => entry.argv)!;
+    const convoyEntry = (context: string) => ({
+      mcpServers: { convoy: { type: "http", url: convoyMcp.url, headers: { Authorization: "Bearer sk_live_key", "X-Convoy-Thread-Context": context }, tools: ["*"] } },
+    });
+
+    it("gives Copilot the server in a private launch file, which wins over its own convoy entries, and removes it after the run", async () => {
+      vi.stubEnv("FAKE_MODELS", "1");
+      for (const [context, continuationId] of [["ctx.1", undefined], ["ctx.2", "sess-1"]] as const) {
+        writeFileSync(recordFile, "");
+        await runWith({ threadContext: context, continuationId });
+        const { argv, mcpConfig, keyInEnv } = launch();
+        expect(argv!.slice(0, 3)).toEqual(["--acp", "--allow-all-mcp-server-instructions", "--additional-mcp-config"]);
+        expect(argv![3]!.startsWith("@")).toBe(true);
+        const file = argv![3]!.slice(1);
+        if (process.platform !== "win32") expect(launch().mcpMode).toBe(0o600);
+        // Outside the workspace, gone once the run ended; each run carries its own context.
+        expect(file.startsWith(tmpDir)).toBe(false);
+        expect(existsSync(file)).toBe(false);
+        expect(mcpConfig).toEqual(convoyEntry(context));
+        expect(keyInEnv).toBe(false);
+        expect(JSON.stringify(argv)).not.toContain("sk_live_key");
+        expect(sessionParams(continuationId ? "session/load" : "session/new")).toMatchObject({ mcpServers: [] });
+      }
+    });
+
+    it("an agent without a launch file gets the server in session/new as an HTTP entry", async () => {
+      const runner = createAcpRunner(
+        { label: "Copilot", args: ["--acp"], env: () => ({ ...process.env }), signInMessage: COPILOT_SIGN_IN_MESSAGE, resolveExecutable: resolveCopilotExecutablePath },
+        { convoyMcp }
+      );
+      await collect(runner.execute(tmpDir, "Create a.txt", options({ threadContext: "ctx.1" })));
+      expect(sessionParams("session/new")).toMatchObject({
+        mcpServers: [{ type: "http", name: "convoy", url: convoyMcp.url, headers: [{ name: "Authorization", value: "Bearer sk_live_key" }, { name: "X-Convoy-Thread-Context", value: "ctx.1" }] }],
+      });
+    });
+
+    it("fails before opening a session when the agent can't connect over HTTP", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "no-http-mcp");
+      const error = await failureOf({ continuationId: "sess-1" });
+      expect(error!.message).toBe(mcpTransportUnsupportedMessage("Copilot"));
+      expect(error!.continuationId).toBe("sess-1");
+      expect(recorded().some((entry) => entry.in?.method === "session/new" || entry.in?.method === "session/load")).toBe(false);
+    });
+
+    it.each(["tmp", "..tmp", "link"])("a temp folder inside the workspace (%s) fails the run before the key is written there", async (name) => {
+      const inside = join(tmpDir, name === "link" ? "..real" : name);
+      mkdirSync(inside, { mode: 0o700 });
+      if (name === "link") symlinkSync(inside, join(tmpDir, name));
+      // Node reads TEMP or TMP on Windows.
+      for (const variable of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(variable, join(tmpDir, name));
+      const error = await failureOf();
+      expect(error!.message).toMatch(/^Convoy can't keep Copilot's MCP config private: .* is inside the workspace/);
+      expect(existsSync(recordFile)).toBe(false);
+      expect(readdirSync(inside)).toEqual([]);
+    });
+
+    // Closest is "fails a launch when the executable is missing"; a worktree gone after preflight must stay a launch failure, so the processor recovers.
+    it("a working directory that's gone fails as a launch failure, not a privacy error", async () => {
+      const error = await collect(githubCopilotRuntime.createRunner({ convoyMcp }).execute(join(tmpDir, "gone"), "Create a.txt", options({ continuationId: "sess-1" }))).then(
+        () => null,
+        (caught: unknown) => caught as RunnerExecutionError
+      );
+      expect(error!.message).not.toMatch(/private/);
+      expect(error!.launchFailed).toBe(true);
+      expect(error!.continuationId).toBe("sess-1");
+    });
+
+    it("a launch that throws before Copilot starts removes the file and fails as a launch failure", async () => {
+      let file = "";
+      const runner = createAcpRunner(
+        {
+          label: "Copilot", args: ["--acp"], signInMessage: COPILOT_SIGN_IN_MESSAGE, resolveExecutable: resolveCopilotExecutablePath,
+          env: () => { throw new Error("E2BIG"); },
+          mcpConfigFile: { content: () => "{}", args: (path) => ((file = path), []) },
+        },
+        { convoyMcp }
+      );
+      const error = await collect(runner.execute(tmpDir, "Create a.txt", options({ continuationId: "sess-1" }))).then(() => null, (caught: unknown) => caught);
+      expect(error).toBeInstanceOf(RunnerExecutionError);
+      expect((error as RunnerExecutionError).launchFailed).toBe(true);
+      expect((error as RunnerExecutionError).continuationId).toBe("sess-1");
+      expect(file).not.toBe("");
+      expect(existsSync(file)).toBe(false);
+    });
+
+    it("no uploaded chunk or debug line carries a piece of the key a tool or the reply echoes", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "echo-key");
+      vi.stubEnv("CONVOY_CLI_DEBUG", "1");
+      const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+      const { chunks } = await runWith();
+      const printed = JSON.stringify(logs.mock.calls);
+      logs.mockRestore();
+      expect(chunks.some((chunk) => chunk.data.includes("x".repeat(100)))).toBe(true);
+      for (const fragment of ["sk_li", "ive_k", "_key"]) {
+        expect(chunks.map((chunk) => chunk.data).join("")).not.toContain(fragment);
+        expect(printed).not.toContain(fragment);
+      }
+    });
+
+    it.each(["mcp-echo", "stderr-key", "stderr-long", "stderr-long-whole"])("redacts the key from the failure and debug lines (%s)", async (behavior) => {
+      vi.stubEnv("FAKE_BEHAVIOR", behavior);
+      vi.stubEnv("CONVOY_CLI_DEBUG", "1");
+      const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+      const error = await failureOf();
+      const printed = JSON.stringify(logs.mock.calls);
+      logs.mockRestore();
+      if (!behavior.startsWith("stderr-long")) expect(error!.message).toContain("Bearer [redacted]");
+      // A line past the limit is left out whatever the read boundaries; the next one survives.
+      if (behavior.startsWith("stderr-long")) expect(error!.message).toMatch(/left out/);
+      if (behavior === "stderr-long-whole") expect(error!.message).toContain("short line");
+      expect(error!.message).not.toContain("yyyy");
+      for (const text of [error!.message, printed]) expect(text).not.toMatch(/sk_live|live_|_key/);
+    });
+  });
+
   describe("host files and terminals (OS-3219)", () => {
     let workspace: string;
     const host = (steps: unknown[]) => {
@@ -1135,6 +1288,24 @@ describe("createAcpRunner (fake Copilot)", () => {
       // A FIFO would block the read or the write forever.
       if (process.platform !== "win32") expect(errors.slice(9).map((error) => error?.message)).toEqual([`${join(workspace, "fifo")} is not a regular file.`, `${join(workspace, "fifo")} is not a regular file.`]);
       expect(existsSync(join(tmpDir, "escape.txt")) || existsSync(join(tmpDir, "nowhere"))).toBe(false);
+    });
+
+    // Closest is the card test below; this one needs a runner with the project's server, so the run has a key to redact.
+    it("a write card's preview and a terminal row never carry a piece of the key, and the write keeps it", async () => {
+      const bearer = "Bearer sk_live_key";
+      host([
+        { method: "fs/write_text_file", params: { path: join(workspace, "a.txt"), content: "y".repeat(1988) + bearer } },
+        { update: { sessionUpdate: "tool_call", toolCallId: "call_t", title: "t", kind: "execute", status: "pending" } },
+        // The key comes from env, whose values no card shows, so only the output carries it.
+        { method: "terminal/create", params: { ...node(`process.stdout.write("z".repeat(10) + process.env.K + "z".repeat(59995))`), env: [{ name: "K", value: bearer }] } },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-1" } },
+        { update: { sessionUpdate: "tool_call_update", toolCallId: "call_t", status: "completed", content: [{ type: "terminal", terminalId: "term-1" }] } },
+      ]);
+      const { bridge, payloads } = bridgeAnsweringInTurn([0, 0]);
+      const runner = githubCopilotRuntime.createRunner({ convoyMcp: { url: "https://site.example/api/mcp", apiKey: "sk_live_key" } });
+      const { chunks } = await collect(runner.execute(workspace, "Work", options({ cliMode: "default", interactionBridge: bridge })));
+      expect(readFileSync(join(workspace, "a.txt"), "utf8").endsWith(bearer)).toBe(true);
+      for (const text of [JSON.stringify(payloads), chunks.map((chunk) => chunk.data).join("")]) expect(text).not.toMatch(/sk_l|live_|_key/);
     });
 
     it("in Ask to approve, every host write and command gets its own card, after the agent's own too; a malformed one gets none", async () => {
