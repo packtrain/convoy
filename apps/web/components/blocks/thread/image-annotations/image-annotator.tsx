@@ -545,6 +545,10 @@ function AnnotatorContent({
   return (
     <DialogPrimitive.Content
       ref={dialogRef}
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        dialogRef.current?.focus({ preventScroll: true });
+      }}
       aria-describedby={undefined}
       className="fixed inset-0 z-50 bg-black text-white outline-none"
       onKeyDown={onKeyDown}

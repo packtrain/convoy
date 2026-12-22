@@ -43,6 +43,9 @@ to them.
   around the image, toolbar, or file name does the same.
   Save stays dimmed until the marks differ from the last save. Closing with
   unsaved marks asks "Discard changes?" first: Keep editing or Discard.
+- Opening an image or switching images puts keyboard focus on the viewer.
+  The toolbar highlights Note for a mouse and Select for touch. Pressing Tab
+  moves focus to the first tool and shows its focus ring.
 - Arrows at the sides (and ← →) move to the message's other images that can be
   annotated. While the current image has unsaved marks they're disabled: save
   or undo first, so nothing is lost by moving on. Add to message and Save
