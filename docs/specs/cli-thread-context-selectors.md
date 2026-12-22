@@ -30,6 +30,9 @@ Below 768px, every composer selector opens a bottom sheet (`MobileSheet`)
 instead of a dropdown, since dropdowns and fly-out submenus ran off a phone
 screen. The trigger is the same; it announces `aria-haspopup="dialog"`.
 
+- The plus button opens the attachment menu in a bottom sheet. It offers the
+  same actions as desktop and hides the file shortcut hint. Choosing an action
+  closes the sheet and runs the action once.
 - Mode, Agent and CLI/model use `SheetMenu`
   (`components/blocks/mobile/mobile-sheet-menu.tsx`). A submenu becomes a
   page with a Back row that names it. Hosts that pass their own Radix items
