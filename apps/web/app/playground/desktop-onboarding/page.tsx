@@ -1,8 +1,21 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, Folder, Moon, RotateCcw, Sun } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  Folder,
+  Moon,
+  RotateCcw,
+  Sun,
+} from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState } from "react";
+import { generateAliasFromName } from "@/components/blocks/project/project-alias";
+import { Input } from "@/components/ui/input";
 import { LogoText } from "@/components/custom/logo/logo-text";
 import AntigravityColorIcon from "@/components/icons/antigravity-color";
 import CursorIcon from "@/components/icons/cursor";
@@ -39,7 +52,7 @@ const agents = [
   },
 ];
 type Agent = (typeof agents)[number];
-const steps = ["Sign in", "Agent", "Project", "Ready"];
+const steps = ["Sign in", "Agent", "Project", "Folder", "Ready"];
 const projects = ["Marketing", "Human Resources", "Sales"];
 
 function WorkingFolderIcon() {
@@ -61,19 +74,34 @@ export default function DesktopOnboarding() {
   const [step, setStep] = useState(0);
   const [installed, setInstalled] = useState<Agent[]>([]);
   const [selection, setAgent] = useState<Agent | null>(null);
-  const ranked = [...agents.filter((item) => installed.includes(item)), ...agents.filter((item) => !installed.includes(item))];
+  const ranked = [
+    ...agents.filter((item) => installed.includes(item)),
+    ...agents.filter((item) => !installed.includes(item)),
+  ];
   const [first, second] = installed.length >= 2 ? ranked : agents;
   const agent = selection ?? first;
   const cards = [first, agent === first ? second : agent];
-  const [project, setProject] = useState(projects[0]);
+  const [newAccount, setNewAccount] = useState(true);
+  const [organization, setOrganization] = useState("");
+  const [name, setName] = useState("");
+  const [editedKey, setEditedKey] = useState<string | null>(null);
+  const projectKey = editedKey ?? generateAliasFromName(name);
+  const validKey = /^[A-Z][A-Z0-9]{1,4}$/.test(projectKey);
+  const [existingProject, setExistingProject] = useState(projects[0]);
+  const [skipped, setSkipped] = useState(false);
+  const [projectOpen, setProjectOpen] = useState(false);
+  const project = newAccount ? name.trim() : existingProject;
+  const projectId = newAccount ? "new:" + project : existingProject;
+  const incomplete = newAccount && (!organization.trim() || !project || !validKey);
   const [customFolders, setCustomFolders] = useState<Record<string, string>>({});
   const [choosingFolder, setChoosingFolder] = useState(false);
   const suggestedFolder = `~/Documents/Convoy/${project}`;
-  const folder = customFolders[project] ?? suggestedFolder;
+  const folder = customFolders[projectId] ?? suggestedFolder;
   const [startup, setStartup] = useState(true);
   const [waiting, setWaiting] = useState(false);
 
-  function goTo(index: number) {
+  function goTo(index: number, skipProject = false) {
+    setSkipped(skipProject);
     setStep(index);
     setWaiting(false);
   }
@@ -82,9 +110,15 @@ export default function DesktopOnboarding() {
     {
       title: waiting ? "Check your browser" : "Welcome to Convoy Connect",
       description: waiting
-        ? "Sign in to Convoy and approve this computer. Then come back here to finish setup."
+        ? newAccount
+          ? "Create your Convoy account and approve this computer. Then come back here to finish setup."
+          : "Sign in to Convoy and approve this computer. Then come back here to finish setup."
         : "Connect this computer so your AI agent can work with local files when you start a task in Convoy.",
-      action: waiting ? "I’ve signed in" : "Sign in with your browser",
+      action: waiting
+        ? "I’ve approved this computer"
+        : newAccount
+          ? "Create account in browser"
+          : "Sign in with your browser",
     },
     {
       title: "Choose your agent",
@@ -92,13 +126,22 @@ export default function DesktopOnboarding() {
       action: `I’ve set up ${agent.name}`,
     },
     {
-      title: "Connect a project",
-      description: `Choose a Convoy project for ${agent.name} to work on. You can connect more projects later in Settings.`,
-      action: "Connect this computer",
+      title: newAccount ? "Create your first project" : "Choose a project",
+      description: newAccount
+        ? "Your organization brings your team’s projects together. Start with one project for your work."
+        : "Choose where to use this computer first. You can connect more projects later in Convoy.",
+      action: "Continue",
     },
     {
-      title: "You’re connected",
-      description: "Choose this computer when you start a task. Pause work from the Convoy icon in your menu bar or system tray.",
+      title: "Choose a working folder",
+      description: `${agent.name} can read and edit files in this folder when you start a task in ${project}.`,
+      action: newAccount ? "Create and connect project" : "Connect project",
+    },
+    {
+      title: skipped ? "Computer connected" : "Your project is ready",
+      description: skipped
+        ? "Choose this computer when you start a thread in Convoy to connect your first project."
+        : `Open Convoy to start your first thread with ${agent.name} on this computer.`,
       action: "Open Convoy",
     },
   ];
@@ -111,7 +154,7 @@ export default function DesktopOnboarding() {
       >
         <div className="relative h-40 overflow-hidden md:h-auto">
           <div className="absolute inset-x-0 top-1/2 aspect-[3/5] -translate-y-[38%] md:inset-0 md:aspect-auto md:translate-y-0">
-            <Landscape step={step} night={night} />
+            <Landscape step={(step * 3) / (steps.length - 1)} night={night} />
           </div>
           <div aria-hidden className="absolute top-4 left-4 flex gap-2">
             {["#ff6058", "#ffbd44", "#29c840"].map((color) => (
@@ -122,11 +165,14 @@ export default function DesktopOnboarding() {
         <div className="flex min-w-0 flex-col px-7 py-8 sm:px-12 md:min-h-[600px] lg:px-16 lg:py-12">
           <header className="flex items-center justify-between">
             <LogoText className="w-[100px]" />
-            <div aria-label={`Step ${step + 1} of 4`} className="flex gap-1.5">
+            <div aria-label={`Step ${step + 1} of ${steps.length}`} className="flex gap-1.5">
               {steps.map((label, index) => (
                 <span
                   key={label}
-                  className={cn("h-1 w-5 rounded-full transition-colors", index <= step ? "bg-current" : "bg-current/15")}
+                  className={cn(
+                    "h-1 w-5 rounded-full transition-colors",
+                    index <= step ? "bg-current" : "bg-current/15"
+                  )}
                 />
               ))}
             </div>
@@ -136,7 +182,7 @@ export default function DesktopOnboarding() {
             aria-live="polite"
             className="my-auto py-9 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
           >
-            {step === 3 && <CircleCheck className="mb-5 size-10 text-emerald-600 dark:text-emerald-400" />}
+            {step === 4 && <CircleCheck className="mb-5 size-10 text-emerald-600 dark:text-emerald-400" />}
             <h1
               className={cn(
                 "font-semibold tracking-[-0.045em] text-balance",
@@ -145,7 +191,9 @@ export default function DesktopOnboarding() {
             >
               {screen.title}
             </h1>
-            <p className="mt-4 text-[15px] leading-6 text-[#646963] dark:text-[#b6bbb9]">{screen.description}</p>
+            <p className="mt-4 text-[15px] leading-6 [overflow-wrap:anywhere] text-[#646963] dark:text-[#b6bbb9]">
+              {screen.description}
+            </p>
             {step === 1 && (
               <div className="mt-6">
                 <div className="grid grid-cols-2 gap-3">
@@ -180,28 +228,73 @@ export default function DesktopOnboarding() {
                       More agents <ChevronDown className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-52 rounded-xl p-1.5">
-                      {ranked.filter((choice) => !cards.includes(choice)).map((choice) => (
-                        <DropdownMenuItem
-                          key={choice.name}
-                          className="cursor-pointer gap-3 rounded-lg py-2.5"
-                          onSelect={() => setAgent(choice)}
-                        >
-                          <choice.icon width={18} height={18} />
-                          {choice.name}
-                          {installed.includes(choice) && <span className="ml-auto text-xs opacity-65">Installed</span>}
-                        </DropdownMenuItem>
-                      ))}
+                      {ranked
+                        .filter((choice) => !cards.includes(choice))
+                        .map((choice) => (
+                          <DropdownMenuItem
+                            key={choice.name}
+                            className="cursor-pointer gap-3 rounded-lg py-2.5"
+                            onSelect={() => setAgent(choice)}
+                          >
+                            <choice.icon width={18} height={18} />
+                            {choice.name}
+                            {installed.includes(choice) && (
+                              <span className="ml-auto text-xs opacity-65">Installed</span>
+                            )}
+                          </DropdownMenuItem>
+                        ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
               </div>
             )}
-            {step === 2 && (
+            {step === 2 && newAccount && (
+              <div className="mt-6 space-y-4 text-sm">
+                <label className="block font-medium">
+                  Organization name
+                  <Input
+                    className="mt-2 h-11 rounded-xl border-current/20 px-3"
+                    placeholder="Acme"
+                    value={organization}
+                    onChange={(event) => setOrganization(event.target.value)}
+                  />
+                </label>
+                <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+                  <label className="font-medium">
+                    Project name
+                    <Input
+                      className="mt-2 h-11 rounded-xl border-current/20 px-3"
+                      placeholder="Marketing"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                    />
+                  </label>
+                  <label className="font-medium">
+                    Project key
+                    <Input
+                      className="mt-2 h-11 rounded-xl border-current/20 px-3 font-mono"
+                      placeholder="MAR"
+                      value={projectKey}
+                      maxLength={5}
+                      aria-describedby="key-hint"
+                      autoComplete="off"
+                      onChange={(event) => setEditedKey(event.target.value.toUpperCase())}
+                    />
+                  </label>
+                </div>
+                <p id="key-hint" className="text-[13px] opacity-75">
+                  {validKey
+                    ? `Tasks will have IDs like ${projectKey}-1 and ${projectKey}-2.`
+                    : "Use 2 to 5 letters or numbers for the key, starting with a letter."}
+                </p>
+              </div>
+            )}
+            {step === 2 && !newAccount && (
               <div className="mt-6 text-sm">
                 <label htmlFor="project" className="font-medium">
                   Project
                 </label>
-                <Select value={project} onValueChange={setProject}>
+                <Select value={project} onValueChange={setExistingProject}>
                   <SelectTrigger
                     id="project"
                     className="mt-2 w-full cursor-pointer rounded-xl border-current/20 px-4 data-[size=default]:h-12"
@@ -216,7 +309,18 @@ export default function DesktopOnboarding() {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="mt-5 font-medium">Working folder</p>
+                <Button
+                  variant="link"
+                  className="mt-3 h-auto px-0 text-left text-sm whitespace-normal"
+                  onClick={() => goTo(4, true)}
+                >
+                  Skip and connect only this computer
+                </Button>
+              </div>
+            )}
+            {step === 3 && (
+              <div className="mt-6 text-sm">
+                <p className="font-medium">Working folder</p>
                 <div className="mt-2">
                   <Dialog open={choosingFolder} onOpenChange={setChoosingFolder}>
                     <DialogTrigger className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-black/10 bg-[#f7f6f0] p-3 text-left transition-colors hover:border-black/25 focus-visible:ring-2 focus-visible:ring-current/40 focus-visible:ring-offset-2 focus-visible:outline-none dark:border-white/15 dark:bg-white/5 dark:hover:border-white/35">
@@ -240,7 +344,7 @@ export default function DesktopOnboarding() {
                           variant="outline"
                           className="h-auto justify-start py-3 text-left whitespace-normal [overflow-wrap:anywhere]"
                           onClick={() => {
-                            setCustomFolders({ ...customFolders, [project]: path });
+                            setCustomFolders({ ...customFolders, [projectId]: path });
                             setChoosingFolder(false);
                           }}
                         >
@@ -255,27 +359,32 @@ export default function DesktopOnboarding() {
                 <p className="mt-2 text-[13px] opacity-70">
                   {folder === suggestedFolder
                     ? "Convoy will create this folder for you."
-                    : `${agent.name} can read and edit files in this folder.`}
+                    : "Convoy will use the folder you chose."}
                 </p>
               </div>
             )}
-            {step === 3 && (
+            {step === 4 && (
               <div className="mt-6 text-sm">
-                <div className="flex items-center gap-3 rounded-xl border border-current/10 bg-current/[0.035] p-4">
-                  <WorkingFolderIcon />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[15px] font-semibold">{project}</p>
-                    <p className="mt-1 text-[13px] opacity-70 [overflow-wrap:anywhere]">{folder}</p>
+                {!skipped && (
+                  <div className="flex items-center gap-3 rounded-xl border border-current/10 bg-current/[0.035] p-4">
+                    <WorkingFolderIcon />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15px] font-semibold [overflow-wrap:anywhere]">
+                        {project}
+                        {newAccount && <span className="ml-2 text-xs opacity-60">{projectKey}</span>}
+                      </p>
+                      <p className="mt-1 text-[13px] opacity-70 [overflow-wrap:anywhere]">{folder}</p>
+                    </div>
+                    <span
+                      role="img"
+                      aria-label={agent.name}
+                      title={agent.name}
+                      className="flex h-11 shrink-0 items-center border-l border-current/10 pr-1 pl-5"
+                    >
+                      <agent.icon width={36} height={36} />
+                    </span>
                   </div>
-                  <span
-                    role="img"
-                    aria-label={agent.name}
-                    title={agent.name}
-                    className="flex h-11 shrink-0 items-center border-l border-current/10 pr-1 pl-5"
-                  >
-                    <agent.icon width={36} height={36} />
-                  </span>
-                </div>
+                )}
                 <label className="mt-4 flex cursor-pointer items-center justify-between gap-3">
                   Start Convoy Connect when I log in
                   <Switch
@@ -293,27 +402,44 @@ export default function DesktopOnboarding() {
                 variant="outline"
                 aria-label="Back"
                 className="size-12 rounded-xl bg-transparent"
-                onClick={() => goTo(Math.max(0, step - 1))}
+                onClick={() => goTo(skipped ? 2 : Math.max(0, step - 1))}
               >
                 <ArrowLeft />
               </Button>
             )}
             <Button
-              className="h-12 flex-1 rounded-xl bg-[#222623] text-[15px] font-medium text-white hover:bg-[#373c38] dark:bg-[#f2f3eb] dark:text-[#202421] dark:hover:bg-white"
+              disabled={step === 2 && incomplete}
+              className="h-auto min-h-12 flex-1 whitespace-normal rounded-xl bg-[#222623] text-[15px] font-medium text-white hover:bg-[#373c38] dark:bg-[#f2f3eb] dark:text-[#202421] dark:hover:bg-white"
               onClick={() => {
                 if (!step && !waiting) setWaiting(true);
-                else if (step === 3) window.open(href(appRoute.home()), "_blank", "noopener");
+                else if (step === 4 && !skipped) setProjectOpen(true);
+                else if (step === 4) window.open(href(appRoute.home()), "_blank", "noopener");
                 else goTo(step + 1);
               }}
             >
               {screen.action}
-              {(!step && !waiting) || step === 3 ? <ArrowUpRight /> : <ArrowRight />}
+              {(!step && !waiting) || step === 4 ? <ArrowUpRight /> : <ArrowRight />}
             </Button>
           </footer>
         </div>
       </section>
       <nav aria-label="Prototype controls" className="flex flex-wrap items-center justify-center gap-1 text-xs">
-        <span className="mr-3 opacity-60">Preview only</span>
+        <span className="mr-1 opacity-60">Preview only</span>
+        <Select
+          value={newAccount ? "new" : "existing"}
+          onValueChange={(value) => {
+            setNewAccount(value === "new");
+            goTo(Math.min(step, 2));
+          }}
+        >
+          <SelectTrigger size="sm" aria-label="Account type" className="mr-2 border-current/15 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="new">New account</SelectItem>
+            <SelectItem value="existing">Existing account</SelectItem>
+          </SelectContent>
+        </Select>
         {steps.map((label, index) => (
           <Button
             key={label}
@@ -321,7 +447,14 @@ export default function DesktopOnboarding() {
             variant="ghost"
             aria-current={index === step ? "step" : undefined}
             className={cn("text-xs", step === index ? "bg-current/10" : "opacity-65")}
-            onClick={() => goTo(index)}
+            disabled={index > 2 && incomplete && Boolean(name || organization || editedKey !== null)}
+            onClick={() => {
+              if (index > 2 && incomplete) {
+                setOrganization("Acme");
+                setName("Marketing");
+              }
+              goTo(index);
+            }}
           >
             {label}
           </Button>
@@ -358,17 +491,43 @@ export default function DesktopOnboarding() {
             goTo(0);
             setAgent(null);
             setInstalled([]);
-            setProject(projects[0]);
+            setExistingProject(projects[0]);
+            setOrganization("");
+            setName("");
+            setEditedKey(null);
             setCustomFolders({});
             setStartup(true);
           }}
         >
           <RotateCcw />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Switch theme" onClick={() => setTheme(night ? "light" : "dark")}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Switch theme"
+          onClick={() => setTheme(night ? "light" : "dark")}
+        >
           {night ? <Sun /> : <Moon />}
         </Button>
       </nav>
+      <Dialog open={projectOpen} onOpenChange={setProjectOpen}>
+        <DialogContent className="sm:max-w-md [overflow-wrap:anywhere]">
+          <DialogTitle>
+            {newAccount && `${organization.trim()} / `}
+            {project}
+          </DialogTitle>
+          <DialogDescription>Project preview · {agent.name} on this computer</DialogDescription>
+          <textarea
+            aria-label="New thread"
+            placeholder="What would you like to work on?"
+            className="min-h-28 rounded-xl border p-3 text-sm"
+          />
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Folder className="size-4 shrink-0" />
+            {folder}
+          </p>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

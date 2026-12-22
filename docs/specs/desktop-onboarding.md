@@ -2,17 +2,21 @@
 
 ## Playground proposal
 
-`/playground/desktop-onboarding` previews Convoy Connect. Sign in through
-the browser, follow the provider's installation guide for one agent, choose
-a project and confirm its working folder. Each project suggests its own
-`~/Documents/Convoy/<project>` folder. Change opens a simulated folder picker.
-The preview remembers each project's choice until restart and shows the
-project, working folder and agent together on the Ready screen. The login
-switch starts on and keeps its setting until the preview restarts.
-Only the provider guide links and
-Open Convoy navigate outside the mockup. This visual prototype adds no CLI command and changes none
-of the shipped behavior described below. Provider keys and embedded provider
-sign-in are outside this experiment.
+`/playground/desktop-onboarding` previews Convoy Connect. The preview toolbar
+switches between new and existing accounts. After browser approval and agent
+selection, new users name their organization and first project. The project
+key follows the project name until edited. Existing users can select a
+project or connect just the computer, skipping the folder step.
+
+For a selected project, confirm the suggested `~/Documents/Convoy/<project>`
+or use Change to pick a sample folder. Ready shows the project, folder and
+agent. Open Convoy previews the configured project without another setup
+prompt. With no project, Ready explains how to connect one later and Open
+Convoy opens the app home. Folder choices persist per project until restart.
+Start at login defaults to on. Only provider guides and the app home link
+leave the preview. This playground change adds no CLI command because it
+simulates setup without creating real projects or folders. It leaves the
+shipped behavior below unchanged.
 
 The Installed menu in the preview toolbar simulates desktop detection.
 With fewer than two installed agents, show Claude Code and Codex CLI.
