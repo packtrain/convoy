@@ -29,6 +29,7 @@ Convoy uses environment variables across three different contexts. Each variable
 | `GITHUB_APP_CLIENT_ID` | Yes | — | — |
 | `GITHUB_APP_CLIENT_SECRET` | Yes | — | — |
 | `GITHUB_APP_WEBHOOK_SECRET` | Yes | — | — |
+| `GITHUB_APP_BOT_USER_ID` | Yes | — | — |
 | `THREAD_CONTEXT_SECRET` | Yes | — | — |
 | `CONVEX_DEPLOY_KEY` | — | Yes (if integrated build) | — |
 | `NEXT_PUBLIC_CONVEX_URL` | — | Yes (if separate deploy) | Yes |
@@ -68,13 +69,14 @@ Set these in the Convex dashboard under **Settings → Environment Variables** f
 | `CONVOY_BACKEND_GIT_REF` | No | Backend branch/ref shown in Settings → Developer |
 | `CONVOY_BACKEND_VERCEL_ENV` | No | Vercel environment label shown for the backend in Settings → Developer |
 | `CONVOY_UPGRADE_STOP` | No | Last [upgrade stop](/docs/operations/upgrading#upgrade-stops) the deployment passed. `pnpm convex:deploy` sets it after each successful push. Change it by hand only after a restore |
-| `GITHUB_APP_ID` | No | GitHub App ID. All six `GITHUB_APP_*` variables together enable the [GitHub integration](/docs/deployment/github-integration) |
+| `GITHUB_APP_ID` | No | GitHub App ID. The six required `GITHUB_APP_*` variables together enable the [GitHub integration](/docs/deployment/github-integration) |
 | `GITHUB_APP_SLUG` | No | The App's URL slug, for its install link |
 | `GITHUB_APP_PRIVATE_KEY` | No | The App's private key in PKCS#8 PEM form (`BEGIN PRIVATE KEY`) |
 | `GITHUB_APP_CLIENT_ID` | No | The App's OAuth client ID, used to verify the connecting admin |
 | `GITHUB_APP_CLIENT_SECRET` | No | The App's OAuth client secret |
 | `GITHUB_APP_WEBHOOK_SECRET` | No | Secret GitHub signs webhook deliveries with |
-| `THREAD_CONTEXT_SECRET` | No | Any long random string, e.g. `openssl rand -hex 32`. With it, a comment an agent writes from a thread shows the agent for its member. Unset, every write shows the member |
+| `GITHUB_APP_BOT_USER_ID` | No | The App bot's GitHub user id. With it, commits an agent pushes from a [team environment](/docs/deployment/github-integration#pushes-from-a-team-environment) name the bot as author. Unset, git keeps the workspace's own author |
+| `THREAD_CONTEXT_SECRET` | No | Any long random string, e.g. `openssl rand -hex 32`. With it, a comment an agent writes from a thread shows the agent for its member. Unset, every write shows the member, and an agent on a team environment can't use git with GitHub or call Convoy |
 
 ## Web Hosting Variables
 

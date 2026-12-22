@@ -75,6 +75,8 @@ run, the CLI:
    (see [Worktree setup scripts](#worktree-setup-scripts)). On a team
    environment's Space the script counts as approved: approval guards a
    member's own machine ([team environments](cli-team-environments.md#threads-run-in-worktrees)).
+   The script gets a thread context of its own, whose git token only reads
+   ([pushing from a Space](cli-team-environments.md#pushing-from-a-space)).
 2. Appends an `convoy_notice` chunk ("Creating worktree …") to the
    assistant message (bridge-level chunk type, normalized runtime-agnostically
    to a `runtime-notice` event).

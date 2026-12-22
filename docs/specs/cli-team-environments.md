@@ -554,9 +554,9 @@ breaks git in that Codex run.
 
 This guards against config files only. The helper's path is a shim in the
 worker's temporary folder, which the Space's own user can write to while the
-worker runs, as it can its HOME. A run that rewrites it gains nothing today:
-the token is read only, and the agent can ask for it anyway. Slice 5's push
-token must not rely on it.
+worker runs, as it can its HOME. A run that rewrites it gains nothing: the
+backend decides what a token may do from the run's credential and thread, and
+the agent can ask for the same token anyway.
 
 `convoy git-credential get` (hidden) reads git's request. For
 `https://github.com/<owner>/<name>` it calls
@@ -564,17 +564,19 @@ token must not rely on it.
 (`sk_agent_` and the run's context) and prints `username=x-access-token`, the
 token and `password_expiry_utc`. The backend answers only while that turn
 runs, for a member with `CLI_THREAD` and a repository the thread's project
-links, with a token for that repository alone, read only, valid one hour. The
+links, with a token for that repository alone, valid one hour. It can push
+only as [pushing from a Space](#pushing-from-a-space) says; otherwise it is
+read only. The
 worker key, personal keys and an ended turn get nothing, and the helper prints
 why on stderr as an `error:` line; git then fails without prompting, and the
 worker reports that line, not git's prompt failure, when its own fetch fails. `store` and `erase` do
 nothing: the token is never written to disk. Git asks again on every command,
-so a long run can fetch and pull for as long as it runs. A push is refused by
-GitHub: the token is read only (pushing is slice 5).
+so a long run can fetch and pull for as long as it runs.
 
 The worker's own `git fetch` when it creates a worktree uses the same helper,
-with the run's context, which exists by then; so do workflow Bash steps and
-worktree setup scripts, which get `CONVOY_THREAD_CONTEXT` like a runtime. Every
+with the run's context, which exists by then; so do workflow Bash steps. A
+worktree setup script gets `CONVOY_THREAD_CONTEXT` like a runtime, but its own,
+read only ([pushing from a Space](#pushing-from-a-space)). Every
 fetch from a worker sets `GIT_TERMINAL_PROMPT=0`. A failed fetch fails the
 thread start, as before; there is no fallback to the local copy. GitHub
 refusing the app (suspended, uninstalled) prints "GitHub refused Convoy access
@@ -590,6 +592,88 @@ needs stored state, a follow-up.
 No transcript scrub looks for the token. Git reads it from the helper's
 output, and nothing prints it. An agent that runs the helper itself can print
 the token in any encoding, so a pattern scrub would catch only the plain one.
+
+### Pushing from a Space
+
+OS-2688. Every member's run in a Space can push to any repository its
+project links, however the thread started: from the composer, a task
+assignment, an Automation (Run as Me), a workflow or another agent. Nobody's
+GitHub role decides it, and no Linked GitHub account is needed: the App's
+installation token pushes, as the App's bot. Per-thread or per-Automation
+access is v2 (OS-3231).
+
+On every `mintForRun` the backend checks that the turn is live, the member
+still has `CLI_THREAD`, and the repository is one the project links. What
+the token may do comes from the run's signed context: `startRunResponse`
+signs `git: "write"` into every team Space context. Then the token is for
+that one repository, valid one hour, with Contents write and metadata read.
+Any other run gets the read-only token and `readOnlyReason`, which the
+helper prints on git's error output as `warning: Convoy's token for
+<owner>/<name> is read only. <reason>` on every `get`, since git doesn't say
+whether it will push:
+
+| Run | Reason |
+| --- | --- |
+| The project's service account (a Run as Project Guide) | A project run can't push: its GitHub token is read only. |
+| A worktree setup script (`git: "setup"`) | A worktree setup script can't push. |
+| A turn that runs setup on a CLI before 0.263.0 (`git: "outdatedCli"`) | This run can't push: its worktree setup ran on a Convoy CLI older than 0.263.0. Update the CLI on the team environment's machine, then send another message. |
+| A context with no `git`, signed before this change and still live after a deploy | This run started before Convoy could push from team environments. Send another message, then push. |
+
+A project run stays under its Automation's grant, which reads one
+repository; widening grants is slice 12 (OS-2923). The last row keeps a
+setup script that started before the deploy from getting a write token
+mid-run: its context is the turn's, and carries no `git`.
+
+The setup script runs with a context of its own: `startRunResponse` signs the
+turn's payload a second time with `git: "setup"` and returns it as
+`worktreeSetup.threadContext`, and the worker hands that to the script
+instead of the turn's. The context is otherwise the turn's, so it ends with
+the turn. A CLI before 0.263.0 ignores the field and gives the script the
+turn's context, so when that CLI's turn runs setup (an approved script on a
+pending worktree; `session.appVersion`, and a missing version counts as old)
+the turn's own context carries `git: "outdatedCli"`. A turn with no setup
+pending pushes, so a member's next message after a successful setup does. A
+failed setup leaves the worktree pending, so its retry reads only too. Setup
+scripts are trusted configuration: only `PROJECT_UPDATE` (project admins)
+can save one. What a script leaves in the worktree (a hook, a binary on the
+path) runs later with the turn's context.
+
+Who can cause a push: anyone with `CLI_THREAD` in the project, a project
+member or admin, never a viewer, including members with no write access on
+GitHub. Only a thread's owner sends to it or steers it; sharing is read only.
+GitHub applies branch protection and rulesets to the App as to anyone; never
+put the App on a bypass list. The App doesn't declare the Workflows
+permission, so GitHub refuses a push that changes `.github/workflows`.
+
+Cost: none beyond slice 4's, one action and one GitHub call per `get`. The
+setup context is one more HMAC per run start that has an approved setup
+script.
+
+The helper's warning, the setup's own context and the commit identity below
+need CLI 0.263.0 on the machine. With an older CLI, git shows only GitHub's
+refusal, a member's run pushes once no setup is pending, and commits keep
+the Space's own author. Git in a Space needs `THREAD_CONTEXT_SECRET` on the
+backend: without it no run gets a context, and the helper has nothing to
+present.
+
+### Commits in a Space
+
+A team environment's commits name the GitHub App's bot as author and
+committer. `startRunResponse` returns `commitAuthor` for any run on a team
+environment: `<slug>[bot]` and `<id>+<slug>[bot]@users.noreply.github.com`,
+from `GITHUB_APP_SLUG` and `GITHUB_APP_BOT_USER_ID`, read from the
+deployment's environment, no database read. Without the bot id it is absent
+and git keeps whatever author the Space has; an id that isn't a number is
+ignored with a warning in the logs. The worker sets `GIT_AUTHOR_*` and
+`GIT_COMMITTER_*` in its own environment, which every runtime, script and
+the worker's own git inherit. The bot is one per deployment and every run on
+a team worker is a team run, so the values never differ between runs and
+nothing is written to the Space's git config. A run can still set the
+variables itself, or pass `--author`, which changes the author only; GitHub
+then shows that name, while the push is still the App's.
+
+Convoy records who asked for the work: the thread's owner and the run's
+signed context, as for any run. Commits carry no human co-author.
 
 ### Threads run in worktrees
 
@@ -623,7 +707,8 @@ worktree path, as a fork uses, passes. A Space with no repository runs in its
 folder, even when a workflow or Project agent seeded a worktree. A
 repository's [worktree setup script](cli-worktrees.md) runs in a Space
 without a member's approval: approval guards a member's own machine, and a
-team environment is the organization's. The folder that holds several repositories is refused: "A team
+team environment is the organization's. Its git only reads
+([pushing from a Space](#pushing-from-a-space)). The folder that holds several repositories is refused: "A team
 environment runs each thread in a worktree of one of its repositories. Pick a
 repository, not the folder that holds them." This is one point read of the
 environment for a profile on an environment.
@@ -836,7 +921,8 @@ differences:
   Me, stops queued work: the claim holds the thread's queue and fails its
   Guide with "This automation's permissions were revoked", and the worker
   moves on.
-- A pushed branch fails: the token is read only.
+- A pushed branch fails: the token is read only, whoever triggered the run
+  ([pushing from a Space](#pushing-from-a-space)).
 - A run sees its own repository only as far as Convoy hands it out: it starts
   in a worktree of its pull request's repository, gets no project folder and
   no line listing the Space's other repositories, and its token reads that

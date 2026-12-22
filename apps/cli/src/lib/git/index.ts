@@ -1,4 +1,4 @@
-export { GitCommandError, runGit, spaceGitEnv, type GitResult } from "./exec.js";
+export { GitCommandError, commitAuthorEnv, gitIdentityEnv, runGit, setGitIdentityEnv, spaceGitEnv, type GitResult } from "./exec.js";
 export {
   capturePreRunCheckpoint,
   captureRunBaseline,

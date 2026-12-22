@@ -159,9 +159,14 @@ export async function mintRepositoryToken(config: GithubAppConfig, installationI
   return mintToken(config, installationId, providerRepositoryIds, READ_PERMISSIONS);
 }
 
-/** A token that can only read one repository's code, for an isolated clone (OS-2675) and a Space's git (OS-2687), with its expiry. */
-export async function mintCloneToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number): Promise<{ token: string; expiresAt?: number }> {
-  const response = await mintTokenResponse(config, installationId, [providerRepositoryId], { contents: "read", metadata: "read" });
+/**
+ * A token for one repository's code, with its expiry: read only for an isolated clone (OS-2675) and a Space's git
+ * (OS-2687); with `write`, it can push too (OS-2688).
+ */
+export async function mintCloneToken(
+  config: GithubAppConfig, installationId: number, providerRepositoryId: number, { write = false }: { write?: boolean } = {}
+): Promise<{ token: string; expiresAt?: number }> {
+  const response = await mintTokenResponse(config, installationId, [providerRepositoryId], { contents: write ? "write" : "read", metadata: "read" });
   const expiresAt = typeof response.expires_at === "string" ? Date.parse(response.expires_at) : NaN;
   return { token: str(response.token), ...(Number.isFinite(expiresAt) && { expiresAt }) };
 }

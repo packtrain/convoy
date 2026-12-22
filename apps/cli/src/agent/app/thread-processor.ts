@@ -23,7 +23,7 @@ import { getDebugLevel } from "../runtimes/debug.js";
 import { getChunkStreamPolicy, isInlineImageAttachment, normalizeCliRuntimeModel, prepareRunExecution, signalsVcsStateChange } from "../runtimes/registry.js";
 import { createChunkFlushBuffer, type ChunkFlushBuffer } from "./chunk-flush-buffer.js";
 import { createThreadAttachmentCache } from "./thread-attachment-cache.js";
-import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths, getCurrentBranch, readRepoBranches, restoreSavedChanges, type RestoreWorktreeResult, type RunBaseline, type RunDiffSummary } from "../../lib/git/index.js";
+import { captureRunBaseline, captureRunChanges, commitAuthorEnv, createWorktree, gitIdentityEnv, setGitIdentityEnv, folderRepoPaths, getCurrentBranch, readRepoBranches, restoreSavedChanges, type RestoreWorktreeResult, type RunBaseline, type RunDiffSummary } from "../../lib/git/index.js";
 import { restoreNoticeMessage } from "./worktree-cleanup.js";
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
@@ -236,6 +236,8 @@ export function createMessageHandler(
       ? configuredMaxConcurrentChats
       : DEFAULT_MAX_CONCURRENT_CHATS;
   const newScriptRunner = options.createScriptRunner ?? createScriptRunner;
+  // A team worker's own git identity, back in force when the deployment names no bot (cli-team-environments.md#commits-in-a-space).
+  const workerGitIdentity = options.team ? gitIdentityEnv() : undefined;
   const underMemoryPressure = options.underMemoryPressure ?? macMemoryPressure;
   let pressureRetry: NodeJS.Timeout | undefined;
   let pressureReported = false;
@@ -536,6 +538,8 @@ export function createMessageHandler(
         }
 
         emitConnectEvent({ event: "thread", phase: "streaming", threadId: chat._id as string, runId: started.runId });
+        // One bot per deployment: every run of this team worker, and its own commits, author as it.
+        if (workerGitIdentity) setGitIdentityEnv(started.commitAuthor ? commitAuthorEnv(started.commitAuthor) : workerGitIdentity);
         let runExecution = isPlainRun && !options.team
           ? withRunAttachmentInstructions(runtimeExecution, {
               threadId: chat._id as string,
@@ -711,7 +715,8 @@ export function createMessageHandler(
               setup: setup?.status === "approved" ? setup : undefined,
               signal: runAbort.signal,
               threadId: chat._id as string,
-              threadContext: started.threadContext,
+              // The script's own context, whose git only reads; an older backend's tokens never push anyway (OS-2688).
+              threadContext: setup?.status === "approved" ? (setup.threadContext ?? started.threadContext) : started.threadContext,
               cliType: chat.cliType,
               runner: setupRunner,
               emit: (chunk) => {

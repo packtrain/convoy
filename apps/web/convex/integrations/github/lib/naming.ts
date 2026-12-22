@@ -19,3 +19,8 @@ export function cloneFolders(repositories: Array<{ owner: string; name: string; 
     return folder;
   });
 }
+
+/** The App's bot as git's author and committer, at the noreply address GitHub links to it. Spec: docs/specs/cli-team-environments.md#commits-in-a-space */
+export function botCommitAuthor(slug: string, botUserId: string): { name: string; email: string } {
+  return { name: `${slug}[bot]`, email: `${botUserId}+${slug}[bot]@users.noreply.github.com` };
+}

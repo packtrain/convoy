@@ -363,9 +363,11 @@ single Attached pull request (OS-2738):
 
 ## GitHub accounts and permissions
 
-Every change Convoy makes on GitHub runs as the acting member's own Linked
-GitHub account, through a GitHub App user-to-server token, never a bot
+Every change a member makes on GitHub through Convoy runs as their own
+Linked GitHub account, through a GitHub App user-to-server token, never a bot
 ([ADR 0012](../adr/0012-pr-writes-act-as-the-users-own-github-account.md)).
+The App writes as itself in three places only: Pull request checks, Issue
+back-links, and an agent's pushes from a team environment.
 A Linked GitHub account belongs to one member in one Convoy organization;
 the same person may link different GitHub accounts in different
 organizations.
@@ -950,9 +952,11 @@ owner re-approve, and an organization whose owner never approves quietly
 stops working. The install screen explains that writes act as the member's
 own account, except check runs: only an App can create them, so Convoy
 publishes Pull request checks as itself for any member who can run the
-checks, with no Linked GitHub account. Issue back-links are the other
+checks, with no Linked GitHub account. Issue back-links are the second
 exception: Convoy posts them as itself
-([ADR 0018](../adr/0018-issue-back-links-post-as-the-app.md)). Otherwise installation credentials
+([ADR 0018](../adr/0018-issue-back-links-post-as-the-app.md)). An agent's
+pushes from a team environment are the third
+([ADR 0012](../adr/0012-pr-writes-act-as-the-users-own-github-account.md#addition-an-agents-pushes-on-a-team-environment-os-2688)). Otherwise installation credentials
 read and synchronize, and user-to-server tokens from each member's Linked
 GitHub account write.
 Each installation token is minted for one repository with read access to
@@ -963,9 +967,13 @@ issue back-link one with Issues: write and metadata read only. An
 isolated environment's web setup clone mints one with contents and metadata
 read only, for a member with `CLI_THREAD` on the project
 ([user environments](cli-user-environments.md#cloning-in-an-isolated-environment)).
-A team Space mints the same read-only token for each linked repository at
-setup, and again on every git command a run makes
-([team environments](cli-team-environments.md#git-in-a-space)). The
+A team Space mints the same read-only token for each linked repository when
+it clones at setup. After that, every git command a run makes mints a token
+for one repository
+([team environments](cli-team-environments.md#git-in-a-space)): Contents
+write and metadata read for a member's run, whatever the member's own GitHub
+role, and read only for a project run or a worktree setup script
+([pushing from a Space](cli-team-environments.md#pushing-from-a-space)). The
 connecting admin's personal credentials only prove setup authority.
 
 ## Proposed module boundaries

@@ -640,7 +640,7 @@ describe("message-handler", () => {
       setQueryResponses({ pendingRuns: [messages, []], continuationIds: [null] });
       mockMutation.mockImplementation(async (fn, args) => {
         const name = getFunctionName(fn);
-        if (name === "cli/messages:startRunResponse") return { assistantMessageId: "msg_assistant_1", runId: "run_1", workspace, worktreeSetup };
+        if (name === "cli/messages:startRunResponse") return { assistantMessageId: "msg_assistant_1", runId: "run_1", workspace, worktreeSetup, threadContext: "turn.context" };
         if (name === "cli/worktrees:resolveCreated") workspace = { ...workspace, path: args.path, worktree: { ...chat.worktree!, status: "created" } };
         if ("leaseMs" in args) return true;
         return null;
@@ -695,14 +695,17 @@ describe("message-handler", () => {
       expect(mockRunner.execute).not.toHaveBeenCalled();
     });
 
-    itBash("runs the approved script in the new worktree with the three env vars, then the agent", async () => {
+    itBash("runs the approved script in the new worktree with the three env vars and its own read-only context, then the agent", async () => {
       // Git Bash's `pwd -W` prints C:/a/b; its $PWD would be /tmp/… for the temp folder.
-      const repo = await pendingWorktreeChat(approved('echo "parent=$CONVOY_PARENT_PATH wt=$CONVOY_WORKTREE_PATH branch=$CONVOY_BRANCH cwd=$(pwd -W 2>/dev/null || pwd)"; touch .mcp.json'));
+      const script = 'echo "parent=$CONVOY_PARENT_PATH wt=$CONVOY_WORKTREE_PATH branch=$CONVOY_BRANCH cwd=$(pwd -W 2>/dev/null || pwd) context=$CONVOY_THREAD_CONTEXT"; touch .mcp.json';
+      const repo = await pendingWorktreeChat({ ...approved(script), threadContext: "setup.context" });
       const result = await repo.run();
       expect(result.failure).toBeUndefined();
       // Both paths native, as the CLI's other paths are (OS-2985).
       const cwd = process.platform === "win32" ? repo.worktreePath.replaceAll("\\", "/") : repo.worktreePath;
-      expect(result.output).toContain(`parent=${repo.parent} wt=${repo.worktreePath} branch=${BRANCH} cwd=${cwd}`);
+      // The script never holds the turn's context, whose git token can push (OS-2688).
+      expect(result.output).toContain(`parent=${repo.parent} wt=${repo.worktreePath} branch=${BRANCH} cwd=${cwd} context=setup.context`);
+      expect(mockRunner.execute).toHaveBeenCalledWith(repo.worktreePath, expect.any(String), expect.objectContaining({ threadContext: "turn.context" }));
       const notice = result.chunks.find((chunk) => chunk.type === "convoy_notice" && JSON.parse(chunk.data).code === "worktree-setup");
       expect(JSON.parse(notice!.data).message).toBe("Running worktree setup for `packtrain/convoy`…");
       expect(existsSync(join(repo.worktreePath, ".mcp.json"))).toBe(true);
@@ -937,6 +940,44 @@ describe("message-handler", () => {
       expect(syncRepos).toHaveBeenCalledWith(TEST_ROOT);
     } finally {
       await handler.shutdown();
+    }
+  });
+
+  // Closest is the override in the next test, which is about workspace recovery; this one checks the run start's commit identity (OS-2688).
+  it("sets the App's bot as git's author and committer for a team run, and the worker's own once the deployment stops naming one", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], [makeUserMessage({ _id: "msg_user_2" as UnprocessedUserMessage["_id"] })], []], continuationIds: [null, null] });
+    const bot = { name: "convoy[bot]", email: "1+convoy[bot]@users.noreply.github.com" };
+    const mutate = mockMutation.getMockImplementation()!;
+    let runs = 0;
+    mockMutation.mockImplementation(async (fn, args) => {
+      const result = await Reflect.apply(mutate, undefined, [fn, args]);
+      // The first run names the bot; the deployment's bot id is gone by the second (CR round 3 #2).
+      return getFunctionName(fn) === "cli/messages:startRunResponse" && runs++ === 0 ? { ...result, commitAuthor: bot } : result;
+    });
+    const keys = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+    const saved = keys.map((key) => [key, process.env[key]] as const);
+    process.env.GIT_AUTHOR_NAME = "Space";
+    delete process.env.GIT_AUTHOR_EMAIL;
+    const seen: Array<Record<string, string | undefined>> = [];
+    const execute = vi.mocked(mockRunner.execute).getMockImplementation()!;
+    vi.mocked(mockRunner.execute).mockImplementation((...args) => {
+      seen.push(Object.fromEntries(keys.map((key) => [key, process.env[key]])));
+      return execute(...args);
+    });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { team: true });
+    handler.enqueueChat(makePendingChat());
+    try {
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
+      expect(seen).toEqual([
+        { GIT_AUTHOR_NAME: bot.name, GIT_AUTHOR_EMAIL: bot.email, GIT_COMMITTER_NAME: bot.name, GIT_COMMITTER_EMAIL: bot.email },
+        { GIT_AUTHOR_NAME: "Space", GIT_AUTHOR_EMAIL: undefined, GIT_COMMITTER_NAME: saved[2][1], GIT_COMMITTER_EMAIL: saved[3][1] },
+      ]);
+    } finally {
+      await handler.shutdown();
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     }
   });
 

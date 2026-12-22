@@ -652,6 +652,10 @@ Run as is stored as a choice from the first slice: **Me** or **Project**.
   ([Run as Project](#run-as-project)). It runs only the Generate a PR Guide
   Action, in the project's Space on a team environment, with no member's
   identity, login or profile.
+- On a team environment a Run as Me thread pushes like any member's run; a
+  Run as Project one reads only
+  ([pushing from a Space](cli-team-environments.md#pushing-from-a-space)).
+  A Repository access setting per Automation is v2 (OS-3231).
 - Pause, resume, rename, and delete keep the Acting user. Resume clears the
   run limit's reason and its hour.
 - When the Acting user loses `CLI_THREAD` in the project or leaves it, or

@@ -12,9 +12,10 @@ import { insertAutomationRun } from "../automations/lib/automationRunsRepo";
 import { patchAutomation } from "../automations/lib/automationsRepo";
 import { AGENT, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess } from "../lib/access/permissions";
-import { TEAM_CONTEXT_OF_OTHER_KEY } from "../lib/access/threadContext";
+import { readThreadContext, signThreadContext, TEAM_CONTEXT_OF_OTHER_KEY } from "../lib/access/threadContext";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { errors as watchErrors, errors as githubErrors } from "../integrations/github/errors";
+import { teamCommitAuthor } from "../integrations/github/credentials";
 import { connectedProject, drain, fakePullRequest, signedWebhook, stubGithubAppEnv } from "../../convex-testing/github";
 
 const VERIFIER = "test-verifier-secret";
@@ -1411,17 +1412,55 @@ describe("team environments slice 4: the project's repositories are cloned, and 
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
     try {
-      const { t, asUser, project, user, environmentId, machineKey, github, ctx } = await linkedSpace();
+      const { t, asUser, project, user, environmentId, machineKey, github, ctx, link } = await linkedSpace();
+      vi.stubEnv("GITHUB_APP_BOT_USER_ID", "4242");
       const alice = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
-      const thread = await ctx.cliThread(user._id, project._id, alice.profileId, { hasPendingUserMessages: true, status: "pending" });
-      const userMessageId = await asUser.mutation(api.cli.messages.send, { threadId: thread._id, content: "git log -1" });
-      await t.mutation(api.cli.threads.runControl.claimThread, { threadId: thread._id, sessionId: alice.sessionId, leaseMs: 60_000, apiKey: alice.worker.key });
-      const started = await t.mutation(api.cli.messages.startRunResponse, { threadId: thread._id, sessionId: alice.sessionId, userMessageIds: [userMessageId], apiKey: alice.worker.key });
+      // Alice starts a thread in her clone of acme/repo-1, whose setup script the admin saved.
+      const root = (await t.run(async (db) => db.db.get("cliProfiles", alice.profileId)))!.paths[0];
+      await t.run(async (db) => {
+        await db.db.patch("cliProfiles", alice.profileId, { paths: [{ ...root, gitRemoteUrl: "https://github.com/acme/repo-1.git" }] });
+        await db.db.insert("projectWorktreeSetups", { projectId: project._id, repoKey: "acme/repo-1", script: "npm ci", revision: 1, createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 1 });
+      });
+      await t.run(async (db) => db.db.patch("cliSessions", alice.sessionId, { appVersion: "0.263.0" }));
+      const threadId = await asUser.mutation(api.cli.threads.core.create, { profileId: alice.profileId, pathId: root.id, cliType: "claude-code", content: "git log -1" });
+      const startRun = async (id: Id<"cliThreads">) => {
+        const userMessageIds = await t.run(async (db) => (await db.db.query("cliMessages").withIndex("by_thread_and_createdAt", (q) => q.eq("threadId", id)).collect())
+          .filter((m) => m.role === "user" && m.processedAt === undefined).map((m) => m._id));
+        await t.mutation(api.cli.threads.runControl.claimThread, { threadId: id, sessionId: alice.sessionId, leaseMs: 60_000, apiKey: alice.worker.key });
+        return t.mutation(api.cli.messages.startRunResponse, { threadId: id, sessionId: alice.sessionId, userMessageIds, apiKey: alice.worker.key });
+      };
+      const started = await startRun(threadId);
       const credential = `sk_agent_${started.threadContext}`;
       const ask = (apiKey: string, name = "repo-1", owner = "acme") => t.action(api.integrations.github.credentials.mintForRun, { apiKey, owner, name });
+      const minted = () => JSON.parse(String(github.fetchMock.mock.calls.findLast(([url]) => String(url).endsWith("/access_tokens"))?.[1]?.body));
 
-      expect(await ask(credential)).toEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number) });
-      expect(JSON.parse(String(github.fetchMock.mock.lastCall?.[1]?.body))).toEqual({ repository_ids: [1], permissions: { contents: "read", metadata: "read" } });
+      // Commits name the App's bot (OS-2688).
+      expect(started.commitAuthor).toEqual({ name: "convoy-test[bot]", email: "4242+convoy-test[bot]@users.noreply.github.com" });
+      // An id that isn't a number, such as the bot's login pasted in, sets no author and says why (CR round 1 #14).
+      vi.stubEnv("GITHUB_APP_BOT_USER_ID", "convoy-test[bot]");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(teamCommitAuthor()).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("GITHUB_APP_BOT_USER_ID"));
+      warn.mockRestore();
+      // A member's run pushes, with no Linked GitHub account: the token writes to this one repository.
+      expect(await ask(credential)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number) });
+      expect(minted()).toEqual({ repository_ids: [1], permissions: { contents: "write", metadata: "read" } });
+      // The setup script gets a context of its own, which only reads (CR round 1 #1).
+      expect(started.worktreeSetup).toMatchObject({ status: "approved", script: "npm ci", threadContext: expect.any(String) });
+      const setupContext = started.worktreeSetup?.status === "approved" ? started.worktreeSetup.threadContext : undefined;
+      expect(await ask(`sk_agent_${setupContext}`)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number), readOnlyReason: githubErrors.PUSH_WORKTREE_SETUP });
+      expect(minted().permissions).toEqual({ contents: "read", metadata: "read" });
+      // A context signed before pushing existed, still live after a deploy, never writes (CR round 3 #1).
+      const signed = await readThreadContext(started.threadContext);
+      if (signed?.kind !== "thread") throw new Error("expected a thread context");
+      const { git, ...legacy } = signed;
+      expect(git).toBe("write");
+      expect(await ask(`sk_agent_${await signThreadContext(legacy)}`)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number), readOnlyReason: githubErrors.PUSH_RUN_PREDATES });
+      expect(minted().permissions).toEqual({ contents: "read", metadata: "read" });
+      // Any repository the project links, each with a token of its own (CR round 3 #6).
+      await link(2);
+      expect(await ask(credential, "repo-2")).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number) });
+      expect(minted()).toEqual({ repository_ids: [2], permissions: { contents: "write", metadata: "read" } });
       // Names match as GitHub's do; a repository the project doesn't link gets nothing.
       expect(await ask(credential, "REPO-1", "Acme")).not.toBeNull();
       expect(await ask(credential, "elsewhere")).toBeNull();
@@ -1431,9 +1470,31 @@ describe("team environments slice 4: the project's repositories are cloned, and 
       // The bridge's worker key and a personal key prove no run.
       expect(await ask(alice.worker.key)).toBeNull();
       expect(await ask((await asUser.mutation(api.apiKeys.core.create, { name: "Laptop" })).key)).toBeNull();
-      // Once the turn ends, its context gets nothing.
+      // Once the turn ends, its context and the setup's get nothing.
       await t.mutation(api.cli.messages.complete, { messageId: started.assistantMessageId, sessionId: alice.sessionId, apiKey: alice.worker.key });
       expect(await ask(credential)).toBeNull();
+      expect(await ask(`sk_agent_${setupContext}`)).toBeNull();
+
+      // However the thread started, a member's run pushes; an older CLI, or one that reports no version, would hand setup
+      // the turn's context, so that turn reads only (CR round 2 #3).
+      for (const appVersion of ["0.262.3", undefined]) {
+        await t.run(async (db) => db.db.patch("cliSessions", alice.sessionId, { appVersion }));
+        const outdated = await startRun(await asUser.mutation(api.cli.threads.core.create, { profileId: alice.profileId, pathId: root.id, cliType: "claude-code", content: "push it" }));
+        expect(await ask(`sk_agent_${outdated.threadContext}`)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number), readOnlyReason: githubErrors.pushNeedsCliUpdate("0.263.0") });
+        expect(minted().permissions).toEqual({ contents: "read", metadata: "read" });
+        await t.mutation(api.cli.messages.complete, { messageId: outdated.assistantMessageId, sessionId: alice.sessionId, apiKey: alice.worker.key });
+      }
+      const automated = await ctx.cliThread(user._id, project._id, alice.profileId, { hasPendingUserMessages: true, status: "pending" });
+      await ctx.cliMessage(automated._id, alice.profileId, { role: "user", content: [{ type: "text", data: "push it", timestamp: 1 }], createdAt: 1, updatedAt: 1 });
+      const other = `sk_agent_${(await startRun(automated._id)).threadContext}`;
+      expect(await ask(other)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number) });
+      expect(minted().permissions).toEqual({ contents: "write", metadata: "read" });
+      // Authorization is checked again on every token: a member made a viewer mid-turn gets none (CR round 2 #6).
+      await t.run(async (db) => {
+        const membership = await db.db.query("projectMembers").withIndex("by_project_and_user", (q) => q.eq("projectId", project._id).eq("userId", user._id)).first();
+        await db.db.patch("projectMembers", membership!._id, { role: "viewer" });
+      });
+      expect(await ask(other)).toBeNull();
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();
@@ -1607,7 +1668,8 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
 
       const run = (await startTurn(t, space, thread._id))!;
       const ask = (name: string) => t.action(api.integrations.github.credentials.mintForRun, { apiKey: run.credential, owner: "acme", name });
-      expect(await ask("repo-1")).toEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number) });
+      // A project run never pushes, though a member's run does (OS-2688).
+      expect(await ask("repo-1")).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number), readOnlyReason: githubErrors.PUSH_PROJECT_RUN });
       // Read only, whatever a grant says: a push fails at GitHub.
       expect(JSON.parse(String(github.fetchMock.mock.lastCall?.[1]?.body))).toEqual({ repository_ids: [1], permissions: { contents: "read", metadata: "read" } });
       // Nothing outside its grants: tasks, comments, other functions, the MCP endpoint.

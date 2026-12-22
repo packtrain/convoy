@@ -88,6 +88,27 @@ export async function runGit(cwd: string, args: string[], options: RunGitOptions
   });
 }
 
+const GIT_IDENTITY_KEYS = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+type GitIdentity = Partial<Record<(typeof GIT_IDENTITY_KEYS)[number], string>>;
+
+/** Git's author and committer for a team run's commits: the App's bot. Spec: docs/specs/cli-team-environments.md#commits-in-a-space */
+export function commitAuthorEnv(author: { name: string; email: string }): GitIdentity {
+  return { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: author.name, GIT_COMMITTER_EMAIL: author.email };
+}
+
+/** The process's git author and committer variables as they are now. */
+export function gitIdentityEnv(env: NodeJS.ProcessEnv = process.env): GitIdentity {
+  return Object.fromEntries(GIT_IDENTITY_KEYS.flatMap((key) => (env[key] === undefined ? [] : [[key, env[key]]])));
+}
+
+/** Sets exactly these author and committer variables in the process, unsetting the rest. */
+export function setGitIdentityEnv(identity: GitIdentity): void {
+  for (const key of GIT_IDENTITY_KEYS) {
+    if (identity[key] === undefined) delete process.env[key];
+    else process.env[key] = identity[key];
+  }
+}
+
 /**
  * A team Space's git environment: GitHub's HTTPS credentials come only from `helper` (`convoy git-credential`), which
  * clears every helper a config file names for github.com first, so none can store a token. Other hosts keep their own
