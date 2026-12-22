@@ -7,10 +7,19 @@ the browser, follow the provider's installation guide for one agent, choose
 a project and confirm its working folder. Each project suggests its own
 `~/Documents/Convoy/<project>` folder. Change opens a simulated folder picker.
 The preview remembers each project's choice until restart and shows the
-project and path on the final screen. Only the provider guide links and
+project, working folder and agent together on the Ready screen. The login
+switch starts on and keeps its setting until the preview restarts.
+Only the provider guide links and
 Open Convoy navigate outside the mockup. This visual prototype adds no CLI command and changes none
 of the shipped behavior described below. Provider keys and embedded provider
 sign-in are outside this experiment.
+
+The Installed menu in the preview toolbar simulates desktop detection.
+With fewer than two installed agents, show Claude Code and Codex CLI.
+Otherwise show the first two installed agents in catalog order. More agents
+lists the remaining choices, installed ones first. Choosing one replaces the
+second card and updates the setup guide and subsequent steps. The preview
+includes GitHub Copilot so we can try the flow before support ships.
 
 ## Current desktop app
 
