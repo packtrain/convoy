@@ -9,11 +9,6 @@ export const PROJECT_TASK_TABLE_COLUMNS = [
 export type TaskTableColumnId =
   (typeof PROJECT_TASK_TABLE_COLUMNS)[number]["id"];
 
-export type ProjectTaskTableColumnConfig = {
-  id: TaskTableColumnId;
-  label: string;
-};
-
 export const CONFIGURABLE_TASK_TABLE_COLUMNS: readonly TaskTableColumnId[] =
   PROJECT_TASK_TABLE_COLUMNS.map((column) => column.id);
 
