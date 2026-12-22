@@ -234,7 +234,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: "Image annotation",
     threads: true,
     shortcuts: [
-      { label: "Select / Note / Arrow / Rectangle / Filled rectangle / Draw", hotkeys: ["V", "N", "A", "R", "F", "D"] },
+      { label: "Select / Note / Arrow / Line / Rectangle / Filled rectangle / Draw", hotkeys: ["V", "N", "A", "L", "R", "F", "D"] },
+      { label: "Snap line to horizontal or vertical while dragging", hotkeys: ["Shift"] },
       { label: "Undo", hotkeys: ["Mod+Z"] },
       { label: "Delete selected mark", hotkeys: ["Backspace"] },
       { label: "Zoom in / out / fit", hotkeys: ["=", "-", "0"] },

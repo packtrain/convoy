@@ -2,7 +2,7 @@
 
 You can draw on a thread image, an agent's screenshot or one of your own, and
 send it back to the agent with the next message. Marks are numbered notes with
-comments, arrows, rectangles, filled rectangles, and freehand lines. The agent gets PNGs with the marks burned
+comments, arrows, straight lines, rectangles, filled rectangles, and freehand lines. The agent gets PNGs with the marks burned
 in, and the comments as text next to each image.
 
 Mockup: `apps/web/app/playground/image-annotations/page.tsx`. Attachment
@@ -61,7 +61,7 @@ to them.
 - Dragging pans a zoomed image with Select. With any other tool, hold Space and
   drag; the drag draws nothing. The cursor shows a grab hand while a drag
   would pan.
-- Tools, each with a key: Select (V), Note (N), Arrow (A), Rectangle (R),
+- Tools, each with a key: Select (V), Note (N), Arrow (A), Line (L), Rectangle (R),
   Filled rectangle (F), Draw (D). Undo (⌘Z), Delete (⌫).
   - Each tool is an icon button with its key in small type in the bottom-right
     corner; the name shows on hover. The toolbar, its buttons and the file-name
@@ -71,6 +71,10 @@ to them.
     (below it near the top edge) on mouse up, and only if the press didn't drag.
     The box looks like the thread comment input, without attachments or
     mentions. Enter closes it, Shift+Enter adds a line.
+  - Drag with Line to draw a straight segment. Hold Shift to snap it horizontally
+    when the drag travels farther sideways or vertically when it travels farther
+    up or down. Equal distances snap horizontally. The same rule applies when
+    dragging a line endpoint. A stored pen stroke with two points reopens as a line.
   - Arrow: press, drag, release. Rectangle and Filled rectangle: press at one
     corner, drag to the opposite one. Draw: freehand. A click without a drag
     adds nothing.
@@ -78,7 +82,7 @@ to them.
     an email address) in the copy the agent gets. A rectangle's outline grabs
     it, so a note can go inside it; a filled one grabs anywhere.
   - Any tool drags an existing mark. A click without movement selects it. A
-    selected arrow shows a handle at each end, and dragging a handle moves that
+    selected arrow or line shows a handle at each end, and dragging a handle moves that
     end. A selected rectangle shows a handle on each corner. Handles are a
     white dot with an ink ring, radius 7.7 and ring 2.8 at 1200px wide. The arrowhead's tip sits exactly on its end point.
   - Marks can't leave the image: a drag stops at the edge, and a new note is
@@ -110,7 +114,7 @@ or a swipe left a trail of dots and never zoomed or moved on.
 - Esc closes an open comment box or drops the selection first, then closes the
   viewer like the X does, asking first when marks are unsaved.
 - Undo takes back one action at a time: adding, moving or deleting a mark,
-  moving one arrow end, one comment edit (from opening its box to closing it),
+  moving one arrow or line end, one comment edit (from opening its box to closing it),
   resizing a crop frame, and flipping Send whole image. Opening a comment box
   and closing it without a change adds no step. The history starts empty each
   time the annotator opens.
