@@ -557,6 +557,8 @@ export function createMessageHandler(
         let claimHeartbeatTimer: NodeJS.Timeout | null = null;
         let unsubscribeClaim: (() => void) | null = null;
         let flushBuffer: ChunkFlushBuffer | null = null;
+        // A stopped run's last upload, which teardown does not wait for (OS-3224).
+        let stoppedUpload: Promise<void> | undefined;
         let unsubscribeSteer: (() => void) | null = null;
         // Serializes steer handling; every link catches, so awaiting it never throws.
         let steerChain: Promise<void> = Promise.resolve();
@@ -1052,6 +1054,8 @@ export function createMessageHandler(
             if (Date.now() - lastHeartbeatAt >= CLAIM_HEARTBEAT_MS) {
               await renewClaim();
               lastHeartbeatAt = Date.now();
+              // Stop may have landed during the renewal; reading on could start new work (OS-3224).
+              if (claimPollError) throw claimPollError;
             }
           }
 
@@ -1121,11 +1125,6 @@ export function createMessageHandler(
           // creates a branch during the run.
           await reportVcsSnapshot();
         } catch (error) {
-          // Prevent a stray buffered flush from landing after the fail
-          // mutation and flipping the message back to "streaming".
-          flushBuffer?.stop();
-
-          const errorMessage = flushBuffer?.failure?.message ?? (error instanceof Error ? error.message : String(error));
           if (flushBuffer?.failure) await execution?.return({}).catch(() => undefined);
 
           // A refused renewal is the server's lease check; the claim query reads no lease (OS-2615).
@@ -1142,11 +1141,24 @@ export function createMessageHandler(
             claimStillActive = true;
           }
 
+          // Save the run's last output (OS-3224). After Stop the runner is not read again: it hands
+          // over what it holds, and the server takes it from this session for a short window.
+          // Teardown below does not wait for that upload.
           if (!claimStillActive) {
+            runRunner.takeUnsent?.().forEach((chunk) => flushBuffer?.enqueue(chunk));
+            stoppedUpload = flushBuffer?.drain().catch(() => undefined);
             claimLost = true;
-            console.log(chalk.dim(`[Stopped] chat ${shortId}: ${errorMessage}`));
+            console.log(chalk.dim(`[Stopped] chat ${shortId}: ${error instanceof Error ? error.message : String(error)}`));
             break;
           }
+          // Then stop the buffer, so no flush lands after `fail`.
+          await flushBuffer?.drain().catch(() => undefined);
+          flushBuffer?.stop();
+          const providerMessage = error instanceof Error ? error.message : String(error);
+          const uploadFailure = flushBuffer?.failure;
+          const errorMessage = uploadFailure && uploadFailure !== error
+            ? `${providerMessage} (the reply's last output was not saved: ${uploadFailure.message})`
+            : providerMessage;
 
           const diagnostics = error instanceof RunnerExecutionError ? error.diagnostics : undefined;
           console.error(chalk.red(`[Failed] chat ${shortId}: ${errorMessage}${diagnostics ? ` (${diagnostics})` : ""}`));
@@ -1192,7 +1204,7 @@ export function createMessageHandler(
             }
           }
         } finally {
-          flushBuffer?.stop();
+          if (!stoppedUpload) flushBuffer?.stop();
           unsubscribeSteer?.();
           unsubscribeSteer = null;
           await steerChain;
@@ -1220,8 +1232,12 @@ export function createMessageHandler(
               console.warn(chalk.yellow(`[Stop] chat ${shortId} shutdown confirmation failed: ${error instanceof Error ? error.message : String(error)}`));
             }
           } else if (claimLost) {
+            // Close the generator so the runner's own cleanup runs (watchdog, process).
+            await execution?.return({}).catch(() => undefined);
             await sweep();
           }
+          await stoppedUpload;
+          flushBuffer?.stop();
           if (runRunner !== runner) {
             activeRunners.set(chat._id as string, runner);
             await runRunner.shutdown().catch(() => undefined);

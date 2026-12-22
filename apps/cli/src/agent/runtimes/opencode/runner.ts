@@ -340,6 +340,7 @@ export function createOpencodeRunner(
   let activeClient: OpencodeClientLike | null = null;
   let activeSessionId: string | null = null;
   let activeStreamAbort: AbortController | null = null;
+  let takeUnsent: (() => ContentChunk[]) | null = null;
 
   const abort = (): void => {
     aborted = true;
@@ -357,6 +358,7 @@ export function createOpencodeRunner(
       prompt: string,
       options: RunnerExecutionOptions,
     ): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
+      takeUnsent = null;
       aborted = false;
       if (opencodeAuth?.mode === "disabled") {
         throw new RunnerExecutionError("OpenCode is disabled for this project. Assign a key or explicitly restore native login.", { continuationId: options.continuationId });
@@ -385,6 +387,17 @@ export function createOpencodeRunner(
       const partKindById = new Map<string, "text" | "reasoning">();
       const emittedTextByPartId = new Map<string, string>();
       const runningToolPartIds = new Set<string>();
+      // Partial streaming already sent unfinished parts as deltas; buffered mode hands them over once.
+      // Kept past this run's cleanup: Stop collects it after the abort ends the run.
+      takeUnsent = () => {
+        if (partialStreaming || !sessionId) return [];
+        const unsent = [...emittedTextByPartId].filter(([, text]) => text.length > 0).map(([partId, text]) => ({
+          type: partKindById.get(partId) === "reasoning" ? "reasoning.delta" : "text.delta",
+          data: JSON.stringify({ sessionID: sessionId, partID: partId, text }),
+        }));
+        emittedTextByPartId.clear();
+        return unsent;
+      };
 
       // Bridge requests answered after the run ends must be withdrawn.
       const bridge: InteractionBridge | undefined = options.interactionBridge;
@@ -653,6 +666,8 @@ export function createOpencodeRunner(
           .setSessionMetadata(sessionId, { [OPENCODE_METADATA_THREAD_CONTEXT]: options.threadContext ?? "" })
           .catch((error: unknown) => console.log(`[OpenCode] Could not record this run's thread context; its Convoy writes may be credited to the previous run, to you, or to the MCP client: ${error instanceof Error ? error.message : String(error)}`));
 
+        // A Stop during setup found no prompt to abort; don't send one (OS-3224).
+        if (aborted) throw new Error("OpenCode run aborted");
         if (options.runtimeCommand) {
           const runtimeCommand = options.runtimeCommand;
           const failRun = (error: unknown): void => {
@@ -817,6 +832,8 @@ export function createOpencodeRunner(
     },
 
     abort,
+
+    takeUnsent: () => takeUnsent?.() ?? [],
 
     async shutdown(): Promise<void> {
       // Per-thread runner teardown; the shared serve process is owned by the

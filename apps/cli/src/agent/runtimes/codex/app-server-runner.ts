@@ -176,6 +176,8 @@ function createChunkQueue(): {
   push(chunk: ContentChunk): void;
   end(): void;
   next(): Promise<ContentChunk | null>;
+  /** Everything queued and not yet read (OS-3224). */
+  take(): ContentChunk[];
 } {
   const items: ContentChunk[] = [];
   let ended = false;
@@ -193,6 +195,7 @@ function createChunkQueue(): {
       ended = true;
       wake?.();
     },
+    take: () => items.splice(0),
     async next() {
       for (;;) {
         const item = items.shift();
@@ -354,6 +357,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
   // own finally would otherwise handle.
   let cleanupActiveRun: (() => void) | null = null;
   let stopReport: { goalPaused: boolean } | undefined;
+  let takeUnsent: (() => ContentChunk[]) | null = null;
 
   /** The provider of the key a `model@key` value names, else the connection's (OS-2845). */
   const runKeyProvider = (options: RunnerExecutionOptions): CodexProviderKey | undefined => {
@@ -384,6 +388,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
       prompt: string,
       options: RunnerExecutionOptions
     ): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
+      takeUnsent = null;
       if (codexAuth?.mode === "disabled") throw new RunnerExecutionError("Codex is disabled for this project. Assign a key or explicitly restore native login.");
       const codexProvider = runKeyProvider(options);
       const secret = codexSecret(codexAuth, codexProvider);
@@ -445,6 +450,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
       let spawnError: Error | null = null;
       let exited = false;
       const queue = createChunkQueue();
+      takeUnsent = queue.take;
       const bridgeAbort = new AbortController();
       const bridge: InteractionBridge | undefined = options.interactionBridge;
       const pendingInteractionIds = new Set<string>();
@@ -1044,6 +1050,8 @@ export function createCodexAppServerRunner(factoryOptions?: {
     abort,
 
     stopReport: () => stopReport,
+
+    takeUnsent: () => takeUnsent?.() ?? [],
 
     async shutdown(): Promise<void> {
       abort();

@@ -293,16 +293,34 @@ export async function requireMessageClaimedBySession(
   messageId: Id<"cliMessages">,
   sessionId: Id<"cliSessions">
 ): Promise<Doc<"cliMessages">> {
-  const message = await getMessageById(ctx, messageId);
+  return assertMessageClaimedBySession(await getMessageById(ctx, messageId), sessionId);
+}
+
+function assertMessageClaimedBySession(
+  message: Doc<"cliMessages"> | null,
+  sessionId: Id<"cliSessions">
+): Doc<"cliMessages"> {
   if (!message) {
     throw new ConvexError("Message not found");
   }
-
   if (message.claimedBySessionId !== sessionId) {
     throw new ConvexError("Message not claimed by this session");
   }
-
   return message;
+}
+
+/** The run's claimed message, or one Stop just took from this session's run, open briefly for its last output (OS-3224). */
+export async function requireMessageAppendableBySession(
+  ctx: Ctx,
+  messageId: Id<"cliMessages">,
+  sessionId: Id<"cliSessions">,
+  now: number
+): Promise<{ message: Doc<"cliMessages">; stopped: boolean }> {
+  const message = await getMessageById(ctx, messageId);
+  if (message && message.claimedBySessionId === undefined && message.stopDrain?.sessionId === sessionId && now < message.stopDrain.until) {
+    return { message, stopped: true };
+  }
+  return { message: assertMessageClaimedBySession(message, sessionId), stopped: false };
 }
 
 /**

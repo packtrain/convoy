@@ -27,6 +27,7 @@ import {
   assertThreadOwnedByUser,
   getAccessibleThread,
   getViewableThreadAccess,
+  requireMessageAppendableBySession,
   requireMessageClaimedBySession,
   requireSessionOwnership,
   requireThreadClaimedBySession,
@@ -2156,11 +2157,12 @@ async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentA
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     await requireSessionOfKey(ctx, principal, args.sessionId);
 
-    // Verify message is claimed by this session
-    const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
+    const now = Date.now();
+    // Stop releases the thread claim, so a stopped run's last output skips the thread check.
+    const { message, stopped } = await requireMessageAppendableBySession(ctx, args.messageId, args.sessionId, now);
     const chat = await ensure(getThreadById(ctx, message.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     assertThreadOwnedByUser(chat, user._id);
-    await assertThreadClaimedBySession(ctx, chat, args.sessionId);
+    if (!stopped) await assertThreadClaimedBySession(ctx, chat, args.sessionId);
 
     // Intentionally skipped: appending chunks is a high-frequency in-flight operation on a
     // message already created through an authorized `startRunResponse`. Project/scope
@@ -2168,7 +2170,11 @@ async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentA
     // permissions per streamed chunk. To re-enable, destructure `principal` above and call
     // `requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD)`.
 
-    const now = Date.now();
+    if (stopped) {
+      // Output only: cost, continuation and runtime facts belong to the live run.
+      await appendAssistantChunks(ctx, message, args.chunks, now, true);
+      return null;
+    }
     if (message.role === "assistant") {
       await appendAssistantChunks(ctx, message, args.chunks, now);
       const newContinuationId =

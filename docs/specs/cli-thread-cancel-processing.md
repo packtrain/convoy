@@ -72,6 +72,9 @@ pending interaction requests first, because their count decides rules 4, 7 and
      (`completed` with no error when the turn ends as finished — rules 9 and 10)
    - clear assistant claim fields; keep its original `runId` (a run-less
      legacy assistant gets a fresh one)
+   - record `stopDrain`, the session that held the run plus a deadline 30 seconds
+     out, so that run's last output still lands (see [Last output after
+     Stop](#last-output-after-stop-os-3224))
 5. Unprocessed user messages:
    - **active run stopped** → they stay queued and unprocessed; only stale
      `steerRequestedAt` markers are cleared (there is no run left to steer
@@ -169,6 +172,48 @@ Public mutation: `cliThreads.releaseQueueHold({ threadId })`
   claim, run start, and terminal message mutations rather than high-frequency
   lifecycle watches/appends.
 - On claim loss, CLI aborts the local subprocess runner immediately.
+
+## Last output after Stop (OS-3224)
+
+Stop takes the claim first, so whatever the run had not sent yet arrived after
+it: the last flush window of deltas, an append still in flight, and text a
+runner was still holding (Antigravity's open segment; with `convoy connect
+--buffered`, the only copy of the reply). All of it used to be refused.
+
+- After Stop, the CLI does not read the runner again: resuming it could start
+  work Stop meant to prevent, such as a prompt not yet sent. That includes a
+  Stop that lands while the CLI renews its claim. OpenCode also checks for an
+  abort after session setup, before it sends the prompt or command.
+- The CLI takes what the runner holds through the runner's optional
+  `takeUnsent()`, adds it to the flush buffer, and sends what is buffered. It
+  then closes the run's iterator for every runtime, so the runner's own cleanup
+  (idle watchdog, process) runs. Shutdown, the process sweep and
+  `acknowledgeStop` do not wait for that upload.
+- `takeUnsent()`: Antigravity closes its open text segment and returns it with
+  any chunks it queued but had not yielded. Codex app-server returns the
+  notifications it queued. OpenCode in buffered mode returns each unfinished
+  text or reasoning part as one delta; with partial streaming those deltas were
+  already sent. Both keep it through the aborted run's cleanup, until it is
+  taken or the next run starts.
+- Not covered: in buffered mode, Claude Code requests no partial messages and
+  Codex drops delta notifications, so their unfinished reply is still lost.
+- `appendRunContent` accepts chunks for a message with no claim only from the
+  session in its `stopDrain`, before `stopDrain.until`. Such an append stores
+  the rows and moves the cursor on the settled message. It changes nothing
+  else: not the message's status, cost, or continuation id, and not the
+  thread's metadata, plan pointer, usage cursor or slash commands, because the
+  thread may already run the next turn. Every other write to the stopped
+  message (`complete`, `fail`, `attachToResponse`, steering) still needs the
+  claim.
+- The late chunks arrive through the thread's live chunk subscription, so the
+  stopped reply fills in without a reload.
+- A run that fails while it still holds its claim sends its buffered output
+  before `fail`, so the closing segment is not dropped behind an append in
+  flight. If an upload failed, whether before the provider error or during the
+  drain, the failure message keeps the provider error and adds "(the reply's
+  last output was not saved: …)".
+- Retry deletes the stopped message, so an append after Retry fails as
+  "Message not found".
 
 ## Thread Deletion Rules
 
