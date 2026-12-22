@@ -68,3 +68,16 @@ hover or keyboard focus. Show two groups of tasks for Task sections.
 Try board view opens the sample Inbox grouped by status. Switch back to
 the list from the toolbar. Both views reflect status changes and recurring
 tasks. Keep keyboard shortcuts in the sidebar.
+
+### Guide alternative
+
+The preview toolbar switches between Gallery and Guide without resetting
+the project. Guide opens at the bottom left. Group the same actions under
+Set up, Delegate and Organize. Show a day or night harbor above them.
+The boat moves when the selected group changes. Keep the launcher visible
+after closing the guide, with its own dismissal button.
+Align each leading icon with the top of its text block, even when the description wraps.
+
+Both designs close when the user chooses an action. Open the destination
+in the simulated project. Task sections opens the Inbox with an editable
+section heading. Keep forms and back navigation out of the popup.

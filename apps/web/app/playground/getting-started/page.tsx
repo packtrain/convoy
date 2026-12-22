@@ -23,6 +23,8 @@ import {
   Zap,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Guide, GuideHeader } from "./guide";
+import { Harbor } from "./harbor";
 import { PaperFilters, Preview } from "./previews";
 
 const templates = {
@@ -41,16 +43,29 @@ const action = buttonVariants({ variant: "outline", size: "sm" });
 const field = "w-full rounded-lg border bg-background p-2 text-sm";
 
 export default function GettingStarted() {
+  const [guide, setGuide] = useState(true);
   const [scenario, change] = useState("New project");
   const { resolvedTheme, setTheme } = useTheme();
   return (
     <div className="flex h-dvh flex-col bg-background text-sm text-foreground [&_button]:cursor-pointer">
-      <div className="flex items-center justify-end gap-3 border-b bg-muted/50 px-4 py-2 text-xs">
+      <div className="flex items-center justify-end gap-1 border-b bg-muted/50 px-2 sm:gap-3 sm:px-4 py-2 text-xs">
         <span className="mr-auto hidden text-muted-foreground sm:inline">Playground / Getting started</span>
-        Developer
+        <div className="mr-auto flex rounded-lg border bg-background p-0.5 sm:mr-2" role="group" aria-label="Design">
+          {["Gallery", "Guide"].map((name) => (
+            <button
+              key={name}
+              aria-pressed={guide === (name === "Guide")}
+              onClick={() => setGuide(name === "Guide")}
+              className="rounded-md px-2 py-1 font-medium text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <span className="hidden md:inline">Developer</span>
         <select
           aria-label="Developer scenario"
-          className="cursor-pointer rounded-md border bg-background px-2 py-1"
+          className="min-w-0 cursor-pointer rounded-md border bg-background px-2 py-1"
           value={scenario}
           onChange={(e) => change(e.target.value)}
         >
@@ -63,12 +78,13 @@ export default function GettingStarted() {
           <Moon className="dark:hidden" size={16} />
         </button>
       </div>
-      <Project key={scenario} scenario={scenario} />
+      <Project guide={guide} key={scenario} scenario={scenario} />
     </div>
   );
 }
 
-function Project({ scenario }: { scenario: string }) {
+function Project({ scenario, guide }: { scenario: string; guide: boolean }) {
+  const [group, setGroup] = useState(0);
   const invited = scenario === "Invited to team";
   const [connected, connect] = useState(scenario === "Machine connected");
   const [repo, link] = useState(invited);
@@ -114,10 +130,18 @@ function Project({ scenario }: { scenario: string }) {
     ["sections", "Task sections", "Group related tasks in your Inbox.", "Try sections"],
     ["board", "Board view", "See your tasks organized by status.", "Try board view"],
   ];
+  const pages = {
+    invite: "People",
+    machine: "Machines",
+    github: "GitHub",
+    repeat: "Recurring tasks",
+    appearance: "Appearance",
+    keys: "Keyboard shortcuts",
+    sections: "Inbox",
+  };
   const items = {
     machine: connected ? "Remote machine" : "Local machine",
     github: repo ? "Personal GitHub" : "Project repository",
-    sections: "Section name",
     repeat: "Task name",
     invite: "Teammate email",
     appearance: "Task spacing",
@@ -126,30 +150,29 @@ function Project({ scenario }: { scenario: string }) {
   const defaults = {
     machine: connected ? "Build server" : "MacBook Pro",
     github: repo ? "@alex" : "alpine/web",
-    sections: "Release week",
     repeat: "Review open pull requests",
     invite: "",
     appearance: "",
     keys: "",
   };
-  const key = detail as keyof typeof items;
+  const key = detail as keyof typeof pages;
   const id = detail === "machine" && !connected ? "local" : detail === "github" && !repo ? "repo" : detail;
-  function launch(item = "") {
+  function launch(item: string) {
+    show(false);
+    select("");
+    edit(undefined);
     if (item === "board") {
       navigate("Inbox");
       setBoard(true);
-      edit(undefined);
-      show(false);
       return;
     }
     if (item === "agent" || item === "automation") {
       navigate(item === "agent" ? "Agents" : "Automations");
-      edit(undefined);
-      show(false);
       return;
     }
+    navigate("Inbox");
+    if (item === "sections") setBoard(false);
     select(item);
-    show(true);
   }
   function finish(data: FormData) {
     const value = String(data.get("value") || "Done");
@@ -157,10 +180,7 @@ function Project({ scenario }: { scenario: string }) {
     if (detail === "appearance") density(value === "Compact");
     if (detail === "machine") connect(true);
     if (detail === "github") link(true);
-    if (["sections", "repeat", "appearance"].includes(detail)) {
-      navigate("Inbox");
-      edit(undefined);
-    }
+    select("");
     save({ ...done, [id]: value, ...(detail === "repeat" ? { frequency: String(data.get("frequency")) } : {}) });
     show(false);
   }
@@ -182,10 +202,11 @@ function Project({ scenario }: { scenario: string }) {
           <button
             key={name}
             onClick={() => {
+              select("");
               navigate(name);
               edit(undefined);
             }}
-            className={`flex items-center gap-2 rounded-md p-2 ${screen === name ? "bg-sidebar-accent" : "hover:bg-muted"}`}
+            className={`flex items-center gap-2 rounded-md p-2 ${screen === name && (!detail || detail === "sections") ? "bg-sidebar-accent" : "hover:bg-muted"}`}
           >
             <Icon size={16} />
             {name}
@@ -202,13 +223,17 @@ function Project({ scenario }: { scenario: string }) {
       {!dismissed && (
         <div className="absolute bottom-3 left-3 z-10 w-[216px] sm:bottom-17">
           <button
-            onClick={() => launch()}
+            onClick={() => show(true)}
             aria-haspopup="dialog"
             className="group block w-full overflow-hidden rounded-xl border bg-card text-left shadow-sm transition hover:border-foreground/30 hover:shadow-md"
           >
-            <div className="h-[72px]">
-              <Preview kind="start" />
-            </div>
+            {guide ? (
+              <Harbor group={group} />
+            ) : (
+              <div className="h-[72px]">
+                <Preview kind="start" />
+              </div>
+            )}
             <span className="flex items-center justify-between px-3 py-2 font-medium">
               Getting started
               <ArrowUpRight size={15} className="text-muted-foreground transition-transform group-hover:translate-x-0.5" />
@@ -231,7 +256,7 @@ function Project({ scenario }: { scenario: string }) {
       <main className={`min-w-0 flex-1 overflow-auto ${dismissed ? "pb-8" : "pb-48 sm:pb-8"}`}>
         <div className="flex items-center gap-2 border-b px-5 py-4 font-medium">
           Alpine <ChevronRight size={14} />
-          {screen}
+          {detail ? pages[key] : screen}
         </div>
         <div className="flex gap-2 p-3 sm:hidden">
           {(["Inbox", "Agents", "Automations"] as const).map((s) => (
@@ -239,6 +264,7 @@ function Project({ scenario }: { scenario: string }) {
               key={s}
               className={action}
               onClick={() => {
+                select("");
                 navigate(s);
                 edit(undefined);
               }}
@@ -247,7 +273,66 @@ function Project({ scenario }: { scenario: string }) {
             </button>
           ))}
         </div>
-        {screen === "Inbox" ? (
+        {detail && detail !== "sections" ? (
+          <form
+            key={detail}
+            className="mx-auto max-w-xl space-y-5 px-5 pt-12"
+            onSubmit={(e) => {
+              e.preventDefault();
+              finish(new FormData(e.currentTarget));
+            }}
+          >
+            <button type="button" className="flex items-center gap-1 text-muted-foreground" onClick={() => select("")}>
+              <ArrowLeft size={16} />
+              Inbox
+            </button>
+            <h1 className="text-xl font-semibold">{pages[key]}</h1>
+            {detail !== "keys" && (
+              <label className="block" htmlFor="setting">
+                {items[detail as keyof typeof items]}
+              </label>
+            )}
+            {detail === "keys" ? (
+              <div className="space-y-3">
+                <p>N · New task in a list</p>
+                <p>⌘ / Ctrl + B · Toggle sidebar</p>
+              </div>
+            ) : detail === "appearance" ? (
+              <select id="setting" className={field} defaultValue={dense ? "Compact" : "Comfortable"} name="value">
+                <option>Comfortable</option>
+                <option>Compact</option>
+              </select>
+            ) : (
+              <input
+                id="setting"
+                type={detail === "invite" ? "email" : "text"}
+                required
+                name="value"
+                defaultValue={done[id] || defaults[detail as keyof typeof defaults]}
+                className={field}
+              />
+            )}
+            {detail === "repeat" && (
+              <label className="block">
+                Repeat
+                <select className={field} name="frequency" defaultValue={done.frequency || "Every Monday"}>
+                  <option>Every Monday</option>
+                  <option>Every weekday</option>
+                  <option>First day of each month</option>
+                </select>
+              </label>
+            )}
+            <button className={buttonVariants()}>
+              {detail === "invite"
+                ? "Preview invitation"
+                : detail === "github" || detail === "machine"
+                  ? "Simulate connection"
+                  : detail === "keys"
+                    ? "Close"
+                    : "Apply"}
+            </button>
+          </form>
+        ) : screen === "Inbox" ? (
           <div className="p-5">
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <h1 className="mr-auto text-lg font-semibold">Inbox</h1>
@@ -263,7 +348,10 @@ function Project({ scenario }: { scenario: string }) {
                     size="sm"
                     variant={board === (label === "Board") ? "outline" : "ghost"}
                     aria-pressed={board === (label === "Board")}
-                    onClick={() => setBoard(label === "Board")}
+                    onClick={() => {
+                      select("");
+                      setBoard(label === "Board");
+                    }}
                   >
                     <Icon />
                     {label}
@@ -274,7 +362,32 @@ function Project({ scenario }: { scenario: string }) {
                 Appearance
               </button>
             </div>
-            {done.sections && <h2 className="mb-2 rounded-md bg-muted px-3 py-2 font-medium">{done.sections}</h2>}
+            {detail === "sections" ? (
+              <form
+                className="mb-2 flex items-center gap-2 rounded-md bg-muted p-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  finish(new FormData(e.currentTarget));
+                }}
+              >
+                <input
+                  className={field + " min-w-0"}
+                  name="value"
+                  required
+                  aria-label="Section name"
+                  placeholder="New section"
+                  defaultValue={done.sections}
+                />
+                <Button size="sm" type="submit">
+                  Save
+                </Button>
+                <Button size="icon-sm" type="button" aria-label="Cancel section" variant="ghost" onClick={() => select("")}>
+                  <X />
+                </Button>
+              </form>
+            ) : (
+              done.sections && <h2 className="mb-2 rounded-md bg-muted px-3 py-2 font-medium">{done.sections}</h2>
+            )}
             {board ? (
               <div className="grid grid-cols-[repeat(3,minmax(205px,1fr))] gap-3 overflow-x-auto">
                 {columns.map(([title, Icon, color], column) => {
@@ -400,7 +513,6 @@ function Project({ scenario }: { scenario: string }) {
         {open && (
           <motion.dialog
             ref={dialog}
-            data-detail={!!detail}
             aria-label="Getting started"
             onAnimationStart={() => {
               if (!dialog.current?.open) dialog.current?.showModal();
@@ -412,90 +524,45 @@ function Project({ scenario }: { scenario: string }) {
             onClick={(e) => {
               if (e.target === dialog.current) show(false);
             }}
-            className="fixed inset-0 m-auto max-h-[92dvh] w-[min(960px,94vw)] data-[detail=true]:max-w-lg origin-bottom-left overflow-auto rounded-2xl border bg-card text-card-foreground shadow-2xl backdrop:bg-black/55"
+            className={
+              guide
+                ? "fixed inset-auto bottom-3 left-3 m-0 max-h-[calc(100dvh-72px)] w-[min(490px,calc(100vw-24px))] origin-bottom-left overflow-auto rounded-[18px] border bg-[#fffefa] text-foreground shadow-[0_18px_70px_-16px_#121c3070] backdrop:bg-black/20 sm:bottom-16 dark:bg-[#202325]"
+                : "fixed inset-0 m-auto max-h-[92dvh] w-[min(960px,94vw)] origin-bottom-left overflow-auto rounded-2xl border bg-card text-card-foreground shadow-2xl backdrop:bg-black/55"
+            }
             initial={{
               opacity: 0,
-              scale: reduced ? 1 : 0.23,
-              x: reduced ? 0 : "calc(50% - 50vw + 12px)",
-              y: reduced ? 0 : "calc(50vh - 50% - 50px)",
+              scale: reduced ? 1 : guide ? 0.75 : 0.23,
+              x: reduced || guide ? 0 : "calc(50% - 50vw + 12px)",
+              y: reduced || guide ? 0 : "calc(50vh - 50% - 50px)",
             }}
             animate={{ opacity: 1, scale: 1, x: "calc(0% - 0vw + 0px)", y: "calc(0vh - 0% - 0px)" }}
             exit={{
               opacity: 0,
-              scale: reduced ? 1 : 0.23,
-              x: reduced ? 0 : "calc(50% - 50vw + 12px)",
-              y: reduced ? 0 : "calc(50vh - 50% - 50px)",
+              scale: reduced ? 1 : guide ? 0.75 : 0.23,
+              x: reduced || guide ? 0 : "calc(50% - 50vw + 12px)",
+              y: reduced || guide ? 0 : "calc(50vh - 50% - 50px)",
               transition: { duration: 0.16 },
             }}
             transition={{ duration: reduced ? 0 : 0.36, ease: [0.18, 0.88, 0.25, 1] }}
           >
             <div>
-              <header className="flex items-start justify-between px-5 pt-5">
-                <div>
-                  <h2 className="text-lg font-semibold tracking-tight">Getting started</h2>
-                  <p className="text-sm text-muted-foreground">
-                    {invited ? "Your team has connected GitHub." : "Choose what you want to set up in Alpine."}
-                  </p>
-                </div>
-                <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={() => show(false)}>
-                  <X />
-                </Button>
-              </header>
-              {detail ? (
-                <form
-                  key={detail}
-                  className="mx-auto max-w-md space-y-5 p-6"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    finish(new FormData(e.currentTarget));
-                  }}
-                >
-                  <button type="button" className="flex items-center gap-1 text-muted-foreground" onClick={() => select("")}>
-                    <ArrowLeft size={16} />
-                    All guides
-                  </button>
-                  <h3 className="text-lg font-medium">{items[key]}</h3>
-                  {detail === "keys" ? (
-                    <div className="space-y-3">
-                      <p>N · New task in a list</p>
-                      <p>⌘ / Ctrl + B · Toggle sidebar</p>
-                    </div>
-                  ) : detail === "appearance" ? (
-                    <select aria-label="Task spacing" className={field} defaultValue={dense ? "Compact" : "Comfortable"} name="value">
-                      <option>Comfortable</option>
-                      <option>Compact</option>
-                    </select>
-                  ) : (
-                    <input
-                      aria-label={items[key]}
-                      type={detail === "invite" ? "email" : "text"}
-                      required
-                      name="value"
-                      defaultValue={done[id] || defaults[key]}
-                      className={field}
-                    />
-                  )}
-                  {detail === "repeat" && (
-                    <label className="block">
-                      Repeat
-                      <select className={field} name="frequency" defaultValue={done.frequency || "Every Monday"}>
-                        <option>Every Monday</option>
-                        <option>Every weekday</option>
-                        <option>First day of each month</option>
-                      </select>
-                    </label>
-                  )}
-                  {detail === "sections" && <p>Group your Inbox tasks under this heading.</p>}
-                  <button className={action}>
-                    {detail === "invite"
-                      ? "Preview invitation"
-                      : detail === "github" || detail === "machine"
-                        ? "Simulate connection"
-                        : detail === "keys"
-                          ? "Close"
-                          : "Apply"}
-                  </button>
-                </form>
+              {guide ? (
+                <GuideHeader group={group} onClose={() => show(false)} />
+              ) : (
+                <header className="flex items-start justify-between px-5 pt-5">
+                  <div>
+                    <h2 className="text-lg font-semibold tracking-tight">Getting started</h2>
+                    <p className="text-sm text-muted-foreground">
+                      {invited ? "Your team has connected GitHub." : "Choose what you want to set up in Alpine."}
+                    </p>
+                  </div>
+                  <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={() => show(false)}>
+                    <X />
+                  </Button>
+                </header>
+              )}
+              {guide ? (
+                <Guide cards={cards} group={group} onGroup={setGroup} launch={launch} invited={invited} />
               ) : (
                 <div className="mt-5 grid grid-cols-1 gap-px border-t bg-border sm:grid-cols-2 lg:grid-cols-6">
                   {cards.map(([kind, title, description, label], index) => {
