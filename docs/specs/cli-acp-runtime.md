@@ -2,7 +2,7 @@
 
 This spec covers the shared Agent Client Protocol (ACP) runner and the agents that run on it. The transport is JSON-RPC 2.0 over newline-delimited stdio. Each run spawns its own agent process; a follow-up loads the thread's saved session ([Loading a session](#loading-a-session)). Antigravity predates this runner and keeps its own, described in [cli-antigravity-runtime.md](cli-antigravity-runtime.md).
 
-Status: slices 1 to 3 of the epic OS-3211 (OS-3213, OS-3214, OS-3215). GitHub Copilot CLI is the only agent. A thread runs in Act or Ask to approve mode on Copilot's default model. It streams text, reasoning and tool rows (commands, file views and edits as rich rows), shows approval cards with Copilot's own choices and stops on Stop. A follow-up loads the thread's saved Copilot session. Until the batch's acceptance run, the web app offers Copilot only behind the Developer setting **Agents: GitHub Copilot** ([user-settings-developer-section.md](user-settings-developer-section.md#current-toggles)). The setting also keeps the browser from picking Copilot by default: a draft, the last-used agent or a source thread's agent (new thread in a group) falls back to the default agent. This covers the new-thread composer, the PR guide, a new parallel workflow step and an assignment auto-start. A runtime saved on an automation or a workflow step still runs, and the CLI, MCP and API accept Copilot threads without the setting. Plans, slash commands, models, images, host file and terminal services, project MCP and registry installation come in OS-3216 to OS-3221.
+Status: slices 1 to 4 of the epic OS-3211 (OS-3213 to OS-3216). GitHub Copilot CLI is the only agent. A thread runs in Act or Ask to approve mode on Copilot's default model. It streams text, reasoning and tool rows (commands, file views and edits as rich rows), shows approval cards with Copilot's own choices and stops on Stop. A follow-up loads the thread's saved Copilot session. The composer offers Copilot's own slash commands, and a standard ACP plan shows as the thread's plan ([Plans](#plans): Copilot 1.0.129 sends none). Until the batch's acceptance run, the web app offers Copilot only behind the Developer setting **Agents: GitHub Copilot** ([user-settings-developer-section.md](user-settings-developer-section.md#current-toggles)). The setting also keeps the browser from picking Copilot by default: a draft, the last-used agent or a source thread's agent (new thread in a group) falls back to the default agent. This covers the new-thread composer, the PR guide, a new parallel workflow step and an assignment auto-start. A runtime saved on an automation or a workflow step still runs, and the CLI, MCP and API accept Copilot threads without the setting. Models, images, host file and terminal services, project MCP and registry installation come in OS-3217 to OS-3221.
 
 Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (signed in, Linux container, 2026-12-21).
 
@@ -10,7 +10,7 @@ Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (sig
 
 - Protocol code in `apps/cli/src/agent/runtimes/acp/`: the client (`client.ts`), the runner (`runner.ts`), permission handling (`interactions.ts`) and the stream policy and tool-string bounds (`streaming.ts`). Antigravity shares `client.ts` and `streaming.ts`.
 - One folder per agent for what names it: `runtimes/githubCopilot/` holds Copilot's executable, environment, detection and runtime definition.
-- Backend normalization in `apps/web/convex/cli/lib/runtimes/githubCopilot/`, over the generic mapping in `runtimes/acp/normalizeChunk.ts`.
+- Backend normalization in `apps/web/convex/cli/lib/runtimes/githubCopilot/`, over the generic mapping in `runtimes/acp/normalizeChunk.ts`. The command list reader in `runtimes/acp/slashCommands.ts` is shared with Antigravity; each agent passes the commands it hides.
 - Selector, icon and modes in `apps/web/lib/cli-runtime-ui/github-copilot.tsx`.
 
 ## GitHub Copilot
@@ -39,7 +39,7 @@ Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (sig
 4. In Ask to approve, confirm `allow_all` is `off` ([Sessions](#github-copilot)).
 5. If stdout's last read ended inside a line, wait for its newline, at most 2 seconds; the line reader holds that line until then, and it may be a newer snapshot or a permission request. A line still unfinished fails the run. Then the Ask check runs again, and nothing waits between it and the prompt's write.
 6. `session/prompt` with one text block. The run ends when the prompt answers.
-7. The `convoy/acp_session` chunk goes out once Copilot shows it works on the prompt: its first text, reasoning or tool update, or the prompt's answer. Session metadata (`session_info_update`, `available_commands_update`, `config_option_update`, `current_mode_update`, `usage_update`) doesn't count.
+7. The `convoy/acp_session` chunk goes out once Copilot shows it works on the prompt: its first text, reasoning, tool or `plan` update, or the prompt's answer. Session metadata (`session_info_update`, `available_commands_update`, `config_option_update`, `current_mode_update`, `usage_update`) doesn't count.
 
 A first run reports its new session only from step 7 on, in the chunk and in a failure. A run that fails before then (setup, the Ask check, Copilot exiting as the prompt goes out) reports none, so the next message opens a fresh session with the agent instructions instead of loading one that never got them. A follow-up always reports its continuation id.
 
@@ -59,7 +59,7 @@ The runner checks for Stop after every setup request, so a Stop during setup sen
 
 ## Loading a session
 
-Copilot answers `session/load` after it replays the session's history as `session/update` notifications: `session_info_update`, `user_message_chunk`, `agent_message_chunk` and tool calls (verified). The runner forwards updates only once it sends `session/prompt`, so the replay never reaches the transcript. A `config_option_update` and an `available_commands_update` come after the answer (verified); neither is forwarded. A history update Copilot sent after the prompt went out would show as new content; none has been seen. Loading works from another working directory (verified), so a thread whose worktree moved still continues. Agent instructions go only before a new session's first prompt; a loaded session already holds them.
+Copilot answers `session/load` after it replays the session's history as `session/update` notifications: `session_info_update`, `user_message_chunk`, `agent_message_chunk` and tool calls (verified). The runner forwards updates only once it sends `session/prompt`, so the replay never reaches the transcript. A `config_option_update` and an `available_commands_update` come after the answer (verified). The config update isn't forwarded; the command list is current state, so it goes out with the prompt ([Chunk contract](#chunk-contract)). A history update Copilot sent after the prompt went out would show as new content; none has been seen. Loading works from another working directory (verified), so a thread whose worktree moved still continues. Agent instructions go only before a new session's first prompt; a loaded session already holds them.
 
 Measured on 1.0.129: a follow-up that loads its session answers in about 4.5 seconds, against 1.5 seconds on a process kept alive. Convoy doesn't keep idle processes: each idle Copilot holds about 280 MB, and a kept process would keep the first run's environment (its signed thread context, for one) for every later turn.
 
@@ -83,8 +83,9 @@ A `-32002` from `session/new` keeps Copilot's own message.
 | `convoy/acp_prompt_result` | `{ sessionId, stopReason, usage }` when the prompt answers |
 
 - Message and thought chunks are deltas. They are forwarded only with partial streaming; the backend marks them ephemeral and the flush buffer merges consecutive chunks of one kind (`acpChunkStreamPolicy`).
-- `usage_update` is forwarded and does not close a text segment.
-- Not forwarded: `session_info_update`, `current_mode_update`, `config_option_update` and `available_commands_update`. Slash commands arrive in OS-3216.
+- `usage_update` and `plan` are forwarded and do not close a text segment. A `plan` counts as turn output for lifecycle step 7.
+- `available_commands_update` is forwarded once per change in a run, as a `session/update` chunk. One read during setup, the replay of a load included, goes out when the prompt does, and the copies Copilot repeats with the same list are dropped ([Slash commands](#slash-commands)).
+- Not forwarded: `session_info_update`, `current_mode_update` and `config_option_update`.
 
 ### Tool calls
 
@@ -152,7 +153,49 @@ The generic table is in [cli-antigravity-runtime.md](cli-antigravity-runtime.md#
 
 Rows are built from the stored chunks each time, so a reload shows the same rows.
 
+## Plans
+
+A standard ACP `plan` update (`entries` of `{ content, priority, status }`, the whole list each time) becomes the thread's plan: `plan-progress` with one step per entry whose `content` is not blank, `in_progress` as `in-progress`, and any status other than `pending`, `in_progress` or `completed` as `pending`. `priority` is not shown. An update with no usable entry stays silent metadata. The shared fold stores the plan on the thread and skips an unchanged one ([cli-thread-plan-progress.md](cli-thread-plan-progress.md)). Only Copilot opts in (`normalizeAcpChunk(…, { plans: true })`). Antigravity keeps `plan` silent: agy's plan updates have not been captured, and its spec maps them to metadata.
+
+**Copilot sends no `plan` (verified on 1.0.129, 2026-12-21).** Three runs sent none: a three-step task in agent mode, the same in Copilot's plan mode (`session/set_mode` to `https://agentclientprotocol.com/protocol/session-modes#plan`), and a prompt asking it to track the steps in its todo tool. Copilot tracks steps in other ways: `session_artifacts` writes of a `checkpoint.md`, SQL through a tool titled after the step (`CREATE TABLE task_plan …`, `UPDATE task_plan SET status = 'completed' …`), and, in plan mode, an `apply_patch` of a `plan.md` in its session folder. Its internal API reads a `todos` table (`plan.readSqlTodos` in its `api.schema.json`), but ACP doesn't expose it. Convoy doesn't parse any of these: the table and column names are whatever the model writes. So a Copilot thread shows no plan until Copilot sends the standard update. The mapping is tested with a fixture.
+
+## Slash commands
+
+**What Copilot sends (verified on 1.0.129).** `available_commands_update` with `availableCommands` of `{ name, description, input: { hint } }`, before the `session/new` answer and up to six more times before the turn's first output, each the same list. 1.0.129 listed 36 built-ins (`compact`, `review`, `context`, `usage`, `init`, `rename`, `skills`, …). A workspace's skills join the list: a skill in `<cwd>/.github/skills/hello-ws/` added `hello-ws`, and a run in another directory didn't list it.
+
+**Size.** The runner sends the list as one chunk. One past the 100,000-character chunk budget goes out with names only (`commandListData`), since the scrubber would cut the JSON and the stored list would stay stale. If the names alone are still past it, the list keeps the first names that fit and drops the rest: Copilot lists its built-ins first and a workspace's skills after them.
+
+**Discovery.** At chunk append the backend reads the batch's last list into the `cliRuntimeFacts` row for the thread's profile, runtime and path, with `input.hint` as the argument hint (`githubCopilot/slashCommands.ts`). So each workspace keeps its own list, and a path with none yet falls back to a sibling's until its first run reports ([cli-runtime-commands.md](cli-runtime-commands.md#discovery-runtime-facts-channel)). Nothing is offered before discovery.
+
+**What runs (verified on 1.0.129).** A command that is the whole prompt runs as Copilot's own command. Captured: `context`, `usage`, `compact`, `rename`, `review`, `session`, `env`, `mcp`, `skills`, `plugin`, `memory`, `list-dirs`, `index`, `init`, `reset-allowed-tools`, `blame`, `chronicle` (bare and `tips`), `subconscious` (bare and `run`), `security-review`, `rubber-duck` and `research`. The last two ended in Copilot's "400 The requested model is not supported" from a subagent on the test account, shown as its reply text. `security-review` ran its tools and ended with no text. Skills come from the workspace and are not checked one by one.
+
+**Hidden commands.** These are left out of the list, because a thread can't run them as Copilot means them. Recheck the table when the tested Copilot version changes:
+
+| Command | Why |
+|---|---|
+| `model` | "The model-picker dialog is only available in the interactive CLI." (verified). Models come in OS-3217 |
+| `autopilot`, `plan` | Switch Copilot's session mode (`/autopilot` sent `current_mode_update`, verified); Convoy keeps `agent` |
+| `allow-all`, `permissions` | Change the approval policy Act and Ask to approve set |
+| `cwd`, `add-dir`, `remove-dir` | Change the session's directories, which the next run's `session/load` resets (`add-dir`, reviewer on 1.0.129). `--save` changes file access for the repository. A `/cwd` to another directory sent that directory's command list, which Convex would store under the thread's path (reviewer) |
+| `sandbox` | Turns sandboxing on or off "for all sessions" (verified) |
+| `reset-allowed-tools` | Clears saved approvals for the location, "including extension launches approved for every repository or a parent folder" (verified), with no approval card |
+| `memory`, `mcp`, `skills`, `plugin` | Their subcommands change settings for every session: memory on or off, MCP servers enabled or disabled, skills and plugins added or removed. `/env` still shows MCP servers, skills and plugins |
+| `index` | Can request GitHub indexing of the repository |
+| `share`, `remote` | Publish the session outside the machine |
+| `login`, `logout` | Sign-in belongs to the machine, not the thread. Not listed by 1.0.129; hidden in case a later version lists them |
+| `every`, `after`, `fleet` | Schedule prompts or start work in a process that exits when the run ends. A bare `/fleet` replied with nothing (verified) |
+| `escalate` | "/escalate is disabled; enable the ESCALATE_COMMAND feature flag to use it." (verified), yet the turn ends `end_turn` |
+
+The list is `hiddenRuntimeCommands` on the backend runtime definition. Besides filtering the stored list, `requireRuntimeCommandRunner` refuses a runtime-command message that names one, case-insensitively (the stored list drops them case-insensitively too, so a skill named `Logout` is neither offered nor run), with `RUNTIME_COMMAND_HIDDEN`. That covers `send`, the edit path and thread creation, so MCP and API callers can't run one either. Typed as prose, a hidden command goes inside the run envelope, and Copilot doesn't run it. A raw `/autopilot` that did reach Copilot left the session in autopilot for later runs (reviewer on 1.0.129); nothing in Convoy resets the mode.
+
+**Execution.** A solo runtime command message is sent raw, as the whole prompt text, with no run envelope, instructions or workspace notice (`rawRuntimeCommand`). Two text blocks don't work: with the command first and the instructions second, Copilot's model answered "Renamed to **Foo**." in place of the command's own "Session renamed to: Foo" (verified). So a command needs a session that already holds the instructions:
+
+- A thread can't open on a command: Copilot has no `supportsFirstMessageRuntimeCommand`, so `createThreadCore` rejects it ([cli-runtime-commands.md](cli-runtime-commands.md#agent-callers-mcp)).
+- A command in a thread whose earlier runs reported no session (a setup that failed, a Stop before the first output) fails before Copilot starts: "Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command." The stranded-tail scan treats that failure as history, as it does a Stop (`COPILOT_COMMAND_NEEDS_SESSION_REASON`, the same text on both sides). Without that, the refused command would run again ahead of the ordinary message sent to recover, and fail again. The next ordinary message opens the session with the instructions.
+
+A command's output is Copilot's message text ("Compacted conversation history and removed 1 message and 0 tokens."), shown as a normal reply. `/compact` has no compaction row.
+
 ## Not yet supported
 
-- Plans and slash commands (OS-3216), models and effort (OS-3217), images (OS-3218), host file and terminal services (OS-3219), project MCP (OS-3220) and registry installation (OS-3221).
+- Models and effort (OS-3217), images (OS-3218), host file and terminal services (OS-3219), project MCP (OS-3220) and registry installation (OS-3221).
 - Steering, isolated projects (the run fails as unsandboxable) and team environments (no organization key exists for Copilot, so team runs are refused).

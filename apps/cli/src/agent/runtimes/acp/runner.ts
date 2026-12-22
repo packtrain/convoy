@@ -21,7 +21,7 @@ import {
   type AcpConfigOption,
 } from "./client.js";
 import { createAcpInteractions } from "./interactions.js";
-import { boundToolUpdate } from "./streaming.js";
+import { boundToolUpdate, commandListData } from "./streaming.js";
 
 /** One ACP agent process per run; a follow-up loads the thread's session. Spec: docs/specs/cli-acp-runtime.md. */
 
@@ -47,8 +47,8 @@ const LINE_END_TIMEOUT_MS = 2_000;
 /** After the agent exits, how long a command that inherited its pipes may hold them. */
 const STDIO_DRAIN_MS = 2_000;
 
-/** Updates nothing reads yet; slice 4 (OS-3216) forwards the command list. */
-const UNFORWARDED_UPDATES = new Set(["session_info_update", "current_mode_update", "config_option_update", "available_commands_update"]);
+/** Updates nothing reads. */
+const UNFORWARDED_UPDATES = new Set(["session_info_update", "current_mode_update", "config_option_update"]);
 
 const TERMINAL_TOOL_STATUSES = new Set(["completed", "failed"]);
 
@@ -57,6 +57,9 @@ export const continuationUnsupportedMessage = (label: string) =>
 
 export const sessionLostMessage = (label: string) =>
   `${label} no longer has this thread's session, so it can't continue the conversation. Start a new thread to continue.`;
+
+export const commandNeedsSessionMessage = (label: string) =>
+  `${label} runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.`;
 
 export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStreaming?: boolean }): CliRuntimeRunner {
   const { label } = agent;
@@ -88,6 +91,8 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
   return {
     async *execute(workingDirectory: string, prompt: string, options: RunnerExecutionOptions): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
       aborted = false;
+      // A command must be the whole prompt, so a fresh session would never get the first-message instructions.
+      if (options.rawRuntimeCommand && !options.continuationId) throw new RunnerExecutionError(commandNeedsSessionMessage(label));
       let executable: ResolvedExecutable;
       try {
         executable = await agent.resolveExecutable();
@@ -149,6 +154,14 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       // The approval option's value in the latest config snapshot since the last config request; null when none came.
       let notifiedApproval: string | undefined | null = null;
       const approval = agent.approvalOption;
+      // The agent's command list, forwarded once per change, also when it came during setup.
+      let commands: string | null = null;
+      let sentCommands: string | null = null;
+      const forwardCommands = () => {
+        if (commands === null || commands === sentCommands) return;
+        sentCommands = commands;
+        push({ type: "session/update", data: commands });
+      };
       let segment: { type: "convoy/acp_text" | "convoy/acp_reasoning"; text: string } | null = null;
       const closeSegment = () => {
         if (segment && segment.text.length > 0) push({ type: segment.type, data: JSON.stringify({ sessionId, text: segment.text }) });
@@ -215,12 +228,20 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
             if (kind === "config_option_update" && approval) {
               notifiedApproval = parseAcpConfigOptions(update.configOptions).find((option) => option.id === approval.id)?.currentValue;
             }
+            // Current state, not history, so one read during setup or a load's replay counts too.
+            if (kind === "available_commands_update") {
+              commands = commandListData(params);
+              if (prompting) forwardCommands();
+              return;
+            }
             // Nothing after the prompt's answer: it would land after the prompt result.
             if (!prompting || UNFORWARDED_UPDATES.has(kind)) return;
             // The context meter; it does not close a text segment.
             if (kind === "usage_update") return push({ type: "session/update", data: JSON.stringify(params) });
             // Only the turn's own output shows the agent got the prompt; session metadata doesn't.
             publishSession();
+            // The plan shows beside the transcript, so it doesn't close a text segment either.
+            if (kind === "plan") return push({ type: "session/update", data: JSON.stringify(params) });
             if (kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
               const type = kind === "agent_message_chunk" ? "convoy/acp_text" : "convoy/acp_reasoning";
               const content = isRecord(update.content) ? update.content : {};
@@ -363,6 +384,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         cancelActive = () => acp.cancel(openedSession);
         interactions.startPrompt();
         prompting = true;
+        forwardCommands();
         acp.prompt(openedSession, [{ type: "text", text: withFirstMessageAgentInstructions(prompt, options) }]).then(
           (result) => {
             answered = true;

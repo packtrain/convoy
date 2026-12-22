@@ -1,5 +1,5 @@
 import { createSandboxUnsupportedRunner, type CliRuntimeDefinition, type PreparedRuntimeExecution, type RuntimeExecutionInput } from "../contracts.js";
-import { formatUserMessageBlock } from "../message-format.js";
+import { formatUserMessageBlock, rawRuntimeCommandExecution } from "../message-format.js";
 import { createAcpRunner, type AcpAgent } from "../acp/runner.js";
 import { acpChunkStreamPolicy } from "../acp/streaming.js";
 import { buildCopilotSubprocessEnv, detectCopilot, resolveCopilotExecutablePath } from "./detect.js";
@@ -31,6 +31,9 @@ export const githubCopilotRuntime: CliRuntimeDefinition = {
   normalizeCliModel: () => undefined,
   isInlineImageAttachment: () => false,
   async prepareRunExecution(input: RuntimeExecutionInput): Promise<PreparedRuntimeExecution> {
+    // Raw, so Copilot runs it ("/review").
+    const command = rawRuntimeCommandExecution(input.messages);
+    if (command) return command;
     const formatted = input.messages.map((message, index) => formatUserMessageBlock({ index, message, attachments: message.attachments }));
     return { prompt: ["Convoy user messages for this run:", formatted.join("\n\n")].join("\n\n"), inputFormat: "prompt" };
   },

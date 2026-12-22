@@ -1,6 +1,7 @@
 import type { CliNormalizedEvent } from "@/convex/lib/contracts/validators";
 import { getFiniteNumber, isRecord } from "@/lib/type-guards";
 import type { RawCliChunk } from "../contracts";
+import { planProgressEvent, type PlanProgressStep } from "../shared/planProgress";
 
 /**
  * Agent Client Protocol chunks → CLI events. Protocol only: agent quirks come in
@@ -31,6 +32,22 @@ const SILENT_UPDATES = new Set([
   "config_option_update",
   "session_info_update",
 ]);
+
+const PLAN_STATUSES = new Map<unknown, PlanProgressStep["status"]>([
+  ["pending", "pending"],
+  ["in_progress", "in-progress"],
+  ["completed", "completed"],
+]);
+
+/** A standard `plan` update is the whole list each time; an unknown status reads as pending. */
+function acpPlanEvent(update: Record<string, unknown>): CliNormalizedEvent | null {
+  const entries = Array.isArray(update.entries) ? update.entries : [];
+  return planProgressEvent(
+    entries.flatMap((entry) =>
+      isRecord(entry) && typeof entry.content === "string" ? [{ text: entry.content.trim(), status: PLAN_STATUSES.get(entry.status) ?? "pending" }] : []
+    )
+  );
+}
 
 const STOP_REASON_WARNINGS = new Map([
   ["refusal", "The agent refused to continue."],
@@ -90,7 +107,8 @@ function normalizeToolUpdate(update: Record<string, unknown>, adapter: AcpToolAd
   return silent({ event: "tool_call_update", status: status ?? null });
 }
 
-export function normalizeAcpChunk(chunk: RawCliChunk, adapter: AcpToolAdapter = defaultAcpTool): CliNormalizedEvent {
+/** `plans`: map standard plan updates to the thread's plan; off for Antigravity, whose spec keeps them silent. */
+export function normalizeAcpChunk(chunk: RawCliChunk, adapter: AcpToolAdapter = defaultAcpTool, options: { plans?: boolean } = {}): CliNormalizedEvent {
   const data = parse(chunk.data);
   if (!data) return unknownEvent(chunk, "unparseable-acp-chunk");
   const sessionId = getString(data.sessionId);
@@ -118,6 +136,10 @@ export function normalizeAcpChunk(chunk: RawCliChunk, adapter: AcpToolAdapter = 
         return { kind: delta, text: getString(content.text) ?? "" };
       }
       if (kind === "tool_call" || kind === "tool_call_update") return normalizeToolUpdate(update, adapter);
+      if (kind === "plan" && options.plans) {
+        const plan = acpPlanEvent(update);
+        if (plan) return plan;
+      }
       if (kind === "usage_update") {
         // `used` is the tokens in context, `size` the window.
         const usedTokens = getFiniteNumber(update.used) ?? 0;

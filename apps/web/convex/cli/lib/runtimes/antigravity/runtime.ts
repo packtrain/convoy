@@ -18,7 +18,7 @@ import {
 } from "./models";
 import { normalizeAntigravityChunk } from "./normalizeChunk";
 import { parseAntigravityAvailableCli } from "./parseAvailableCli";
-import { getAntigravitySlashCommandsFromIncomingChunks } from "./slashCommands";
+import { ANTIGRAVITY_HIDDEN_COMMANDS, getAntigravitySlashCommandsFromIncomingChunks } from "./slashCommands";
 
 /**
  * Antigravity CLI over ACP, one `agy acp` process per run. Models and thinking levels
@@ -52,6 +52,7 @@ export const antigravityRuntime: CliRuntimeDefinition = {
   normalizeChunk: (chunk: RawCliChunk) => normalizeAntigravityChunk(chunk),
   isEphemeralChunk: (chunk: RawCliChunk) => isAcpEphemeralChunk(chunk),
   extractContinuationIdFromChunks: (chunks: RawCliChunk[]) => getAcpContinuationIdFromIncomingChunks(chunks),
+  hiddenRuntimeCommands: ANTIGRAVITY_HIDDEN_COMMANDS,
   extractSlashCommandsFromChunks: (chunks: RawCliChunk[]) => getAntigravitySlashCommandsFromIncomingChunks(chunks),
   extractCostUsageFromChunks: (chunks: RawCliChunk[]) => {
     const usage = extractAntigravityCostUsage(chunks);

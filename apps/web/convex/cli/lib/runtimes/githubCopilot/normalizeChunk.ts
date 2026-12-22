@@ -186,5 +186,5 @@ export const copilotTool: AcpToolAdapter = (update) => {
 };
 
 export function normalizeCopilotChunk(chunk: RawCliChunk): CliNormalizedEvent {
-  return normalizeAcpChunk(chunk, copilotTool);
+  return normalizeAcpChunk(chunk, copilotTool, { plans: true });
 }

@@ -1,7 +1,16 @@
 import type {
+  PreparedRuntimeExecution,
   RuntimeResolvedAttachment,
   RuntimeUserMessageInput,
 } from "./contracts.js";
+
+/** A solo runtime command ("/name args") as the whole prompt, with no run envelope; null for any other run. */
+export function rawRuntimeCommandExecution(messages: RuntimeUserMessageInput[]): PreparedRuntimeExecution | null {
+  const [message] = messages;
+  return messages.length === 1 && message.runtimeCommand === true
+    ? { prompt: message.contentText.trim(), rawRuntimeCommand: true, inputFormat: "prompt" }
+    : null;
+}
 
 function formatTaskRefLine(taskRef: string | undefined): string | null {
   if (!taskRef) {

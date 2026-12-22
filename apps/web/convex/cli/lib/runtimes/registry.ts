@@ -70,6 +70,8 @@ export type CliRuntimeDefinition = {
    * forever. Spec: `docs/specs/cli-runtime-commands.md`.
    */
   supportsFirstMessageRuntimeCommand?: boolean;
+  /** Advertised commands a thread can't run: left out of the composer list and refused as runtime commands. */
+  hiddenRuntimeCommands?: ReadonlySet<string>;
   /** Oldest @useconvoy/cli that runs this runtime safely; older CLIs register without it. */
   minAppVersion?: string;
   parseAvailableCli: (
@@ -423,6 +425,12 @@ export function supportsResumeLocally(cliType: CliRuntimeSlug): boolean {
 
 export function cliTypeSupportsSteering(cliType: CliRuntimeSlug): boolean {
   return getCliRuntime(cliType).supportsSteering === true;
+}
+
+/** Whether a runtime command ("/name args") names one the runtime hides. */
+export function isHiddenRuntimeCommand(cliType: CliRuntimeSlug, content: string): boolean {
+  const name = /^\/(\S+)/.exec(content.trim())?.[1]?.toLowerCase();
+  return name !== undefined && getCliRuntime(cliType).hiddenRuntimeCommands?.has(name) === true;
 }
 
 /** Whether a thread may open on a runtime command rather than a prompt. */

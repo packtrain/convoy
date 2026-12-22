@@ -87,7 +87,10 @@ function handle(msg) {
     if (behavior === "new-missing") return send({ id: msg.id, error: { code: -32002, message: "Resource not found: model" } });
     const allowAll = allowAllOption(currentValue);
     sendAll([{ id: msg.id, result: { sessionId: "sess-1", configOptions: setting === "absent" ? [] : [allowAll] } }, ...(setting === "absent" ? [] : [configUpdate(currentValue)])]);
-    return update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }] });
+    // FAKE_BEHAVIOR "huge-commands": a workspace with many skills, past the chunk budget.
+    // "huger-commands": so many that names alone are past it too.
+    const many = Array.from({ length: behavior === "huger-commands" ? 5000 : 200 }, (_, index) => ({ name: "project-specific-skill-" + index, description: "d".repeat(600), input: { hint: "args" } }));
+    return update({ sessionUpdate: "available_commands_update", availableCommands: behavior.startsWith("huge") ? many : [{ name: "compact" }] });
   }
   if (msg.method === "session/set_config_option") {
     const value = behavior === "allow-all-stuck" ? "on" : msg.params.value;
@@ -166,6 +169,15 @@ function handle(msg) {
       record({ orphan: holder.pid });
       return setTimeout(() => process.exit(3), 50);
     }
+    // Copilot repeats its unchanged command list mid-turn (verified on 1.0.129); a plan update lands mid-reply.
+    if (behavior === "plan-and-commands") {
+      update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }] });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Step " } });
+      update({ sessionUpdate: "plan", entries: [{ content: "Fix add()", priority: "high", status: "in_progress" }] });
+      update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }, { name: "hello-ws" }] });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "one." } });
+      return send({ id: prompt, result: { stopReason: "end_turn" } });
+    }
     if (behavior === "stream") {
       update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Planning." } });
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Rivers carve" } });
@@ -192,6 +204,11 @@ async function collect(gen: AsyncGenerator<ContentChunk, unknown, unknown>, onCh
 
 type Recorded = { pid?: number; streamed?: boolean; orphan?: number; argv?: string[]; env?: Record<string, string | null>; in?: { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown } };
 const parse = (chunk: ContentChunk) => JSON.parse(chunk.data) as Record<string, unknown>;
+const toolUpdates = (chunks: ContentChunk[]) =>
+  chunks.flatMap((chunk) => {
+    const update = chunk.type === "session/update" ? (parse(chunk).update as Record<string, unknown>) : undefined;
+    return update && String(update.sessionUpdate).startsWith("tool_call") ? [update] : [];
+  });
 const options = (extra: Partial<RunnerExecutionOptions> = {}): RunnerExecutionOptions => ({ threadId: "thread_1", cliType: "github-copilot", ...extra });
 
 /** A bridge that picks option `decisionIndex` on every card, or never answers when it is undefined. */
@@ -237,7 +254,9 @@ describe("createAcpRunner (fake Copilot)", () => {
     const { chunks, result } = await run({ agentPrompt: "Be terse." });
 
     expect(result).toEqual({ continuationId: "sess-1" });
-    expect(chunks.map((chunk) => chunk.type)).toEqual(["convoy/acp_session", "session/update", "session/update", "session/update", "convoy/acp_text", "convoy/acp_prompt_result"]);
+    expect(chunks.map((chunk) => chunk.type)).toEqual(["session/update", "convoy/acp_session", "session/update", "session/update", "session/update", "convoy/acp_text", "convoy/acp_prompt_result"]);
+    // The command list Copilot sent during setup goes out with the prompt.
+    expect(parse(chunks.shift()!).update).toEqual({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }] });
     expect(parse(chunks[0]!)).toEqual({ sessionId: "sess-1", agentVersion: "1.0.129" });
     expect(parse(chunks[1]!).update).toMatchObject({ sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending" });
     // The status-less partial update is folded into the final one.
@@ -257,6 +276,39 @@ describe("createAcpRunner (fake Copilot)", () => {
     expect(promptText.endsWith("Create a.txt")).toBe(true);
   });
 
+  // Closest test is the Act turn above; its exact chunk list is shared with the follow-up test, so this one has its own behavior.
+  it("forwards the command list once per change, setup's included, and a plan without splitting the reply", async () => {
+    vi.stubEnv("FAKE_BEHAVIOR", "plan-and-commands");
+    const { chunks } = await run();
+    expect(chunks.map((chunk) => chunk.type)).toEqual(["session/update", "convoy/acp_session", "session/update", "session/update", "convoy/acp_text", "convoy/acp_prompt_result"]);
+    const updates = chunks.filter((chunk) => chunk.type === "session/update").map((chunk) => parse(chunk).update);
+    expect(updates).toEqual([
+      { sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }] },
+      { sessionUpdate: "plan", entries: [{ content: "Fix add()", priority: "high", status: "in_progress" }] },
+      { sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }, { name: "hello-ws" }] },
+    ]);
+    expect(parse(chunks[4]!)).toEqual({ sessionId: "sess-1", text: "Step one." });
+  });
+
+  it("a command list past the chunk budget goes out with names only, so it stays readable", async () => {
+    vi.stubEnv("FAKE_BEHAVIOR", "huge-commands");
+    const { chunks } = await run();
+    const update = parse(chunks[0]!).update as { availableCommands: unknown[] };
+    expect(chunks[0]!.data.length).toBeLessThan(100_000);
+    expect(update.availableCommands).toHaveLength(200);
+    expect(update.availableCommands[0]).toEqual({ name: "project-specific-skill-0" });
+  });
+
+  it("a list whose names alone are past the budget keeps the first names that fit", async () => {
+    vi.stubEnv("FAKE_BEHAVIOR", "huger-commands");
+    const { chunks } = await run();
+    const update = parse(chunks[0]!).update as { availableCommands: Array<{ name: string }> };
+    expect(chunks[0]!.data.length).toBeLessThanOrEqual(100_000);
+    expect(update.availableCommands.length).toBeGreaterThan(2000);
+    expect(update.availableCommands.length).toBeLessThan(5000);
+    update.availableCommands.forEach((command, index) => expect(command).toEqual({ name: "project-specific-skill-" + index }));
+  });
+
   it("in Ask to approve, a denied card answers Copilot's reject option and the row says why", async () => {
     // A saved allow-all setting is turned off for the session, so Copilot still asks.
     vi.stubEnv("FAKE_ALLOW_ALL", "on");
@@ -264,7 +316,7 @@ describe("createAcpRunner (fake Copilot)", () => {
     const { chunks } = await run({ cliMode: "default", interactionBridge: bridge });
     expect(payloads).toMatchObject([{ title: "Copilot wants to run a command", availableDecisions: [{ label: "Allow once" }, { label: "Always allow" }, { label: "Deny" }] }]);
     expect(permissionReply()).toEqual({ outcome: { outcome: "selected", optionId: "reject_once" } });
-    expect(parse(chunks[2]!).update).toMatchObject({ status: "failed", rawOutput: { message: "The user rejected this tool call." } });
+    expect(toolUpdates(chunks)[1]).toMatchObject({ status: "failed", rawOutput: { message: "The user rejected this tool call." } });
     expect(recorded().filter((entry) => entry.in?.method === "session/set_config_option").map((entry) => entry.in!.params)).toEqual([
       { sessionId: "sess-1", configId: "allow_all", value: "off" },
     ]);
@@ -402,7 +454,7 @@ describe("createAcpRunner (fake Copilot)", () => {
   it("sends an input row before the result when a tool's first event is already final, and drops later events for it", async () => {
     vi.stubEnv("FAKE_BEHAVIOR", "terminal-first");
     const { chunks } = await run();
-    const updates = chunks.filter((chunk) => chunk.type === "session/update").map((chunk) => parse(chunk).update as Record<string, unknown>);
+    const updates = toolUpdates(chunks);
     expect(updates.map((update) => [update.sessionUpdate, update.status])).toEqual([["tool_call", "completed"], ["tool_call_update", "completed"]]);
     // A dropped event doesn't split the reply.
     expect(chunks.filter((chunk) => chunk.type === "convoy/acp_text").map((chunk) => parse(chunk).text)).toEqual(["Ran ", "it twice."]);
@@ -412,7 +464,7 @@ describe("createAcpRunner (fake Copilot)", () => {
     vi.stubEnv("FAKE_BEHAVIOR", behavior);
     // The consumer is slow, so the late completion is read while the run drains.
     const { chunks } = await run({}, () => new Promise((resolve) => setTimeout(resolve, 30)));
-    const updates = chunks.filter((chunk) => chunk.type === "session/update").map((chunk) => parse(chunk).update as Record<string, unknown>);
+    const updates = toolUpdates(chunks);
     expect(updates.map((update) => [update.sessionUpdate, update.status])).toEqual([["tool_call", "pending"], ["tool_call_update", "failed"]]);
     expect(updates[1]).toMatchObject({ rawOutput: { message: "Copilot ended the turn before this finished." }, content: [{ type: "content", content: { type: "text", text: "hi" } }] });
     expect(chunks.at(-1)!.type).toBe("convoy/acp_prompt_result");
@@ -442,7 +494,7 @@ describe("createAcpRunner (fake Copilot)", () => {
     vi.stubEnv("FAKE_BEHAVIOR", "crash");
     const chunks: ContentChunk[] = [];
     await expect(run({}, (chunk) => chunks.push(chunk))).rejects.toThrow("Copilot exited before the turn completed (exit code 3). Stderr: fatal: boom");
-    const updates = chunks.filter((chunk) => chunk.type === "session/update").map((chunk) => parse(chunk).update as Record<string, unknown>);
+    const updates = toolUpdates(chunks);
     expect(updates.map((update) => [update.sessionUpdate, update.status])).toEqual([["tool_call", "pending"], ["tool_call_update", "failed"]]);
     expect(updates[1]).toMatchObject({ toolCallId: "call_1", title: "printf hi > a.txt && cat a.txt", rawOutput: { message: "Copilot ended the turn before this finished." }, content: [{ type: "content", content: { type: "text", text: "hi" } }] });
   });
@@ -537,6 +589,24 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(error!.message).toBe(message);
       expect(error!.continuationId).toBeUndefined();
       expect(chunks.map((chunk) => chunk.type)).not.toContain("convoy/acp_session");
+    });
+
+    it("sends a solo slash command as the whole prompt, with no instructions or notice", async () => {
+      const prepared = await githubCopilotRuntime.prepareRunExecution({
+        messages: [{ id: "m1", createdAt: 1, contentText: " /review src ", runtimeCommand: true, attachments: [] }],
+      });
+      expect(prepared).toEqual({ prompt: "/review src", rawRuntimeCommand: true, inputFormat: "prompt" });
+      const runner = githubCopilotRuntime.createRunner({});
+      await collect(runner.execute(tmpDir, prepared.prompt, options({ continuationId: "sess-1", rawRuntimeCommand: true, agentPrompt: "Be terse.", workspaceNotice: "Moved." })));
+      expect(promptTexts()).toEqual(["/review src"]);
+    });
+
+    it("a slash command in a thread with no session yet fails without starting Copilot", async () => {
+      const error = await failure(run({ rawRuntimeCommand: true, agentPrompt: "Be terse." }));
+      // The server matches this text to keep the refused command out of the next run (COPILOT_COMMAND_NEEDS_SESSION_REASON).
+      expect(error!.message).toBe("Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.");
+      expect(error!.continuationId).toBeUndefined();
+      expect(existsSync(recordFile)).toBe(false);
     });
 
     it("a session Copilot no longer has fails with the new-thread message and keeps the continuation", async () => {

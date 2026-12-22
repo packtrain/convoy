@@ -6,7 +6,7 @@ import {
   type PreparedRuntimeExecution,
   type RuntimeExecutionInput,
 } from "../contracts.js";
-import { formatInlineImageLabel, formatUserMessageBlock } from "../message-format.js";
+import { formatInlineImageLabel, formatUserMessageBlock, rawRuntimeCommandExecution } from "../message-format.js";
 import { detectAntigravity } from "./detect.js";
 import { isAntigravityModel } from "./models.js";
 import { createAntigravityRunner } from "./runner.js";
@@ -31,11 +31,9 @@ export const antigravityRuntime: CliRuntimeDefinition = {
   normalizeCliModel: (model) => (isAntigravityModel(model) ? model : undefined),
   isInlineImageAttachment: (contentType) => INLINE_IMAGE_TYPES.has(contentType.toLowerCase()),
   async prepareRunExecution(input: RuntimeExecutionInput): Promise<PreparedRuntimeExecution> {
-    // A solo runtime command is sent raw so agy runs it ("/compact").
-    const [command] = input.messages;
-    if (input.messages.length === 1 && command.runtimeCommand === true) {
-      return { prompt: command.contentText.trim(), rawRuntimeCommand: true, inputFormat: "prompt" };
-    }
+    // Raw, so agy runs it ("/compact").
+    const command = rawRuntimeCommandExecution(input.messages);
+    if (command) return command;
 
     // Images go to session/prompt as blocks; over the limits they stay path references.
     const images: AcpContentBlock[] = [];

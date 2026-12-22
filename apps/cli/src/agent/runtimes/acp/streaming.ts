@@ -63,3 +63,23 @@ export function boundToolStrings(value: unknown, keep: "head" | "tail" = "tail")
 export function boundToolUpdate(update: Record<string, unknown>): unknown {
   return boundToolStrings(update, update.kind === "execute" ? "tail" : "head");
 }
+
+/** The chunk row budget (app/chunk-scrub.ts); a scrubbed list would no longer parse. */
+const MAX_COMMAND_LIST_CHARS = 100_000;
+
+/**
+ * A `session/update` command list as chunk data that parses. Past the budget it keeps names only, and then only the
+ * first names that fit: built-ins come first, a workspace's skills after them.
+ */
+export function commandListData(params: Record<string, unknown>): string {
+  const data = JSON.stringify(params);
+  const update = isRecord(params.update) ? params.update : {};
+  if (data.length <= MAX_COMMAND_LIST_CHARS || !Array.isArray(update.availableCommands)) return data;
+  const names = update.availableCommands.flatMap((entry: unknown) => (isRecord(entry) && typeof entry.name === "string" ? [{ name: entry.name }] : []));
+  const withNames = (count: number) => JSON.stringify({ ...params, update: { ...update, availableCommands: names.slice(0, count) } });
+  let size = withNames(0).length;
+  let count = 0;
+  // +1 for the comma between entries.
+  while (count < names.length && size + JSON.stringify(names[count]).length + 1 <= MAX_COMMAND_LIST_CHARS) size += JSON.stringify(names[count++]).length + 1;
+  return withNames(count);
+}

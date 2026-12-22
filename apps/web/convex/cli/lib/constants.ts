@@ -32,6 +32,9 @@ export const STREAM_CLAIM_LEASE_EXPIRED_REASON =
 export const STREAM_CLAIM_RELEASED_REASON =
   "CLI claim released before response completion";
 export const STREAM_CANCELLED_BY_USER_REASON = "Response stopped by user";
+/** The CLI's refusal of a Copilot command in a thread with no session; the same text as its `commandNeedsSessionMessage`. */
+export const COPILOT_COMMAND_NEEDS_SESSION_REASON =
+  "Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.";
 export const STREAM_THREAD_DELETED_REASON =
   "CLI thread deleted during response generation";
 export const STREAM_PROFILE_DELETED_REASON =

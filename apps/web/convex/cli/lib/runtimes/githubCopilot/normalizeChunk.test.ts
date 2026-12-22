@@ -14,6 +14,11 @@ const ENDED = "Copilot ended the turn before this finished.";
 const shellFinal = { ...shell, rawInput: { command: shell.title } };
 
 describe("Copilot chunk normalization", () => {
+  test("a standard plan update is the thread's plan", () => {
+    const plan = { type: "session/update", data: JSON.stringify({ sessionId: "s-1", update: { sessionUpdate: "plan", entries: [{ content: "Run the tests", priority: "medium", status: "in_progress" }] } }) };
+    expect(normalize(plan)).toEqual({ kind: "plan-progress", steps: [{ text: "Run the tests", status: "in-progress" }] });
+  });
+
   test("a shell call is a Bash row with its command", () => {
     expect(normalize(update({ sessionUpdate: "tool_call", ...shell, status: "pending", rawInput: { command: shell.title, description: "Write a.txt" } }))).toEqual({
       kind: "tool-input",

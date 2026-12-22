@@ -165,6 +165,7 @@ export const errors = {
   INTERACTION_REQUEST_NOT_PENDING: "Interaction request is no longer pending",
   INTERACTION_REQUEST_EXPIRED: "Interaction request has expired",
   USAGE_RUNNER_OFFLINE: "The runner is offline. Reconnect it before requesting account usage.",
+  RUNTIME_COMMAND_HIDDEN: "This agent's command can't run from a Convoy thread",
   RUNTIME_COMMAND_FIRST_MESSAGE_UNSUPPORTED:
     "This runtime cannot start a thread with a slash command — send the command once the thread is running",
   // worktrees

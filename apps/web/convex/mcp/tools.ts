@@ -2376,7 +2376,8 @@ export function getToolDefinitions(
               "instead of reading it as text. content must then be the whole message, starting " +
               "with '/' ('/compact'). Reliable for '/compact' on claude-code, codex and " +
               "opencode targets. Anything else depends on the runtime: claude-code and cursor " +
-              "run their own custom commands and skills, opencode fails the run on a name it " +
+              "run their own custom commands and skills, github-copilot runs its own commands once the thread " +
+              "has had a reply, opencode fails the run on a name it " +
               "does not know, and codex executes only '/compact', '/usage' and '/goal'. Usage reads account quota without a model turn. " +
               "'/goal <objective>' keeps the agent working until the objective holds; '/goal pause', '/goal resume' and " +
               "'/goal clear' control it. Codex reads any other command " +
