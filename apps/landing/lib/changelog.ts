@@ -16,6 +16,42 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-22",
+    title: "Draw straight lines on images",
+    summary:
+      "The image annotator has a Line tool, so you can point at part of a screenshot before you send it back to the agent.",
+    image: {
+      src: "/images/changelog/2026-12-22-line-tool.png",
+      alt: "The image annotator with the Line tool selected and two red lines underlining task names in a screenshot of the Lumen Web task list",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Pick Line in the annotator toolbar or press `L`, then drag. Hold Shift to keep the line horizontal or vertical.",
+          "`convoy profiles rename` changes the name a machine shows in Convoy.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "On mobile, the composer's attachment menu opens in a drawer.",
+          "A finished \"Moved N tasks\" row hides its task list until you expand it.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a stopped reply losing its last text.",
+          "Fixed MP4 attachments showing as files instead of playing in the video player.",
+          "Fixed Handoff from here not opening the composer on mobile.",
+          "Fixed a new tab in a thread group ignoring the model you last sent with.",
+          "Fixed Escape on the Default view menu closing the whole list dialog.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-21",
     title: "Clean up idle worktrees",
     summary:
@@ -37,6 +73,7 @@ export const changelog: ChangelogEntry[] = [
         items: [
           "Long threads use less memory and stay responsive while a reply streams.",
           "Swipe a toast left, right or down to dismiss it.",
+          "Threads open faster.",
         ],
       },
       {
@@ -45,6 +82,8 @@ export const changelog: ChangelogEntry[] = [
           "Fixed Show earlier messages stopping at \"Beginning of loaded history\" in threads over 50 messages. It now reaches the first message.",
           "Fixed a model switch showing after you stopped a Codex reply on AWS.",
           "Fixed the CLI profile hover card in a thread not listing the thread's worktree.",
+          "Fixed the thread jumping while Working showed after a follow-up.",
+          "Fixed the Antigravity context meter keeping the old size after `/compact`. The new size shows after your next message.",
         ],
       },
     ],
