@@ -92,9 +92,9 @@ describe("ToolApprovalCard input preview", () => {
   // The write tests above send the whole content; an edit sends a git patch, drawn by the diff view or as text.
   test("an edit shows its diff under the path, and the whole patch when the diff view would leave something out", () => {
     const patch = "\ndiff --git a/w/m.js b/w/m.js\nindex 0000000..0000000 100644\n--- a/w/m.js\n+++ b/w/m.js\n@@ -1,1 +1,1 @@\n-old\n+new\n";
-    const show = (input: Record<string, unknown>) => {
+    const show = (input: Record<string, unknown>, editPaths?: string[]) => {
       cleanup();
-      pendingRequests = [toolRequest({ toolName: "Update file", description: "Always allow covers every file edit.", inputJson: JSON.stringify(input) })];
+      pendingRequests = [toolRequest({ toolName: "Update file", editPaths, description: "Always allow covers every file edit.", inputJson: JSON.stringify(input) })];
       render(<InteractionRequestCards threadId={threadId} />);
     };
     // Without a location, the path is the request's `fileName`; a content beside the diff doesn't hide it.
@@ -116,6 +116,20 @@ describe("ToolApprovalCard input preview", () => {
       expect(screen.queryByText("/w/m.js")).toBeNull();
       expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === other.slice(1))).toBeTruthy();
     }
+    for (const paths of [undefined, ["/w/m.js", "/w/other.js"]]) {
+      show({ file_path: "/w/m.js", ...(!paths && { fileName: "/w/other.js" }), diff: patch }, paths);
+      expect.soft(screen.queryByTestId("diff")).toBeNull();
+      expect.soft(screen.queryByText(/other\.js/)).toBeTruthy();
+      expect.soft(screen.queryByText((_, element) => element?.tagName === "PRE" && element.textContent === patch.slice(1))).toBeTruthy();
+    }
+    show({ file_path: "/w/m.js", diff: "@@ -1 +1 @@\n-old\n+new" });
+    expect.soft(screen.queryByText("/w/m.js")).toBeTruthy();
+    show({ command: "apply_patch", file_path: "/w/m.js", diff: patch }, ["/w/m.js"]);
+    expect.soft(screen.queryByTestId("diff")).toBeTruthy();
+    show({ file_path: "/w/m.js", diff: "@@ -1 +1 @@\n--- note\n+new" });
+    expect.soft(screen.queryByText("/w/m.js")).toBeTruthy();
+    show({ file_path: "/w/m.js", content: "new" }, ["/w/m.js", "/w/other.js"]);
+    expect.soft(screen.queryByText(/other\.js/)).toBeTruthy();
     show({ diff: long });
     expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === long.slice(1))).toBeTruthy();
   });

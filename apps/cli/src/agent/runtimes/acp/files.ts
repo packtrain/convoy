@@ -1,5 +1,5 @@
-import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, realpath, stat } from "node:fs/promises";
+import { constants, type BigIntStats } from "node:fs";
+import { lstat, mkdir, open, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { JsonRpcError } from "../json-rpc.js";
 import { ACP_RESOURCE_NOT_FOUND_CODE } from "./client.js";
@@ -40,14 +40,21 @@ export async function resolveWorkspacePath(root: string, path: unknown): Promise
   return resolved;
 }
 
+/** A replacement can have the same resolved path as the original file or directory. */
+export function fileIdentity(info: BigIntStats): string {
+  return `${info.dev}:${info.ino}:${info.birthtimeNs}`;
+}
+
+const openFlags = (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
 /** A FIFO or device would block or never end, so only regular files are read or replaced. */
-async function regularFileSize(path: string, requested: unknown): Promise<number | undefined> {
-  const info = await stat(path).catch((error: unknown) => {
+async function regularFile(path: string, requested: unknown): Promise<BigIntStats | undefined> {
+  const info = await lstat(path, { bigint: true }).catch((error: unknown) => {
     if (errorCode(error) === "ENOENT") return undefined;
     throw error;
   });
   if (info && !info.isFile()) throw new Error(`${String(requested)} is not a regular file.`);
-  return info?.size;
+  return info;
 }
 
 /** An absent value is undefined; a present one must be a whole number from `min`. */
@@ -61,11 +68,18 @@ function lineNumber(params: Record<string, unknown>, key: "line" | "limit", min:
 /** `fs/read_text_file`: the file's text, or `limit` lines from 1-based `line`. */
 export async function readWorkspaceFile(root: string, params: Record<string, unknown>): Promise<{ content: string }> {
   const path = await resolveWorkspacePath(root, params.path);
-  const size = await regularFileSize(path, params.path);
-  if (size === undefined) throw new JsonRpcError(`${String(params.path)} does not exist.`, "fs/read_text_file", ACP_RESOURCE_NOT_FOUND_CODE);
-  // ponytail: a ranged read of a larger file is refused too; stream lines if an agent needs one.
-  if (size > MAX_READ_FILE_BYTES) throw new Error(`${String(params.path)} is ${size} bytes; the limit is ${MAX_READ_FILE_BYTES}.`);
-  const content = await readFile(path, "utf8");
+  const expected = await regularFile(path, params.path);
+  if (!expected) throw new JsonRpcError(`${String(params.path)} does not exist.`, "fs/read_text_file", ACP_RESOURCE_NOT_FOUND_CODE);
+  const file = await open(path, constants.O_RDONLY | openFlags);
+  let content: string;
+  try {
+    const info = await file.stat({ bigint: true });
+    if (!info.isFile() || fileIdentity(info) !== fileIdentity(expected)) throw new Error(`${path} changed before it could be read.`);
+    if (info.size > MAX_READ_FILE_BYTES) throw new Error(`${path} is ${info.size} bytes; the limit is ${MAX_READ_FILE_BYTES}.`);
+    content = await file.readFile("utf8");
+  } finally {
+    await file.close();
+  }
   const line = lineNumber(params, "line", 1);
   const limit = lineNumber(params, "limit", 0);
   if (line === undefined && limit === undefined) return { content };
@@ -78,15 +92,15 @@ export interface WriteRequest {
   requestedPath: string;
   path: string;
   content: string;
-  /** Whether its card said the file is replaced or created; a write that finds otherwise is refused. Unset without a card. */
-  exists?: boolean;
+  /** Identity for replacement, null for creation, undefined in Act. */
+  approvedFile?: string | null;
 }
 
 export async function parseWriteRequest(root: string, params: Record<string, unknown>): Promise<WriteRequest> {
   if (typeof params.content !== "string") throw new Error("fs/write_text_file needs string content.");
   const path = await resolveWorkspacePath(root, params.path);
-  const exists = (await regularFileSize(path, params.path)) !== undefined;
-  return { requestedPath: String(params.path), path, content: params.content, exists };
+  const info = await regularFile(path, params.path);
+  return { requestedPath: String(params.path), path, content: params.content, approvedFile: info ? fileIdentity(info) : null };
 }
 
 // ponytail: one queue for every host write in this CLI, since two paths (hard links) can name one file; key by inode if writes need to run in parallel.
@@ -101,14 +115,25 @@ export async function writeWorkspaceFile(root: string, request: WriteRequest, si
     if (signal.aborted) throw new Error("The run has ended.");
     const path = await resolveWorkspacePath(root, request.requestedPath);
     if (path !== request.path) throw new Error(`${request.requestedPath} now points to ${path}, not the approved ${request.path}.`);
-    const exists = (await regularFileSize(path, request.requestedPath)) !== undefined;
-    if (request.exists !== undefined && request.exists !== exists) throw new Error(`${request.requestedPath} was ${exists ? "created" : "removed"} while the card was open.`);
+    const existing = await regularFile(path, request.requestedPath);
+    const { approvedFile } = request;
+    if (approvedFile !== undefined && Boolean(approvedFile) !== Boolean(existing)) {
+      throw new Error(`${request.requestedPath} was ${existing ? "created" : "removed"} while the card was open.`);
+    }
     if (signal.aborted) throw new Error("The run has ended.");
-    await mkdir(dirname(path), { recursive: true });
-    // The flags hold what was approved also between the check above and the open.
-    const create = request.exists ? 0 : request.exists === false ? constants.O_CREAT | constants.O_EXCL : constants.O_CREAT;
-    const file = await open(path, constants.O_WRONLY | constants.O_TRUNC | create | (constants.O_NOFOLLOW ?? 0));
+    if (!existing) await mkdir(dirname(path), { recursive: true });
+    if (signal.aborted) throw new Error("The run has ended.");
+    const create = approvedFile === undefined ? constants.O_CREAT : approvedFile === null ? constants.O_CREAT | constants.O_EXCL : 0;
+    const file = await open(path, constants.O_WRONLY | create | openFlags);
     try {
+      // O_TRUNC would erase a replacement before we could check the open file.
+      const info = await file.stat({ bigint: true });
+      if (!info.isFile()) throw new Error(`${path} is not a regular file.`);
+      if (approvedFile && fileIdentity(info) !== approvedFile) throw new Error(`${request.requestedPath} changed while the card was open.`);
+      if (approvedFile !== null) {
+        if (signal.aborted && existing) throw new Error("The run has ended.");
+        await file.truncate();
+      }
       await file.writeFile(request.content);
     } finally {
       await file.close();

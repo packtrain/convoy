@@ -16,7 +16,9 @@ export const ALLOW_ALL_STUCK_MESSAGE =
 /** Verified on Copilot 1.0.129: a command grant covers the same programs, an edit grant every file, until the session ends (spec: #permissions). */
 const alwaysAllowScope: AlwaysAllowScope = ({ kind, rawInput }) => {
   if (kind === "edit") return "Always allow covers every file edit in this thread.";
-  const programs = kind === "execute" && isRecord(rawInput) && Array.isArray(rawInput.commands) ? rawInput.commands.filter((name) => typeof name === "string") : [];
+  if (kind !== "execute" || !isRecord(rawInput) || !Array.isArray(rawInput.commands)) return undefined;
+  const programs = rawInput.commands;
+  if (!programs.every((name): name is string => typeof name === "string" && name.trim() !== "")) return undefined;
   return programs.length > 0 ? `Always allow covers every ${new Intl.ListFormat("en").format(new Set(programs))} command in this thread.` : undefined;
 };
 

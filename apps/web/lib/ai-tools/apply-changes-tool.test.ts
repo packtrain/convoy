@@ -171,6 +171,10 @@ describe("apply-changes-tool parser", () => {
     expect(parseSingleFilePatch("/w/a.md", created)).toEqual({ change: { path: "/w/a.md", diff: added }, operation: "create" });
     expect(parseSingleFilePatch("/w/a.md", created.replace("100644", "100755"))).toBeNull();
     expect(parseSingleFilePatch("/w/a.md", patch("a/w/a.md", "b/dev/null", removed))).toEqual({ change: { path: "/w/a.md", diff: removed }, operation: "delete" });
+    // A second header or unknown metadata would disappear in the viewer.
+    expect.soft(parseSingleFilePatch("/w/a.md", created.replace("create file mode", "diff --git a/dev/null b/w/a.md\ncreate file mode"))).toBeNull();
+    expect.soft(parseSingleFilePatch("/w/a.md", created + "\\ truncated")).toBeNull();
+    expect.soft(parseSingleFilePatch("/w/a.md", patch("a/w/a.md", "b/w/a.md", "@@ -1,2 +1,2 @@\n-x\n\n+y"))).toBeNull();
     // The same hunk, but the file stays.
     expect(parseSingleFilePatch("/w/a.md", patch("a/w/a.md", "b/w/a.md", removed))).toEqual({ change: { path: "/w/a.md", diff: removed } });
     expect(parseSingleFilePatch("/w/other", patch("a/w/a.md", "b/w/a.md", removed))).toBeNull();

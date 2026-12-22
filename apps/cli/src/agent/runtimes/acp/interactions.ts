@@ -31,16 +31,19 @@ export type AlwaysAllowScope = (toolCall: AcpPermissionRequest["toolCall"]) => s
 export function acpApprovalPayload(request: AcpPermissionRequest, label: string, alwaysAllowScope?: AlwaysAllowScope) {
   const { toolCall, options } = request;
   const scope = options.some((option) => option.kind === "allow_always") ? alwaysAllowScope?.(toolCall) : undefined;
-  const input = isRecord(toolCall.rawInput) ? toolCall.rawInput : {};
-  const location = Array.isArray(toolCall.locations) && isRecord(toolCall.locations[0]) ? getString(toolCall.locations[0].path) : undefined;
-  const command = getString(input.command);
+  const input: Record<string, unknown> = isRecord(toolCall.rawInput) ? toolCall.rawInput
+    : toolCall.kind === "edit" && typeof toolCall.rawInput === "string" ? { diff: toolCall.rawInput } : {};
+  const locations = Array.isArray(toolCall.locations) ? toolCall.locations.map((entry) => isRecord(entry) ? getString(entry.path) : undefined) : [];
+  const location = locations[0];
+  const editPaths = [...new Set([...locations, input.file_path, input.fileName, input.path].filter((path): path is string => !!getString(path)))];
   const toolName = getString(toolCall.title) ?? getString(toolCall.kind) ?? "a tool";
   const title =
     toolCall.kind === "execute" ? `${label} wants to run a command` : toolCall.kind === "edit" ? `${label} wants to edit a file` : `${label} wants to use ${toolName}`;
   return {
     toolName,
     title,
-    inputJson: JSON.stringify({ ...(command ? { command } : {}), ...(location ? { file_path: location } : {}), ...input }),
+    inputJson: JSON.stringify({ ...input, ...(location ? { file_path: location } : {}) }),
+    ...(toolCall.kind === "edit" ? { editPaths } : {}),
     ...(scope ? { description: scope } : {}),
     availableDecisions: options.map((option) => ({ label: option.name || option.optionId, ...(option.kind === "allow_once" ? { primary: true } : {}) })),
   };

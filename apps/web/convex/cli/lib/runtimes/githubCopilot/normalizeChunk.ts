@@ -153,7 +153,10 @@ const PATCH_FILE = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm;
 
 /** The files an edit names before it runs, from a patch's headers, its path or its locations; no diffs yet. */
 function plannedChanges(update: Record<string, unknown>, input: Record<string, unknown>): FileChange[] {
-  const named = typeof update.rawInput === "string" ? [...update.rawInput.matchAll(PATCH_FILE)].map(([, path]) => path?.trim()) : [getString(input.path) ?? getString(input.fileName)];
+  const patch = getString(update.rawInput);
+  // A clipped last line may be only the start of a filename.
+  const complete = patch && CLIPPED_TAIL.exec(patch)?.index === CLIP_LENGTH ? patch.slice(0, patch.lastIndexOf("\n", CLIP_LENGTH - 1) + 1) : patch;
+  const named = complete === undefined ? [getString(input.path) ?? getString(input.fileName)] : [...complete.matchAll(PATCH_FILE)].map(([, path]) => path?.trim());
   const located = Array.isArray(update.locations) ? update.locations.map((entry) => (isRecord(entry) ? getString(entry.path) : undefined)) : [];
   // A patch the runner cut can name fewer files than the call's locations.
   const paths = located.length > named.length || !named.some(Boolean) ? located : named;
@@ -172,7 +175,10 @@ export const copilotTool: AcpToolAdapter = (sent) => {
   const raw = isRecord(update.rawOutput) ? update.rawOutput : {};
   // An empty read is still a read: its `content` string wins over the object fallback.
   const text = acpContentText(update) || getString(raw.content);
-  const failed = update.status === "failed" ? { errorText: getString(raw.message) || (acpHostedTerminal(update) && base.errorText) || text || "Tool failed." } : {};
+  const message = getString(raw.message);
+  const hosted = update.status === "failed" && acpHostedTerminal(update);
+  const reason = hosted && message && text?.trimEnd() ? `${message}\n\n${text.trimEnd()}` : message;
+  const failed = update.status === "failed" ? { errorText: reason || (hosted && base.errorText) || text || "Tool failed." } : {};
   const path = getString(input.path);
 
   if (update.kind === "execute" && command) return bashTool(base, update, input, raw, command);

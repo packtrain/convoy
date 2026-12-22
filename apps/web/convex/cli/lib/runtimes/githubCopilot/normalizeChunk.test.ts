@@ -70,12 +70,15 @@ describe("Copilot chunk normalization", () => {
       content: [{ type: "content", content: { type: "text", text: "<shellId: 0 completed with exit code 3>" }, _meta: { "convoy/terminal": { truncated: false } } }] }));
     expect(running).toEqual({ kind: "tool-output", toolCallId: "call_1", outputJson: JSON.stringify({ stdout: "<shellId: 0 completed with exit code 3>" }) });
     // A failed row with no reason of its own shows the recorded exit, on a Bash row and a titled row.
-    const failed = (base: Record<string, unknown>) => normalize(update({ sessionUpdate: "tool_call_update", ...base, status: "failed",
-      content: [{ type: "content", content: { type: "text", text: "boom\n" }, _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode: 3, signal: null } } } }] }));
+    const failed = (base: Record<string, unknown>) => normalize(update({ sessionUpdate: "tool_call_update", status: "failed",
+      content: [{ type: "content", content: { type: "text", text: "boom\n" }, _meta: { "convoy/terminal": { truncated: false, exitStatus: { exitCode: 3, signal: null } } } }], ...base }));
     expect(failed(shellFinal)).toMatchObject({ kind: "tool-error", errorText: "Command exited with code 3.\n\nboom" });
     expect(failed({ toolCallId: "call_1", title: "Run tests", kind: "execute" })).toMatchObject({ kind: "tool-error", errorText: "Command exited with code 3.\n\nboom" });
     // The agent's label isn't always what Convoy ran; the row says what did.
     const titled = { toolCallId: "call_1", title: "Run tests", kind: "execute" };
+    expect(failed({ ...titled, rawOutput: { message: "Run stopped." }, content: [
+      { type: "content", content: { type: "text", text: "boom" }, _meta: { "convoy/terminal": { command: "node --test" } } },
+    ] })).toMatchObject({ errorText: "Run stopped.\n\nRan: node --test\n\nboom" });
     const ran = (command: string, exitCode: number, base: Record<string, unknown> = shellFinal) => normalize(update({ sessionUpdate: "tool_call_update", ...base, status: "completed",
       content: [{ type: "content", content: { type: "text", text: "ok\n" }, _meta: { "convoy/terminal": { truncated: false, command, exitStatus: { exitCode, signal: null } } } }] }));
     expect(ran("node --test a.js", 0)).toMatchObject({ outputJson: JSON.stringify({ stdout: "Ran: node --test a.js\n\nok\n" }) });
@@ -244,6 +247,11 @@ describe("Copilot chunk normalization", () => {
     // The runner's bound cut the patch before its second file.
     const locations = [{ path: "/w/lines.txt" }, { path: "/w/gone.txt" }];
     expect(started({ rawInput: "*** Begin Patch\n*** Update File: lines.txt\n@@\n-tw\n[9000 characters omitted]", locations })).toMatchObject({
+      inputJson: JSON.stringify({ changes: [{ path: "/w/lines.txt", diff: "" }, { path: "/w/gone.txt", diff: "" }] }),
+    });
+    const partialHeader = "*** Delete File: gon";
+    const clipped = patch.slice(0, patch.indexOf("*** Delete")).padEnd(7999 - partialHeader.length, "x") + "\n" + partialHeader + "\n[40 characters omitted]";
+    expect(started({ rawInput: clipped, locations })).toMatchObject({
       inputJson: JSON.stringify({ changes: [{ path: "/w/lines.txt", diff: "" }, { path: "/w/gone.txt", diff: "" }] }),
     });
     expect(started({})).toMatchObject({ inputJson: JSON.stringify({ changes: [] }) });

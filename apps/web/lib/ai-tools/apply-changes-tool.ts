@@ -124,13 +124,13 @@ export function isWholeDiff(diff: string): boolean {
       old = Number(header[1] ?? 1);
       added = Number(header[2] ?? 1);
       hunks += 1;
-    } else if (line.startsWith("\\")) {
-      // "\ No newline at end of file"
+    } else if (line === "\\ No newline at end of file") {
+      continue;
     } else if (old === 0 && added === 0) {
       if (line !== "") return false;
     } else if (line.startsWith("-")) old -= 1;
     else if (line.startsWith("+")) added -= 1;
-    else if (line.startsWith(" ") || line === "") {
+    else if (line.startsWith(" ")) {
       old -= 1;
       added -= 1;
     } else return false;
@@ -159,7 +159,9 @@ export function parseSingleFilePatch(path: string, patch: string): { change: App
   if ((!created && from !== before) || (!deleted && to !== after) || (created && deleted)) return null;
   const known = new Set([`--- ${from}`, `+++ ${to}`, "copilot:whole-file-v1", ...(created ? ["create file mode 100644"] : []), ...[before, from].flatMap((a) => [after, to].map((b) => `diff --git ${a} ${b}`))]);
   // Every header line is one the card accounts for, and only one file has them.
-  if (!header.every((line) => known.has(line) || /^index \S+(?: 100644)?$/.test(line)) || new Set(header).size !== header.length) return null;
+  if (!header.every((line) => known.has(line) || /^index [a-f0-9]+\.\.[a-f0-9]+(?: 100644)?$/.test(line))) return null;
+  const keys = header.map((line) => line.split(" ", 1)[0]);
+  if (new Set(keys).size !== keys.length) return null;
   if (!isWholeDiff(diff)) return null;
   return { change: { path, diff }, ...(created ? { operation: "create" as const } : deleted ? { operation: "delete" as const } : {}) };
 }

@@ -24,6 +24,7 @@ const METHOD_NOT_FOUND_CODE = -32601;
 const CARD_CONTENT_CHARS = 2_000;
 /** Characters of terminal output one tool row carries, split between its terminals; under the 100,000-character chunk budget. */
 const TERMINAL_TEXT_BUDGET = 60_000;
+const MAX_TOOL_UPDATE_CHARS = 100_000;
 /** Starts a terminal's text in a row when its earlier output was cut. */
 export const EARLIER_OUTPUT_OMITTED = "[earlier output omitted]\n";
 import {
@@ -36,11 +37,11 @@ import {
   type AcpConfigOption,
   type AcpHttpMcpServer,
 } from "./client.js";
-import { parseWriteRequest, readWorkspaceFile, resolveWorkspacePath, writeWorkspaceFile } from "./files.js";
+import { parseWriteRequest, readWorkspaceFile, writeWorkspaceFile } from "./files.js";
 import { createAcpInteractions, type AlwaysAllowScope } from "./interactions.js";
 import { acpEffortLevels, acpErrorReason, acpModelName, currentAcpEffort, currentAcpModel, isAcpRefusal, setAcpEffort, setAcpModel } from "./models.js";
 import { boundToolUpdate, commandListData } from "./streaming.js";
-import { createAcpTerminals, parseTerminalRequest, quoteArgv, STDIO_DRAIN_MS } from "./terminal.js";
+import { checkTerminalDirectory, createAcpTerminals, parseTerminalRequest, quoteArgv, STDIO_DRAIN_MS } from "./terminal.js";
 
 /** One ACP agent process per run; a follow-up loads the thread's session. Spec: docs/specs/cli-acp-runtime.md. */
 
@@ -309,10 +310,10 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       killTerminals = terminals.killAll;
       // A terminal the agent embeds lives only here, so the row carries its output as text, and its exit in `_meta`.
       // The terminals share one budget, so the row stays under the chunk limit however many it embeds.
-      const withTerminalText = (content: unknown) => {
+      const withTerminalText = (content: unknown, total: number) => {
         if (!Array.isArray(content)) return content;
         const count = content.filter((entry) => isRecord(entry) && entry.type === "terminal").length;
-        const budget = Math.floor(TERMINAL_TEXT_BUDGET / Math.max(count, 1));
+        const budget = Math.floor(total / Math.max(count, 1));
         return content.map((entry) => {
           const terminal = isRecord(entry) && entry.type === "terminal" && typeof entry.terminalId === "string" ? terminals.snapshot(entry.terminalId) : undefined;
           if (!terminal) return entry;
@@ -320,18 +321,27 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
           // Redacted before the budget cuts them; a long command takes at most half.
           const [output, whole] = [redactSecrets(raw, secrets), redactSecrets(ran, secrets)];
           const command = whole.length > budget / 2 ? `${whole.slice(0, budget / 2)}…` : whole;
-          const room = budget - command.length;
+          const room = Math.max(0, budget - command.length);
           const cut = status.truncated || output.length > room;
-          const text = `${cut ? EARLIER_OUTPUT_OMITTED : ""}${output.slice(-room)}`;
+          const text = `${cut ? EARLIER_OUTPUT_OMITTED : ""}${output.slice(Math.max(0, output.length - room))}`;
           return { type: "content", content: { type: "text", text }, _meta: { "convoy/terminal": { command, ...status } } };
         });
       };
-      const pushUpdate = (params: Record<string, unknown>, update: Record<string, unknown>) =>
-        push({
-          type: "session/update",
-          // Redacted before the string bounds cut a key in two.
-          data: JSON.stringify({ ...params, update: boundToolUpdate(redactSecrets(update.content === undefined ? update : { ...update, content: withTerminalText(update.content) }, secrets)) }),
-        });
+      const pushUpdate = (params: Record<string, unknown>, update: Record<string, unknown>) => {
+        const serialize = (budget: number) => {
+          const row = update.content === undefined ? update : { ...update, content: withTerminalText(update.content, budget) };
+          return JSON.stringify({ ...params, update: boundToolUpdate(redactSecrets(row, secrets)) });
+        };
+        let data = serialize(TERMINAL_TEXT_BUDGET);
+        // JSON escaping and the rest of the row count toward storage too. Keep the exits on every retry.
+        if (data.length > MAX_TOOL_UPDATE_CHARS && Array.isArray(update.content) && update.content.some((entry) => isRecord(entry) && entry.type === "terminal")) {
+          for (const budget of [30_000, 10_000, 2_000, 0]) {
+            data = serialize(budget);
+            if (data.length <= MAX_TOOL_UPDATE_CHARS) break;
+          }
+        }
+        push({ type: "session/update", data });
+      };
       // The turn is over: close the text segment and fail each open tool with its output so far.
       const settle = () => {
         closeSegment();
@@ -383,9 +393,9 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
               summary: `writing ${request.path}`,
               // The card's copy is redacted before it's cut; the write keeps the content as sent.
               input: { file_path: request.path, content: redactSecrets(request.content, secrets).slice(0, CARD_CONTENT_CHARS) },
-              description: `${request.exists ? "Replaces this file's content." : "Creates this file."}${clipped ? ` Shows the first ${CARD_CONTENT_CHARS} of ${request.content.length} characters.` : ""}`,
+              description: `${request.approvedFile ? "Replaces this file's content." : "Creates this file."}${clipped ? ` Shows the first ${CARD_CONTENT_CHARS} of ${request.content.length} characters.` : ""}`,
             });
-            const writing = writeWorkspaceFile(workingDirectory, askUser ? request : { ...request, exists: undefined }, bridgeAbort.signal);
+            const writing = writeWorkspaceFile(workingDirectory, askUser ? request : { ...request, approvedFile: undefined }, bridgeAbort.signal);
             writes.add(writing);
             void writing.finally(() => writes.delete(writing)).catch(() => {});
             return writing;
@@ -402,7 +412,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
               description: `Runs in ${request.cwd}.${envNames.length > 0 ? ` Sets ${envNames.join(", ")} (values hidden).` : ""}`,
             });
             // The card may have stayed open a while: the directory must still be the one it showed.
-            if ((await resolveWorkspacePath(workingDirectory, request.requestedCwd)) !== request.cwd) throw new Error(`${request.requestedCwd} changed while the card was open.`);
+            await checkTerminalDirectory(workingDirectory, request);
             return terminals.create(request);
           }
           case "terminal/output":

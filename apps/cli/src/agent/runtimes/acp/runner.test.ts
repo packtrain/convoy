@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { constants, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdir, open } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { scrubOversizedChunk } from "../../app/chunk-scrub.js";
 import { RunnerExecutionError, type ContentChunk, type InteractionBridge, type RunnerExecutionOptions } from "../contracts.js";
 import { threadIdentityInstruction } from "../agent-instructions.js";
 import { COPILOT_EXECUTABLE_ENV } from "../githubCopilot/detect.js";
@@ -13,6 +15,11 @@ import { DEFAULT_UNKNOWN_MESSAGE, isCopilotModel } from "../githubCopilot/models
 import { continuationUnsupportedMessage, createAcpRunner, EARLIER_OUTPUT_OMITTED, mcpTransportUnsupportedMessage, modelRefusedMessage, sessionLostMessage } from "./runner.js";
 import { parseWriteRequest, readWorkspaceFile, writeWorkspaceFile } from "./files.js";
 import { createAcpTerminals, MAX_OPEN_TERMINALS, parseTerminalRequest, quoteArgv } from "./terminal.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, mkdir: vi.fn(fs.mkdir), open: vi.fn(fs.open) };
+});
 
 // Replays Copilot CLI 1.0.129 ACP shapes recorded for OS-3213 (docs/specs/cli-acp-runtime.md#github-copilot).
 const FAKE_COPILOT = String.raw`
@@ -1266,6 +1273,14 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(toolUpdates(chunks).map((update) => update.content)).toEqual([row, row, killed, killed]);
     });
 
+    // The outside-path test below stops at resolution. Check the final open for an ordinary read.
+    it.skipIf(!constants.O_NOFOLLOW)("reads the resolved file without following a final link", async () => {
+      const path = realpathSync(join(workspace, "notes.txt"));
+      await readWorkspaceFile(workspace, { path });
+      const flags = vi.mocked(open).mock.calls.find(([target]) => target === path)?.[1];
+      expect(Number(flags) & constants.O_NOFOLLOW).toBe(constants.O_NOFOLLOW);
+    });
+
     // Symlinks need privileges Windows hosts can lack.
     it.skipIf(process.platform === "win32")("refuses paths outside the workspace, relative or through symlinks, and another session's requests", async () => {
       writeFileSync(join(tmpDir, "secret.txt"), "secret");
@@ -1319,6 +1334,20 @@ describe("createAcpRunner (fake Copilot)", () => {
       for (const text of [JSON.stringify(payloads), chunks.map((chunk) => chunk.data).join("")]) expect(text).not.toMatch(/sk_l|live_|_key/);
     });
 
+    // The denied-card test uses one fixed program. This peer varies Copilot's scope list.
+    it("describes Always allow only when every program is known", async () => {
+      host([["cat", "ls", "cat"], ["cat", null], ["cat", " "]].map((commands) => ({
+        method: "session/request_permission",
+        params: {
+          toolCall: { toolCallId: "read", kind: "execute", rawInput: { command: "cat a && ls", commands } },
+          options: [{ optionId: "always", kind: "allow_always", name: "Always allow" }, { optionId: "deny", kind: "reject_once", name: "Deny" }],
+        },
+      })));
+      const { bridge, payloads } = bridgeAnsweringInTurn([1, 1, 1]);
+      await runIn({ cliMode: "default", interactionBridge: bridge });
+      expect(payloads.map((payload) => payload.description)).toEqual(["Always allow covers every cat and ls command in this thread.", undefined, undefined]);
+    });
+
     it("in Ask to approve, every host write and command gets its own card, after the agent's own too; a malformed one gets none", async () => {
       const version = { command: process.execPath, args: ["--version"] };
       writeFileSync(join(workspace, "allowed.txt"), "old");
@@ -1338,8 +1367,9 @@ describe("createAcpRunner (fake Copilot)", () => {
         ...[{ line: "1" }, { line: 0 }, { line: 1.5 }, { limit: -1 }].map((range) => ({ method: "fs/read_text_file", params: { path: join(workspace, "notes.txt"), ...range } })),
         // Another session's permission request shows no card.
         { method: "session/request_permission", params: { sessionId: "other", toolCall: { toolCallId: "call_x", kind: "execute" }, options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow once" }] } },
+        { method: "terminal/create", params: version },
       ]);
-      const { bridge, payloads } = bridgeAnsweringInTurn([0, 0, 1, 0]);
+      const { bridge, payloads } = bridgeAnsweringInTurn([0, 0, 1, 0, 1]);
       await runIn({ cliMode: "default", interactionBridge: bridge });
 
       expect(payloads.map((payload) => payload.title)).toEqual([
@@ -1347,6 +1377,7 @@ describe("createAcpRunner (fake Copilot)", () => {
         "Copilot wants to run a command",
         "Copilot wants to write a file",
         "Copilot wants to write a file",
+        "Copilot wants to run a command",
       ]);
       // The argv with its bounds, the resolved cwd and env names only.
       const command = quoteArgv([process.execPath, "--version"]);
@@ -1372,6 +1403,7 @@ describe("createAcpRunner (fake Copilot)", () => {
         "fs/read_text_file limit must be a whole number from 0.",
       ]);
       expect(replies[13]!.result).toEqual({ outcome: { outcome: "cancelled" } });
+      expect(replies[14]!.error?.message).toBe(`The user did not approve running ${command}.`);
       expect(existsSync(join(workspace, "denied.txt"))).toBe(false);
       expect(readFileSync(join(workspace, "allowed.txt"), "utf8")).toHaveLength(5000);
     });
@@ -1389,6 +1421,8 @@ describe("createAcpRunner (fake Copilot)", () => {
         // Approved as a new file, then as a replacement.
         { method: "fs/write_text_file", params: { path: join(workspace, "new.txt"), content: "x" } },
         { method: "fs/write_text_file", params: { path: join(workspace, "old.txt"), content: "x" } },
+        { method: "fs/write_text_file", params: { path: join(workspace, "notes.txt"), content: "x" } },
+        { method: "terminal/create", params: { ...node(""), cwd: join(workspace, "d1") } },
       ]);
       writeFileSync(join(workspace, "old.txt"), "old");
       // Each card's target changes before the user's approval comes back.
@@ -1397,6 +1431,13 @@ describe("createAcpRunner (fake Copilot)", () => {
         symlinkSync(join(workspace, target), join(workspace, name));
       };
       const changes = [() => relink("link", "b.txt"), () => relink("dir", "d2"), () => writeFileSync(join(workspace, "new.txt"), "theirs"), () => rmSync(join(workspace, "old.txt"))];
+      changes.push(
+        () => renameSync(join(workspace, "b.txt"), join(workspace, "notes.txt")),
+        () => {
+          renameSync(join(workspace, "d1"), join(workspace, "old-dir"));
+          mkdirSync(join(workspace, "d1"));
+        }
+      );
       const request = vi.fn(() => {
         changes.shift()!();
         return Promise.resolve(JSON.stringify({ decisionIndex: 0 }));
@@ -1404,7 +1445,10 @@ describe("createAcpRunner (fake Copilot)", () => {
       await runIn({ cliMode: "default", interactionBridge: { request, cancel: vi.fn() } });
       const replies = hostReplies();
       expect(replies[0]!.error?.message).toContain("not the approved");
-      expect([readFileSync(join(workspace, "a.txt"), "utf8"), readFileSync(join(workspace, "b.txt"), "utf8")]).toEqual(["a", "b"]);
+      expect(readFileSync(join(workspace, "a.txt"), "utf8")).toBe("a");
+      expect.soft(readFileSync(join(workspace, "notes.txt"), "utf8")).toBe("b");
+      expect.soft(replies[4]!.error?.message).toBe(`${join(workspace, "notes.txt")} changed while the card was open.`);
+      expect.soft(replies[5]!.error?.message).toBe(`${join(workspace, "d1")} changed while the card was open.`);
       expect(replies[1]!.error?.message).toBe(`${join(workspace, "dir")} changed while the card was open.`);
       expect(replies.slice(2, 4).map((reply) => reply.error?.message)).toEqual([
         `${join(workspace, "new.txt")} was created while the card was open.`,
@@ -1438,7 +1482,10 @@ describe("createAcpRunner (fake Copilot)", () => {
         // Their commands count too: 13 long ones would pass the budget on their own.
         { method: "terminal/create", params: node(`process.stdout.write('z'.repeat(40000)) /*${"c".repeat(8000)}*/`) },
         { method: "terminal/wait_for_exit", params: { terminalId: "term-4" } },
+        { method: "terminal/create", params: node("process.stdout.write(String.fromCharCode(10).repeat(10000) + 'end'); process.exitCode = 4") },
+        { method: "terminal/wait_for_exit", params: { terminalId: "term-5" } },
         { update: { sessionUpdate: "tool_call_update", toolCallId: "call_l", title: "long", kind: "execute", status: "completed", content: Array(13).fill({ type: "terminal", terminalId: "term-4" }) } },
+        { update: { sessionUpdate: "tool_call_update", toolCallId: "call_escaped", kind: "execute", status: "completed", content: Array(13).fill({ type: "terminal", terminalId: "term-5" }) } },
       ]);
       const { chunks } = await runIn();
 
@@ -1458,6 +1505,12 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect((finals[2]!.content as Array<{ content: { text: string } }>).map((entry) => entry.content.text)).toEqual(Array(13).fill(`${EARLIER_OUTPUT_OMITTED}${"z".repeat(shared)}`));
       expect(JSON.stringify(finals[3]).length).toBeLessThan(80_000);
       expect(meta(finals[3]!)).toMatchObject({ command: expect.stringMatching(/c…$/), exitStatus: { exitCode: 0 } });
+      const escaped = chunks.filter((chunk) => chunk.data.includes("call_escaped")).at(-1)!;
+      expect(escaped.data.length).toBeLessThanOrEqual(100_000);
+      const stored = toolUpdates([scrubOversizedChunk(escaped)])[0]!;
+      expect(stored.content).toHaveLength(13);
+      expect(meta(stored)).toMatchObject({ exitStatus: { exitCode: 4 } });
+      expect((stored.content as Array<{ content: { text: string } }>)[0]!.content.text).toMatch(/^\[earlier output omitted\]\n+end$/);
       expect(replies[6]!.result).toMatchObject({ output: "x" });
       expect(replies[8]!.result).toMatchObject({ output: "x\u00e9" });
     });
@@ -1502,6 +1555,20 @@ describe("createAcpRunner (fake Copilot)", () => {
         await Promise.all([writeWorkspaceFile(workspace, long, live), writeWorkspaceFile(workspace, short, live)]);
         expect([long.content, short.content]).toContain(readFileSync(target, "utf8"));
       }
+    });
+
+    // The queued Stop test never reaches mkdir. Stop this write while it prepares the parent.
+    it("a Stop during mkdir prevents the file open", async () => {
+      const path = join(workspace, "new", "file");
+      const request = await parseWriteRequest(workspace, { path, content: "late" });
+      const run = new AbortController();
+      vi.mocked(mkdir).mockImplementationOnce(async () => {
+        mkdirSync(join(workspace, "new"));
+        run.abort();
+        return undefined;
+      });
+      await expect(writeWorkspaceFile(workspace, request, run.signal)).rejects.toThrow("The run has ended.");
+      expect(existsSync(path)).toBe(false);
     });
 
     it("a write still queued when the run stops never reaches the file", async () => {
@@ -1559,6 +1626,15 @@ describe("createAcpRunner (fake Copilot)", () => {
       rmSync(pidFile);
       host([{ method: "terminal/create", params: spawnPair }, { wait: 300 }]);
       await runIn();
+      await vi.waitFor(() => expect(pids().map(isRunning)).toEqual([false, false]));
+
+      // The leader exits on its own. Check the group while the run is still open.
+      rmSync(pidFile);
+      const terminals = createAcpTerminals({ env: process.env });
+      onTestFinished(() => terminals.killAll());
+      const request = await parseTerminalRequest(workspace, { command: "sh", args: ["-c", `sleep 30 & echo $$ $! > ${pidFile}`] });
+      const terminal = await terminals.create(request);
+      await terminals.waitForExit(terminal);
       await vi.waitFor(() => expect(pids().map(isRunning)).toEqual([false, false]));
     });
 

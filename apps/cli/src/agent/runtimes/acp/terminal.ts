@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import { signalProcessTree } from "../../sdk/runtime/process-group.js";
-import { resolveWorkspacePath } from "./files.js";
+import { fileIdentity, resolveWorkspacePath } from "./files.js";
 
 /** ACP `terminal/*` callbacks: commands in the workspace, bounded output, killed with the run. Spec: docs/specs/cli-acp-runtime.md#host-files-and-terminals. */
 
@@ -30,6 +30,7 @@ export interface TerminalRequest {
   /** The resolved directory, and the path the agent sent for it. */
   cwd: string;
   requestedCwd: string;
+  cwdIdentity: string;
   env: Record<string, string>;
   outputByteLimit: number;
 }
@@ -57,15 +58,24 @@ export async function parseTerminalRequest(root: string, params: Record<string, 
   // The workspace itself is resolved too, so the card and the spawn name the same directory.
   const cwd = await resolveWorkspacePath(root, params.cwd ?? root);
   // Checked before any card, so the user is never asked about a command that can't start here.
-  if (!(await stat(cwd).then((info) => info.isDirectory(), () => false))) throw new Error(`${String(params.cwd ?? root)} is not a directory.`);
+  const directory = await stat(cwd, { bigint: true }).catch(() => undefined);
+  if (!directory?.isDirectory()) throw new Error(`${String(params.cwd ?? root)} is not a directory.`);
   return {
     command: params.command,
     args: params.args ?? [],
     cwd,
+    cwdIdentity: fileIdentity(directory),
     requestedCwd: String(params.cwd ?? root),
     env,
     outputByteLimit: Math.min(limit ?? MAX_TERMINAL_OUTPUT_BYTES, MAX_TERMINAL_OUTPUT_BYTES),
   };
+}
+
+export async function checkTerminalDirectory(root: string, request: TerminalRequest): Promise<void> {
+  const cwd = await resolveWorkspacePath(root, request.requestedCwd);
+  if (cwd !== request.cwd || fileIdentity(await stat(cwd, { bigint: true })) !== request.cwdIdentity) {
+    throw new Error(`${request.requestedCwd} changed while the card was open.`);
+  }
 }
 
 /** The argv as a shell would read it, so the card shows each argument's bounds. */

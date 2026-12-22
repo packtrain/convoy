@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { InteractionBridge, InteractionRequestInput } from "../contracts.js";
 import type { AcpPermissionRequest } from "./client.js";
-import { createAcpInteractions } from "./interactions.js";
+import { acpApprovalPayload, createAcpInteractions } from "./interactions.js";
 
 // Copilot CLI 1.0.129 shapes (docs/specs/cli-acp-runtime.md#permissions); allow_always first proves the kind order.
 const command: AcpPermissionRequest = {
@@ -74,12 +74,19 @@ describe("createAcpInteractions", () => {
   it("names an edit's file, and cancels an answer outside the offered options", async () => {
     const { bridge, requests } = fakeBridge();
     const ask = create(true, bridge);
+    const diff = "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch";
+    const payload = acpApprovalPayload({ ...edit, toolCall: { ...edit.toolCall, rawInput: diff } }, "Copilot");
+    expect(JSON.parse(payload.inputJson)).toEqual({ file_path: "/w/a.txt", diff });
     for (const response of [{ decisionIndex: 1 }, { decisionIndex: -1 }, { decision: "allow" }]) {
-      const reply = ask.onRequestPermission(edit);
+      const reply = ask.onRequestPermission({
+        ...edit,
+        toolCall: { ...edit.toolCall, rawInput: { file_path: "/w/other.txt", diff: "-a\n+b" } },
+      });
       await vi.waitFor(() => expect(requests).toHaveLength(1));
       const [request] = requests.splice(0);
       expect(request!.payload).toMatchObject({ title: "Copilot wants to edit a file", availableDecisions: [{ label: "Deny" }] });
       expect(JSON.parse(request!.payload.inputJson as string)).toMatchObject({ file_path: "/w/a.txt" });
+      expect(request!.payload.editPaths).toEqual(["/w/a.txt", "/w/other.txt"]);
       request!.answer(JSON.stringify(response));
       expect(await reply).toEqual(cancelled);
     }

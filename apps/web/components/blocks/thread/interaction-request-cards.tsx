@@ -77,11 +77,13 @@ type InputPreview = { path?: string; text?: string; change?: ApplyChangesFileCha
 
 const OPERATION_NOTES = { create: "Creates this file.", delete: "Deletes this file." };
 
-/** An edit's diff under its path; else the whole patch as text, which names its own files. */
-function diffPreview(input: Record<string, unknown>, diff: string): InputPreview {
-  const path = [input.file_path, input.fileName, input.path].find((value): value is string => typeof value === "string" && value !== "");
+/** Only a single unambiguous target can label the rendered diff. */
+function diffPreview(paths: string[], diff: string): InputPreview {
+  const text = diff.replace(/^\n+/, "");
+  if (paths.length > 1) return { path: paths.join("\n"), text };
+  const path = paths[0];
   const parsed = path === undefined ? null : parseSingleFilePatch(path, diff);
-  if (!parsed) return { text: diff.replace(/^\n+/, "") };
+  if (!parsed) return { text, path: /^(diff --git |--- |\+\+\+ )/.test(text) ? undefined : path };
   return { path, change: parsed.change, note: parsed.operation && OPERATION_NOTES[parsed.operation] };
 }
 
@@ -98,7 +100,13 @@ function toolInputPreview(payload: Record<string, unknown>): InputPreview {
   if (!isRecord(input)) {
     return { text: payload.inputJson.slice(0, 600) };
   }
-  if (typeof input.diff === "string" && input.diff.trim() && !input.command) return diffPreview(input, input.diff);
+  const editPaths = Array.isArray(payload.editPaths) ? payload.editPaths : undefined;
+  const candidates = [...(editPaths ?? []), input.file_path, input.fileName, input.path];
+  const paths = [...new Set(candidates.filter((path): path is string => typeof path === "string" && path !== ""))];
+  if (typeof input.diff === "string" && input.diff.trim() && (editPaths || !input.command)) return diffPreview(paths, input.diff);
+  if (editPaths && paths.length) {
+    return { path: paths.join("\n"), text: typeof input.content === "string" ? input.content || "(empty file)" : undefined };
+  }
   // ponytail: first matching key wins; add more when a runtime needs it.
   for (const key of ["command", "file_path", "path", "url", "pattern"]) {
     const value = input[key];
@@ -235,7 +243,7 @@ function ToolApprovalCard({
 
   return (
     <CardShell icon={<ShieldQuestion className="size-4 shrink-0" />} title={title}>
-      {preview.path ? <p className="mb-1 break-all font-mono text-xs text-muted-foreground">{preview.path}</p> : null}
+      {preview.path ? <p className="mb-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-muted-foreground">{preview.path}</p> : null}
       {preview.change ? (
         <div className="mb-2 max-h-72 overflow-auto rounded-md border border-border *:rounded-none *:border-0">
           <ChangeDiff change={preview.change} showPath={false} />

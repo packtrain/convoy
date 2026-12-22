@@ -69,7 +69,9 @@ connection lives in the CLI process; Convex is the signaling bus.
 - Every host write or command the agent asks Convoy to run gets a card of
   Convoy's own with **Allow once** and **Deny**, also after Copilot's own card
   (see `docs/specs/cli-acp-runtime.md#host-files-and-terminals`). The card's
-  preview shows a write's content under its path, and an edit's diff.
+  preview shows a write's content under its path. An edit with conflicting
+  paths lists them above the complete patch. See the [ACP card rules](cli-acp-runtime.md#permissions)
+  for the diff view and Always allow scope.
 - In Act the runner answers every request itself with `allow_once`, else
   `allow_always`, without asking. Without a bridge, Ask to approve requests
   are `cancelled`.
