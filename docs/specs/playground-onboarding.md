@@ -81,3 +81,11 @@ Align each leading icon with the top of its text block, even when the descriptio
 Both designs close when the user chooses an action. Open the destination
 in the simulated project. Task sections opens the Inbox with an editable
 section heading. Keep forms and back navigation out of the popup.
+
+### Setup panel
+
+Keep Gallery and Guide at their existing address. List the sidebar panel
+separately at `/playground/getting-started-setup`. Feature invitations for
+new projects and machine setup for invited developers. Group the other
+actions by purpose. Each action closes the panel and opens its simulated
+destination. Keep the sidebar card visible until the user dismisses it.
