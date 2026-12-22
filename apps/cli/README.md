@@ -213,6 +213,24 @@ Update the CLI to the latest npm version (`npm install -g @useconvoy/cli@latest`
 convoy update
 ```
 
+### `acp`
+
+Install a coding agent from the [ACP registry](https://agentclientprotocol.com)
+at the exact version the registry lists, and update or remove it. Threads run
+this install ahead of the one on `PATH`. GitHub Copilot (`github-copilot`) is
+the only agent so far. Restart `convoy connect` after a change. The web app
+offers Copilot only while **Agents: GitHub Copilot** is on in the Developer
+settings.
+
+```bash
+convoy acp install github-copilot
+convoy acp login github-copilot
+convoy acp status
+convoy acp refresh                  # read the registry again
+convoy acp update github-copilot
+convoy acp remove github-copilot    # threads and sign-in stay
+```
+
 ### `projects list`
 
 List accessible projects. Archived projects are left out; `--archived` lists

@@ -1,11 +1,13 @@
 ---
 title: Claude Code, Codex, OpenCode, Cursor and Antigravity support
 sidebarTitle: Runtime support
-description: "What Convoy supports for each coding agent: Claude Code, Codex, OpenCode, Cursor and Antigravity compared on approvals, plan mode, steering and images."
+description: "What Convoy supports for each coding agent: Claude Code, Codex, OpenCode, Cursor, Antigravity and the opt-in GitHub Copilot compared on approvals, plan mode, steering and images."
 ---
 
 Convoy runs five coding agents: Claude Code, Codex, OpenCode, Cursor and
-Antigravity. This page compares what each supports in a thread.
+Antigravity. A sixth, GitHub Copilot, is off until you turn on **Agents: GitHub
+Copilot** in the Developer settings. This page compares what each supports in a
+thread.
 
 A runtime appearing in configuration does not guarantee that it can execute
 a thread. This page records the runners and capabilities implemented in
@@ -20,7 +22,8 @@ Convoy. Your machine also needs the runtime installed and authenticated.
 | OpenCode | Supported through `opencode serve` and its SDK | Interactive approvals, questions, and plan mode | Not supported | Files referenced by local path | Rejected |
 | Cursor | Supported through `cursor-agent` print mode | Non-interactive Act and Guarded modes; no approval prompts or plan mode | Not supported | Files referenced by local path | Rejected |
 | Antigravity | Supported through `agy acp` (Agent Client Protocol) | Act and Ask to approve with approval prompts and questions; no plan mode | Supported | JPEG, PNG, WebP, BMP | Rejected |
-| Amp, Droid, Gemini CLI, CodeRabbit, GitHub Copilot, Other | No registered CLI runner | Unavailable | Unavailable | Unavailable | Unavailable |
+| GitHub Copilot | Supported through `copilot --acp` (Agent Client Protocol); off by default | Act and Ask to approve with approval prompts; no plan mode | Not supported | JPEG, PNG, GIF, WebP | Rejected |
+| Amp, Droid, Gemini CLI, CodeRabbit, Other | No registered CLI runner | Unavailable | Unavailable | Unavailable | Unavailable |
 
 Steering sends a queued message into an active turn. Without steering,
 follow-up messages wait for the next turn. Inline image input means Convoy
@@ -28,8 +31,8 @@ passes image content directly to the runtime. A path reference instead
 requires the runtime to read the downloaded file with its own tools.
 
 `--isolated` requests an OS sandbox through Convoy. Runtime permission
-modes are separate controls. OpenCode, Cursor and Antigravity fail an isolated run
-instead of silently running without that sandbox. See
+modes are separate controls. OpenCode, Cursor, Antigravity and GitHub Copilot fail an
+isolated run instead of silently running without that sandbox. See
 [Isolation options](/docs/cli/isolation-options).
 
 ### Codex transports

@@ -1,22 +1,47 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
-import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
-import type { ResolvedExecutable } from "../../sdk/types.js";
+import type { ResolvedExecutable, Spawnable } from "../../sdk/types.js";
 import type { DetectedCli, RunnerExecutionOptions } from "../contracts.js";
+import { hasReceipt, resolveAcpExecutable } from "../acp/install.js";
 import { runAcpInventory, type AcpModelInventory } from "../acp/models.js";
+import type { AcpPackage } from "../acp/registry.js";
 
 const execFileAsync = promisify(execFile);
 
 /** Env var override for the copilot executable path. */
 export const COPILOT_EXECUTABLE_ENV = "CONVOY_COPILOT_EXECUTABLE";
 
+/**
+ * `copilot --version` prints "GitHub Copilot CLI 1.0.129."; other tools install as `copilot` too (AWS Copilot).
+ * Undefined for those, and when it doesn't run.
+ */
+async function readCopilotVersion({ command, args }: Spawnable): Promise<string | undefined> {
+  const { stdout } = await execFileAsync(command, [...args, "--version"], { timeout: 10_000 }).catch(() => ({ stdout: "" }));
+  return /GitHub Copilot CLI (\d+\.\d+\.\d+\S*?)\.?(?:\s|$)/.exec(stdout)?.[1];
+}
+
+/** Copilot in the ACP registry, for `convoy acp`. */
+export const COPILOT_PACKAGE: AcpPackage = {
+  cliType: "github-copilot",
+  providerId: "copilot",
+  registryId: "github-copilot-cli",
+  label: "GitHub Copilot",
+  npmPackage: "@github/copilot",
+  bin: "copilot",
+  acpFlag: "--acp",
+  executableEnv: COPILOT_EXECUTABLE_ENV,
+  loginArgs: ["login"],
+  // Copilot otherwise runs the newest version in its own cache, whatever is installed (verified on 1.0.128).
+  pinArgs: ["--no-auto-update"],
+  readVersion: readCopilotVersion,
+};
+
 export async function resolveCopilotExecutablePath(): Promise<ResolvedExecutable> {
-  const configured = process.env[COPILOT_EXECUTABLE_ENV]?.trim();
-  return resolveExecutable("copilot", configured ? { executablePath: configured } : undefined);
+  return resolveAcpExecutable(COPILOT_PACKAGE);
 }
 
 export function buildCopilotSubprocessEnv(options: Partial<Pick<RunnerExecutionOptions, "threadId" | "threadContext">>): NodeJS.ProcessEnv {
@@ -24,6 +49,8 @@ export function buildCopilotSubprocessEnv(options: Partial<Pick<RunnerExecutionO
   delete env.CONVOY_API_KEY;
   // Convoy answers every permission request; this would let Copilot skip asking.
   delete env.COPILOT_ALLOW_ALL;
+  // Each run and the inventory start in another folder, so a relative one would name several.
+  if (env.COPILOT_HOME) env.COPILOT_HOME = resolve(env.COPILOT_HOME);
   if (options.threadId) env[ENV_THREAD_ID] = options.threadId;
   // Credits the run's `convoy` commands to the thread (docs/specs/agent-attribution.md).
   if (options.threadContext) env[ENV_THREAD_CONTEXT] = options.threadContext;
@@ -33,6 +60,7 @@ export function buildCopilotSubprocessEnv(options: Partial<Pick<RunnerExecutionO
 /** A reconnect within this reuses the last inventory instead of spawning Copilot again. */
 export const INVENTORY_CACHE_MS = 10 * 60_000;
 
+let damagedInstallWarned = false;
 let inventoryCache: { key: string; at: number; inventory: AcpModelInventory } | undefined;
 let inventoryInFlight: { key: string; promise: Promise<AcpModelInventory | undefined> } | undefined;
 
@@ -48,6 +76,7 @@ export async function copilotModelDefaults(): Promise<AcpModelInventory["default
 export function resetCopilotInventoryCache(): void {
   inventoryCache = undefined;
   inventoryInFlight = undefined;
+  damagedInstallWarned = false;
 }
 
 /** Copilot's folders for sessions opened in `cwd`, found by the `cwd:` line of their `workspace.yaml`; folders in `before` aren't read. */
@@ -70,7 +99,7 @@ async function runInventory(executable: ResolvedExecutable): Promise<AcpModelInv
   const before = new Set(await readdir(root).catch(() => []));
   try {
     cwd = await mkdtemp(join(tmpdir(), "convoy-copilot-models-"));
-    const spec = { executable, args: ["--acp"], env: buildCopilotSubprocessEnv({}), cwd, label: "Copilot" };
+    const spec = { executable, args: [COPILOT_PACKAGE.acpFlag], env: buildCopilotSubprocessEnv({}), cwd, label: "Copilot" };
     return await runAcpInventory(spec, (id) => (sessionId = id));
   } catch {
     return undefined;
@@ -102,16 +131,21 @@ export async function loadCopilotModels(executable: ResolvedExecutable, version:
   return (await inventoryInFlight.promise)?.models;
 }
 
-/**
- * `copilot --version` prints "GitHub Copilot CLI 1.0.129."; other tools install as `copilot` too (AWS Copilot).
- * No sign-in check: a signed-out Copilot registers with no models, and its run says so.
- */
+/** Detection only says "not installed", and Convoy's install hides a working Copilot on PATH. */
+function warnDamagedInstall(): void {
+  if (!damagedInstallWarned) console.warn("The GitHub Copilot that Convoy installed doesn't run, so it isn't offered. Run `convoy acp status`.");
+  damagedInstallWarned = true;
+}
+
+/** No sign-in check: a signed-out Copilot registers with no models, and its run says so. */
 export async function detectCopilot(): Promise<DetectedCli | null> {
   try {
-    const executable = await resolveCopilotExecutablePath();
-    const { stdout } = await execFileAsync(executable.command, [...executable.args, "--version"], { timeout: 10_000 });
-    const version = String(stdout ?? "").match(/GitHub Copilot CLI (\d+\.\d+\.\d+)/)?.[1];
-    if (!version) return null;
+    const executable = await resolveCopilotExecutablePath().catch(() => undefined);
+    const version = executable && await readCopilotVersion(executable);
+    if (!version) {
+      if (executable?.source !== "configured" && hasReceipt(COPILOT_PACKAGE)) warnDamagedInstall();
+      return null;
+    }
     const models = await loadCopilotModels(executable, version);
     return { type: "github-copilot", version, ...(models ? { models } : {}) };
   } catch {

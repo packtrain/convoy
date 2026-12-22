@@ -348,4 +348,5 @@ convoy config show  # Show resolved profile for current directory
 convoy paths list   # List paths for resolved profile
 convoy paths add    # Add path to profile
 convoy status       # Show configuration and connection status
+convoy acp install github-copilot  # Install an agent from the ACP registry (docs/specs/cli-acp-runtime.md)
 ```

@@ -120,7 +120,7 @@ Google rotates addresses faster than the other providers, so Antigravity is the 
 | `~/.local/share/opencode/` | `/home/node/.local/share/opencode/` | OpenCode auth and sessions (shared with host) |
 | `~/.config/opencode/` | `/home/node/.config/opencode/` | OpenCode configuration (shared with host) |
 | (Docker volume) | `/home/node/.config/convoy` | Convoy CLI profiles, API keys and managed credentials |
-| (Docker volume) | `/home/node/.convoy` | Convoy project service: socket, leases, logs, environment mode |
+| (Docker volume) | `/home/node/.convoy` | Convoy project service (socket, leases, logs, environment mode) and agents installed with `convoy acp` |
 
 The container's `initializeCommand` creates the host directories automatically if they are missing.
 

@@ -14,7 +14,7 @@ export function isCopilotModel(value: unknown): value is string {
 }
 
 export const DEFAULT_UNKNOWN_MESSAGE =
-  "Copilot didn't report its default model on this machine, so a follow-up on Default can't run. Pick a model in the composer, or check that Copilot is signed in (`copilot login`).";
+  "Copilot didn't report its default model on this machine, so a follow-up on Default can't run. Pick a model in the composer, or check that Copilot is signed in (`convoy acp login github-copilot`).";
 
 /**
  * Default always means the model a new session gets, set explicitly: on a new session the one it

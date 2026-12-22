@@ -91,7 +91,7 @@ it("enables the LaunchAgent on macOS without systemctl", async () => {
 it("enables the Windows sign-in start after the service folder check, and leaves the files when registering fails", async () => {
   const restore = onPlatform("win32"), log = vi.spyOn(console, "log").mockImplementation(() => {}), error = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("PATH", "C:\\Tools;C:\\Windows"); vi.stubEnv("CODEX_HOME", "C:\\codex"); vi.stubEnv("GITHUB_TOKEN", "secret");
-  for (const name of ["CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE"]) vi.stubEnv(name, "");
+  for (const name of ["CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE", "COPILOT_HOME", "CONVOY_COPILOT_EXECUTABLE"]) vi.stubEnv(name, "");
   try {
     await serviceCommand.parseAsync(["enable"], { from: "user" });
     expect(mocks.paths.mock.invocationCallOrder[0]).toBeLessThan(mocks.writeJob.mock.invocationCallOrder[0]);
@@ -400,11 +400,14 @@ it.skipIf(process.platform === "win32").each(["linux", "darwin"] as const)("pass
   vi.stubEnv("CONVOY_ANTIGRAVITY_EXECUTABLE", "/opt/agy/custom-agy");
   // The service runs in /, so a relative override is made absolute here, where it was typed (CR2 #5).
   vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", " bin/my-claude ");
+  // Else `convoy acp status` and `login` act on another Copilot, or another sign-in, than the service's threads (OS-3221).
+  vi.stubEnv("CONVOY_COPILOT_EXECUTABLE", "/opt/copilot"); vi.stubEnv("COPILOT_HOME", ".copilot-local");
   const worker = child(); mocks.spawn.mockReturnValue(worker); vi.spyOn(console, "log").mockImplementation(() => {});
   try {
     const started = startService(true); worker.stdout.write("ready\n"); await started;
     expect(mocks.spawn.mock.calls[0][2].env).toMatchObject({ CODEX_HOME: "/home/node/.codex-local", CLAUDE_CONFIG_DIR: "/home/node/.claude",
-      CONVOY_ANTIGRAVITY_EXECUTABLE: resolve("/opt/agy/custom-agy"), CONVOY_CLAUDE_EXECUTABLE: resolve("bin/my-claude") });
+      CONVOY_ANTIGRAVITY_EXECUTABLE: resolve("/opt/agy/custom-agy"), CONVOY_CLAUDE_EXECUTABLE: resolve("bin/my-claude"),
+      CONVOY_COPILOT_EXECUTABLE: resolve("/opt/copilot"), COPILOT_HOME: resolve(".copilot-local") });
     // systemd's Environment= line, or the LaunchAgent's key and string (CR3 #8).
     expect(mocks.writeJob.mock.calls[0][0]).toMatch(platform === "linux" ? `CONVOY_CLAUDE_EXECUTABLE=${resolve("bin/my-claude")}`
       : new RegExp(`<key>CONVOY_CLAUDE_EXECUTABLE</key>\\s*<string>${resolve("bin/my-claude")}</string>`));

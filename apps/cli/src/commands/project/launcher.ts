@@ -142,15 +142,16 @@ export function spawnProjectLauncher(identity: string, config: WorkerLaunchConfi
   return child;
 }
 
-/** Runtime config homes and the agy override a shared service and its workers keep, so they run what a foreground connect runs. */
-export const SHARED_RUNTIME_ENV = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE"];
+/** Runtime config homes and executable overrides a shared service and its workers keep, so they run what a foreground connect runs. */
+export const SHARED_RUNTIME_ENV = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE",
+  "COPILOT_HOME", "CONVOY_COPILOT_EXECUTABLE"];
 
-/** The SHARED_RUNTIME_ENV values set here; executable overrides made absolute, since the service and its workers run in /. */
+/** The SHARED_RUNTIME_ENV values set here; executable overrides and Copilot's home made absolute, since the service and its workers run in /. */
 export function sharedRuntimeEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of SHARED_RUNTIME_ENV) {
     const value = name.endsWith("_EXECUTABLE") ? process.env[name]?.trim() : process.env[name];
-    if (value) env[name] = name.endsWith("_EXECUTABLE") ? resolve(value) : value;
+    if (value) env[name] = name.endsWith("_EXECUTABLE") || name === "COPILOT_HOME" ? resolve(value) : value;
   }
   return env;
 }

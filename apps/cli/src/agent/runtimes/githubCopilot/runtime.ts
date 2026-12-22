@@ -2,11 +2,11 @@ import { createSandboxUnsupportedRunner, type CliRuntimeDefinition } from "../co
 import { prepareAcpRunExecution } from "../message-format.js";
 import { createAcpRunner, type AcpAgent } from "../acp/runner.js";
 import { acpChunkStreamPolicy } from "../acp/streaming.js";
-import { buildCopilotSubprocessEnv, detectCopilot, resolveCopilotExecutablePath } from "./detect.js";
+import { buildCopilotSubprocessEnv, COPILOT_PACKAGE, detectCopilot, resolveCopilotExecutablePath } from "./detect.js";
 import { copilotModelSelection, isCopilotModel } from "./models.js";
 
 export const COPILOT_SIGN_IN_MESSAGE =
-  "GitHub Copilot is not signed in on this machine. Run `copilot login` in a terminal, then send the message again.";
+  "GitHub Copilot is not signed in on this machine. Run `convoy acp login github-copilot` in a terminal, then send the message again.";
 
 export const ALLOW_ALL_STUCK_MESSAGE =
   "Copilot did not confirm that it will ask before running tools, so Ask to approve can't start. Turn Allow All off in Copilot, or switch the thread to Act.";
@@ -18,7 +18,7 @@ const copilotAgent: AcpAgent = {
   label: "Copilot",
   resolveExecutable: resolveCopilotExecutablePath,
   // Convoy's server instructions (default project, link formats) reach the model only with this flag (spec: #project-mcp).
-  args: ["--acp", "--allow-all-mcp-server-instructions"],
+  args: [COPILOT_PACKAGE.acpFlag, "--allow-all-mcp-server-instructions"],
   // Last in Copilot's order (user, workspace, plugins, this), so it wins over a `convoy` entry in their files.
   mcpConfigFile: {
     content: ({ url, headers }) => JSON.stringify({ mcpServers: { convoy: { type: "http", url, headers, tools: ["*"] } } }),

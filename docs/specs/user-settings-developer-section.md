@@ -28,7 +28,7 @@ This document defines the `Developer` section inside the user settings dialog.
   - `Task list: Show rank`
   - `Show unfinished items`
   - `Threads: Tool call debug`
-  - **Agents: GitHub Copilot** (off by default): the agent picker and the setup agent list offer GitHub Copilot CLI in this browser. Off, Copilot is left out of both, not shown disabled, and so are favorites on it; a draft, the last-used agent or a group's source agent set to Copilot falls back to the default agent, in new threads, new parallel workflow steps and assignment auto-starts. A runtime saved on an automation or a workflow step still runs. A Copilot thread created while it was on still opens and runs. The gate stays until the batch's acceptance run (OS-3211). See [cli-acp-runtime.md](cli-acp-runtime.md).
+  - **Agents: GitHub Copilot** (off by default): the agent picker and the setup agent list offer GitHub Copilot CLI in this browser. Off, Copilot is left out of both, not shown disabled, and so are favorites on it; a draft, the last-used agent or a group's source agent set to Copilot falls back to the default agent, in new threads, new parallel workflow steps and assignment auto-starts. A runtime saved on an automation or a workflow step still runs. A Copilot thread created while it was on still opens and runs. The gate stayed on through the batch's acceptance run (OS-3211); lifting it is a separate decision. See [cli-acp-runtime.md](cli-acp-runtime.md).
 
 ## Tool Call Debug
 

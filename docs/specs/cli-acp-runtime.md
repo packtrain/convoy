@@ -2,28 +2,28 @@
 
 This spec covers the shared Agent Client Protocol (ACP) runner and the agents that run on it. The transport is JSON-RPC 2.0 over newline-delimited stdio. Each run spawns its own agent process; a follow-up loads the thread's saved session ([Loading a session](#loading-a-session)). Antigravity predates this runner and keeps its own, described in [cli-antigravity-runtime.md](cli-antigravity-runtime.md).
 
-Status: slices 1 to 8 of the epic OS-3211 (OS-3213 to OS-3220). GitHub Copilot CLI is the only agent. A thread runs in Act or Ask to approve mode on the model and reasoning effort picked in the composer ([Models and reasoning effort](#models-and-reasoning-effort)). It streams text, reasoning and tool rows (commands, file views and edits as rich rows), shows approval cards with Copilot's own choices and stops on Stop. Images go to Copilot as images ([Images](#images)). A follow-up loads the thread's saved Copilot session. The composer offers Copilot's own slash commands, and a standard ACP plan shows as the thread's plan ([Plans](#plans): Copilot 1.0.129 sends none). Until the batch's acceptance run, the web app offers Copilot only behind the Developer setting **Agents: GitHub Copilot** ([user-settings-developer-section.md](user-settings-developer-section.md#current-toggles)). The setting also keeps the browser from picking Copilot by default: a draft, the last-used agent or a source thread's agent (new thread in a group) falls back to the default agent. This covers the new-thread composer, the PR guide, a new parallel workflow step and an assignment auto-start. A runtime saved on an automation or a workflow step still runs, and the CLI, MCP and API accept Copilot threads without the setting. The runner answers ACP's host file and terminal requests inside the workspace ([Host files and terminals](#host-files-and-terminals)); Copilot 1.0.129 sends none. Each session gets the project's Convoy MCP server ([Project MCP](#project-mcp)). Registry installation comes in OS-3221.
+Status: all nine slices of the epic OS-3211 (OS-3213 to OS-3221); results of the live run are under [Acceptance run](#acceptance-run). GitHub Copilot CLI is the only agent. A thread runs in Act or Ask to approve mode on the model and reasoning effort picked in the composer ([Models and reasoning effort](#models-and-reasoning-effort)). It streams text, reasoning and tool rows (commands, file views and edits as rich rows), shows approval cards with Copilot's own choices and stops on Stop. Images go to Copilot as images ([Images](#images)). A follow-up loads the thread's saved Copilot session. The composer offers Copilot's own slash commands, and a standard ACP plan shows as the thread's plan ([Plans](#plans): Copilot 1.0.129 sends none). The web app still offers Copilot only behind the Developer setting **Agents: GitHub Copilot** ([user-settings-developer-section.md](user-settings-developer-section.md#current-toggles)). The setting also keeps the browser from picking Copilot by default: a draft, the last-used agent or a source thread's agent (new thread in a group) falls back to the default agent. This covers the new-thread composer, the PR guide, a new parallel workflow step and an assignment auto-start. A runtime saved on an automation or a workflow step still runs, and the CLI, MCP and API accept Copilot threads without the setting. The runner answers ACP's host file and terminal requests inside the workspace ([Host files and terminals](#host-files-and-terminals)); Copilot 1.0.129 sends none. Each session gets the project's Convoy MCP server ([Project MCP](#project-mcp)). `convoy acp` installs Copilot from the ACP registry ([Installing from the registry](#installing-from-the-registry)).
 
 Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (signed in, Linux container, 2026-12-21).
 
 ## Scope
 
-- Protocol code in `apps/cli/src/agent/runtimes/acp/`: the client (`client.ts`), the runner (`runner.ts`), permission handling (`interactions.ts`), the stream policy and tool-string bounds (`streaming.ts`), and the host file and terminal requests (`files.ts`, `terminal.ts`). Antigravity shares `client.ts` and `streaming.ts`.
+- Protocol code in `apps/cli/src/agent/runtimes/acp/`: the client (`client.ts`), the runner (`runner.ts`), permission handling (`interactions.ts`), the stream policy and tool-string bounds (`streaming.ts`), and the host file and terminal requests (`files.ts`, `terminal.ts`), and the registry and installer behind `convoy acp` (`registry.ts`, `install.ts`). Antigravity shares `client.ts` and `streaming.ts`.
 - One folder per agent for what names it: `runtimes/githubCopilot/` holds Copilot's executable, environment, detection, model inventory and runtime definition. The inventory and the model selection over ACP config options are shared with Antigravity in `acp/models.ts`.
 - Backend normalization in `apps/web/convex/cli/lib/runtimes/githubCopilot/`, over the generic mapping in `runtimes/acp/normalizeChunk.ts`. The model and effort catalog helpers in `runtimes/acp/models.ts` and `acp/effort.ts` are shared with Antigravity. The command list reader in `runtimes/acp/slashCommands.ts` is shared with Antigravity; each agent passes the commands it hides.
 - Selector, icon and modes in `apps/web/lib/cli-runtime-ui/github-copilot.tsx`.
 
 ## GitHub Copilot
 
-**Detection.** Executable: `CONVOY_COPILOT_EXECUTABLE`, then `copilot` on `PATH`. `copilot --version` prints `GitHub Copilot CLI 1.0.129.` (verified) and takes about 0.1 seconds. Output without `GitHub Copilot CLI <version>` is not advertised, since AWS Copilot also installs as `copilot`. The advertised row is `{ type: "github-copilot", version, models? }`, with `models` from the inventory ([Models and reasoning effort](#models-and-reasoning-effort)). Registration drops the row from a CLI older than 0.267.0 (`minAppVersion`), which would ignore the thread's model. Detection does not check sign-in; a signed-out run fails with the sign-in message. No minimum version is set: the runner checks the protocol version `initialize` returns instead.
+**Detection.** Executable: `CONVOY_COPILOT_EXECUTABLE`, then the version `convoy acp` installed ([Installing from the registry](#installing-from-the-registry)), then `copilot` on `PATH`. `copilot --version` prints `GitHub Copilot CLI 1.0.129.` (verified) and takes about 0.1 seconds. Output without `GitHub Copilot CLI <version>` is not advertised, since AWS Copilot also installs as `copilot`. The advertised row is `{ type: "github-copilot", version, models? }`, with `models` from the inventory ([Models and reasoning effort](#models-and-reasoning-effort)). Registration drops the row from a CLI older than 0.267.0 (`minAppVersion`), which would ignore the thread's model. Detection does not check sign-in; a signed-out run fails with the sign-in message. No minimum version is set: the runner checks the protocol version `initialize` returns instead.
 
-**Spawn.** `copilot --acp --allow-all-mcp-server-instructions --additional-mcp-config @<file>` ([Project MCP](#project-mcp)) in the run's working directory, detached. Child environment: the CLI's env minus `CONVOY_API_KEY` and `COPILOT_ALLOW_ALL`, plus `CONVOY_THREAD_ID` and `CONVOY_THREAD_CONTEXT`. `COPILOT_ALLOW_ALL` is removed because Copilot's help says it lets tools run without asking, and Convoy answers every request itself (see [Permissions](#permissions)). Whether it applies over ACP is unverified: with it set, the session's `allow_all` option still read `off`. Auto-update is left on: `COPILOT_AUTO_UPDATE=false` makes Copilot run the version built into the binary rather than the one `--version` reported.
+**Spawn.** `copilot --acp --allow-all-mcp-server-instructions --additional-mcp-config @<file>` ([Project MCP](#project-mcp)) in the run's working directory, detached. Child environment: the CLI's env minus `CONVOY_API_KEY` and `COPILOT_ALLOW_ALL`, plus `CONVOY_THREAD_ID` and `CONVOY_THREAD_CONTEXT`. `COPILOT_ALLOW_ALL` is removed because Copilot's help says it lets tools run without asking, and Convoy answers every request itself (see [Permissions](#permissions)). Whether it applies over ACP is unverified: with it set, the session's `allow_all` option still read `off`. Auto-update is left on for a Copilot the user installed: `COPILOT_AUTO_UPDATE=false` makes Copilot run the version built into the binary rather than the one `--version` reported.
 
 **What `initialize` returns** (verified): `protocolVersion: 1`, `agentInfo.version`, `loadSession: true`, `promptCapabilities.image: true`, `mcpCapabilities.http` and `sse`, `sessionCapabilities.close` and `list`, `_meta.steering.supported: true`, and one auth method `copilot-login`. Convoy uses `loadSession`, `promptCapabilities.image` and `mcpCapabilities.http`, and none of the others yet.
 
 **What `session/new` returns** (verified): `configOptions` with `mode`, `model` (category `model`), `allow_all` (category `permissions`) and, for a model with reasoning levels, `reasoning_effort` (category `thought_level`), plus the same models in a `models` field Convoy doesn't read.
 
-**Sign-in.** Signed out, `session/new` fails with `-32000 Authentication required` (verified, with an empty `HOME`). The run fails with "GitHub Copilot is not signed in on this machine. Run `copilot login` in a terminal, then send the message again." Convoy never calls `authenticate`: Copilot's only method runs `copilot login` in a terminal.
+**Sign-in.** Signed out, `session/new` fails with `-32000 Authentication required` (verified, with an empty `HOME`). The run fails with "GitHub Copilot is not signed in on this machine. Run `convoy acp login github-copilot` in a terminal, then send the message again." Convoy never calls `authenticate`: Copilot's only method runs `copilot login` in a terminal.
 
 **Instructions.** Copilot has no system-prompt channel over ACP, so delivery is `first-message`: the bound Project agent's block, the thread identity line and the workspace notice go before the first prompt's text.
 
@@ -35,7 +35,7 @@ Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (sig
 
 ## Run lifecycle
 
-1. Resolve the executable. Failure: "Copilot is not installed on this machine: …", marked as a launch failure. A Stop that lands meanwhile ends the run without spawning.
+1. Resolve the executable. Failure: "Copilot is not installed on this machine: … Install it with `convoy acp install github-copilot`.", marked as a launch failure. A Stop that lands meanwhile ends the run without spawning.
 2. Spawn Copilot and `initialize` with `protocolVersion: 1` and `clientCapabilities` `{ fs: { readTextFile: true, writeTextFile: true }, terminal: true }`. Another protocol version fails the run with "Copilot speaks ACP protocol version N; Convoy needs version 1. Update Copilot." A run with images fails here when `promptCapabilities.image` is not `true` ([Images](#images)).
 3. A first run sends `session/new` with `cwd` and `mcpServers`. A follow-up (the run has a `continuationId`) sends `session/load` with that id, `cwd` and `mcpServers` ([Loading a session](#loading-a-session)). `mcpServers` is empty for Copilot, which gets the project's Convoy server in a launch file ([Project MCP](#project-mcp)).
 4. Set the thread's model, then its reasoning effort ([Models and reasoning effort](#models-and-reasoning-effort)).
@@ -177,7 +177,7 @@ Rows are built from the stored chunks each time, so a reload shows the same rows
 | An effort | that level; the run fails when the model doesn't offer it | the same |
 | `default` effort | nothing: Copilot sets the model's own level | the level the inventory read for that model (Copilot keeps the last level too, verified) |
 
-A new session whose reply lacks the `model` option (a provider down, above) on Default sets nothing. A loaded session uses the last successful inventory when a new read fails. With none since the CLI started, a follow-up on the Default model fails before the prompt: "Copilot didn't report its default model on this machine, so a follow-up on Default can't run. Pick a model in the composer, or check that Copilot is signed in (`copilot login`)." On an explicit model with the Default effort, the session then keeps its last level, as it does when the inventory's level isn't one the model now offers.
+A new session whose reply lacks the `model` option (a provider down, above) on Default sets nothing. A loaded session uses the last successful inventory when a new read fails. With none since the CLI started, a follow-up on the Default model fails before the prompt: "Copilot didn't report its default model on this machine, so a follow-up on Default can't run. Pick a model in the composer, or check that Copilot is signed in (`convoy acp login github-copilot`)." On an explicit model with the Default effort, the session then keeps its last level, as it does when the inventory's level isn't one the model now offers.
 
 A refusal fails the run before the prompt with Copilot's reason: "Copilot can't run the model "Fake/gone": Invalid modelId 'Fake/gone': not one of this session's models. Pick another model in the composer." On Default it reads "its default model". A refused level reads "Copilot can't use the reasoning effort "high" on "gpt-5.4": … Pick another level in the composer." A level the model doesn't offer fails the same way before any write. Dispatch passes a chosen level on a chosen model even when the catalog lacks it (an MCP send, a catalog that changed after the message), so the run fails here rather than on another level, with "it offers low, medium, high, xhigh." or "it offers no levels." as the reason. A reply to either write that reports another model or level than the one selected fails too. Convoy never falls back to another model. A first run reports no session, so the next message starts fresh; a follow-up keeps its continuation.
 
@@ -274,7 +274,60 @@ Each run builds the entry again, so a renamed alias, a new key and the run's own
 
 **Verified on 1.0.129** (2026-12-22, against a fake MCP server that logged request headers). Copilot sends both headers on every request, lists the server's tools as `convoy-<tool>` and runs them as `tool_call`s titled that way, with `kind: "read"` and the tool's text as output, so they show as titled rows. In Ask to approve each call gets Copilot's permission card. Two runs on two connections reached their own project.
 
+## Installing from the registry
+
+`convoy acp` installs an agent from the [ACP registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) at the exact version the registry lists. Nothing is installed, updated or started by reading the registry: each change is a command the user runs.
+
+| Command | What it does |
+|---|---|
+| `convoy acp refresh` | Fetches the registry, caches it and prints the status |
+| `convoy acp status` | Installed version and whether it runs, the version in the cached registry, and what threads run (override, Convoy's install or `PATH`). No network |
+| `convoy acp install <agent>` | Fetches the registry and installs its version. Does nothing when that version is installed and runs, reinstalls it when it doesn't run, and refuses when another version is installed, running or not: that is `update` |
+| `convoy acp update <agent>` | Fetches the registry and replaces the installed version with the listed one, older or newer |
+| `convoy acp remove <agent>` | Deletes every version Convoy installed, and nothing else in the folder. Threads, their history and the sign-in stay; threads then run the agent on `PATH`, if there is one |
+| `convoy acp login <agent>` | Runs the agent's own sign-in with the executable threads run, since Convoy's install isn't on `PATH`. Refuses another tool named `copilot` |
+
+`<agent>` is Convoy's name (`github-copilot`) or the registry's (`github-copilot-cli`). All but `login` take `--json`; npm's output goes to stderr. A running `convoy connect` starts the next run on the new version at once. The web app shows the change after a reconnect: restart `convoy connect`, or for the service run `convoy service reload --profile <key> --interrupt`, which stops that connection's active runs. A plain `service reload` keeps a connection whose configuration didn't change.
+
+**Mapped agents only.** Each agent folder exports its `AcpPackage` (`COPILOT_PACKAGE` in `githubCopilot/detect.ts`), and `AGENTS` in `commands/acp/command.ts` lists them. Any other name fails: an agent needs a Convoy runtime before its entry can run, and it is never mapped to `other`. The entry must be the npm package Convoy knows, `@github/copilot@<version>` with the entry's own plain `x.y.z` version, started with `--acp`. Anything else is refused before npm runs, so a changed or hijacked entry can't install another package. Copilot's entry is npm-only (1.0.129, 2026-12-22), so there is no archive or `uvx` installer yet; the first agent whose entry needs one adds it, with its own checks of the hash and the archive's paths.
+
+**Install.** npm installs into a new folder beside the current install, with lifecycle scripts off and without `CONVOY_API_KEY`, and checks each download against the SHA-512 hash from the npm registry the user configured. Convoy then checks that every package has such a hash, that the package is at the listed version, that the file it starts is really inside the new folder (on Windows, the script npm's `.cmd` shim names), and that `--version` reports the listed version. Only then does the receipt change, by a rename, and older installs are deleted. A failure at any step leaves the current install in use and removes only the new folder. One change per agent runs at a time, from reading the receipt and the registry to the end; a second one is refused.
+
+**What the version pins.** Copilot's own packages, exactly. Its one other dependency, `detect-libc@^2.1.2`, is resolved on the day of the install, so two installs of one version can differ there. The receipt records what npm resolved; nothing compares it.
+
+```
+~/.convoy/acp/registry.json                    the registry as last fetched
+~/.convoy/acp/github-copilot/receipt.json      version, folder, previous folder, each package's version and hash
+~/.convoy/acp/github-copilot/1.0.129-AbC123/   one install
+```
+
+The folder is `~/.convoy`, not `~/.config/convoy`: a devcontainer can share the latter with a host of another platform. The replaced install stays until the next change, so a run that started on it keeps its files. An install takes about 230 MB, so two take about 470 MB after an update. `remove` doesn't wait for running threads; an install that can't be deleted, as Windows does with one in use, is named in a warning and goes at the next change or removal. A folder counts as an install when its `package.json` holds `convoyInstall` with the folder's own name, so other files there are never deleted. A cleanup that fails after the receipt changed only warns.
+
+`install` and `update` both repair an install whose receipt can't be read.
+
+An install that doesn't run, or whose files or receipt can't be read, still wins over `PATH`, whose version nothing holds: Copilot isn't offered, and the connect process says once to run `convoy acp status`.
+
+**Holding the version.** Copilot runs the newest version in its own cache, whatever is installed: an npm install of 1.0.128 ran 1.0.129 (verified). Convoy starts its own install with `--no-auto-update`, for detection, the inventory, runs and sign-in alike, and it then runs the installed version (verified). A Copilot from `PATH` or the override gets no such flag.
+
+## Acceptance run
+
+2026-12-22, signed-in account, Linux arm64 container, this branch's CLI connected to a preview deployment, `copilot` taken off `PATH` so only Convoy's install could run. Run on the installed 1.0.129; the first row started on 1.0.128.
+
+| Slice | Checked | Result |
+|---|---|---|
+| Install (OS-3221) | Nothing installed → not offered. Install 1.0.128 → reconnect → offered, edit approved. Update to 1.0.129 → reconnect → offered. Remove → reconnect → not offered, history intact, a follow-up names the install command. Install again → the same thread continues | Pass. The registry listed 1.0.129 only, so for 1.0.128 a Node preload script replaced `fetch` with an edited copy of the registry |
+| Start, approve, stop (OS-3213) | Edit allowed and denied in Ask to approve; Stop on an open card and mid-reply, then reload | Pass. In one scripted run the first click on Stop didn't register; three later ones did |
+| Continue (OS-3214) | Follow-up after the update and a reconnect, after a SIGKILLed Copilot and after Stop; rename and delete, then reload | Pass |
+| Tool rows (OS-3215) | File view, a command that exits 3, a new file, after a reload | Pass |
+| Plans, commands (OS-3216) | `/context` picked from the composer's list and run | Pass. Copilot sends no ACP plan ([Plans](#plans)): fixture only |
+| Models (OS-3217) | `auto` selected explicitly; `high` on `auto` refused with "it offers no levels" | Pass for what the account offers. A hosted model other than `auto`, and its levels: not tested |
+| Images (OS-3218) | A PNG of a blue circle | Pass |
+| Host files, terminals (OS-3219) | Copilot sends no such request | Fixture only |
+| Project MCP (OS-3220) | Listed the project's tasks and found one by its title | Pass, one project |
+
+**Windows is unverified.** No install ran there. Checked on Linux only: Convoy's shim reader accepts the `.cmd` file npm's `cmd-shim` writes for Copilot's real `npm-loader.js`, and the install steps pass with a stubbed platform.
+
 ## Not yet supported
 
-- Registry installation (OS-3221).
+- Registry agents other than Copilot, and registry entries that ship a platform archive or a `uvx` package ([Installing from the registry](#installing-from-the-registry)).
 - Steering, isolated projects (the run fails as unsandboxable) and team environments (no organization key exists for Copilot, so team runs are refused).

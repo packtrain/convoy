@@ -328,7 +328,7 @@ export function removeLoginJob(file = loginJobPath()): boolean {
   return true;
 }
 
-export type LockHolder = "service" | "connect" | "shell" | "login";
+export type LockHolder = "service" | "connect" | "shell" | "login" | "acp";
 export class LockHeldError extends Error {
   constructor(readonly holder: string) { super(`Lock held by ${holder}.`); }
 }
