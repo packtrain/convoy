@@ -21,7 +21,7 @@ import {
 import { buildComposerJsonFromPromptContent, type ThreadComposerCommandRef } from "@/lib/slash-commands/composer";
 import type { DevSettingId } from "@/lib/dev-mode/constants";
 import type { ThreadComposerDraft, ThreadDraftPatch } from "./draft-storage";
-import type { RememberedNewThreadCliEfforts, RememberedNewThreadCliModels } from "./remembered-new-thread-cli-models";
+import type { RememberedNewThreadCliEfforts, RememberedNewThreadCliModels, RememberedNewThreadCliSelection } from "./remembered-new-thread-cli-models";
 import { isBaseRefSelectionValid, type BaseRefSelection } from "./base-ref-selection";
 
 interface ProfilePath {
@@ -586,23 +586,25 @@ export interface AddToGroupSeedThread {
   };
 }
 
-/**
- * Prefill for an add-to-group draft (OS-1477, docs/specs/thread-groups.md). The
- * composer starts from the source thread's settings, all freely changeable before send.
- * Model/effort/mode reuse the chat-detail resolvers, so retired values fall through to
- * runtime defaults exactly like the source's own composer. A source running in a
- * worktree seeds that *existing* worktree rather than spawning a new one.
- */
-export function buildAddToGroupDraftSeed(chat: AddToGroupSeedThread, profiles: readonly DraftProfile[]): ThreadDraftPatch {
+/** The group "+" supplies the browser selection. Transcript handoffs keep the source settings. */
+export function buildAddToGroupDraftSeed(
+  chat: AddToGroupSeedThread,
+  profiles: readonly DraftProfile[],
+  remembered?: RememberedNewThreadCliSelection,
+): ThreadDraftPatch {
   const profile = profiles.find((candidate) => candidate._id === chat.profileId);
   const pathEntry = profile?.paths.find((path) => path.id === chat.pathId);
   const worktreeParentPathId = pathEntry?.kind === "worktree" ? pathEntry.parentPathId : undefined;
 
   const lastUsed = chat.metadata?.cli;
+  const selection = remembered?.lastCliType && getAvailableCli(profile?.availableClis, remembered.lastCliType)
+    ? remembered
+    : undefined;
+  const cliType = selection?.lastCliType ?? chat.cliType;
   const cliModel = resolveChatDetailModel({
-    cliType: chat.cliType,
+    cliType,
     draftCliModel: undefined,
-    lastUsedCliModel: lastUsed?.lastUsedModel,
+    lastUsedCliModel: selection ? selection.modelsByCliType[cliType] : lastUsed?.lastUsedModel,
   });
 
   return {
@@ -611,19 +613,19 @@ export function buildAddToGroupDraftSeed(chat: AddToGroupSeedThread, profiles: r
     profileId: chat.profileId,
     pathId: worktreeParentPathId ?? chat.pathId,
     baseRef: worktreeParentPathId ? { type: "worktree", pathId: chat.pathId } : undefined,
-    cliType: chat.cliType,
+    cliType,
     mode: resolveChatDetailMode({
-      cliType: chat.cliType,
+      cliType,
       draftMode: undefined,
       lastUsedMode: lastUsed?.lastUsedMode,
     }),
     cliModel,
     cliEffort: resolveChatDetailEffort({
-      cliType: chat.cliType,
+      cliType,
       cliModel,
       availableClis: profile?.availableClis,
       draftCliEffort: undefined,
-      lastUsedCliEffort: lastUsed?.lastUsedEffort,
+      lastUsedCliEffort: selection ? selection.effortsByCliType[cliType] : lastUsed?.lastUsedEffort,
     }),
     projectAgentId: chat.agent && !chat.agent.isDeleted ? chat.agent.projectAgentId : undefined,
     attachments: { pending: false },

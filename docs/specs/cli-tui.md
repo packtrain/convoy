@@ -1869,7 +1869,7 @@ rendering a label need not reach the stream in one piece.
 A project's concurrency, `profiles.<key>.concurrency` in `config.toml`, can be
 changed from the CLI and the TUI. Before this, the TUI showed it read-only in
 Details, and the only ways to change it were editing `config.toml`,
-`convoy connect -c <n>` for one run, or the desktop app. On a Docker target
+`convoy connect -c <n>` for one run, or the desktop app (until OS-3158). On a Docker target
 `config.toml` lives in the container with the service, so the change goes through
 the service socket, like registration and credentials.
 

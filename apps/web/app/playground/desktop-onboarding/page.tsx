@@ -1,14 +1,26 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleCheck, Folder, Moon, RotateCcw, Sun } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, Folder, Moon, RotateCcw, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState } from "react";
 import { LogoText } from "@/components/custom/logo/logo-text";
+import AntigravityColorIcon from "@/components/icons/antigravity-color";
+import CursorIcon from "@/components/icons/cursor";
+import GithubCopilotIcon from "@/components/icons/github-copilot";
+import OpenCodeIcon from "@/components/icons/opencode";
 import ClaudeColorIcon from "@/components/icons/claude-color";
 import OpenAIIcon from "@/components/icons/openai";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { appRoute, href } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { Landscape } from "./landscape";
@@ -16,15 +28,43 @@ import { Landscape } from "./landscape";
 const agents = [
   { name: "Claude Code", provider: "Anthropic", icon: ClaudeColorIcon, guide: "https://code.claude.com/docs/en/setup" },
   { name: "Codex CLI", provider: "OpenAI", icon: OpenAIIcon, guide: "https://developers.openai.com/codex/cli/" },
+  { name: "Antigravity", provider: "Google", icon: AntigravityColorIcon, guide: "https://antigravity.google/cli" },
+  { name: "OpenCode", provider: "Anomaly", icon: OpenCodeIcon, guide: "https://opencode.ai/docs/" },
+  { name: "Cursor CLI", provider: "Cursor", icon: CursorIcon, guide: "https://cursor.com/cli" },
+  {
+    name: "GitHub Copilot",
+    provider: "GitHub",
+    icon: GithubCopilotIcon,
+    guide: "https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli",
+  },
 ];
+type Agent = (typeof agents)[number];
 const steps = ["Sign in", "Agent", "Project", "Ready"];
 const projects = ["Marketing", "Human Resources", "Sales"];
+
+function WorkingFolderIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 32 28" className="w-9 shrink-0" shapeRendering="crispEdges">
+      <path fill="#a86320" d="M1 4h2V2h10v2h3v2h13v2h2v16h-2v2H3v-2H1z" />
+      <path fill="#e39a37" d="M2 5h2V3h8v2h3v2h13v2h2v13H2z" />
+      <path fill="#fff9df" d="M4 8h10v2h13v9H4z" />
+      <path fill="#ffdc82" d="M2 13h14v-2h14v12h-2v2H4v-2H2z" />
+      <path fill="#f6ba50" d="M2 15h15v-2h13v10h-2v2H4v-2H2z" />
+      <path fill="#e9a03b" d="M4 23h24v2H4z" />
+    </svg>
+  );
+}
 
 export default function DesktopOnboarding() {
   const { resolvedTheme, setTheme } = useTheme();
   const night = resolvedTheme === "dark";
   const [step, setStep] = useState(0);
-  const [agent, setAgent] = useState(agents[0]);
+  const [installed, setInstalled] = useState<Agent[]>([]);
+  const [selection, setAgent] = useState<Agent | null>(null);
+  const ranked = [...agents.filter((item) => installed.includes(item)), ...agents.filter((item) => !installed.includes(item))];
+  const [first, second] = installed.length >= 2 ? ranked : agents;
+  const agent = selection ?? first;
+  const cards = [first, agent === first ? second : agent];
   const [project, setProject] = useState(projects[0]);
   const [customFolders, setCustomFolders] = useState<Record<string, string>>({});
   const [choosingFolder, setChoosingFolder] = useState(false);
@@ -58,7 +98,7 @@ export default function DesktopOnboarding() {
     },
     {
       title: "You’re connected",
-      description: `Start a task in ${project} and choose this computer. You can pause work from the Convoy icon in your menu bar or system tray.`,
+      description: "Choose this computer when you start a task. Pause work from the Convoy icon in your menu bar or system tray.",
       action: "Open Convoy",
     },
   ];
@@ -109,7 +149,7 @@ export default function DesktopOnboarding() {
             {step === 1 && (
               <div className="mt-6">
                 <div className="grid grid-cols-2 gap-3">
-                  {agents.map((choice) => (
+                  {cards.map((choice) => (
                     <button
                       key={choice.name}
                       aria-pressed={choice === agent}
@@ -126,14 +166,34 @@ export default function DesktopOnboarding() {
                     </button>
                   ))}
                 </div>
-                <a
-                  className="mt-5 inline-flex items-center gap-1 text-sm font-medium underline decoration-current/35 underline-offset-4 hover:decoration-current"
-                  href={agent.guide}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  How to install {agent.name} and sign in <ArrowUpRight className="size-4" />
-                </a>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
+                  <a
+                    className="inline-flex items-center gap-1 underline decoration-current/35 underline-offset-4 hover:decoration-current"
+                    href={agent.guide}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {agent.name} setup guide <ArrowUpRight className="size-4" />
+                  </a>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger className="flex cursor-pointer items-center gap-1 py-1 opacity-75 hover:opacity-100">
+                      More agents <ChevronDown className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-52 rounded-xl p-1.5">
+                      {ranked.filter((choice) => !cards.includes(choice)).map((choice) => (
+                        <DropdownMenuItem
+                          key={choice.name}
+                          className="cursor-pointer gap-3 rounded-lg py-2.5"
+                          onSelect={() => setAgent(choice)}
+                        >
+                          <choice.icon width={18} height={18} />
+                          {choice.name}
+                          {installed.includes(choice) && <span className="ml-auto text-xs opacity-65">Installed</span>}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </div>
             )}
             {step === 2 && (
@@ -160,14 +220,7 @@ export default function DesktopOnboarding() {
                 <div className="mt-2">
                   <Dialog open={choosingFolder} onOpenChange={setChoosingFolder}>
                     <DialogTrigger className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-black/10 bg-[#f7f6f0] p-3 text-left transition-colors hover:border-black/25 focus-visible:ring-2 focus-visible:ring-current/40 focus-visible:ring-offset-2 focus-visible:outline-none dark:border-white/15 dark:bg-white/5 dark:hover:border-white/35">
-                      <svg aria-hidden="true" viewBox="0 0 32 28" className="w-9 shrink-0" shapeRendering="crispEdges">
-                        <path fill="#a86320" d="M1 4h2V2h10v2h3v2h13v2h2v16h-2v2H3v-2H1z" />
-                        <path fill="#e39a37" d="M2 5h2V3h8v2h3v2h13v2h2v13H2z" />
-                        <path fill="#fff9df" d="M4 8h10v2h13v9H4z" />
-                        <path fill="#ffdc82" d="M2 13h14v-2h14v12h-2v2H4v-2H2z" />
-                        <path fill="#f6ba50" d="M2 15h15v-2h13v10h-2v2H4v-2H2z" />
-                        <path fill="#e9a03b" d="M4 23h24v2H4z" />
-                      </svg>
+                      <WorkingFolderIcon />
                       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                         <span className="block font-medium">{folder.split("/").pop()}</span>
                         <span className="mt-0.5 block text-xs opacity-70">{folder}</span>
@@ -208,18 +261,28 @@ export default function DesktopOnboarding() {
             )}
             {step === 3 && (
               <div className="mt-6 text-sm">
-                <p className="border-y border-current/15 py-4 font-medium">
-                  {project} · {agent.name}
-                  <span className="mt-1 block text-xs font-normal opacity-70 [overflow-wrap:anywhere]">{folder}</span>
-                </p>
-                <label className="mt-5 flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={startup}
-                    onChange={(event) => setStartup(event.target.checked)}
-                    className="size-4 accent-emerald-700"
-                  />
+                <div className="flex items-center gap-3 rounded-xl border border-current/10 bg-current/[0.035] p-4">
+                  <WorkingFolderIcon />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px] font-semibold">{project}</p>
+                    <p className="mt-1 text-[13px] opacity-70 [overflow-wrap:anywhere]">{folder}</p>
+                  </div>
+                  <span
+                    role="img"
+                    aria-label={agent.name}
+                    title={agent.name}
+                    className="flex h-11 shrink-0 items-center border-l border-current/10 pr-1 pl-5"
+                  >
+                    <agent.icon width={36} height={36} />
+                  </span>
+                </div>
+                <label className="mt-4 flex cursor-pointer items-center justify-between gap-3">
                   Start Convoy Connect when I log in
+                  <Switch
+                    checked={startup}
+                    onCheckedChange={setStartup}
+                    className="cursor-pointer data-checked:bg-success [&_[data-slot=switch-thumb]]:bg-white"
+                  />
                 </label>
               </div>
             )}
@@ -263,13 +326,38 @@ export default function DesktopOnboarding() {
             {label}
           </Button>
         ))}
+        {step === 1 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="text-xs opacity-65">
+                Installed ({installed.length}) <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              {agents.map((choice) => (
+                <DropdownMenuCheckboxItem
+                  key={choice.name}
+                  checked={installed.includes(choice)}
+                  onSelect={(event) => event.preventDefault()}
+                  onCheckedChange={(checked) => {
+                    setInstalled(checked ? [...installed, choice] : installed.filter((item) => item !== choice));
+                    setAgent(null);
+                  }}
+                >
+                  {choice.name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"
           aria-label="Restart preview"
           onClick={() => {
             goTo(0);
-            setAgent(agents[0]);
+            setAgent(null);
+            setInstalled([]);
             setProject(projects[0]);
             setCustomFolders({});
             setStartup(true);

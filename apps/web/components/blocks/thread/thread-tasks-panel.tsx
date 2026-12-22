@@ -210,6 +210,7 @@ export function ThreadTasksPanel({
     onAssigneeFilterChange: setAssigneeFilter,
     allowAddTask: !isSearching && archiveFilter !== "archived" && canCreateTask,
     preserveRootOrder: isSearching || archiveFilter === "archived",
+    flat: isSearching,
   });
 
   return (

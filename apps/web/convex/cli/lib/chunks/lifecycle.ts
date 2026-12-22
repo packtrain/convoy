@@ -123,6 +123,8 @@ export async function insertMessageChunkRows(
     message: ChunkTargetMessage;
     chunks: StoredChunkInput[];
     startChunkOrder: number;
+    /** False for a stopped run's last output: the thread may already run the next turn (OS-3224). */
+    applyThreadEvents?: boolean;
   }
 ): Promise<number> {
   if (args.chunks.length === 0) {
@@ -181,8 +183,10 @@ export async function insertMessageChunkRows(
     })
   );
 
-  await applyThreadMetadataEvents(ctx, args.message, normalizedEvents, chunks);
-  await applyProposedPlanEvents(ctx, args.message, chunks, normalizedEvents, chunkIds);
+  if (args.applyThreadEvents !== false) {
+    await applyThreadMetadataEvents(ctx, args.message, normalizedEvents, chunks);
+    await applyProposedPlanEvents(ctx, args.message, chunks, normalizedEvents, chunkIds);
+  }
 
   return args.startChunkOrder + chunks.length;
 }
@@ -337,13 +341,11 @@ async function applyThreadMetadataEvents(
   const backgroundTasks = message.role === "assistant" && (message.cliType === "claude-code" || message.cliType === "codex")
     ? events.flatMap((event) => event.kind === "metadata" && event.backgroundTasks ? [event.backgroundTasks] : []).at(-1)
     : undefined;
-  // Only snapshots with a max land on the thread: Claude's per-API-call events
-  // have none, and writing them would patch `cliThreads` on every call (OS-1900).
+  // Only snapshots with a max, or a compaction, land on the thread: Claude's per-API-call
+  // events have none, and writing them would patch `cliThreads` on every call (OS-1900).
   const contextWindow = events
     .flatMap((event) =>
-      event.kind === "context-window" && event.maxTokens !== undefined
-        ? [{ usedTokens: event.usedTokens, maxTokens: event.maxTokens }]
-        : []
+      event.kind === "context-window" && (event.maxTokens !== undefined || event.compacted) ? [event] : []
     )
     .at(-1);
 
@@ -377,8 +379,13 @@ async function applyThreadMetadataEvents(
       patch.plan = { steps };
     }
 
-    if (contextWindow && !equalMetadata(contextWindow, stored.contextWindow)) {
-      patch.contextWindow = contextWindow;
+    // A compaction keeps the stored max; with none stored there is nothing to mark.
+    const maxTokens = contextWindow?.maxTokens ?? stored.contextWindow?.maxTokens;
+    const nextContextWindow = contextWindow && maxTokens !== undefined
+      ? { usedTokens: contextWindow.usedTokens, maxTokens, ...(contextWindow.compacted ? { compacted: true as const } : {}) }
+      : undefined;
+    if (nextContextWindow && !equalMetadata(nextContextWindow, stored.contextWindow)) {
+      patch.contextWindow = nextContextWindow;
     }
 
     if (usageLimitEvents.length > 0) {
@@ -448,7 +455,9 @@ export async function appendAssistantChunks(
   ctx: MutationCtx,
   message: Doc<"cliMessages">,
   incomingChunks: Array<{ type: string; data: string; timestamp?: number }>,
-  now: number
+  now: number,
+  /** A stopped run's last output (OS-3224): rows only, cursor on the settled message, no thread events. */
+  stopped = false
 ): Promise<void> {
   const head = await getStreamHeadByMessage(ctx, message._id);
   // No head row yet on the run's first flush, and on a run already streaming
@@ -475,9 +484,12 @@ export async function appendAssistantChunks(
       createdAt: now,
     })),
     startChunkOrder,
+    applyThreadEvents: !stopped,
   });
 
-  if (head) {
+  if (stopped) {
+    await setMessageChunkOrder(ctx, message._id, nextChunkOrder);
+  } else if (head) {
     await setStreamHeadOrder(ctx, head._id, nextChunkOrder);
   } else {
     await insertStreamHead(ctx, { messageId: message._id, nextChunkOrder });

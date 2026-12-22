@@ -12,11 +12,7 @@ import {
   getSupportedCliTypes,
   isCliType,
 } from "@/convex/cli/lib/runtimes/registry";
-import type {
-  CliRuntimeEffortOption,
-  CliRuntimeModelOption,
-} from "@/convex/cli/lib/runtimes/contracts";
-import type { CliRuntimeEffortContext } from "@/convex/cli/lib/runtimes/registry";
+import type { CliRuntimeModelOption } from "@/convex/cli/lib/runtimes/contracts";
 import {
   claudeCodeRuntimeUi,
   DEFAULT_CLAUDE_CODE_MODEL,
@@ -86,7 +82,6 @@ export type {
   CliTypeSlug,
 };
 export type CliModelOption = CliRuntimeModelOption;
-export type CliEffortOption = CliRuntimeEffortOption;
 
 function getCliRuntimeUi(
   cliType: CliTypeSlug,
@@ -211,8 +206,6 @@ export function getCliTriggerLabel(
     availableClis,
   });
 }
-
-export type { CliRuntimeEffortContext as CliEffortContext };
 
 export function getCliModelTooltip(
   cliType: CliTypeSlug,

@@ -203,6 +203,8 @@ export interface CliRuntimeRunner {
   /** `cliMode` is the steered messages' mode; runtimes that can switch a live session apply it. */
   steer?(injection: PreparedRuntimeExecution, cliMode?: CliMode): boolean | Promise<boolean>;
   abort(): void;
+  /** After Stop: output the run holds but has not yielded, such as open text, to save without resuming it (OS-3224). */
+  takeUnsent?(): ContentChunk[];
   /** What the last stopped run confirmed while stopping, for `acknowledgeStop` (Codex goal pause, OS-2277). */
   stopReport?(): { goalPaused: boolean } | undefined;
   shutdown(): Promise<void>;

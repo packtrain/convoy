@@ -30,6 +30,9 @@ Below 768px, every composer selector opens a bottom sheet (`MobileSheet`)
 instead of a dropdown, since dropdowns and fly-out submenus ran off a phone
 screen. The trigger is the same; it announces `aria-haspopup="dialog"`.
 
+- The plus button opens the attachment menu in a bottom sheet. It offers the
+  same actions as desktop and hides the file shortcut hint. Choosing an action
+  closes the sheet and runs the action once.
 - Mode, Agent and CLI/model use `SheetMenu`
   (`components/blocks/mobile/mobile-sheet-menu.tsx`). A submenu becomes a
   page with a Back row that names it. Hosts that pass their own Radix items
@@ -162,6 +165,8 @@ new-thread composer, no agent selector on follow-ups).
   The first execution report replaces or clears that snapshot.
   Missing profile paths do not discard known thread metadata. See the
   workspace UI section of `cli-worktrees.md` for unknown-branch behavior.
+- On the New thread page, the composer stays within the available width. Long
+  links wrap in the editor so the send button stays visible on mobile.
 - Footer toolbar keeps: attachment tools, `extraSelectorTools`, the labeled
   CLI type (model/effort) and mode selectors, and the send/stop control. The
   CLI type label truncates when the footer is too narrow for it. On mobile the edit-last-message

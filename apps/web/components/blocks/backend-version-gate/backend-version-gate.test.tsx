@@ -25,6 +25,7 @@ function renderGate() {
 // Closest: app-version-watcher.test.tsx polls HTTP for frontend builds; this gate needs a live Convex query and whether children mount.
 describe("BackendVersionGate", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://convoy.example.com:3210");
     vi.stubEnv("NEXT_PUBLIC_VERCEL_ENV", "production");
@@ -108,6 +109,29 @@ describe("BackendVersionGate", () => {
     expect(screen.queryByText(/upgrade/i)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(reload).toHaveBeenCalled();
+  });
+
+  test("caches a passed stop per backend URL so repeat cold loads skip the check (OS-3193)", () => {
+    useQueryMock.mockReturnValue(success(LAST));
+    const first = renderGate();
+    expect(screen.getByText("app")).toBeDefined();
+    expect(useQueryMock).toHaveBeenCalledWith({ query: "appVersion:get", args: {} });
+    first.unmount();
+
+    useQueryMock.mockReset();
+    useQueryMock.mockReturnValue({ status: "pending" });
+    const second = renderGate();
+    expect(screen.getByText("app")).toBeDefined();
+    expect(useQueryMock).toHaveBeenCalledWith({ query: "appVersion:get", args: "skip" });
+    second.unmount();
+
+    // Changing the backend URL misses the cache and re-checks.
+    vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://other.example.com:3210");
+    useQueryMock.mockReset();
+    useQueryMock.mockReturnValue({ status: "pending" });
+    renderGate();
+    expect(screen.getByText("Loading…")).toBeDefined();
+    expect(useQueryMock).toHaveBeenCalledWith({ query: "appVersion:get", args: {} });
   });
 
   test("once the app opens it stays open and stops the check", () => {

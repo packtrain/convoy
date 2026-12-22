@@ -175,7 +175,7 @@ describe("useThreadMarkdownExport", () => {
       const markdown = downloadArtifact.mock.calls[0]?.[0] ?? "";
       expect(markdown.indexOf("parent question")).toBeGreaterThan(-1);
       expect(markdown.indexOf("parent question")).toBeLessThan(markdown.indexOf("hello"));
-      expect(markdown).not.toContain("outside the loaded window");
+      expect(markdown).not.toContain("could not be loaded");
     });
 
     test("notes history the walk could not reach", async () => {
@@ -193,7 +193,7 @@ describe("useThreadMarkdownExport", () => {
       });
 
       await waitFor(() => expect(downloadArtifact).toHaveBeenCalledTimes(1));
-      expect(downloadArtifact.mock.calls[0]?.[0]).toContain("outside the loaded window");
+      expect(downloadArtifact.mock.calls[0]?.[0]).toContain("could not be loaded");
     });
 
     test("offers no export while the copied run is still landing", () => {

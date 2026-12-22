@@ -120,7 +120,14 @@ function compactionEvent(chunk: RawCliChunk): CliNormalizedEvent {
     phase = undefined;
   }
   if (phase === "started") return { kind: "context-compaction", message: "Compacting…", inProgress: true };
-  if (phase === "completed") return { kind: "context-compaction", message: "Conversation compacted" };
+  if (phase === "completed") {
+    // agy's size for this turn is pre-compaction; the next reply reports the real one.
+    const events: CliNormalizedEvent[] = [
+      { kind: "context-compaction", message: "Conversation compacted" },
+      { kind: "context-window", usedTokens: 0, compacted: true },
+    ];
+    return { kind: "metadata", otherJson: JSON.stringify({ events }) };
+  }
   return { kind: "context-compaction", message: "Compaction did not finish." };
 }
 

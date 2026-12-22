@@ -16,6 +16,40 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-21",
+    title: "Clean up idle worktrees",
+    summary:
+      "Your environments can remove worktree folders nobody uses, so a busy machine doesn't fill its disk. Uncommitted changes come back on your next message.",
+    image: {
+      src: "/images/changelog/2026-12-21-worktree-cleanup.png",
+      alt: "The Worktree cleanup dialog for the Studio Mac mini environment, with Clean up worktrees switched on and 7 idle days before removal",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Open an environment's menu in Settings → Environments and choose Worktree cleanup. It's off by default on your own machines.",
+          "Cleanup removes a worktree 24 hours after its threads are done, or after the idle days you set. Branches stay; ignored files like `.env` don't.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Long threads use less memory and stay responsive while a reply streams.",
+          "Swipe a toast left, right or down to dismiss it.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Show earlier messages stopping at \"Beginning of loaded history\" in threads over 50 messages. It now reaches the first message.",
+          "Fixed a model switch showing after you stopped a Codex reply on AWS.",
+          "Fixed the CLI profile hover card in a thread not listing the thread's worktree.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-20",
     title: "Windows PCs run web threads",
     summary:

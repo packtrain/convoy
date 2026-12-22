@@ -355,7 +355,26 @@ describe("useThreadWorkspaceTaskSidebar", () => {
     expect(onOpenTask).not.toHaveBeenCalled();
   });
 
-  test("scopes the task collection to the selected task's owning list (OS-1520)", () => {
+  test("skips useTasks when no task sidebar is open (OS-3193)", () => {
+    workspaceUrlState = { ...workspaceUrlState, taskRefId: null };
+    selectedTaskLookup = undefined;
+
+    renderHook(() =>
+      useThreadWorkspaceTaskSidebar({
+        projectId: "project_1" as Id<"projects">,
+      })
+    );
+
+    expect(useTasksMock).toHaveBeenLastCalledWith(
+      undefined,
+      "active",
+      "all",
+      null,
+      null
+    );
+  });
+
+  test("scopes the task collection to the selected task's owning list and subtree (OS-1520, OS-3193)", () => {
     const task = {
       ...createTask("OS-1482"),
       list: {
@@ -379,7 +398,8 @@ describe("useThreadWorkspaceTaskSidebar", () => {
       "project_1",
       "active",
       "all",
-      "REFACTORING"
+      "REFACTORING",
+      "OS-1482"
     );
   });
 

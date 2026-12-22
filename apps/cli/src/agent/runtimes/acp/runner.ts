@@ -137,6 +137,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
   /** Rejects a setup step that waits on more than the agent, such as Copilot's model inventory. */
   let wakeOnAbort: (() => void) | null = null;
   let killTerminals: (() => void) | null = null;
+  let takeUnsent: (() => ContentChunk[]) | null = null;
 
   /** The run's MCP bearer; no failure or debug line shows it. */
   let secrets: string[] = [];
@@ -160,6 +161,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
   return {
     async *execute(workingDirectory: string, prompt: string, options: RunnerExecutionOptions): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
       aborted = false;
+      takeUnsent = null;
       // The project's Convoy server, under the name `convoy init` writes (spec: #project-mcp).
       const mcpHeaders = convoyMcp && convoyMcpHeaders(convoyMcp, options.threadContext);
       const mcpServers: AcpHttpMcpServer[] =
@@ -351,6 +353,10 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
           finishedTools.add(id);
         }
         tools.clear();
+      };
+      takeUnsent = () => {
+        settle();
+        return chunks.splice(0);
       };
       // Every way a run ends keeps the text and tool output streamed so far.
       const finish = () => {
@@ -737,6 +743,8 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
     },
 
     abort,
+
+    takeUnsent: () => takeUnsent?.() ?? [],
 
     async shutdown(): Promise<void> {
       abort();

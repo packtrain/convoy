@@ -731,6 +731,7 @@ export type CliThreadLastUsedCli = Infer<typeof cliThreadLastUsedCliValidator>;
 export const cliThreadContextWindowValidator = v.object({
   usedTokens: v.number(),
   maxTokens: v.number(),
+  compacted: v.optional(v.literal(true)),
 });
 export type CliThreadContextWindow = Infer<typeof cliThreadContextWindowValidator>;
 export const cliThreadUsageLimitValidator = v.object({
@@ -982,6 +983,8 @@ export const cliNormalizedEventValidator = v.union(
     inputTokens: v.optional(v.number()),
     cachedInputTokens: v.optional(v.number()),
     outputTokens: v.optional(v.number()),
+    // Compacted since the last report; the new size is unknown (Antigravity).
+    compacted: v.optional(v.literal(true)),
   }),
   v.object({
     kind: v.literal("context-compaction"),

@@ -54,6 +54,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Skills, prompts and workflows packs | Bundle reusable skills, prompts and workflows. | Next |
 | Mobile app | Access Convoy from a dedicated mobile app. | Next |
 | Live background jobs | See how many Claude and Codex jobs are running on the response's Working line, and open the list. | Available |
+| Image annotations | Draw on thread images and add notes. Press L for a straight line and hold Shift while dragging to snap it horizontally or vertically. | Available |
 | Scheduled thread messages | Schedule a thread message for later from the CLI or MCP, so an agent can wake itself up to check its work. Optionally continue a thread once a Claude or Codex usage limit resets. | Available |
 | Thread subscriptions | An agent that starts a thread with `convoy threads create --subscribe` hears when it finishes, fails, or is stopped, with its last reply, so a coordinator can keep going without you relaying results. | Available |
 | Automations | Set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, when a task is created or changes status, or when checks fail on a branch, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other through tasks and pull requests stop after three rounds. | Available |
@@ -75,7 +76,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Watch Tower | Track your threads across projects, or view team activity inside a project. | Available |
 | Thread sharing | Give project teammates a read-only link to a conversation. | Available |
 | Checks and evidence | Give tasks checklists, inspect agent-reported results and evidence, and request another check run. Try the interactive preview on the landing page. | Available |
-| Attachments and task documents | Share files and keep plans, reviews and notes with tasks. Type `@` in a thread to attach a task or project artifact by reference. Compare two versions of an artifact from its Version history. | Available |
+| Attachments and task documents | Share files and keep plans, reviews and notes with tasks. Play MP4 attachments directly in a thread. Type `@` in a thread to attach a task or project artifact by reference. Compare two versions of an artifact from its Version history. | Available |
 | Project permissions | Manage organizations, roles and invitations. | Available |
 | CLI and MCP server | Manage tasks, place them in order, see and set a task's section, manage sections, and connect external AI tools to Convoy. | Available |
 | Terminal UI | Browse environments, projects and execution history with `convoy tui`. | Available |

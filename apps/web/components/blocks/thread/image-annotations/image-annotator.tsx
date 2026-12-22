@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, Download, MapPin, MousePointer2, PenLine, Square, Trash2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Download, MapPin, Minus, MousePointer2, PenLine, Square, Trash2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { toast } from "sonner";
 import { Spinner } from "@/components/custom/spinner";
@@ -37,6 +37,7 @@ import {
   moveShape,
   newMarkId,
   pinchView,
+  snapLineEnd,
   zoomAt,
   type Handle,
   type Band,
@@ -47,12 +48,13 @@ import {
   type View,
 } from "./model";
 
-type Tool = "select" | "note" | "arrow" | "rect" | "filled" | "pen";
+type Tool = "select" | "note" | "arrow" | "line" | "rect" | "filled" | "pen";
 const FilledSquare = (props: { className?: string }) => <Square fill="currentColor" {...props} />;
 const TOOLS: { tool: Tool; label: string; key: string; icon: ComponentType<{ className?: string }> }[] = [
   { tool: "select", label: "Select", key: "V", icon: MousePointer2 },
   { tool: "note", label: "Note", key: "N", icon: MapPin },
   { tool: "arrow", label: "Arrow", key: "A", icon: ArrowUpRight },
+  { tool: "line", label: "Line", key: "L", icon: Minus },
   { tool: "rect", label: "Rectangle", key: "R", icon: Square },
   { tool: "filled", label: "Filled rectangle", key: "F", icon: FilledSquare },
   { tool: "pen", label: "Draw", key: "D", icon: PenLine },
@@ -296,7 +298,7 @@ function AnnotatorContent({
     deselect();
     e.currentTarget.setPointerCapture(e.pointerId);
     const id = newMarkId();
-    setDraft(tool === "pen" ? { kind: "pen", id, points: [at] } : tool === "arrow" ? { kind: "arrow", id, from: at, to: at } : { kind: "rect", id, from: at, to: at, filled: tool === "filled" });
+    setDraft(tool === "pen" ? { kind: "pen", id, points: [at] } : tool === "arrow" || tool === "line" ? { kind: tool, id, from: at, to: at } : { kind: "rect", id, from: at, to: at, filled: tool === "filled" });
   };
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     const at = toPoint(e);
@@ -318,11 +320,17 @@ function AnnotatorContent({
         setDrag({ ...drag, moved: true });
       }
       const d = clampMove(drag.orig, dx, dy, size, drag.handle);
-      setShapes((s) => s.map((x) => (x.id === drag.id ? moveShape(drag.orig, d.dx, d.dy, drag.handle) : x)));
+      const moved = moveShape(drag.orig, d.dx, d.dy, drag.handle);
+      if (moved.kind === "line" && drag.handle && e.shiftKey) {
+        const end = drag.handle.x;
+        moved[end] = snapLineEnd(moved[end === "from" ? "to" : "from"], moved[end]);
+      }
+      setShapes((s) => s.map((x) => (x.id === drag.id ? moved : x)));
       return;
     }
     if (!draft) return;
-    setDraft(draft.kind === "pen" ? { ...draft, points: [...draft.points, at] } : draft.kind === "note" ? draft : { ...draft, to: at });
+    if (draft.kind === "pen") setDraft({ ...draft, points: [...draft.points, at] });
+    else if (draft.kind !== "note") setDraft({ ...draft, to: draft.kind === "line" && e.shiftKey ? snapLineEnd(draft.from, at) : at });
   };
   const onPointerUp = () => {
     if (drag && !drag.moved && drag.orig.kind === "note") {

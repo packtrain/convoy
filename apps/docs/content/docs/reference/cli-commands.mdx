@@ -397,6 +397,7 @@ both steps.
 | `skills update <skillId>` | Update a Skill |
 | `skills remove <skillId>` | Delete a Skill |
 | `profiles list` | List your CLI profiles in a project, with online state and available runtimes |
+| `profiles rename <profileId> <name>` | Rename one of your CLI profiles |
 | `threads list [<containerId>]` | List CLI threads in a project, or one thread group's members |
 | `threads get <threadId>` | Get a thread, or a thread group's metadata |
 | `threads messages <threadId>` | Read a thread's most recent messages |
@@ -1248,6 +1249,11 @@ path IDs. Supports `--output <text|json>` and `--org <org>`.
 
 This is the server's view of your machines — `convoy paths` and
 `convoy status` read local config instead.
+
+### `convoy profiles rename <profileId> <name>`
+
+Change the name a machine shows in Convoy. Get the ID from `profiles list`. The
+name survives reconnects. Supports `--output <text|json>`.
 
 ## Threads
 

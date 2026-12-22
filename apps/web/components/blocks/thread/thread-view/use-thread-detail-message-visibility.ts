@@ -12,6 +12,8 @@ const LIVE_MAX_ROWS = 30;
 const SHOW_MORE_ROWS = 10;
 /** One label for revealing loaded rows and fetching a page: the reader can't tell them apart. */
 const SHOW_EARLIER = "Show earlier messages";
+/** A static marker where a cut stood once the thread's first message is loaded. */
+const THREAD_START = "Start of thread";
 /** A row never measured counts as a short one (84–92 px in OS-3174). */
 const UNMEASURED_ROW_PX = 84;
 const NO_FAR_ROWS: ReadonlyMap<string, number> = new Map();
@@ -130,6 +132,8 @@ type WindowState = {
   olderRequestLoading: boolean;
   /** Shown rows rendered empty at this height while the reader is away. */
   far: ReadonlyMap<string, number>;
+  /** A cut was shown: when history runs out it becomes the start marker. */
+  cutSeen: boolean;
 };
 
 function initialWindow(threadId: string, newestId: string | null): WindowState {
@@ -141,6 +145,7 @@ function initialWindow(threadId: string, newestId: string | null): WindowState {
     olderRequestStartCount: null,
     olderRequestLoading: false,
     far: NO_FAR_ROWS,
+    cutSeen: false,
   };
 }
 
@@ -193,6 +198,7 @@ type Committed = {
   liveWindow: WindowState;
   measure?: () => TranscriptMeasure | null;
   isFollowing?: () => boolean;
+  onSlideToLive?: (oldestShownId: string | undefined) => void;
 };
 
 /**
@@ -248,6 +254,8 @@ function sizeLiveWindow(sizing: SizingState, committed: Committed): WindowState 
   // Only an append slides the window down; a resize or rows loading above only grow it.
   const growOnly = !firstPass && !secondPass && !slide;
   const liveRows = growOnly ? Math.max(liveWindow.liveRows, counted.rows) : counted.rows;
+  // Rows above the live size are gone from the view, so the cache may let them go.
+  if (slide) committed.onSlideToLive?.(idsNewestFirst[liveRows - 1]);
   // Revealed rows stay revealed until an append slides them out.
   const shownRows = liveWindow.liveRows + liveWindow.pinnedRows;
   const pinnedRows = slide || liveWindow.pinnedRows === 0 ? 0 : Math.max(0, shownRows - liveRows);
@@ -287,13 +295,8 @@ interface UseThreadDetailMessageVisibilityArgs<T extends ThreadDetailMessageLike
   /** Queued and held messages sit in the composer strip, not the list. */
   queueInStrip?: boolean;
   loadedChunkCount: number;
+  /** More history is fetchable, back to the thread's first message. */
   hasOlderChunks: boolean;
-  /**
-   * History exists above the capped envelope window (OS-1600). Chunk
-   * pagination cannot reach it, so the cut stays visible as a truthful "there
-   * is more above" marker rather than disappearing at the window edge.
-   */
-  hasOlderEnvelopes?: boolean;
   isLoadingOlderChunks: boolean;
   olderHistoryPaused?: boolean;
   loadOlderChunks: () => void;
@@ -302,6 +305,10 @@ interface UseThreadDetailMessageVisibilityArgs<T extends ThreadDetailMessageLike
   isFollowing?: () => boolean;
   /** The scroller, observed for size changes and scrolling. */
   scrollElement?: () => HTMLElement | null;
+  /** Keep the live end visible when a strip below the transcript grows. */
+  onViewportShrink?: () => void;
+  /** The window slid back to its live size at the live end; the id is its oldest row. */
+  onSlideToLive?: (oldestShownId: string | undefined) => void;
 }
 
 /**
@@ -316,13 +323,14 @@ export function useThreadDetailMessageVisibility<
   queueInStrip = false,
   loadedChunkCount,
   hasOlderChunks,
-  hasOlderEnvelopes = false,
   isLoadingOlderChunks,
   olderHistoryPaused = false,
   loadOlderChunks,
   measure,
   isFollowing,
   scrollElement,
+  onViewportShrink,
+  onSlideToLive,
 }: UseThreadDetailMessageVisibilityArgs<T>) {
   const [storedWindow, setWindow] = useState(() => initialWindow(threadId, null));
   const sizingRef = useRef(initialSizing(threadId));
@@ -353,6 +361,9 @@ export function useThreadDetailMessageVisibility<
       liveWindow = { ...liveWindow, olderRequestStartCount: null, olderRequestLoading: false };
     }
   }
+  if (!liveWindow.cutSeen && (hasOlderChunks || ownRows.length > liveWindow.liveRows + liveWindow.pinnedRows)) {
+    liveWindow = { ...liveWindow, cutSeen: true };
+  }
   if (liveWindow !== storedWindow) {
     setWindow(liveWindow);
   }
@@ -365,7 +376,7 @@ export function useThreadDetailMessageVisibility<
   }, [messages, ownRows, shownRows]);
 
   // The passes read what the last commit showed, not the render that scheduled them.
-  const committedRef = useRef({ threadId, ownRows, newestId, liveWindow, measure, isFollowing });
+  const committedRef = useRef({ threadId, ownRows, newestId, liveWindow, measure, isFollowing, onSlideToLive });
   const frameRef = useRef({ scheduled: false, handle: 0 });
   const readerFrameRef = useRef({ scheduled: false, handle: 0 });
   const scheduleSizing = useCallback(() => {
@@ -421,8 +432,12 @@ export function useThreadDetailMessageVisibility<
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
-            if (element.clientHeight === height) return;
-            height = element.clientHeight;
+            const nextHeight = element.clientHeight;
+            if (nextHeight === height) return;
+            if (nextHeight > 0 && nextHeight < height && isFollowing?.()) {
+              onViewportShrink?.();
+            }
+            height = nextHeight;
             sizingRef.current.viewportChanged = true;
             setViewportChanges((count) => count + 1);
           });
@@ -441,10 +456,10 @@ export function useThreadDetailMessageVisibility<
       observer?.disconnect();
       content?.disconnect();
     };
-  }, [scheduleReader, scrollElement, threadId]);
+  }, [isFollowing, onViewportShrink, scheduleReader, scrollElement, threadId]);
 
   useEffect(() => {
-    committedRef.current = { threadId, ownRows, newestId, liveWindow, measure, isFollowing };
+    committedRef.current = { threadId, ownRows, newestId, liveWindow, measure, isFollowing, onSlideToLive };
     if (sizingRef.current.threadId !== threadId) {
       sizingRef.current = initialSizing(threadId);
     }
@@ -458,7 +473,7 @@ export function useThreadDetailMessageVisibility<
     scheduleSizing();
     // Rows joined or left while the reader is away: place them.
     if (sizing.away) scheduleReader();
-  }, [isFollowing, liveWindow, measure, newestId, ownRows, scheduleReader, scheduleSizing, threadId, viewportChanges]);
+  }, [isFollowing, liveWindow, measure, newestId, onSlideToLive, ownRows, scheduleReader, scheduleSizing, threadId, viewportChanges]);
   useEffect(
     () => () => {
       // Strict Mode replays effects: a cancelled pass must be schedulable again.
@@ -506,10 +521,8 @@ export function useThreadDetailMessageVisibility<
               : SHOW_EARLIER,
             actionable: true,
           }
-        : // Nothing left to fetch, but the thread is longer than the envelope
-          // window — say so instead of implying the history starts here.
-          hasOlderEnvelopes
-          ? { label: "Beginning of loaded history", actionable: false }
+        : liveWindow.cutSeen
+          ? { label: THREAD_START, actionable: false }
           : null;
 
   return {

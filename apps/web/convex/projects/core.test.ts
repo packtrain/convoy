@@ -642,6 +642,7 @@ describe("projects", () => {
         alias: "TEST",
       });
       expect(result?._id).toBe(project._id);
+      expect(result?.myRole).toBe("project-admin");
 
       // Test with lowercase (should be uppercased)
       result = await asUser.query(api.projects.core.getByAlias, {
@@ -649,6 +650,14 @@ describe("projects", () => {
         alias: "test",
       });
       expect(result?._id).toBe(project._id);
+
+      // Test lookup by organizationSlug without waiting for organizationId (OS-3193)
+      result = await asUser.query(api.projects.core.getByAlias, {
+        organizationSlug: org.slug,
+        alias: "test",
+      });
+      expect(result?._id).toBe(project._id);
+      expect(result?.myRole).toBe("project-admin");
     });
 
     test("should return null if not member", async () => {

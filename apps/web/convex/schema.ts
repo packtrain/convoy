@@ -1612,6 +1612,8 @@ export default defineSchema({
     // Claim mechanism for preventing race conditions
     claimedBySessionId: v.optional(v.id("cliSessions")),
     claimedAt: v.optional(v.number()),
+    // Set by Stop: the stopped run's session may still append its last output until `until` (OS-3224).
+    stopDrain: v.optional(v.object({ sessionId: v.id("cliSessions"), until: v.number() })),
     processedAt: v.optional(v.number()),
     processedBySessionId: v.optional(v.id("cliSessions")),
     runId: v.optional(v.string()),

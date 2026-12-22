@@ -10,7 +10,10 @@ import type { Priority } from "@/lib/tasks/types";
 import type { ConvoyTaskWriterPayload } from "@/lib/ai-tools/convoy-task-writer-tool";
 import { AppLink } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { ToolDebugButton } from "./components/collapsible-tool-part";
+import {
+  CollapsibleToolPart,
+  ToolDebugButton,
+} from "./components/collapsible-tool-part";
 import { ToolStateIcon } from "./components/tool-state-icon";
 import { ToolSurface } from "./components/tool-surface";
 import {
@@ -99,34 +102,9 @@ function renderInlineChanges(payload: ConvoyTaskWriterPayload): ReactNode {
 }
 
 /**
- * The only write that still needs a body: a multi-task move, whose moved refs
- * are a list. Everything else fits on the row (OS-1686, OS-1769).
- *
- * A plain function, not a component: the caller drops the surrounding surface
- * when this is null, and a `<CompletedBody />` element would be truthy even
- * when the component itself rendered nothing.
- */
-function renderCompletedBody(
-  payload: ConvoyTaskWriterPayload,
-  onOpenTask?: (refId: string) => void
-): ReactNode {
-  if (payload.taskRefs?.length) {
-    return (
-      <div className="flex flex-col gap-1.5">
-        {payload.taskRefs.map((refId) => (
-          <TaskRefLink key={refId} refId={refId} onOpenTask={onOpenTask} />
-        ))}
-      </div>
-    );
-  }
-
-  return null;
-}
-
-/**
  * A write is a destination, not a disclosure: the summary row opens the task in
- * the sidebar rather than expanding an accordion (OS-1686). A body renders only
- * when it carries more than the row already says.
+ * the sidebar rather than expanding an accordion (OS-1686). The exception is a
+ * completed multi-task move, whose row expands to the moved refs.
  */
 export function ConvoyTaskWriterPart({
   payload,
@@ -162,31 +140,41 @@ export function ConvoyTaskWriterPart({
     </>
   );
 
-  const body =
-    payload.state === "output-available"
-      ? renderCompletedBody(payload, onOpenTask)
-      : null;
+  const { taskRefs } = payload;
+  if (payload.state === "output-available" && taskRefs?.length) {
+    return (
+      <CollapsibleToolPart
+        icon={SquarePen}
+        state={payload.state}
+        title={title}
+        trailing={serverBadge}
+        onDebug={onDebug}
+        renderChildren={() => (
+          <ToolSurface className="flex flex-col gap-1.5">
+            {taskRefs.map((ref) => (
+              <TaskRefLink key={ref} refId={ref} onOpenTask={onOpenTask} />
+            ))}
+          </ToolSurface>
+        )}
+      />
+    );
+  }
 
   return (
-    <div className="group/tool flex w-full min-w-0 flex-col gap-1">
-      <div className="flex w-full min-w-0 items-center gap-2">
-        {refId && taskHref ? (
-          <AppLink
-            href={taskHref}
-            onClick={(event) => openTaskInPlace(event, refId, onOpenTask)}
-            className={cn(rowClassName, "cursor-pointer hover:text-foreground")}
-          >
-            {rowContent}
-          </AppLink>
-        ) : (
-          <div className={rowClassName}>{rowContent}</div>
-        )}
-        {inlineChanges}
-        {onDebug && <ToolDebugButton onDebug={onDebug} />}
-      </div>
-      {body ? (
-        <ToolSurface className="flex flex-col gap-1.5">{body}</ToolSurface>
-      ) : null}
+    <div className="group/tool flex w-full min-w-0 items-center gap-2">
+      {refId && taskHref ? (
+        <AppLink
+          href={taskHref}
+          onClick={(event) => openTaskInPlace(event, refId, onOpenTask)}
+          className={cn(rowClassName, "cursor-pointer hover:text-foreground")}
+        >
+          {rowContent}
+        </AppLink>
+      ) : (
+        <div className={rowClassName}>{rowContent}</div>
+      )}
+      {inlineChanges}
+      {onDebug && <ToolDebugButton onDebug={onDebug} />}
     </div>
   );
 }

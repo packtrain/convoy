@@ -243,6 +243,12 @@ function handle(msg) {
       send(answer);
       return setTimeout(() => sendAll(late), 20);
     }
+    // A command and a reply, both still open.
+    if (behavior === "open-turn") {
+      update({ sessionUpdate: "tool_call", ...shell, status: "pending", rawInput: { command: shell.title } });
+      update({ sessionUpdate: "tool_call_update", toolCallId: "call_1", content: [{ type: "content", content: { type: "text", text: "hi" } }] });
+      return update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Half a reply" } });
+    }
     if (behavior === "answer-exit") {
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
       send({ id: prompt, result: { stopReason: "end_turn" } });
@@ -495,6 +501,25 @@ describe("createAcpRunner (fake Copilot)", () => {
       ["convoy/acp_prompt_result", "cancelled"],
     ]);
   });
+
+  // Closest is "a stop mid-reply…", but there the run is read to its end; the processor stops reading at Stop.
+  it("hands over the open text and the open tool's output after Stop, without being read again (OS-3224)", async () => {
+    vi.stubEnv("FAKE_BEHAVIOR", "open-turn");
+    const runner = githubCopilotRuntime.createRunner({ partialStreaming: true });
+    const execution = runner.execute(tmpDir, "Create a.txt", options());
+    for (;;) {
+      const { value, done } = await execution.next();
+      if (done) throw new Error("the turn ended");
+      if (value.type === "session/update" && (parse(value).update as { sessionUpdate?: string }).sessionUpdate === "agent_message_chunk") break;
+    }
+    const held = runner.takeUnsent?.() ?? [];
+    runner.abort();
+    await execution.return({}).catch(() => undefined);
+    expect(held.map((chunk) => parse(chunk).text ?? parse(chunk).update)).toEqual([
+      "Half a reply",
+      expect.objectContaining({ sessionUpdate: "tool_call_update", toolCallId: "call_1", status: "failed", content: [{ type: "content", content: { type: "text", text: "hi" } }] }),
+    ]);
+  }, 10_000);
 
   it("an exit after the answer keeps the turn answered, even while chunks are still draining", async () => {
     vi.stubEnv("FAKE_BEHAVIOR", "answer-exit");

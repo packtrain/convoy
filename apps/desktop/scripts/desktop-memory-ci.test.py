@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -69,9 +70,25 @@ class MonitorTest(unittest.TestCase):
 
     def test_no_local_launch(self):
         with patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), patch.object(monitor, "managed") as start:
-            with self.assertRaisesRegex(RuntimeError, "GitHub-hosted Mac"):
-                monitor.run("smoke")
+            for name in ("smoke", "configured-idle"):
+                with self.assertRaisesRegex(RuntimeError, "GitHub-hosted Mac"):
+                    monitor.run(name)
             start.assert_not_called()
+
+    def test_configured_idle_allows_no_webview_and_no_agent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            check = monitor.configured_idle(home, others={50})
+            config = home / ".config/convoy"
+            profiles = tomllib.loads((config / "config.toml").read_text())["profiles"]
+            self.assertEqual(len({profile["api_key"] for profile in profiles.values()}), 2)
+            check(TABLE)
+            with self.assertRaisesRegex(RuntimeError, "webview"):
+                check(TABLE + "  70  1 2048 9999 /System/Library/com.apple.WebKit.WebContent\n")
+            (config / "logs").mkdir()
+            (config / "logs/desktop-agent-test.log").touch()
+            with self.assertRaisesRegex(RuntimeError, "agent"):
+                check(TABLE)
 
     @unittest.skipUnless(sys.platform == "darwin", "Darwin process metrics")
     def test_native_metrics(self):
@@ -91,6 +108,7 @@ class MonitorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.profile("unbounded")
         self.assertEqual(monitor.profile("idle")[1], 0)
+        self.assertEqual(monitor.profile("configured-idle"), (7200, 0, 0))
         self.assertEqual(monitor.profile("endurance")[1], 18000)
 
 

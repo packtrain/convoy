@@ -27,8 +27,8 @@ import {
   type Shape,
 } from "./model";
 
-const ARROW_HANDLES: Handle[] = [{ x: "from", y: "from" }, { x: "to", y: "to" }];
-const RECT_HANDLES: Handle[] = [...ARROW_HANDLES, { x: "from", y: "to" }, { x: "to", y: "from" }];
+const END_HANDLES: Handle[] = [{ x: "from", y: "from" }, { x: "to", y: "to" }];
+const RECT_HANDLES: Handle[] = [...END_HANDLES, { x: "from", y: "to" }, { x: "to", y: "from" }];
 
 /** One SVG for image and ink, so the editor shows the picture the agent receives. */
 export function AnnotatedImage({
@@ -85,8 +85,8 @@ export function AnnotatedImage({
           );
         }
         const handles =
-          selected && (s.kind === "arrow" || s.kind === "rect") && onShapePointerDown
-            ? (s.kind === "arrow" ? ARROW_HANDLES : RECT_HANDLES).map((h) => (
+          selected && (s.kind === "arrow" || s.kind === "line" || s.kind === "rect") && onShapePointerDown
+            ? (s.kind === "rect" ? RECT_HANDLES : END_HANDLES).map((h) => (
                 <circle
                   key={`${h.x}-${h.y}`}
                   data-handle={`${h.x}-${h.y}`}
@@ -116,8 +116,8 @@ export function AnnotatedImage({
         }
         const head = s.kind === "arrow" ? arrowHead(s.from, s.to, k) : 0;
         const shaft = s.kind === "arrow" ? shaftEnd(s.from, s.to, head) : null;
-        const line = s.kind === "arrow" ? { x1: s.from.x, y1: s.from.y, x2: s.to.x, y2: s.to.y } : { points: s.points.map((p) => `${p.x},${p.y}`).join(" ") };
-        const Stroke = s.kind === "arrow" ? "line" : "polyline";
+        const line = s.kind !== "pen" ? { x1: s.from.x, y1: s.from.y, x2: s.to.x, y2: s.to.y } : { points: s.points.map((p) => `${p.x},${p.y}`).join(" ") };
+        const Stroke = s.kind !== "pen" ? "line" : "polyline";
         return (
           <g key={s.id} onPointerDown={grab} className={grab ? "cursor-move touch-none" : undefined}>
             {/* A wide invisible stroke so a thin line is easy to grab. */}

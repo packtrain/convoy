@@ -188,7 +188,7 @@ export function QuickThreadDialog({ organizationId, organizationSlug, projectAli
   // Same fallback as G, T: the current project, else the last one visited.
   const alias = projectAlias ?? getLastProjectAlias(organizationSlug);
   const project = useQuery(api.projects.core.getByAlias, alias ? { organizationId, alias } : "skip");
-  const { canUseThreads } = useProjectPermissions(project?._id ?? null);
+  const { canUseThreads } = useProjectPermissions(project?._id ?? null, undefined, { myRole: project?.myRole });
   const enabled = Boolean(project) && canUseThreads;
 
   useEffect(() => {

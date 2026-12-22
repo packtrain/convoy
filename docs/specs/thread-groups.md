@@ -190,11 +190,15 @@ strip retains the source and draft tabs while a newly formed group loads.
 - **Creation is lazy, on first send.** The **"+" button in the thread
   header** (after the thread name) on a plain thread switches the detail
   area into tabs mode with a **draft tab**: a new-thread composer prefilled
-  with the current thread's settings (profile, path/worktree, runtime,
-  model, effort, mode, Project agent, attached task), all freely changeable
-  before send —
-  children are ordinary CLI threads with no shared constraints, not even
-  the same machine. A source running in a worktree seeds the draft with
+  with the current thread's profile, path or worktree, compatible mode,
+  Project agent and attached task. When the profile offers the last CLI
+  used to send a message in this browser, the composer uses that CLI and
+  its remembered model and effort. Otherwise it keeps the source thread's
+  CLI, model and effort. A transcript handoff always keeps the source
+  settings. This browser preference needs no new CLI command.
+  You can change any of these settings before sending.
+  Each child can run on a different machine. A source running in a worktree
+  seeds the draft with
   that **existing** worktree selected (parent repo path + the worktree as
   base-ref) — adding a thread to a group never spawns a new worktree by default. The seed is
   stamped with its source thread (`seededFrom`) and re-applies whenever the

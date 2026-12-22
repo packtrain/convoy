@@ -84,9 +84,7 @@ export function AddThreadToGroupDraftView({
     draft,
     setDraft,
     fallbackCliType: chat.cliType,
-    // No remembered-model influence: the draft is seeded from the source
-    // thread, and the resolver must not paper over that seed with values
-    // remembered from unrelated new-thread composers.
+    // The "+" already chose the model. Reopening a draft preserves any edits.
     projectAgents,
   });
 

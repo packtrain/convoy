@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { isCursorModelSlot, resolveCursorModelName } from "./models.js";
 
 describe("isCursorModelSlot", () => {
-  it("accepts Sonnet 5.5 and sends its base ID without unverified effort variants", () => {
-    expect(isCursorModelSlot("claude-sonnet-5-5")).toBe(true);
+  it.each(["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-opus-5-6"])("accepts %s and sends its base ID without unverified effort variants", (model) => {
+    expect(isCursorModelSlot(model)).toBe(true);
     for (const effort of [undefined, "default", "high", "thinking"]) {
-      expect(resolveCursorModelName("claude-sonnet-5-5", effort)).toBe("claude-sonnet-5-5");
+      expect(resolveCursorModelName(model, effort)).toBe(model);
     }
   });
 

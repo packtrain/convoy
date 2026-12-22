@@ -45,6 +45,13 @@ export const projectValidator = v.object({
 
 export type Project = Infer<typeof projectValidator>;
 
+export const projectWithRoleValidator = v.object({
+  ...projectValidator.fields,
+  myRole: v.union(projectRoleValidator, v.null()),
+});
+
+export type ProjectWithRole = Infer<typeof projectWithRoleValidator>;
+
 /**
  * Sidebar/nav rows: the project doc, the caller's role in it, and its default
  * List's own default-view override (OS-1566). Entry links that omit the `list`

@@ -233,7 +233,7 @@ The ACP session id is the `continuationId`. A follow-up spawns a new process and
 
 **Execution.** A solo runtime command message is sent raw, as the whole prompt text, with no run envelope (`rawRuntimeCommand`). The runner then never prepends the instructions to it, even when agy cannot append a system prompt.
 
-**`/compact` (verified).** agy compacts and ends the turn with `end_turn`, no text and no event that marks the compaction. Its `usage_update` for that turn counts the old context plus the summary, so it went up from 13,512 to 15,368 tokens on a test conversation. The next reply's update showed the drop, to 9,526. So on a `/compact` run the runner does not forward `usage_update`. It sends `convoy/antigravity_compaction` with `started` before the prompt, which shows "Compacting…" while agy works, and `completed` after `end_turn`. A run that ends any other way, including when agy dies, sends `failed`, so the pending row never hangs. The meter keeps its old value until the next reply.
+**`/compact` (verified).** agy compacts and ends the turn with `end_turn`, no text and no event that marks the compaction. Its `usage_update` for that turn counts the old context plus the summary, so it went up from 13,512 to 15,368 tokens on a test conversation. The next reply's update showed the drop, to 9,526. So on a `/compact` run the runner does not forward `usage_update`. It sends `convoy/antigravity_compaction` with `started` before the prompt, which shows "Compacting…" while agy works, and `completed` after `end_turn`. A run that ends any other way, including when agy dies, sends `failed`, so the pending row never hangs. Rechecked on agy 1.6.1 (2026-12-21): the compact turn reported 26,114 after 24,394, and the next reply 20,808. `completed` also marks the meter's size unknown until that next reply, shown as an empty dashed ring. See [cli-thread-context-window-meter.md](cli-thread-context-window-meter.md#antigravity-rules).
 
 ## Context meter
 
@@ -302,7 +302,7 @@ OS-2477. Spec: [devcontainer-template.md](devcontainer-template.md#template-requ
 ## Known limitations
 
 - Before the first run on a machine, the composer offers agy's built-ins only. Skills appear after it.
-- `/compact` leaves the meter at its old value until the next reply.
+- After `/compact` the meter shows no size until the next reply.
 - Isolation (`--isolated`) fails fast, as for Cursor and OpenCode.
 - agy 1.5.13 offered no `allow_always` for `ls -la`, so Always allow appears only when agy offers it.
 - A daemon command agy moves to the background survives the run. The run ends without it and kills agy's process group, which does not reach the command (verified). Work agy starts after the run has closed is lost with the process.

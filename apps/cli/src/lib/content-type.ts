@@ -15,6 +15,7 @@ const CONTENT_TYPES_BY_EXTENSION: Record<string, string> = {
   ".json": "application/json",
   ".log": "text/plain",
   ".md": "text/markdown",
+  ".mp4": "video/mp4",
   ".patch": "text/x-diff",
   ".pdf": "application/pdf",
   ".png": "image/png",

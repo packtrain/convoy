@@ -153,23 +153,29 @@ describe("useThreadDetailMessageVisibility", () => {
     ]);
   });
 
-  test("slides by one row when a new row arrives at the live end", () => {
-    const { result, rerender } = renderVisibility({ messages: createMessages(30) });
+  test("slides by one row when a new row arrives at the live end, and lets the cache release history", () => {
+    const onSlideToLive = vi.fn();
+    const { result, rerender } = renderVisibility({ messages: createMessages(30), onSlideToLive });
     expect(ids(result.current.visibleMessages)).toEqual(range(21, 30));
+    expect(onSlideToLive).not.toHaveBeenCalled();
 
     rerender({ messages: createMessages(31) });
 
     expect(ids(result.current.visibleMessages)).toEqual(range(22, 31));
+    expect(onSlideToLive).toHaveBeenCalledTimes(1);
+    expect(onSlideToLive).toHaveBeenCalledWith("message_22");
   });
 
   test("keeps the top row while the reader is scrolled away from the live end", () => {
+    const onSlideToLive = vi.fn();
     const measure = vi.fn(() => ({ following: true, viewportHeight: 0, heightById: new Map<string, number>() }));
-    const { result, rerender } = renderVisibility({ messages: createMessages(30), measure });
+    const { result, rerender } = renderVisibility({ messages: createMessages(30), measure, onSlideToLive });
 
     measure.mockImplementation(() => ({ following: false, viewportHeight: 0, heightById: new Map() }));
     rerender({ messages: createMessages(32) });
 
     expect(ids(result.current.visibleMessages)).toEqual(range(21, 32));
+    expect(onSlideToLive).not.toHaveBeenCalled();
   });
 
   /**
@@ -553,27 +559,14 @@ describe("useThreadDetailMessageVisibility", () => {
     expect(result.current.showOlderMessagesPlaceholder).toBe(false);
   });
 
-  test("marks the envelope-window edge as a non-actionable cut", () => {
-    // Everything loaded is rendered and no chunk pages remain, but the thread
-    // is longer than the capped envelope window (OS-1600): the cut must still
-    // appear, saying there is history above, and must not offer a fetch that
-    // cannot deliver anything.
-    const { result } = renderHook(() =>
-      useThreadDetailMessageVisibility({
-        threadId: "thread_1",
-        messages: createMessages(1),
-        loadedChunkCount: 1,
-        hasOlderChunks: false,
-        hasOlderEnvelopes: true,
-        isLoadingOlderChunks: false,
-        loadOlderChunks: vi.fn(),
-      })
-    );
+  test("turns the cut into a static start-of-thread marker once history reaches message 1", () => {
+    const { result, rerender } = renderVisibility({ messages: createMessages(1), hasOlderChunks: true });
+    expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
+
+    rerender({ messages: createMessages(2), hasOlderChunks: false });
 
     expect(result.current.showOlderMessagesCut).toBe(true);
-    expect(result.current.showOlderMessagesLabel).toBe(
-      "Beginning of loaded history"
-    );
+    expect(result.current.showOlderMessagesLabel).toBe("Start of thread");
     expect(result.current.isOlderMessagesCutActionable).toBe(false);
   });
 
@@ -584,7 +577,6 @@ describe("useThreadDetailMessageVisibility", () => {
         messages: createMessages(1),
         loadedChunkCount: 1,
         hasOlderChunks: true,
-        hasOlderEnvelopes: true,
         isLoadingOlderChunks: false,
         loadOlderChunks: vi.fn(),
       })
@@ -601,7 +593,6 @@ describe("useThreadDetailMessageVisibility", () => {
         messages: createMessages(1),
         loadedChunkCount: 1,
         hasOlderChunks: false,
-        hasOlderEnvelopes: false,
         isLoadingOlderChunks: false,
         loadOlderChunks: vi.fn(),
       })
@@ -754,18 +745,30 @@ describe("sizing frames", () => {
     const measure = () => ({ following: true, viewportHeight, heightById: new Map(heights) });
     const scroller = document.createElement("div");
     Object.defineProperty(scroller, "clientHeight", { get: () => viewportHeight });
-    const { result } = renderVisibility({ messages, measure, scrollElement: () => scroller });
+    const onViewportShrink = vi.fn();
+    let following = true;
+    const { result } = renderVisibility({
+      messages, measure, scrollElement: () => scroller, isFollowing: () => following, onViewportShrink,
+    });
     act(() => flush());
     act(() => flush());
     expect(ids(result.current.visibleMessages)[0]).toBe("message_31");
 
     heights.set("message_50", 2100);
-    viewportHeight = 850;
+    viewportHeight = 864;
     act(() => resize?.());
     act(() => flush());
     act(() => flush());
 
     expect(ids(result.current.visibleMessages)[0]).toBe("message_31");
+    expect(onViewportShrink).toHaveBeenCalledTimes(1);
+
+    viewportHeight = 900;
+    act(() => resize?.());
+    following = false;
+    viewportHeight = 864;
+    act(() => resize?.());
+    expect(onViewportShrink).toHaveBeenCalledTimes(1);
   });
 
   test("rows loading above a window that ran out of rows fill it", () => {

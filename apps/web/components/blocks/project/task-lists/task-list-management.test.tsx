@@ -671,7 +671,7 @@ describe("task List management", () => {
     expect(onArchiveFilterChange).not.toHaveBeenCalled();
   });
 
-  test("keeps the header create dialog open when choosing a List color", async () => {
+  test.each(["Escape", "backdrop"])("keeps the header create dialog and color when %s dismisses Default view", async (dismiss) => {
     render(
       <ProjectTaskListDropdown
         projectId={projectId}
@@ -698,6 +698,17 @@ describe("task List management", () => {
     fireEvent.pointerDown(colorButton);
     fireEvent.click(colorButton);
 
+    expect(screen.getByRole("dialog", { name: "Create list" })).toBeDefined();
+
+    Element.prototype.scrollIntoView ??= () => {};
+    fireEvent.keyDown(screen.getByLabelText("Default view"), { key: "Enter" });
+    const options = await screen.findByRole("listbox");
+    if (dismiss === "Escape") {
+      fireEvent.keyDown(options, { key: "Escape" });
+    } else {
+      fireEvent.pointerDown(document.querySelector('[data-slot="dialog-overlay"]')!);
+    }
+    expect(screen.queryByRole("listbox")).toBeNull();
     expect(screen.getByRole("dialog", { name: "Create list" })).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

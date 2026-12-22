@@ -239,7 +239,7 @@ describe("ConvoyTaskWriterPart", () => {
     expect(container.querySelector("[data-slot='tool-surface']")).toBeNull();
   });
 
-  test.each(["move_tasks_to_list", "move_task"] as const)("keeps a body that carries more than the row (%s)", (kind) => {
+  test.each(["move_tasks_to_list", "move_task"] as const)("lists the moved tasks only after a click on the row (%s)", (kind) => {
     const { container } = render(
       <ConvoyTaskWriterPart
         payload={{
@@ -255,9 +255,16 @@ describe("ConvoyTaskWriterPart", () => {
       />
     );
 
+    expect(screen.queryByText("WEB-1")).toBeNull();
+    expect(container.querySelector("[data-slot='tool-surface']")).toBeNull();
+
+    const row = screen.getByRole("button", { name: /Moved 2 tasks to Inbox/ });
+    fireEvent.click(row);
     expect(screen.getByText("WEB-1")).toBeTruthy();
     expect(screen.getByText("WEB-2")).toBeTruthy();
-    expect(container.querySelector("[data-slot='tool-surface']")).not.toBeNull();
+
+    fireEvent.click(row);
+    expect(screen.queryByText("WEB-1")).toBeNull();
   });
 
   test("swaps the write icon for a spinner while pending, with no body", () => {

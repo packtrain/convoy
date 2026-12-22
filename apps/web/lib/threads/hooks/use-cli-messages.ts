@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { CliProposedPlanSource, ImageDimensions } from "@/convex/lib/contracts/validators";
@@ -22,6 +22,7 @@ import type {
 } from "@/lib/cli-stream-ui";
 import { compareChunkOrder } from "@/convex/cli/lib/chunks/chunkOrder";
 import { findLatestRowMessage, rendersFromEnvelope } from "@/lib/threads/message-rows";
+import { consumeThreadBootstrap } from "@/lib/threads/thread-bootstrap-cache";
 import type { CliModel } from "@/lib/threads/types";
 import type { ThreadComposerDocument } from "@/lib/slash-commands/composer";
 import {
@@ -43,8 +44,14 @@ import type {
 const WINDOW_LIMIT = 50;
 const LIVE_LIMIT = 200;
 const MAX_OLDER_PAGES_PER_REQUEST = 5;
-/** Kept below the envelope window on top of one per queued message: edit and retry delete too. */
-const RELEASE_ROLLBACK_MESSAGES = 10;
+/** Finished messages the live end may hold before it moves past them. */
+const REANCHOR_AFTER = 10;
+/** Messages kept loaded when the window slides back to the live end. */
+const HISTORY_CACHE_MESSAGES = 50;
+/** Envelope pages one history request may read to cover its rows. */
+const MAX_ENVELOPE_PAGES_PER_REQUEST = 4;
+/** Envelope pages a gap fill may read: a tab away for over a thousand messages keeps the rest as a gap. */
+const MAX_GAP_PAGES = 20;
 
 export interface CliMessageAttachmentInput {
   storageId: Id<"_storage">;
@@ -78,7 +85,7 @@ export interface SendCliMessageArgs {
 }
 
 type MessageEnvelope = FunctionReturnType<
-  typeof api.cli.messages.listEnvelopesByThread
+  typeof api.cli.messages.listLiveEnvelopesByThread
 >["envelopes"][number];
 
 type SteeredUserFiles = Pick<MessageEnvelope, "attachments" | "artifacts">;
@@ -90,6 +97,14 @@ type ChunkCursor = NonNullable<
 type WindowQueryResult = FunctionReturnType<
   typeof api.cli.messageChunks.listWindowByThread
 >;
+
+/** An older-history read: a chunk page before `before`, or, once chunks run out, the envelopes left. */
+type HistoryRequest = { before?: ChunkCursor };
+
+type EnvelopePage = FunctionReturnType<typeof api.cli.messages.listEnvelopesByThread>;
+
+/** Messages a capped live result skipped: read once, newest first, down to `from`. */
+type EnvelopeGap = { from: number; upTo: number };
 
 type LiveQueryResult = FunctionReturnType<
   typeof api.cli.messageChunks.listLiveByThread
@@ -105,24 +120,16 @@ export interface UseCliMessagesResult {
   userTextById: Map<string, string>;
   loadedChunkCount: number;
   isLoading: boolean;
-  /**
-   * More chunk history is fetchable **within the envelope window**. Clamped at
-   * the window's oldest fetchable message: pages older than that resolve to
-   * message ids with no envelope, so they would load rows that never render
-   * (OS-1600).
-   */
+  /** More history is fetchable, back to the thread's first message. */
   hasOlderChunks: boolean;
-  /**
-   * Older messages exist above the loaded envelope window (OS-1600). The
-   * window is newest-anchored and capped, so a long thread has history that
-   * no amount of chunk pagination can reach — the top cut stays visible to
-   * say so rather than pretending the thread starts at the window edge.
-   */
+  /** Some envelopes above the loaded ones are not read yet. */
   hasOlderEnvelopes: boolean;
   isLoadingOlderChunks: boolean;
   /** A bounded history request stopped before reaching another message. */
   olderHistoryPaused?: boolean;
   loadOlderChunks: () => void;
+  /** Let loaded history beyond the client cache go; call when the view is back at the live end. */
+  releaseHistory: (oldestShownId?: string) => void;
   assistantRenderById: ComposerState["messages"];
   sendMessage: (
     targetThreadId: Id<"cliThreads">,
@@ -151,32 +158,55 @@ export interface UseCliMessagesResult {
 }
 
 type StreamState = {
+  /** The thread this state belongs to; another thread's anchor or cursor must not be read. */
+  threadId: string | undefined;
   eventStore: EventStoreState;
   composer: ComposerState;
   orderedLoadedMessageIds: Array<Id<"cliMessages">>;
   latestContextWindow: ContextWindowSnapshot | null;
   latestUsageLimits: UsageLimitUsage[];
   bootstrapLoaded: boolean;
+  /** Incremented on `resetRequired` to trigger a fresh one-time bootstrap read. */
+  bootstrapGeneration: number;
   nextOlderCursor: ChunkCursor | null;
   hasOlderChunks: boolean;
-  historyBeforeCursor: ChunkCursor | null;
+  historyRequest: HistoryRequest | null;
   isLoadingOlderChunks: boolean;
   /** Server dropped the chunks under our cursor: the next bootstrap window
    * replaces the store instead of merging into it. */
   pendingRebootstrap: boolean;
   olderPagesLoaded: number;
   olderHistoryPaused: boolean;
+  /** Where the live envelope query starts; null until the first page lands. */
+  anchor: number | null;
+  /** The last live result at or after `anchor`, newest first; null before the first. */
+  liveEnvelopes: MessageEnvelope[] | null;
+  /** Envelopes older than `anchor`, read once, newest first. */
+  history: MessageEnvelope[];
+  hasOlderEnvelopes: boolean;
+  gap: EnvelopeGap | null;
 };
 
 type StreamAction =
-  | { type: "reset" }
-  | { type: "requestOlder" }
+  | { type: "reset"; threadId: string | undefined }
   | {
-      type: "window";
+      type: "bootstrap";
       rows: NormalizedChunkRow[];
       nextOlderCursor: ChunkCursor | null;
       hasMore: boolean;
       envelopes: MessageEnvelope[];
+      hasOlderEnvelopes: boolean;
+    }
+  | { type: "requestOlder" }
+  | {
+      type: "window";
+      older: boolean;
+      rows: NormalizedChunkRow[];
+      nextOlderCursor: ChunkCursor | null;
+      hasMore: boolean;
+      /** An older page's envelopes, newest first. */
+      envelopes?: MessageEnvelope[];
+      hasOlderEnvelopes?: boolean;
     }
   | {
       type: "live";
@@ -184,30 +214,32 @@ type StreamAction =
       nextCursor: ChunkCursor | null;
       resetRequired: boolean;
     }
-  | {
-      type: "release";
-      envelopeIds: ReadonlySet<string>;
-      oldestEnvelopeCreatedAt: number;
-      /** Envelopes seen earlier, gone now, and inside the window: deleted. */
-      deletedIds: ReadonlySet<string>;
-      /** Messages kept below the window, since removing a queued one slides it back. */
-      keepOlder: number;
-    };
+  | { type: "liveEnvelopes"; from: number; envelopes: MessageEnvelope[]; capped: boolean }
+  | { type: "gapFilled"; gap: EnvelopeGap; envelopes: MessageEnvelope[] }
+  | { type: "releaseHistory"; oldestShownId?: string }
+  | { type: "reopenHistory" };
 
 const INITIAL_STREAM_STATE: StreamState = {
+  threadId: undefined,
   eventStore: { rows: [], dedupKeys: new Set(), cursor: null },
   composer: { messages: new Map() },
   orderedLoadedMessageIds: [],
   latestContextWindow: null,
   latestUsageLimits: [],
   bootstrapLoaded: false,
+  bootstrapGeneration: 0,
   nextOlderCursor: null,
   hasOlderChunks: false,
-  historyBeforeCursor: null,
+  historyRequest: null,
   isLoadingOlderChunks: false,
   pendingRebootstrap: false,
   olderPagesLoaded: 0,
   olderHistoryPaused: false,
+  anchor: null,
+  liveEnvelopes: null,
+  history: [],
+  hasOlderEnvelopes: false,
+  gap: null,
 };
 
 function deriveOrderedMessageIds(
@@ -228,28 +260,138 @@ function deriveOrderedMessageIds(
   return orderedMessageIds;
 }
 
+/**
+ * Can still change: a queued or held user message, a reply still running, or
+ * a failed reply that is the newest message (the only one retry is offered on).
+ */
+function isUnfinished(envelope: MessageEnvelope, newest: MessageEnvelope | undefined): boolean {
+  if (envelope.role === "user") return envelope.processedAt === undefined;
+  return envelope.status === "failed" ? envelope === newest : envelope.status !== "completed";
+}
+
+/**
+ * Where the live end starts: the oldest message that can still change, which
+ * is any unfinished one or the latest processed user message (edit-last, also
+ * once the queued ones behind it are removed), together with the rest of their
+ * runs. The newest message when none can.
+ */
+export function liveEndStart(newestFirst: MessageEnvelope[]): number | null {
+  const latestUser = newestFirst.find((envelope) => envelope.role === "user" && envelope.processedAt !== undefined);
+  const changing = newestFirst.filter((envelope) => envelope === latestUser || isUnfinished(envelope, newestFirst[0]));
+  const runIds = new Set(changing.flatMap((envelope) => (envelope.runId ? [envelope.runId] : [])));
+  const starts = newestFirst
+    .filter((envelope) => changing.includes(envelope) || (envelope.runId !== undefined && runIds.has(envelope.runId)))
+    .map((envelope) => envelope.createdAt);
+  return starts.length > 0 ? Math.min(...starts) : (newestFirst[0]?.createdAt ?? null);
+}
+
+/** History holds only what is older than the anchor, newest first; a later read of a message wins. */
+function mergeHistory(history: MessageEnvelope[], added: MessageEnvelope[], anchor: number): MessageEnvelope[] {
+  if (added.length === 0) {
+    return history;
+  }
+  const byId = new Map(history.map((envelope) => [envelope._id, envelope]));
+  added.forEach((envelope) => byId.set(envelope._id, envelope));
+  return [...byId.values()]
+    .filter((envelope) => envelope.createdAt < anchor)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Drops whole messages' rows and composed state. */
+function withoutMessages(state: StreamState, released: ReadonlySet<string>): StreamState {
+  const messages = new Map(state.composer.messages);
+  released.forEach((messageId) => messages.delete(messageId));
+  return {
+    ...state,
+    eventStore: releaseMessages(state.eventStore, released),
+    composer: { ...state.composer, messages },
+    orderedLoadedMessageIds: state.orderedLoadedMessageIds.filter((messageId) => !released.has(messageId)),
+  };
+}
+
 function streamReducer(state: StreamState, action: StreamAction): StreamState {
   switch (action.type) {
     case "reset":
-      return INITIAL_STREAM_STATE;
+      return { ...INITIAL_STREAM_STATE, threadId: action.threadId };
 
-    case "requestOlder":
-      if (
-        state.isLoadingOlderChunks ||
-        !state.hasOlderChunks ||
-        !state.nextOlderCursor
-      ) {
+    case "bootstrap": {
+      const baseStore = state.pendingRebootstrap
+        ? { rows: [], dedupKeys: new Set<string>(), cursor: null }
+        : state.eventStore;
+      const { state: eventStore } = applyDeltaPage(baseStore, {
+        page: action.rows,
+        nextCursor: null,
+        resetRequired: false,
+      });
+      const composer = initComposerFromStore(eventStore);
+      const orderedLoadedMessageIds = deriveOrderedMessageIds(eventStore.rows);
+      const hasOlderChunks = action.hasMore && action.nextOlderCursor !== null;
+
+      // Seed both the live end and history on the first bootstrap so first paint
+      // does not wait for `listLiveEnvelopesByThread` to make a second round trip.
+      const isInitialAnchor = state.anchor === null;
+      const anchor = isInitialAnchor ? (liveEndStart(action.envelopes) ?? 0) : state.anchor;
+      const liveEnvelopes = isInitialAnchor
+        ? action.envelopes.filter((envelope) => envelope.createdAt >= anchor!)
+        : state.liveEnvelopes;
+      const history = isInitialAnchor
+        ? mergeHistory([], action.envelopes, anchor!)
+        : state.history;
+
+      return {
+        ...state,
+        eventStore,
+        composer,
+        orderedLoadedMessageIds,
+        latestContextWindow:
+          deriveLatestContextWindow(eventStore.rows, state.latestContextWindow?.maxTokens) ??
+          state.latestContextWindow,
+        latestUsageLimits: mergeUsageLimits(
+          state.latestUsageLimits,
+          deriveLatestUsageLimits(eventStore.rows)
+        ),
+        bootstrapLoaded: true,
+        nextOlderCursor: action.nextOlderCursor,
+        hasOlderChunks,
+        historyRequest: null,
+        isLoadingOlderChunks: false,
+        olderPagesLoaded: 0,
+        olderHistoryPaused: false,
+        pendingRebootstrap: false,
+        anchor,
+        liveEnvelopes,
+        history,
+        hasOlderEnvelopes: isInitialAnchor ? action.hasOlderEnvelopes : state.hasOlderEnvelopes,
+      };
+    }
+
+    case "requestOlder": {
+      if (state.isLoadingOlderChunks) {
+        return state;
+      }
+      const historyRequest: HistoryRequest | null =
+        state.hasOlderChunks && state.nextOlderCursor
+          ? { before: state.nextOlderCursor }
+          : state.hasOlderEnvelopes
+            ? {}
+            : null;
+      if (!historyRequest) {
         return state;
       }
       return {
         ...state,
-        historyBeforeCursor: state.nextOlderCursor,
+        historyRequest,
         isLoadingOlderChunks: true,
         olderPagesLoaded: 0,
         olderHistoryPaused: false,
       };
+    }
 
     case "window": {
+      if (action.older && !state.isLoadingOlderChunks) {
+        // A live reset discarded the request this page answers.
+        return state;
+      }
       const baseStore = state.pendingRebootstrap
         ? { rows: [], dedupKeys: new Set<string>(), cursor: null }
         : state.eventStore;
@@ -258,7 +400,7 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
         nextCursor: null,
         resetRequired: false,
       });
-      const isOlderWindow = state.historyBeforeCursor !== null;
+      const isOlderWindow = action.older;
       const shouldRebuildComposer =
         !state.bootstrapLoaded || (isOlderWindow && appliedRows.length > 0);
       const composer = shouldRebuildComposer
@@ -270,30 +412,23 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
           : state.orderedLoadedMessageIds;
 
       const loadedIds = new Set(state.orderedLoadedMessageIds);
-      const envelopeIds = new Set(action.envelopes.map((envelope) => envelope._id));
-      const addedMessage = appliedRows.some(
-        (row) => envelopeIds.has(row.messageId) && !loadedIds.has(row.messageId)
-      );
+      const addedMessage = appliedRows.some((row) => !loadedIds.has(row.messageId));
+      const requestCursor = state.historyRequest?.before ?? null;
       const cursorAdvanced =
-        !state.historyBeforeCursor ||
+        !requestCursor ||
         (action.nextOlderCursor !== null &&
-          compareChunkOrder(action.nextOlderCursor, state.historyBeforeCursor) < 0);
+          compareChunkOrder(action.nextOlderCursor, requestCursor) < 0);
       const hasOlderChunks =
         action.hasMore && action.nextOlderCursor !== null && cursorAdvanced;
-      const withinWindow =
-        action.envelopes.length > 0 &&
-        action.nextOlderCursor !== null &&
-        action.nextOlderCursor.createdAt >=
-          Math.min(...action.envelopes.map((envelope) => envelope.createdAt));
       const olderPagesLoaded = isOlderWindow ? state.olderPagesLoaded + 1 : 0;
       // Same-message chunks can disappear inside a collapsed tool group (OS-2007).
-      const needsAnotherPage =
-        isOlderWindow && !addedMessage && hasOlderChunks && withinWindow;
+      const needsAnotherPage = isOlderWindow && !addedMessage && hasOlderChunks;
       const olderHistoryPaused =
         needsAnotherPage && olderPagesLoaded >= MAX_OLDER_PAGES_PER_REQUEST;
       const continueHistory = needsAnotherPage && !olderHistoryPaused;
 
       return {
+        ...state,
         eventStore,
         composer,
         orderedLoadedMessageIds,
@@ -312,45 +447,112 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
           state.bootstrapLoaded ||
           eventStore.rows.length > 0 ||
           action.hasMore,
-        nextOlderCursor: action.nextOlderCursor,
-        hasOlderChunks,
-        historyBeforeCursor: continueHistory ? action.nextOlderCursor : null,
+        // An envelope-only page leaves the chunk cursor where it ran out.
+        nextOlderCursor: isOlderWindow && !requestCursor ? state.nextOlderCursor : action.nextOlderCursor,
+        hasOlderChunks: isOlderWindow && !requestCursor ? state.hasOlderChunks : hasOlderChunks,
+        historyRequest: continueHistory && action.nextOlderCursor ? { before: action.nextOlderCursor } : null,
         isLoadingOlderChunks: continueHistory,
         olderPagesLoaded,
         olderHistoryPaused,
         pendingRebootstrap: false,
+        history:
+          action.envelopes && state.anchor !== null
+            ? mergeHistory(state.history, action.envelopes, state.anchor)
+            : state.history,
+        hasOlderEnvelopes: action.hasOlderEnvelopes ?? state.hasOlderEnvelopes,
       };
     }
 
-    case "release": {
-      if (state.pendingRebootstrap) {
+    case "liveEnvelopes": {
+      if (action.from !== state.anchor) {
         return state;
       }
-      // A message older than the envelope window can't render; drop its rows and
-      // composed state (OS-3176). The newest few stay, since removing a queued
-      // message slides the window back. A message's first row is its oldest, and
-      // a chunk is never older than its message.
-      const older: string[] = [];
-      const seen = new Set<string>();
-      for (const row of state.eventStore.rows) {
-        if (row.createdAt >= action.oldestEnvelopeCreatedAt) break;
-        if (seen.has(row.messageId)) continue;
-        seen.add(row.messageId);
-        if (!action.envelopeIds.has(row.messageId)) older.push(row.messageId);
-      }
-      const released = new Set(older.slice(0, Math.max(0, older.length - action.keepOlder)));
-      action.deletedIds.forEach((messageId) => released.add(messageId));
-      const loaded = state.orderedLoadedMessageIds.filter((messageId) => !released.has(messageId));
-      if (loaded.length === state.orderedLoadedMessageIds.length) {
+      const ids = new Set(action.envelopes.map((envelope) => envelope._id));
+      // A capped result says nothing about messages at or below its oldest row.
+      const floor = action.capped ? (action.envelopes.at(-1)?.createdAt ?? action.from) : action.from;
+      const dropped = (state.liveEnvelopes ?? []).filter((envelope) => !ids.has(envelope._id));
+      const deleted = new Set<string>(
+        dropped.filter((envelope) => (action.capped ? envelope.createdAt > floor : envelope.createdAt >= floor)).map((envelope) => envelope._id)
+      );
+      const start = liveEndStart(action.envelopes) ?? action.from;
+      const passed = action.envelopes.filter((envelope) => envelope.createdAt < start).length;
+      const anchor = Math.max(action.from, action.capped ? floor : action.from, passed >= REANCHOR_AFTER ? start : action.from);
+      // Moving the anchor forward hands the passed messages to history as last seen.
+      const moved = [...dropped.filter((envelope) => !deleted.has(envelope._id)), ...action.envelopes];
+      const next: StreamState = {
+        ...state,
+        anchor,
+        liveEnvelopes: anchor === action.from ? action.envelopes : action.envelopes.filter((envelope) => envelope.createdAt >= anchor),
+        history: anchor === action.from ? state.history : mergeHistory(state.history, moved, anchor),
+        // The client may never have seen what a capped result skipped (a tab away): read it once.
+        gap: action.capped && floor > action.from ? { from: Math.min(state.gap?.from ?? action.from, action.from), upTo: floor } : state.gap,
+      };
+      // A message leaves the live end only by deletion (retry, edit-last, a removed queued message).
+      return deleted.size > 0 && !state.pendingRebootstrap ? withoutMessages(next, deleted) : next;
+    }
+
+    case "gapFilled": {
+      if (state.gap !== action.gap || state.anchor === null) {
         return state;
       }
-      const messages = new Map(state.composer.messages);
-      released.forEach((messageId) => messages.delete(messageId));
+      return { ...state, gap: null, history: mergeHistory(state.history, action.envelopes, state.anchor) };
+    }
+
+    case "reopenHistory": {
+      // A backfill wrote rows older than the loaded ones: page back to them again.
+      const oldest = state.eventStore.rows[0];
+      if (state.hasOlderChunks || !oldest) {
+        return state;
+      }
       return {
         ...state,
-        eventStore: releaseMessages(state.eventStore, released),
-        composer: { ...state.composer, messages },
-        orderedLoadedMessageIds: loaded,
+        hasOlderChunks: true,
+        nextOlderCursor: { createdAt: oldest.createdAt, messageId: oldest.messageId, chunkOrder: oldest.chunkOrder },
+      };
+    }
+
+    case "releaseHistory": {
+      if (state.pendingRebootstrap || state.isLoadingOlderChunks || state.gap) {
+        return state;
+      }
+      // Keep the newest cached messages and every shown row; count every envelope, chunkless or not.
+      const envelopes = [...(state.liveEnvelopes ?? []), ...state.history];
+      const shownIndex = action.oldestShownId ? envelopes.findIndex((envelope) => envelope._id === action.oldestShownId) : -1;
+      const cutIndex = Math.max(HISTORY_CACHE_MESSAGES - 1, shownIndex);
+      if (cutIndex >= envelopes.length - 1) {
+        return state;
+      }
+      const cut = envelopes[cutIndex].createdAt;
+      const keptIds = new Set(envelopes.filter((envelope) => envelope.createdAt >= cut).map((envelope) => envelope._id));
+      const rows = state.eventStore.rows;
+      const firstKeptRow = rows.findIndex((row) => keptIds.has(row.messageId));
+      // Only a prefix of rows whose messages end inside it can go: paging back from the
+      // first kept row must reach every released row again.
+      const lastRowById = new Map(rows.map((row, index) => [row.messageId, index]));
+      let prefix = 0;
+      let reach = -1;
+      // The newest row always stays: it is where paging back starts.
+      for (let index = 0; index < (firstKeptRow < 0 ? rows.length - 1 : firstKeptRow); index += 1) {
+        reach = Math.max(reach, lastRowById.get(rows[index].messageId) ?? index);
+        if (reach === index) prefix = index + 1;
+      }
+      const released = new Set<string>(rows.slice(0, prefix).map((row) => row.messageId));
+      // A message whose rows stay keeps its envelope, so no loaded row loses its envelope.
+      const remaining = new Set(rows.slice(prefix).map((row) => row.messageId));
+      const envelopeCut = Math.min(cut, ...envelopes.filter((envelope) => remaining.has(envelope._id)).map((envelope) => envelope.createdAt));
+      const history = state.history.filter((envelope) => envelope.createdAt >= envelopeCut);
+      if (prefix === 0 && history.length === state.history.length) {
+        return state;
+      }
+      const kept = rows[prefix];
+      const next = prefix > 0 ? withoutMessages(state, released) : state;
+      return {
+        ...next,
+        nextOlderCursor: prefix > 0 ? { createdAt: kept.createdAt, messageId: kept.messageId, chunkOrder: kept.chunkOrder } : state.nextOlderCursor,
+        hasOlderChunks: prefix > 0 || state.hasOlderChunks,
+        olderHistoryPaused: false,
+        history,
+        hasOlderEnvelopes: history.length < state.history.length || state.hasOlderEnvelopes,
       };
     }
 
@@ -365,10 +567,11 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
           ...state,
           eventStore: { ...state.eventStore, cursor: null },
           bootstrapLoaded: false,
+          bootstrapGeneration: state.bootstrapGeneration + 1,
           pendingRebootstrap: true,
           olderPagesLoaded: 0,
           olderHistoryPaused: false,
-          historyBeforeCursor: null,
+          historyRequest: null,
           isLoadingOlderChunks: false,
         };
       }
@@ -416,14 +619,6 @@ function toChunkCursor(
   cursor: WindowQueryResult["nextOlderCursor"] | LiveQueryResult["nextCursor"]
 ): ChunkCursor | null {
   return cursor as ChunkCursor | null;
-}
-
-function cursorKey(cursor: ChunkCursor | null): string {
-  if (!cursor) {
-    return "latest";
-  }
-
-  return `${cursor.createdAt}:${cursor.messageId}:${cursor.chunkOrder}`;
 }
 
 export function extractUserText(renderState: ComposerMessageState | undefined): string {
@@ -476,21 +671,168 @@ export function useCliMessages(
   options?: UseCliMessagesOptions
 ): UseCliMessagesResult {
   const canWrite = options?.canWrite ?? true;
-  const [stream, dispatch] = useReducer(streamReducer, INITIAL_STREAM_STATE);
+  const [ownedStream, dispatch] = useReducer(streamReducer, INITIAL_STREAM_STATE);
+  // Until the reset below runs, another thread's state must not render or drive a read.
+  const stream = ownedStream.threadId === threadId ? ownedStream : INITIAL_STREAM_STATE;
+  const streamRef = useRef(stream);
+  useEffect(() => {
+    streamRef.current = stream;
+  });
 
   // Weak, so a retired page's rows can be collected once the store releases them (OS-3176).
-  const lastWindowRef = useRef<WeakRef<WindowQueryResult> | undefined>(undefined);
-  const lastWindowKeyRef = useRef<string>("");
   const lastLiveRef = useRef<WeakRef<LiveQueryResult> | undefined>(undefined);
   const migratedThreadRef = useRef<Id<"cliThreads"> | undefined>(undefined);
+  const convex = useConvex();
+  // A one-time read that failed surfaces through the query error boundary.
+  const [readError, setReadError] = useState<unknown>(undefined);
+  if (readError !== undefined) {
+    throw readError;
+  }
 
   useEffect(() => {
-    lastWindowRef.current = undefined;
-    lastWindowKeyRef.current = "";
     lastLiveRef.current = undefined;
     migratedThreadRef.current = undefined;
-    dispatch({ type: "reset" });
+    dispatch({ type: "reset", threadId });
   }, [threadId]);
+
+  // Single-query bootstrap (OS-3193): reads the newest chunk window and bounded envelopes
+  // once (reusing any in-flight promise from `ThreadRoutePreloader` on initial load).
+  const bootstrapGeneration = stream.bootstrapGeneration;
+  useEffect(() => {
+    if (!threadId) {
+      return;
+    }
+    let cancelled = false;
+    const promise =
+      bootstrapGeneration === 0
+        ? consumeThreadBootstrap(convex, threadId, WINDOW_LIMIT)
+        : convex.query(api.cli.messageChunks.getThreadBootstrap, {
+            threadId,
+            limit: WINDOW_LIMIT,
+          });
+    promise.then(
+      (result) => {
+        if (!cancelled) {
+          dispatch({
+            type: "bootstrap",
+            rows: toChunkRows(result.page),
+            nextOlderCursor: toChunkCursor(result.nextOlderCursor),
+            hasMore: result.hasMore,
+            envelopes: result.envelopes,
+            hasOlderEnvelopes: result.hasOlderEnvelopes,
+          });
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) setReadError(error);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [bootstrapGeneration, convex, threadId]);
+
+  const liveFrom = stream.anchor;
+  const liveEnvelopeResult = useQuery(
+    api.cli.messages.listLiveEnvelopesByThread,
+    threadId && liveFrom !== null ? { threadId, from: liveFrom } : "skip"
+  );
+  useEffect(() => {
+    if (liveEnvelopeResult && liveFrom !== null) {
+      dispatch({ type: "liveEnvelopes", from: liveFrom, envelopes: liveEnvelopeResult.envelopes, capped: liveEnvelopeResult.capped });
+    }
+    // The result alone: a moved anchor keeps the old result until the new one lands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveEnvelopeResult]);
+
+  // Older history is read once per page, never subscribed: a chunk page, then the
+  // envelopes down from the oldest loaded one until every loaded row has its own.
+  const historyRequest = stream.historyRequest;
+  useEffect(() => {
+    if (!threadId || !historyRequest) {
+      return;
+    }
+    let cancelled = false;
+    const read = async () => {
+      const window = historyRequest.before
+        ? await convex.query(api.cli.messageChunks.listWindowByThread, { threadId, before: historyRequest.before, limit: WINDOW_LIMIT })
+        : { page: [], nextOlderCursor: null, hasMore: false };
+      const state = streamRef.current;
+      const known = new Set<string>([...(state.liveEnvelopes ?? []), ...state.history].map((envelope) => envelope._id));
+      const missing = new Set<string>(
+        [...state.eventStore.rows, ...window.page].map((row) => row.messageId).filter((messageId) => !known.has(messageId))
+      );
+      const added: MessageEnvelope[] = [];
+      let upTo = (state.history.at(-1) ?? state.liveEnvelopes?.at(-1))?.createdAt;
+      let hasOlderEnvelopes = state.hasOlderEnvelopes;
+      // Once chunks run out, read the rest too, so the start marker never hides a chunkless message.
+      for (let reads = 0; hasOlderEnvelopes && reads < MAX_ENVELOPE_PAGES_PER_REQUEST && (missing.size > 0 || !window.hasMore); reads += 1) {
+        const page = await convex.query(api.cli.messages.listEnvelopesByThread, { threadId, upTo });
+        const fresh = page.envelopes.filter((envelope) => !known.has(envelope._id));
+        fresh.forEach((envelope) => {
+          known.add(envelope._id);
+          missing.delete(envelope._id);
+          added.push(envelope);
+        });
+        hasOlderEnvelopes = page.hasOlderEnvelopes;
+        upTo = page.envelopes.at(-1)?.createdAt;
+        // A page of one millisecond's siblings, all known: the next would repeat it.
+        if (fresh.length === 0) break;
+      }
+      return { window, added, hasOlderEnvelopes };
+    };
+    read().then(
+      ({ window, added, hasOlderEnvelopes }) => {
+        if (cancelled) return;
+        dispatch({
+          type: "window",
+          older: true,
+          rows: toChunkRows(window.page),
+          nextOlderCursor: toChunkCursor(window.nextOlderCursor),
+          hasMore: window.hasMore,
+          envelopes: added,
+          hasOlderEnvelopes,
+        });
+      },
+      (error: unknown) => {
+        if (!cancelled) setReadError(error);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [convex, historyRequest, threadId]);
+
+  // Fill what a capped live result skipped, newest first, down to the old anchor.
+  const gap = stream.gap;
+  useEffect(() => {
+    if (!threadId || !gap) {
+      return;
+    }
+    let cancelled = false;
+    const read = async () => {
+      const envelopes: MessageEnvelope[] = [];
+      let upTo: number | undefined = gap.upTo;
+      for (let reads = 0; upTo !== undefined && upTo >= gap.from && reads < MAX_GAP_PAGES; reads += 1) {
+        const page: EnvelopePage = await convex.query(api.cli.messages.listEnvelopesByThread, { threadId, upTo });
+        envelopes.push(...page.envelopes.filter((envelope) => envelope.createdAt >= gap.from));
+        const oldest = page.envelopes.at(-1)?.createdAt;
+        upTo = page.hasOlderEnvelopes && oldest !== undefined && oldest < upTo ? oldest : undefined;
+      }
+      return envelopes;
+    };
+    read().then(
+      (envelopes) => {
+        if (!cancelled) dispatch({ type: "gapFilled", gap, envelopes });
+      },
+      (error: unknown) => {
+        if (!cancelled) setReadError(error);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [convex, gap, threadId]);
 
   const sendMutation = useMutation(api.cli.messages.send);
   const retryMutation = useMutation(api.cli.messages.retry);
@@ -504,11 +846,11 @@ export function useCliMessages(
     api.cli.messages.backfillLegacyContentForThread
   );
 
-  const envelopeWindow = useQuery(
-    api.cli.messages.listEnvelopesByThread,
-    threadId ? { threadId } : "skip"
+  const mergedEnvelopes = useMemo(
+    () => (stream.liveEnvelopes ? [...stream.liveEnvelopes, ...stream.history] : undefined),
+    [stream.history, stream.liveEnvelopes]
   );
-  const newestFirstEnvelopes = useSharedEnvelopes(envelopeWindow?.envelopes);
+  const newestFirstEnvelopes = useSharedEnvelopes(mergedEnvelopes);
 
   useEffect(() => {
     if (!threadId || !newestFirstEnvelopes || !canWrite) {
@@ -524,58 +866,17 @@ export function useCliMessages(
     }
 
     migratedThreadRef.current = threadId;
-    void backfillThreadMutation({ threadId });
+    void backfillThreadMutation({ threadId }).then((result) => {
+      // Migrated rows sit below the loaded ones: let paging reach them.
+      if (result.migratedChunkCount > 0 && streamRef.current.threadId === threadId) dispatch({ type: "reopenHistory" });
+    });
   }, [backfillThreadMutation, canWrite, newestFirstEnvelopes, threadId]);
 
-  const windowQueryBeforeCursor =
-    !stream.bootstrapLoaded ? null : stream.historyBeforeCursor;
-  const windowQueryKey = cursorKey(windowQueryBeforeCursor);
-  const windowResult = useQuery(
-    api.cli.messageChunks.listWindowByThread,
-    !threadId
-      ? "skip"
-      : !stream.bootstrapLoaded
-        ? {
-            threadId,
-            limit: WINDOW_LIMIT,
-          }
-        : windowQueryBeforeCursor
-          ? {
-              threadId,
-              before: windowQueryBeforeCursor,
-              limit: WINDOW_LIMIT,
-            }
-          : "skip"
-  );
-
-  useEffect(() => {
-    if (!windowResult) {
-      return;
-    }
-
-    if (
-      windowResult === lastWindowRef.current?.deref() &&
-      windowQueryKey === lastWindowKeyRef.current
-    ) {
-      return;
-    }
-
-    lastWindowRef.current = new WeakRef(windowResult);
-    lastWindowKeyRef.current = windowQueryKey;
-
-    dispatch({
-      type: "window",
-      rows: toChunkRows(windowResult.page),
-      nextOlderCursor: toChunkCursor(windowResult.nextOlderCursor),
-      hasMore: windowResult.hasMore,
-      envelopes: newestFirstEnvelopes ?? [],
-    });
-  }, [newestFirstEnvelopes, windowQueryKey, windowResult]);
-
+  // Live chunks subscribe directly after bootstrap; `after: null` handles empty/chunkless threads (OS-3193).
   const liveCursor = stream.eventStore.cursor as ChunkCursor | null;
   const liveResult = useQuery(
     api.cli.messageChunks.listLiveByThread,
-    threadId && liveCursor
+    threadId && stream.bootstrapLoaded
       ? { threadId, after: liveCursor, limit: LIVE_LIMIT }
       : "skip"
   );
@@ -586,10 +887,6 @@ export function useCliMessages(
     }
 
     lastLiveRef.current = new WeakRef(liveResult);
-    if (liveResult.resetRequired) {
-      lastWindowRef.current = undefined;
-      lastWindowKeyRef.current = "";
-    }
 
     dispatch({
       type: "live",
@@ -603,31 +900,6 @@ export function useCliMessages(
     () => (newestFirstEnvelopes ? [...newestFirstEnvelopes].reverse() : []),
     [newestFirstEnvelopes]
   );
-
-  // Release what fell out of the envelope window or was deleted; checked when
-  // the window or the oldest loaded row changes.
-  const oldestLoadedRow = stream.eventStore.rows[0];
-  const previousEnvelopesRef = useRef<MessageEnvelope[]>([]);
-  useEffect(() => {
-    const previous = previousEnvelopesRef.current;
-    previousEnvelopesRef.current = newestFirstEnvelopes ?? [];
-    if (!newestFirstEnvelopes || newestFirstEnvelopes.length === 0 || !oldestLoadedRow) {
-      return;
-    }
-    const oldestEnvelopeCreatedAt = newestFirstEnvelopes[newestFirstEnvelopes.length - 1].createdAt;
-    const envelopeIds = new Set(newestFirstEnvelopes.map((envelope) => envelope._id));
-    const deletedIds = new Set(
-      previous
-        // Strictly inside: a tie at the edge may only have slid out.
-        .filter((envelope) => !envelopeIds.has(envelope._id) && envelope.createdAt > oldestEnvelopeCreatedAt)
-        .map((envelope) => envelope._id)
-    );
-    if (oldestLoadedRow.createdAt >= oldestEnvelopeCreatedAt && deletedIds.size === 0) {
-      return;
-    }
-    const queued = newestFirstEnvelopes.filter((envelope) => envelope.role === "user" && envelope.processedAt === undefined).length;
-    dispatch({ type: "release", envelopeIds, oldestEnvelopeCreatedAt, deletedIds, keepOlder: RELEASE_ROLLBACK_MESSAGES + queued });
-  }, [newestFirstEnvelopes, oldestLoadedRow]);
 
   const envelopesById = useMemo(
     () => new Map(envelopes.map((message) => [message._id, message])),
@@ -655,33 +927,6 @@ export function useCliMessages(
     () => new Set(stream.orderedLoadedMessageIds),
     [stream.orderedLoadedMessageIds]
   );
-
-  /**
-  * `stream.hasOlderChunks` is computed over the chunk table alone and knows nothing
-  * about `ENVELOPE_WINDOW_LIMIT`, so past the window edge every further page resolves
-  * to message ids with no envelope — the user clicks a live "Show more", pays the read
-  * and sees nothing. So chunk pagination stops once the cursor leaves the window
-  * (OS-1600).
-  *
-  * The test is the cursor, not "is every in-window message loaded": a loaded id only
-  * proves *some* of its chunks arrived. A chunk is never older than its message, so a
-  * cursor older than the oldest envelope can only reach messages outside the window.
-  */
-  const hasOlderChunksInWindow = useMemo(() => {
-    if (!stream.hasOlderChunks || !stream.nextOlderCursor) {
-      return stream.hasOlderChunks;
-    }
-    if (envelopes.length === 0) {
-      // No window yet: the chunk axis is the only thing that knows whether
-      // older history exists.
-      return stream.hasOlderChunks;
-    }
-
-    const oldestEnvelopeCreatedAt = Math.min(
-      ...envelopes.map((envelope) => envelope.createdAt)
-    );
-    return stream.nextOlderCursor.createdAt >= oldestEnvelopeCreatedAt;
-  }, [envelopes, stream.hasOlderChunks, stream.nextOlderCursor]);
 
   const visibleMessageIds = useMemo(() => {
     const orderedChunkMessageIds = [...stream.orderedLoadedMessageIds];
@@ -722,11 +967,9 @@ export function useCliMessages(
       ) {
         return;
       }
-      // Clamped, not raw: once the window's oldest fetchable message is loaded,
-      // the loaded suffix covers the whole envelope window, so no chunkless
-      // envelope in it can form a hole above unloaded history.
+      // Once no older chunks remain, every loaded envelope sits inside the loaded suffix.
       const insideLoadedSuffix =
-        !hasOlderChunksInWindow ||
+        !stream.hasOlderChunks ||
         (oldestLoadedEnvelope !== undefined &&
           envelope.createdAt >= oldestLoadedEnvelope.createdAt);
       if (insideLoadedSuffix) {
@@ -737,7 +980,7 @@ export function useCliMessages(
     return orderedChunkMessageIds;
   }, [
     envelopes,
-    hasOlderChunksInWindow,
+    stream.hasOlderChunks,
     loadedMessageIds,
     stream.orderedLoadedMessageIds,
   ]);
@@ -745,7 +988,7 @@ export function useCliMessages(
   // Only the oldest loaded message can be cut, and only while its order-0 row is unloaded (OS-2285).
   const oldestRow = stream.eventStore.rows[0];
   const headlessMessageId =
-    hasOlderChunksInWindow && oldestRow && oldestRow.chunkOrder !== 0 ? oldestRow.messageId : null;
+    stream.hasOlderChunks && oldestRow && oldestRow.chunkOrder !== 0 ? oldestRow.messageId : null;
   const headlessSource = headlessMessageId ? stream.composer.messages.get(headlessMessageId) : undefined;
   // Filtered once per source state, so another reply's chunk keeps the cut reply's identity (OS-3175).
   const anchoredHeadless = useMemo(
@@ -865,23 +1108,15 @@ export function useCliMessages(
     [cancelProcessingMutation]
   );
 
-  const loadOlderChunks = useCallback(() => {
-    if (
-      stream.isLoadingOlderChunks ||
-      !hasOlderChunksInWindow ||
-      !stream.nextOlderCursor
-    ) {
-      return;
-    }
-
-    dispatch({ type: "requestOlder" });
-  }, [hasOlderChunksInWindow, stream.isLoadingOlderChunks, stream.nextOlderCursor]);
+  // The reducer picks the read: a chunk page, or the envelopes left once chunks run out.
+  const loadOlderChunks = useCallback(() => dispatch({ type: "requestOlder" }), []);
+  const releaseHistory = useCallback((oldestShownId?: string) => dispatch({ type: "releaseHistory", oldestShownId }), []);
 
   return {
     envelopes,
     envelopesById,
     getSteeredUserMessage,
-      visibleMessageIds,
+    visibleMessageIds,
     renderStateByMessageId,
     userTextById,
     loadedChunkCount,
@@ -889,14 +1124,13 @@ export function useCliMessages(
     // flipping back to loading would swap the whole thread for a skeleton.
     isLoading:
       newestFirstEnvelopes === undefined ||
-      (!stream.bootstrapLoaded &&
-        stream.eventStore.rows.length === 0 &&
-        windowResult === undefined),
-    hasOlderChunks: hasOlderChunksInWindow,
-    hasOlderEnvelopes: envelopeWindow?.hasOlderEnvelopes ?? false,
+      (!stream.bootstrapLoaded && stream.eventStore.rows.length === 0),
+    hasOlderChunks: stream.hasOlderChunks || stream.hasOlderEnvelopes,
+    hasOlderEnvelopes: stream.hasOlderEnvelopes,
     isLoadingOlderChunks: stream.isLoadingOlderChunks,
     olderHistoryPaused: stream.olderHistoryPaused,
     loadOlderChunks,
+    releaseHistory,
     assistantRenderById: renderStateByMessageId,
     sendMessage,
     retryMessage,

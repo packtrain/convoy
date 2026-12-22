@@ -367,8 +367,9 @@ function useHistoryCutFocus(ownRowIds: readonly string[], loading: boolean, show
  * viewport in place when rows above it change (OS-2170, OS-3177).
  * Spec: cli-thread-message-pagination.md#reading-position.
  */
-function KeepReaderAnchored({ rows, farRows }: { rows: unknown; farRows: unknown }) {
+function KeepReaderAnchored({ rows, farRows, waiting }: { rows: unknown; farRows: unknown; waiting: boolean }) {
   const { scrollRef, contentRef, state } = useStickToBottomContext();
+  const waitingRef = useRef(waiting);
   const reconcileRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -399,16 +400,21 @@ function KeepReaderAnchored({ rows, farRows }: { rows: unknown; farRows: unknown
       if (!anchor) setTimeout(pick, 2);
     };
     const reconcile = () => {
-      if (!anchor || state.isAtBottom) {
+      if (state.isAtBottom) {
+        // Before output, layout changes would make Working drift back on the stream spring.
+        if (waitingRef.current && state.scrollDifference > 0) {
+          state.scrollTop = state.calculatedTargetScrollTop;
+        }
         return;
       }
+      if (!anchor) return;
       // The reader's own scroll since the anchor was measured stays; only the rows' shift is made up.
       // A drop to the end is the browser clamping after rows above shrank, not the reader.
       const clamped = scroller.scrollTop < measuredAt && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1;
       const scrolled = clamped ? 0 : scroller.scrollTop - measuredAt;
       if (scrolled !== 0) anchor = anchor.map((point) => ({ ...point, top: point.top - scrolled }));
       // A row that left hands over to the row enclosing it (a group collapsed), then to
-      // the message row below (the envelope window moved past it).
+      // the message row below (its message was deleted).
       const held = anchor.find((point) => point.element.isConnected);
       if (held) {
         const shift = offsetIn(scroller, held.element) - held.top;
@@ -445,7 +451,10 @@ function KeepReaderAnchored({ rows, farRows }: { rows: unknown; farRows: unknown
     };
   }, [scrollRef, contentRef, state]);
   // A row leaving above and one joining below can keep the content's size: no resize reports it.
-  useLayoutEffect(() => reconcileRef.current?.(), [rows, farRows]);
+  useLayoutEffect(() => {
+    waitingRef.current = waiting;
+    reconcileRef.current?.();
+  }, [rows, farRows, waiting]);
   return null;
 }
 
@@ -725,10 +734,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     () => visibleMessages.filter((message) => rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)).map((message) => message._id),
     [visibleMessages, isThreadStreaming, isQueueHeld]
   );
+  // The start marker gives way to a fork prefix, which carries the earlier history.
+  const showCut =
+    showOlderMessagesCut && (showOlderMessagesPlaceholder || isOlderMessagesCutActionable || !transcriptHeader);
   const { focusRef: cutFocusRef, onBlur: onCutBlur, onActivate: onCutActivate, announcement: cutAnnouncement } = useHistoryCutFocus(
     ownRowIds,
     Boolean(showOlderMessagesPlaceholder),
-    showOlderMessagesCut
+    showCut
   );
   // Printing renders the far rows too (cli-thread-print.md).
   const [printing, setPrinting] = useState(false);
@@ -751,9 +763,12 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   // Plan decisions belong to the run that proposed the plan, so they anchor to
   // the last assistant message — a trailing queued/steered user message must
   // not push them out of the plan panel (OS-1458).
-  const latestAssistantMessageId = visibleMessages
-    .filter((message) => message.role === "assistant")
-    .at(-1)?._id;
+  const latestAssistant = visibleMessages.findLast((message) => message.role === "assistant");
+  const latestAssistantMessageId = latestAssistant?._id;
+  const waitingForOutput =
+    hasPendingAssistantPlaceholder ||
+    latestAssistant?.status === "pending" ||
+    (latestAssistant?.status === "streaming" && !renderStateByMessageId.get(latestAssistant._id)?.parts.length);
 
   const switches = useMemo(
     () => modelSwitches(loadedMessages ?? visibleMessages, renderStateByMessageId),
@@ -764,13 +779,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     <>
       {transcriptHeader ? (
         // Hidden while this list has a top cut, so the cut is never mid-transcript; stays mounted to keep its pages.
-        <div className={showOlderMessagesCut ? "hidden" : "contents"}>{transcriptHeader}</div>
+        <div className={showCut ? "hidden" : "contents"}>{transcriptHeader}</div>
       ) : null}
       {isLoadingMessages && visibleMessages.length === 0 ? (
         <LoadingMessagesPlaceholder />
       ) : null}
       <span className="sr-only" aria-live="polite">{cutAnnouncement}</span>
-      {showOlderMessagesCut &&
+      {showCut &&
         (showOlderMessagesPlaceholder ? (
           <OlderMessagesSkeletonRow focusRef={cutFocusRef} onBlur={onCutBlur} />
         ) : isOlderMessagesCutActionable ? (
@@ -856,13 +871,12 @@ export const ThreadMessageList = memo(function ThreadMessageList({
             : streamedRender;
         const hasJobs = jobsMessageId === message._id;
         const hasCheckResults = reportedMessageIds.has(message._id);
-        // An attachment- or check-only reply mounts the assistant renderer too, so its files keep one host (OS-2091, OS-2291).
-        const hasAssistantContent =
+        // Mount the footer with Working so the first chunk does not add a row below it.
+        const showAssistantReply =
           message.role === "assistant" &&
-          ((assistantRender
-            ? assistantRender.parts.length > 0 ||
-              Object.keys(assistantRender.metadata).length > 0
-            : false) ||
+          (isStreaming ||
+            (assistantRender &&
+              (assistantRender.parts.length > 0 || Object.keys(assistantRender.metadata).length > 0)) ||
             message.attachments.length > 0 ||
             hasCheckResults);
         const failure = splitFailureMessage(message.errorMessage);
@@ -904,7 +918,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
               {message.role === "assistant" ? (
                 <MessageContent>
                   <>
-                    {hasAssistantContent ? (
+                    {showAssistantReply ? (
                       <AssistantCliMessage
                         messageId={message._id}
                         status={message.status}
@@ -971,16 +985,14 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         textPlacement="inline"
                       />
                     ) : null}
-                    {!hasAssistantContent && (
+                    {!showAssistantReply && (
                       <BackgroundTasksStatus
-                        working={isStreaming}
                         snapshot={hasJobs ? backgroundTasks : undefined}
                         stopConfirmation={hasJobs ? stopConfirmation : undefined}
                       />
                     )}
-                    {!hasAssistantContent &&
+                    {!showAssistantReply &&
                       !isPending &&
-                      !isStreaming &&
                       !isFailed &&
                       message.chunkCount === 0 && (
                         <div className="text-sm text-muted-foreground">
@@ -1232,7 +1244,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
         </ConversationContent>
         <ConversationScrollButton />
-        <KeepReaderAnchored rows={visibleMessages} farRows={farHeights} />
+        <KeepReaderAnchored rows={visibleMessages} farRows={farHeights} waiting={waitingForOutput} />
       </Conversation>
       {onQuoteSelection ? <QuoteSelectionButton rootRef={layoutBodyRef} onQuote={onQuoteSelection} /> : null}
     </div>

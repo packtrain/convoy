@@ -12,6 +12,8 @@ import ThreadLayout from "./layout";
 
 const useQueryMock = vi.fn();
 const replaceMock = vi.fn();
+const useRouteParamsMock = vi.fn<() => { threadId?: string }>(() => ({}));
+const useCliProfilesMock = vi.fn(() => ({ isLoading: false, hasProfiles: false }));
 const hotkeyOptions = new Map<string, { enabled?: boolean } | undefined>();
 
 vi.mock("convex/react", () => ({
@@ -38,12 +40,16 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
       push: vi.fn(),
       replace: replaceMock,
     }),
-    useRouteParams: () => ({}),
+    useRouteParams: () => useRouteParamsMock(),
   };
 });
 
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
-  useCliProfiles: () => ({ isLoading: false, hasProfiles: false }),
+  useCliProfiles: () => useCliProfilesMock(),
+}));
+
+vi.mock("@/components/blocks/thread/workspace/thread-workspace-host", () => ({
+  ThreadWorkspaceHost: () => <div data-testid="thread-workspace-host" />,
 }));
 
 vi.mock("@/components/blocks/thread/no-profiles-state", () => ({
@@ -72,6 +78,8 @@ function renderLayout(role: ProjectRole | undefined) {
 describe("ThreadLayout for project viewers", () => {
   beforeEach(() => {
     hotkeyOptions.clear();
+    useRouteParamsMock.mockReturnValue({});
+    useCliProfilesMock.mockReturnValue({ isLoading: false, hasProfiles: false });
   });
 
   afterEach(() => {
@@ -106,5 +114,31 @@ describe("ThreadLayout for project viewers", () => {
     expect(replaceMock).not.toHaveBeenCalled();
     expect(screen.getByText("CLI setup")).toBeTruthy();
     expect(hotkeyOptions.get(NEW_THREAD_HOTKEY)?.enabled).toBe(true);
+  });
+
+  test("mounts ThreadWorkspaceHost on a thread URL without waiting for profiles or a separate role query (OS-3193)", async () => {
+    useRouteParamsMock.mockReturnValue({ threadId: "thread_1" });
+    useCliProfilesMock.mockReturnValue({ isLoading: true, hasProfiles: false });
+    const roleQuery = getFunctionName(api.projects.members.getMyRole);
+    const queriedRoleArgs: unknown[] = [];
+
+    useQueryMock.mockImplementation((query: FunctionReference<"query">, args: unknown) => {
+      const name = getFunctionName(query);
+      if (name === roleQuery) queriedRoleArgs.push(args);
+      if (name === orgQuery) return { _id: "org-1" };
+      if (name === projectQuery) return { _id: "project-1", name: "Web", alias: "WEB", myRole: "member" };
+      return undefined;
+    });
+
+    await act(async () => {
+      render(
+        <ThreadLayout params={Promise.resolve({ organizationSlug: "acme", projectAlias: "WEB" })}>
+          <div />
+        </ThreadLayout>
+      );
+    });
+
+    expect(screen.getByTestId("thread-workspace-host")).toBeTruthy();
+    expect(queriedRoleArgs).toEqual(["skip"]);
   });
 });
