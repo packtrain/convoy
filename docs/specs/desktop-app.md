@@ -61,6 +61,9 @@ are interchangeable front-ends over the same profile config.
 
 ## App behavior
 
+- The app icon uses Convoy’s white pixel C on a dark tile. The macOS menu
+  bar uses the C alone as a template image so macOS can tint it for the
+  background. Other platforms use the app icon in the tray.
 - Tray icon plus Dock icon by default (crowded menu bars can hide the tray
   icon). The "Show Dock icon" toggle in Settings → General turns the Dock icon
   off (tray-only via `ActivationPolicy::Accessory` on macOS, applied live; the
@@ -455,5 +458,9 @@ pnpm desktop:build        # production bundle
 pnpm desktop:types:check  # frontend typecheck
 ```
 
-Requires the Rust toolchain. Icons under `src-tauri/icons/` are placeholders
-until branded ones land with OS-1241.
+Requires the Rust toolchain. The desktop icons use the 1024 px PNG embedded
+in `apps/landing/app/icon.svg`. Generate the desktop formats with
+`pnpm exec tauri icon` in `apps/desktop`. For `icon.icns`, center the 824 px
+tile on a transparent 1024 px canvas before generating. Keep `tray.png`
+separate, with the five-by-six grid of the C centered on a transparent
+36 px canvas. This visual change adds no CLI action.

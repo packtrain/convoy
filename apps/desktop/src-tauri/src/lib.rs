@@ -213,8 +213,12 @@ pub fn run() {
             }
             // Native tray menu (OS-1237): the webview replaces this baseline
             // via set_tray_menu once its Convex subscriptions deliver data.
+            #[cfg(target_os = "macos")]
+            let tray_icon = tauri::include_image!("icons/tray.png");
+            #[cfg(not(target_os = "macos"))]
+            let tray_icon = app.default_window_icon().unwrap().clone();
             TrayIconBuilder::with_id("main")
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(tray_icon)
                 .icon_as_template(true)
                 .menu(&base_tray_menu(app.handle())?)
                 .show_menu_on_left_click(true)
