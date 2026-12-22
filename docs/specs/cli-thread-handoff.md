@@ -106,12 +106,14 @@ no composer opens; the file that did upload is deleted.
 
 ### In a new thread
 
-The action seeds the project's `new` draft and navigates to the new-thread
-route, with the task carried by the `attachedTask` preselection the way
-`Send comments to thread → New thread` carries it. The seed goes through the
-mounted provider's `seedDraft`, which takes the pills and files as a patch
-next to the text. Unsent text already in the `new`
-draft stays above the handoff text. Its attachments stay too, up to the
+The action seeds the project's `new` draft and opens `/threads?new=1` so
+mobile shows the composer instead of the thread list. If the source has a
+linked task, the URL also carries its reference in `attachedTask`. The source
+link wraps within the composer so Send stays on screen.
+
+The seed goes through the mounted provider's `seedDraft`, which takes the
+pills and files as a patch next to the text. Unsent text in the `new` draft
+stays above the handoff text. Its attachments stay too, up to the
 10-attachment limit (`MAX_MESSAGE_ATTACHMENTS`), and the action fails with a
 toast before uploading if the handoff files would not fit.
 

@@ -15,6 +15,7 @@ export interface ProjectThreadAgentContextParams {
 
 export interface ProjectThreadPreselectionParams
   extends ProjectThreadAgentContextParams {
+  openComposer?: boolean;
   task?: string | null;
   attachedTask?: string | null;
   /** `owner/name#number`: the new-thread composer starts with this PR attached (OS-2193). */
@@ -290,6 +291,7 @@ export const appRoute = {
     params: ProjectThreadPreselectionParams
   ) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/threads`, {
+      [NEW_THREAD_QUERY_PARAM]: params.openComposer ? "1" : undefined,
       profileId: params.profileId,
       pathId: params.pathId,
       repo: params.repo,
