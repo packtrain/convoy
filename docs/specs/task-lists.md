@@ -297,7 +297,9 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
   `Project default`, means "inherit" and clears any stored override. The rest
   sit under non-selectable `List` and `Board` group headers: `No grouping` and
   `by X` under List, `by X` under Board. The closed trigger shows the full
-  name, e.g. `List (by Status)`.
+  name, e.g. `List (by Status)`. Pressing Escape or clicking the backdrop
+  while `Default view` is open closes only the selector. The dialog keeps
+  the unsaved list details.
 - The project header settings dropdown and the mobile toolbar panel expose two
   flat sibling actions next to the project-scoped `Set as default view`:
   `Set as default view for "{List}" only` (needs `list:manage`) and
