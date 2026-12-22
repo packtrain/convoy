@@ -107,7 +107,26 @@ function handle(msg) {
       update({ sessionUpdate: "config_option_update", configOptions: [allowAllOption("off")] });
       process.exit(3);
     }
-    if (behavior === "crash") { process.stderr.write("fatal: boom\n"); process.exit(3); }
+    if (behavior === "crash") {
+      // A command still running when Copilot dies, with its output so far.
+      update({ sessionUpdate: "tool_call", ...shell, status: "pending", rawInput: { command: shell.title } });
+      update({ sessionUpdate: "tool_call_update", toolCallId: "call_1", content: [{ type: "content", content: { type: "text", text: "hi" } }] });
+      process.stderr.write("fatal: boom\n");
+      process.exit(3);
+    }
+    // The prompt answers with a command open; its completion and more text come 20 ms later, or in the answer's write.
+    if (behavior.startsWith("answer-open-tool")) {
+      update({ sessionUpdate: "tool_call", ...shell, status: "pending", rawInput: { command: shell.title } });
+      update({ sessionUpdate: "tool_call_update", toolCallId: "call_1", content: [{ type: "content", content: { type: "text", text: "hi" } }] });
+      const late = [
+        { method: "session/update", params: { sessionId: "sess-1", update: { sessionUpdate: "tool_call_update", toolCallId: "call_1", status: "completed", content: [{ type: "content", content: { type: "text", text: output } }] } } },
+        { method: "session/update", params: { sessionId: "sess-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "late" } } } },
+      ];
+      const answer = { id: prompt, result: { stopReason: "end_turn" } };
+      if (behavior === "answer-open-tool-same-read") return sendAll([answer, ...late]);
+      send(answer);
+      return setTimeout(() => sendAll(late), 20);
+    }
     if (behavior === "answer-exit") {
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
       send({ id: prompt, result: { stopReason: "end_turn" } });
@@ -120,7 +139,13 @@ function handle(msg) {
       return process.stdout.write([{ id: prompt, result: { stopReason: "end_turn" } }, request].map((entry) => JSON.stringify({ jsonrpc: "2.0", ...entry }) + "\n").join(""));
     }
     if (behavior === "terminal-first") {
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Ran " } });
       update({ sessionUpdate: "tool_call", ...shell, status: "completed", content: [{ type: "content", content: { type: "text", text: output } }] });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "it" } });
+      // A late patch and a repeated final event for the finished call, mid-reply.
+      update({ sessionUpdate: "tool_call_update", toolCallId: "call_1", content: [{ type: "content", content: { type: "text", text: "late" } }] });
+      update({ sessionUpdate: "tool_call_update", toolCallId: "call_1", status: "completed", content: [{ type: "content", content: { type: "text", text: output } }] });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: " twice." } });
       return send({ id: prompt, result: { stopReason: "end_turn" } });
     }
     // A command that inherits Copilot's pipes outlives it.
@@ -374,11 +399,24 @@ describe("createAcpRunner (fake Copilot)", () => {
     }
   }, 20_000);
 
-  it("sends an input row before the result when a tool's first event is already final", async () => {
+  it("sends an input row before the result when a tool's first event is already final, and drops later events for it", async () => {
     vi.stubEnv("FAKE_BEHAVIOR", "terminal-first");
     const { chunks } = await run();
     const updates = chunks.filter((chunk) => chunk.type === "session/update").map((chunk) => parse(chunk).update as Record<string, unknown>);
     expect(updates.map((update) => [update.sessionUpdate, update.status])).toEqual([["tool_call", "completed"], ["tool_call_update", "completed"]]);
+    // A dropped event doesn't split the reply.
+    expect(chunks.filter((chunk) => chunk.type === "convoy/acp_text").map((chunk) => parse(chunk).text)).toEqual(["Ran ", "it twice."]);
+  });
+
+  it.each(["answer-open-tool", "answer-open-tool-same-read"])("when the prompt answers with a command open, settles it before the prompt result and drops what comes after (%s)", async (behavior) => {
+    vi.stubEnv("FAKE_BEHAVIOR", behavior);
+    // The consumer is slow, so the late completion is read while the run drains.
+    const { chunks } = await run({}, () => new Promise((resolve) => setTimeout(resolve, 30)));
+    const updates = chunks.filter((chunk) => chunk.type === "session/update").map((chunk) => parse(chunk).update as Record<string, unknown>);
+    expect(updates.map((update) => [update.sessionUpdate, update.status])).toEqual([["tool_call", "pending"], ["tool_call_update", "failed"]]);
+    expect(updates[1]).toMatchObject({ rawOutput: { message: "Copilot ended the turn before this finished." }, content: [{ type: "content", content: { type: "text", text: "hi" } }] });
+    expect(chunks.at(-1)!.type).toBe("convoy/acp_prompt_result");
+    expect(chunks.some((chunk) => chunk.type === "convoy/acp_text")).toBe(false);
   });
 
   it.skipIf(process.platform === "win32")("ends the run and kills the group when Copilot exits while a command still holds its pipes", async () => {
@@ -400,9 +438,13 @@ describe("createAcpRunner (fake Copilot)", () => {
     await expect(run()).rejects.toThrow("Copilot speaks ACP protocol version 2; Convoy needs version 1. Update Copilot.");
   });
 
-  it("reports the exit and stderr when Copilot dies mid-turn", async () => {
+  it("reports the exit and stderr when Copilot dies mid-turn, and settles the open command with its output so far", async () => {
     vi.stubEnv("FAKE_BEHAVIOR", "crash");
-    await expect(run()).rejects.toThrow("Copilot exited before the turn completed (exit code 3). Stderr: fatal: boom");
+    const chunks: ContentChunk[] = [];
+    await expect(run({}, (chunk) => chunks.push(chunk))).rejects.toThrow("Copilot exited before the turn completed (exit code 3). Stderr: fatal: boom");
+    const updates = chunks.filter((chunk) => chunk.type === "session/update").map((chunk) => parse(chunk).update as Record<string, unknown>);
+    expect(updates.map((update) => [update.sessionUpdate, update.status])).toEqual([["tool_call", "pending"], ["tool_call_update", "failed"]]);
+    expect(updates[1]).toMatchObject({ toolCallId: "call_1", title: "printf hi > a.txt && cat a.txt", rawOutput: { message: "Copilot ended the turn before this finished." }, content: [{ type: "content", content: { type: "text", text: "hi" } }] });
   });
 
   it("fails a launch when the executable is missing", async () => {

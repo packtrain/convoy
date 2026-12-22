@@ -21,7 +21,7 @@ import {
   type AcpConfigOption,
 } from "./client.js";
 import { createAcpInteractions } from "./interactions.js";
-import { boundToolStrings } from "./streaming.js";
+import { boundToolUpdate } from "./streaming.js";
 
 /** One ACP agent process per run; a follow-up loads the thread's session. Spec: docs/specs/cli-acp-runtime.md. */
 
@@ -154,16 +154,28 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         if (segment && segment.text.length > 0) push({ type: segment.type, data: JSON.stringify({ sessionId, text: segment.text }) });
         segment = null;
       };
-      // Every way a run ends keeps the text streamed so far.
-      const finish = () => {
+      // Tool patches merged by id: one input row, then one final row (spec: #tool-calls).
+      const tools = new Map<string, { params: Record<string, unknown>; update: Record<string, unknown> }>();
+      const finishedTools = new Set<string>();
+      const pushUpdate = (params: Record<string, unknown>, update: Record<string, unknown>) =>
+        push({ type: "session/update", data: JSON.stringify({ ...params, update: boundToolUpdate(update) }) });
+      // The turn is over: close the text segment and fail each open tool with its output so far.
+      const settle = () => {
         closeSegment();
+        for (const [id, { params, update }] of tools) {
+          const rawOutput = { ...(isRecord(update.rawOutput) ? update.rawOutput : {}), message: `${label} ended the turn before this finished.` };
+          pushUpdate(params, { ...update, sessionUpdate: "tool_call_update", status: "failed", rawOutput });
+          finishedTools.add(id);
+        }
+        tools.clear();
+      };
+      // Every way a run ends keeps the text and tool output streamed so far.
+      const finish = () => {
+        prompting = false;
+        settle();
         done = true;
         wake?.();
       };
-      // Tool patches merged by id: one input row, then one final row (spec: #tool-calls).
-      const tools = new Map<string, Record<string, unknown>>();
-      const pushUpdate = (params: Record<string, unknown>, update: Record<string, unknown>) =>
-        push({ type: "session/update", data: JSON.stringify({ ...params, update: boundToolStrings(update) }) });
 
       let lastActivityAt = Date.now();
       let idleTimedOut = false;
@@ -203,6 +215,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
             if (kind === "config_option_update" && approval) {
               notifiedApproval = parseAcpConfigOptions(update.configOptions).find((option) => option.id === approval.id)?.currentValue;
             }
+            // Nothing after the prompt's answer: it would land after the prompt result.
             if (!prompting || UNFORWARDED_UPDATES.has(kind)) return;
             // The context meter; it does not close a text segment.
             if (kind === "usage_update") return push({ type: "session/update", data: JSON.stringify(params) });
@@ -219,21 +232,28 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
               if (partialStreaming) push({ type: "session/update", data: JSON.stringify(params) });
               return;
             }
-            closeSegment();
             const id = typeof update.toolCallId === "string" ? update.toolCallId : undefined;
+            // A row is final once sent: later events for it would add a second row.
+            if (id && finishedTools.has(id)) return;
+            closeSegment();
             if ((kind !== "tool_call" && kind !== "tool_call_update") || !id) return pushUpdate(params, update);
-            const merged = { ...tools.get(id), ...update };
+            const merged = { ...tools.get(id)?.update, ...update };
             // The input row goes first even when the first event is already final.
             if (!tools.has(id)) pushUpdate(params, { ...merged, sessionUpdate: "tool_call" });
             if (TERMINAL_TOOL_STATUSES.has(String(merged.status))) {
               tools.delete(id);
+              finishedTools.add(id);
               pushUpdate(params, { ...merged, sessionUpdate: "tool_call_update" });
             } else {
-              tools.set(id, merged);
+              tools.set(id, { params, update: merged });
             }
           },
           // Whether the prompt was out when the request was read; one read before it belongs to no prompt.
           onPermissionRead: () => prompting,
+          // The prompt's answer closes the turn, also for the lines read with it.
+          onPromptAnswerRead: () => {
+            prompting = false;
+          },
           onRequestPermission(request, readDuringPrompt) {
             lastActivityAt = Date.now();
             return readDuringPrompt === true ? interactions.onRequestPermission(request) : Promise.resolve(ACP_PERMISSION_CANCELLED);
@@ -348,7 +368,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
             answered = true;
             interactions.endPrompt();
             publishSession();
-            closeSegment();
+            settle();
             push({ type: "convoy/acp_prompt_result", data: JSON.stringify({ sessionId, ...result }) });
             failure = null;
             finish();

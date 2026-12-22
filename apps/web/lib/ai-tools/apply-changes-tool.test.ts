@@ -128,8 +128,12 @@ describe("apply-changes-tool parser", () => {
       countApplyChangesLines([
         { path: "a.ts", diff: "@@ -1,2 +1,2 @@\n ctx\n-x\n+y\n+z" },
         { path: "b.ts", diff: "@@ -1,1 +1,0 @@\n-gone" },
+        // Inside a hunk, `---i` and `+++i` are a removed `--i` and an added `++i`.
+        { path: "d.ts", diff: "@@ -1,1 +1,1 @@\n---i\n+++i" },
       ])
-    ).toEqual({ additions: 2, deletions: 2 });
+    ).toEqual({ additions: 3, deletions: 3 });
+    // With a file whose diff is missing, no total: it would read as the whole patch's.
+    expect(countApplyChangesLines([{ path: "a.ts", diff: "@@ -1,1 +1,1 @@\n-x\n+y" }, { path: "c.ts", diff: "" }])).toEqual({ additions: 0, deletions: 0 });
   });
 
   test("getApplyChangesTitle covers single, multiple, and empty changes", () => {

@@ -47,7 +47,7 @@ function parse(data: string): Record<string, unknown> | null {
   }
 }
 
-function getString(value: unknown): string | undefined {
+export function getString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 

@@ -9,6 +9,8 @@ import { isRecord } from "../sdk/adapters/adapter-interface.js";
 
 export interface JsonRpcHandlers {
   onNotification?: (method: string, params: Record<string, unknown>) => void;
+  /** Called as a response line is read, before its promise settles a microtask later. */
+  onResponse?: (method: string) => void;
   /** Resolve with the `result` payload; throw to reply with an error. */
   onRequest?: (
     method: string,
@@ -133,6 +135,7 @@ export function createJsonRpc(
       return;
     }
     pending.delete(message.id);
+    handlers.onResponse?.(entry.method);
     if (isRecord(message.error)) {
       const errorMessage =
         typeof message.error.message === "string"

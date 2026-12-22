@@ -30,15 +30,19 @@ function ChangeDiff({
           {change.movePath ? `${change.path} → ${change.movePath}` : change.path}
         </div>
       )}
-      <PatchDiff
-        patch={buildApplyChangePatch(change)}
-        options={{
-          ...diffTheme,
-          diffStyle: "unified",
-          disableFileHeader: true,
-          overflow: "scroll",
-        }}
-      />
+      {change.diff === "" ? (
+        <p className="px-3 py-1.5 text-xs text-muted-foreground">No diff to show.</p>
+      ) : (
+        <PatchDiff
+          patch={buildApplyChangePatch(change)}
+          options={{
+            ...diffTheme,
+            diffStyle: "unified",
+            disableFileHeader: true,
+            overflow: "scroll",
+          }}
+        />
+      )}
     </div>
   );
 }

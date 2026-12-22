@@ -110,6 +110,8 @@ export interface AcpClientHandlers {
   onSessionUpdate(params: Record<string, unknown>): void;
   /** Called as a request is read, before its dispatch is deferred; the result comes back as `readState`. */
   onPermissionRead?(): unknown;
+  /** Called as the prompt's answer is read, before the lines read after it in the same chunk. */
+  onPromptAnswerRead?(): void;
   /** Never sees a malformed request; the client answers those `cancelled`. */
   onRequestPermission(request: AcpPermissionRequest, readState?: unknown): Promise<AcpPermissionReply>;
 }
@@ -138,6 +140,9 @@ export function createAcpClient(
     {
       onNotification: (method, params) => {
         if (method === "session/update") handlers.onSessionUpdate(params);
+      },
+      onResponse: (method) => {
+        if (method === "session/prompt") handlers.onPromptAnswerRead?.();
       },
       onRequest: async (method, params) => {
         if (method !== "session/request_permission") throw new Error(`Unsupported ACP request "${method}"`);

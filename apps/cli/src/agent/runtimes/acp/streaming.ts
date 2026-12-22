@@ -44,14 +44,22 @@ export const acpChunkStreamPolicy: ChunkStreamPolicy = {
   },
 };
 
-/** Every string keeps its last {@link MAX_TOOL_STRING_CHARS}, behind a marker so a clipped file or command never reads as whole. */
-export function boundToolStrings(value: unknown): unknown {
+/**
+ * Clips every string to {@link MAX_TOOL_STRING_CHARS} behind a marker, so a clipped file or command
+ * never reads as whole. `tail` keeps the end, `head` the start.
+ */
+export function boundToolStrings(value: unknown, keep: "head" | "tail" = "tail"): unknown {
   if (typeof value === "string") {
-    return value.length > MAX_TOOL_STRING_CHARS
-      ? `[${value.length - MAX_TOOL_STRING_CHARS} characters omitted]\n${value.slice(-MAX_TOOL_STRING_CHARS)}`
-      : value;
+    if (value.length <= MAX_TOOL_STRING_CHARS) return value;
+    const marker = `[${value.length - MAX_TOOL_STRING_CHARS} characters omitted]`;
+    return keep === "tail" ? `${marker}\n${value.slice(-MAX_TOOL_STRING_CHARS)}` : `${value.slice(0, MAX_TOOL_STRING_CHARS)}\n${marker}`;
   }
-  if (Array.isArray(value)) return value.map(boundToolStrings);
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, boundToolStrings(entry)]));
+  if (Array.isArray(value)) return value.map((entry) => boundToolStrings(entry, keep));
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, boundToolStrings(entry, keep)]));
   return value;
+}
+
+/** A command keeps its newest output; any other tool its head: a patch's file headers, a view's first lines. */
+export function boundToolUpdate(update: Record<string, unknown>): unknown {
+  return boundToolStrings(update, update.kind === "execute" ? "tail" : "head");
 }

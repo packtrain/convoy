@@ -129,10 +129,15 @@ export function countApplyChangesLines(
 ): FileChangeLineCounts {
   let additions = 0;
   let deletions = 0;
+  // A file named without its diff (Copilot's, when cut): no total, which would read as the whole patch's.
+  if (changes.some((change) => change.diff === "")) return { additions: 0, deletions: 0 };
   for (const change of changes) {
+    // File headers come before the first hunk; inside one, `+++i` is an added `++i`.
+    let inHunk = false;
     for (const line of toHunkDiff(change).split("\n")) {
-      if (line.startsWith("+") && !line.startsWith("+++")) additions += 1;
-      if (line.startsWith("-") && !line.startsWith("---")) deletions += 1;
+      if (line.startsWith("@@")) inHunk = true;
+      else if (inHunk && line.startsWith("+")) additions += 1;
+      else if (inHunk && line.startsWith("-")) deletions += 1;
     }
   }
   return { additions, deletions };
