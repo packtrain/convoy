@@ -3,6 +3,7 @@ import { formatUserMessageBlock, rawRuntimeCommandExecution } from "../message-f
 import { createAcpRunner, type AcpAgent } from "../acp/runner.js";
 import { acpChunkStreamPolicy } from "../acp/streaming.js";
 import { buildCopilotSubprocessEnv, detectCopilot, resolveCopilotExecutablePath } from "./detect.js";
+import { copilotModelSelection, isCopilotModel } from "./models.js";
 
 export const COPILOT_SIGN_IN_MESSAGE =
   "GitHub Copilot is not signed in on this machine. Run `copilot login` in a terminal, then send the message again.";
@@ -17,6 +18,7 @@ const copilotAgent: AcpAgent = {
   env: buildCopilotSubprocessEnv,
   signInMessage: COPILOT_SIGN_IN_MESSAGE,
   approvalOption: { id: "allow_all", value: "off", unconfirmedMessage: ALLOW_ALL_STUCK_MESSAGE },
+  modelSelection: copilotModelSelection,
 };
 
 /** GitHub Copilot CLI (`copilot --acp`). Spec: docs/specs/cli-acp-runtime.md. */
@@ -27,8 +29,7 @@ export const githubCopilotRuntime: CliRuntimeDefinition = {
   // ACP approval is not an OS sandbox, so isolation fails fast.
   createRunner: (options) =>
     options.sandbox ? createSandboxUnsupportedRunner("github-copilot") : createAcpRunner(copilotAgent, { partialStreaming: options.partialStreaming }),
-  // Models arrive in OS-3217; until then every run is on Copilot's own default.
-  normalizeCliModel: () => undefined,
+  normalizeCliModel: (model) => (isCopilotModel(model) ? model : undefined),
   isInlineImageAttachment: () => false,
   async prepareRunExecution(input: RuntimeExecutionInput): Promise<PreparedRuntimeExecution> {
     // Raw, so Copilot runs it ("/review").

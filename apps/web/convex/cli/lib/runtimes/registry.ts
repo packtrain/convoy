@@ -24,6 +24,7 @@ import type { ClaudeCodeAvailableCli } from "./claudeCode/contracts";
 import type { CodexAvailableCli } from "./codex/validators";
 import type { RuntimeSlashCommand } from "./validators";
 import type { AntigravityAvailableCli } from "./antigravity/validators";
+import type { GithubCopilotAvailableCli } from "./githubCopilot/validators";
 import { antigravityRuntime } from "./antigravity/runtime";
 import { claudeCodeRuntime } from "./claudeCode/runtime";
 import { codexRuntime } from "./codex/runtime";
@@ -43,6 +44,7 @@ export type CliRuntimeAvailableCli =
   | CodexAvailableCli
   | OpencodeAvailableCli
   | AntigravityAvailableCli
+  | GithubCopilotAvailableCli
   | GenericAvailableCli;
 
 /**

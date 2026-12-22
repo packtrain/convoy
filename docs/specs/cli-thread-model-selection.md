@@ -8,7 +8,7 @@ This document specifies Claude Code model selection behavior for CLI thread comp
   - `/threads` new-thread composer
   - `/threads/[threadId]` thread detail composer
 - Runtime-specific model options remain owned by each CLI runtime.
-- OpenCode's and Antigravity's model catalogs are **dynamic** (advertised per machine, persisted per profile) — see "OpenCode dynamic models" and "Antigravity dynamic models" below, `docs/specs/cli-opencode-runtime.md` and `docs/specs/cli-antigravity-runtime.md`.
+- OpenCode's, Antigravity's and GitHub Copilot's model catalogs are **dynamic** (advertised per machine, persisted per profile) — see "OpenCode dynamic models", "Antigravity dynamic models" and "GitHub Copilot dynamic models" below, `docs/specs/cli-opencode-runtime.md`, `docs/specs/cli-antigravity-runtime.md` and `docs/specs/cli-acp-runtime.md`.
 
 ## OpenCode dynamic models
 
@@ -25,6 +25,13 @@ This document specifies Claude Code model selection behavior for CLI thread comp
 - Options: the `default` slot plus every model the account offers on that machine, labeled with agy's names, in agy's order. agy 1.5.13 sends no option groups, so the list is flat.
 - Stored values are `default` or an agy model id. A stored id that is no longer advertised still resolves to a labeled option (label = the id) and runs as-is, and agy fails the run with `Unknown model ID` if the model is truly gone.
 - `default` sends no model; agy uses the account default.
+
+## GitHub Copilot dynamic models
+
+- The third catalog in `CATALOG_CLI_RUNTIME_SLUGS`, on the same storage and hydration. The model and effort helpers are shared with Antigravity (`convex/cli/lib/runtimes/acp/models.ts`, `acp/effort.ts`).
+- Options: the `default` slot plus the models Copilot offers on that machine, labeled with Copilot's names. A signed-in account can offer only `auto`; a BYOK provider's models have ids like `Provider/model`.
+- Stored values are `default` or a Copilot model id: up to 200 characters, no control characters, no space at the start or end, since MCP and `convoy threads send` trim the id (a BYOK provider's name may hold spaces). A stored id that is no longer advertised still runs as-is, and Copilot fails the run ([cli-acp-runtime.md](cli-acp-runtime.md#models-and-reasoning-effort)).
+- `default` means the model a new Copilot session gets, and the runner selects it explicitly: a new session's own reported model, and on a follow-up (a loaded session keeps its last model) the CLI's latest inventory. Two models with one name are labeled with their ids, and an advertised id `default` is not offered.
 
 ## Related Specs
 

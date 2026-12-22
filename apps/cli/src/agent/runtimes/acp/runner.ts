@@ -21,6 +21,7 @@ import {
   type AcpConfigOption,
 } from "./client.js";
 import { createAcpInteractions } from "./interactions.js";
+import { acpEffortLevels, acpErrorReason, currentAcpEffort, currentAcpModel, isAcpRefusal, setAcpEffort, setAcpModel } from "./models.js";
 import { boundToolUpdate, commandListData } from "./streaming.js";
 
 /** One ACP agent process per run; a follow-up loads the thread's session. Spec: docs/specs/cli-acp-runtime.md. */
@@ -35,6 +36,11 @@ export interface AcpAgent {
   signInMessage: string;
   /** A session config option that must hold `value` for the agent to ask, set in Ask to approve (Copilot's `allow_all`). */
   approvalOption?: { id: string; value: string; unconfirmedMessage: string };
+  /** The model and effort to set on the session it opened; `defaultModel` when the thread is on Default. */
+  modelSelection?(
+    options: RunnerExecutionOptions,
+    configOptions: AcpConfigOption[]
+  ): Promise<{ model?: string; effort?: string; defaultModel: boolean }>;
 }
 
 /** No ACP traffic for this long mid-run fails the run. */
@@ -58,6 +64,14 @@ export const continuationUnsupportedMessage = (label: string) =>
 export const sessionLostMessage = (label: string) =>
   `${label} no longer has this thread's session, so it can't continue the conversation. Start a new thread to continue.`;
 
+const sentence = (reason: string) => (/[.!?]$/.test(reason) ? reason : `${reason}.`);
+
+export const modelRefusedMessage = (label: string, model: string, defaultModel: boolean, reason: string) =>
+  `${label} can't run ${defaultModel ? "its default model" : "the model"} "${model}": ${sentence(reason)} Pick another model in the composer.`;
+
+export const effortRefusedMessage = (label: string, effort: string, model: string, reason: string) =>
+  `${label} can't use the reasoning effort "${effort}" on "${model}": ${sentence(reason)} Pick another level in the composer.`;
+
 export const commandNeedsSessionMessage = (label: string) =>
   `${label} runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.`;
 
@@ -72,6 +86,8 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
   let cancelActive: (() => void) | null = null;
   let abandonInteractions: (() => void) | null = null;
   let forceKillTimer: NodeJS.Timeout | null = null;
+  /** Rejects a setup step that waits on more than the agent, such as Copilot's model inventory. */
+  let wakeOnAbort: (() => void) | null = null;
 
   const debugLog = (kind: string, payload: string) => {
     if (getDebugLevel() >= 1) console.log(`[${label}:${kind}] ${payload.slice(0, 400)}`);
@@ -79,6 +95,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
 
   const abort = (): void => {
     aborted = true;
+    wakeOnAbort?.();
     // Before session/cancel, so the prompt's end cannot withdraw them first.
     abandonInteractions?.();
     cancelActive?.();
@@ -365,6 +382,50 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         }
         stopIfAborted();
         const openedSession = sessionId;
+        // A loaded session keeps its last model and level, so every run sets the thread's own.
+        if (agent.modelSelection) {
+          const pending = agent.modelSelection(options, configOptions);
+          const selection = await new Promise<Awaited<typeof pending>>((resolve, reject) => {
+            wakeOnAbort = () => reject(stoppedError());
+            pending.then(resolve, reject);
+          }).finally(() => (wakeOnAbort = null));
+          stopIfAborted();
+          const { model, effort } = selection;
+          const confirmModel = () => {
+            const reported = currentAcpModel(configOptions);
+            if (model && reported !== undefined && reported !== model) throw fail(`${label} reported the model "${reported}" after Convoy selected "${model}".`);
+          };
+          if (model) {
+            try {
+              configOptions = await setAcpModel(acp, openedSession, configOptions, model);
+            } catch (error) {
+              stopIfAborted();
+              if (isAcpRefusal(error)) throw fail(modelRefusedMessage(label, model, selection.defaultModel, acpErrorReason(error)));
+              throw error;
+            }
+            stopIfAborted();
+            confirmModel();
+          }
+          const levels = acpEffortLevels(configOptions);
+          const modelName = model ?? "the session's model";
+          // A level the thread chose must run; one inferred for Default is skipped when the model lacks it.
+          if (effort && !levels.includes(effort) && effort === options.resolvedCliEffort) {
+            throw fail(effortRefusedMessage(label, effort, modelName, levels.length > 0 ? `it offers ${levels.join(", ")}.` : "it offers no levels."));
+          }
+          if (effort && levels.includes(effort)) {
+            try {
+              configOptions = await setAcpEffort(acp, openedSession, configOptions, effort);
+            } catch (error) {
+              stopIfAborted();
+              if (isAcpRefusal(error)) throw fail(effortRefusedMessage(label, effort, modelName, acpErrorReason(error)));
+              throw error;
+            }
+            stopIfAborted();
+            confirmModel();
+            const reported = currentAcpEffort(configOptions);
+            if (reported !== undefined && reported !== effort) throw fail(`${label} reported the reasoning effort "${reported}" after Convoy selected "${effort}".`);
+          }
+        }
         // Ask to approve only works while the agent asks: prompt only once the reply and any newer snapshot confirm it will.
         const ask = approval && options.cliMode === "default" ? approval : undefined;
         let current = ask && configOptions.find((option) => option.id === ask.id)?.currentValue;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { RunnerExecutionError, type ContentChunk, type InteractionBridge, type RunnerExecutionOptions } from "../contracts.js";
@@ -7,8 +8,9 @@ import { threadIdentityInstruction } from "../agent-instructions.js";
 import { COPILOT_EXECUTABLE_ENV } from "../githubCopilot/detect.js";
 import { ALLOW_ALL_STUCK_MESSAGE, COPILOT_SIGN_IN_MESSAGE, githubCopilotRuntime } from "../githubCopilot/runtime.js";
 import { isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
-import { resolveCopilotExecutablePath } from "../githubCopilot/detect.js";
-import { continuationUnsupportedMessage, createAcpRunner, sessionLostMessage } from "./runner.js";
+import { copilotModelDefaults, detectCopilot, INVENTORY_CACHE_MS, loadCopilotModels, resetCopilotInventoryCache, resolveCopilotExecutablePath } from "../githubCopilot/detect.js";
+import { DEFAULT_UNKNOWN_MESSAGE, isCopilotModel } from "../githubCopilot/models.js";
+import { continuationUnsupportedMessage, createAcpRunner, modelRefusedMessage, sessionLostMessage } from "./runner.js";
 
 // Replays Copilot CLI 1.0.129 ACP shapes recorded for OS-3213 (docs/specs/cli-acp-runtime.md#github-copilot).
 const FAKE_COPILOT = String.raw`
@@ -16,16 +18,28 @@ const fs = require("node:fs");
 const readline = require("node:readline");
 const behavior = process.env.FAKE_BEHAVIOR ?? "happy";
 const record = (entry) => fs.appendFileSync(process.env.FAKE_RECORD, JSON.stringify(entry) + "\n");
+if (process.argv.includes("--version")) {
+  const answer = () => { process.stdout.write("GitHub Copilot CLI 1.0.129.\n"); process.exit(0); };
+  if (process.env.FAKE_HOLD !== "--version") answer();
+  else { record({ version: "held" }); setInterval(() => fs.existsSync(process.env.FAKE_RECORD + ".release") && answer(), 20); }
+} else {
 record({ pid: process.pid, argv: process.argv.slice(2), env: { thread: process.env.CONVOY_THREAD_ID ?? null, key: process.env.CONVOY_API_KEY ?? null, allowAll: process.env.COPILOT_ALLOW_ALL ?? null } });
-const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
+// Writes wait while a split line is open, as Copilot writes whole lines.
+let queued = null;
+const write = (text) => (queued ? queued.push(text) : process.stdout.write(text));
+const send = (msg) => write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 const update = (u) => send({ method: "session/update", params: { sessionId: "sess-1", update: u } });
 // Several messages in one stdout write, as Copilot batches them.
 // FAKE_SPLIT names a method whose reply write holds back its last newline for 50 ms.
 const sendAll = (msgs, method) => {
   const text = msgs.map((msg) => JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n").join("");
-  if (!method || process.env.FAKE_SPLIT !== method) return process.stdout.write(text);
+  if (!method || process.env.FAKE_SPLIT !== method) return write(text);
   process.stdout.write(text.slice(0, -1));
-  setTimeout(() => process.stdout.write("\n"), 50);
+  queued = [];
+  setTimeout(() => {
+    process.stdout.write("\n" + queued.join(""));
+    queued = null;
+  }, 50);
 };
 const allowAllOption = (value) => ({ type: "select", id: "allow_all", category: "permissions", currentValue: value, options: [{ value: "off", name: "Manual" }, { value: "on", name: "Allow All" }] });
 const modeOption = { type: "select", id: "mode", currentValue: "agent", options: [{ value: "agent", name: "Agent" }] };
@@ -33,6 +47,16 @@ const modeOption = { type: "select", id: "mode", currentValue: "agent", options:
 // FAKE_NOTIFY: "on" or "dropped" (no allow_all) makes it disagree with the reply.
 const configUpdate = (value) => ({ method: "session/update", params: { sessionId: "sess-1", update: { sessionUpdate: "config_option_update",
   configOptions: process.env.FAKE_NOTIFY === "dropped" ? [modeOption] : [modeOption, allowAllOption(process.env.FAKE_NOTIFY ?? value)] } } });
+// FAKE_MODELS: Copilot's model and reasoning_effort options, effort only for gpt-5.4 (verified on 1.0.129 with a BYOK provider).
+// FAKE_LOADED: "<model>:<effort>" a loaded session kept from its last run.
+const CATALOG = { auto: [], "gpt-5.4": ["low", "medium", "high", "xhigh"] };
+let [model, effort] = (process.env.FAKE_LOADED ?? "auto:").split(":");
+// "listed-refused": a listed model Copilot won't select, like auto under an env-var provider.
+const listed = () => [...Object.keys(CATALOG), ...(behavior === "listed-refused" ? ["gone"] : [])];
+const modelOptions = () => !process.env.FAKE_MODELS ? [] : [
+  { type: "select", id: "model", category: "model", currentValue: model, options: listed().map((value) => ({ value, name: value })) },
+  ...(CATALOG[model]?.length ? [{ type: "select", id: "reasoning_effort", category: "thought_level", currentValue: effort, options: CATALOG[model].map((value) => ({ value, name: value })) }] : []),
+];
 const shell = { toolCallId: "call_1", title: "printf hi > a.txt && cat a.txt", kind: "execute" };
 const output = "hi\n<shellId: 0 completed with exit code 0>";
 let prompt = null;
@@ -76,7 +100,7 @@ function handle(msg) {
     // A request that lands with the load's answer, before or after it, belongs to no prompt.
     const early = behavior.startsWith("load-permission") ? [{ id: "perm-early", method: "session/request_permission", params: { sessionId: "sess-1", toolCall: { ...shell, status: "pending" },
       options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow once" }] } }] : [];
-    const reply = [{ id: msg.id, result: { configOptions: [modeOption, allowAllOption(value)] } }, configUpdate(value)];
+    const reply = [{ id: msg.id, result: { configOptions: [modeOption, allowAllOption(value), ...modelOptions()] } }, configUpdate(value)];
     return sendAll(behavior === "load-permission-after" ? [...reply, ...early] : [...early, ...reply], "session/load");
   }
   if (msg.method === "session/new") {
@@ -84,13 +108,40 @@ function handle(msg) {
     // FAKE_ALLOW_ALL: a value, "absent" (no option), "unset" (no currentValue) or "boolean".
     const setting = process.env.FAKE_ALLOW_ALL ?? "off";
     const currentValue = setting === "unset" ? undefined : setting === "boolean" ? true : setting;
+    // Copilot makes the session's folder before it fails (reviewer on 1.0.129).
+    if (behavior === "new-missing" && process.env.COPILOT_HOME) {
+      const folder = process.env.COPILOT_HOME + "/session-state/made-by-probe";
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(folder + "/workspace.yaml", "id: made-by-probe\ncwd: " + msg.params.cwd + "\n");
+    }
     if (behavior === "new-missing") return send({ id: msg.id, error: { code: -32002, message: "Resource not found: model" } });
     const allowAll = allowAllOption(currentValue);
-    sendAll([{ id: msg.id, result: { sessionId: "sess-1", configOptions: setting === "absent" ? [] : [allowAll] } }, ...(setting === "absent" ? [] : [configUpdate(currentValue)])]);
+    // A descendant in its own session that inherited Copilot's pipes.
+    if (behavior.startsWith("inventory-holder")) record({ orphan: require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "inherit", detached: true }).pid });
+    // "late-models": a BYOK model list comes in a snapshot after a provider's catalog failed (verified on 1.0.129).
+    const late = behavior === "late-models";
+    sendAll([{ id: msg.id, result: { sessionId: "sess-1", configOptions: setting === "absent" ? [] : [allowAll, ...(late ? [] : modelOptions())] } }, ...(setting === "absent" ? [] : [configUpdate(currentValue)])]);
+    if (late) setTimeout(() => update({ sessionUpdate: "config_option_update", configOptions: [allowAll, ...modelOptions()] }), 50);
     // FAKE_BEHAVIOR "huge-commands": a workspace with many skills, past the chunk budget.
     // "huger-commands": so many that names alone are past it too.
     const many = Array.from({ length: behavior === "huger-commands" ? 5000 : 200 }, (_, index) => ({ name: "project-specific-skill-" + index, description: "d".repeat(600), input: { hint: "args" } }));
     return update({ sessionUpdate: "available_commands_update", availableCommands: behavior.startsWith("huge") ? many : [{ name: "compact" }] });
+  }
+  if (msg.method === "session/set_config_option" && msg.params.configId === "model") {
+    // "exit-on-select": Copilot dies mid-inventory; "inventory-holder-exit" too, with a descendant holding its pipes.
+    if (behavior === "exit-on-select" || behavior === "inventory-holder-exit") process.exit(4);
+    if (!CATALOG[msg.params.value]) return send({ id: msg.id, error: { code: -32602, message: "Invalid modelId '" + msg.params.value + "': not one of this session's models." } });
+    // "select-reports-other": Copilot accepts gpt-5.4 but still reports the model it had.
+    if (behavior === "select-reports-other" && msg.params.value === "gpt-5.4") return send({ id: msg.id, result: { configOptions: [allowAllOption("off"), ...modelOptions()] } });
+    if (msg.params.value !== model) [model, effort] = [msg.params.value, "medium"];
+    return send({ id: msg.id, result: { configOptions: [allowAllOption("off"), ...modelOptions()] } });
+  }
+  if (msg.method === "session/set_config_option" && msg.params.configId === "reasoning_effort") {
+    // "effort-contradicts": Copilot accepts the level but reports another.
+    effort = behavior === "effort-contradicts" ? "low" : msg.params.value;
+    // "effort-switches-model": the level's reply reports another model.
+    if (behavior === "effort-switches-model") model = "auto";
+    return send({ id: msg.id, result: { configOptions: [allowAllOption("off"), ...modelOptions()] } });
   }
   if (msg.method === "session/set_config_option") {
     const value = behavior === "allow-all-stuck" ? "on" : msg.params.value;
@@ -189,6 +240,7 @@ function handle(msg) {
       options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow once" }, { optionId: "allow_always", kind: "allow_always", name: "Always allow" }, { optionId: "reject_once", kind: "reject_once", name: "Deny" }] } });
   }
 }
+}
 `;
 
 async function collect(gen: AsyncGenerator<ContentChunk, unknown, unknown>, onChunk?: (chunk: ContentChunk) => unknown) {
@@ -202,7 +254,7 @@ async function collect(gen: AsyncGenerator<ContentChunk, unknown, unknown>, onCh
   return { chunks, result: step.value };
 }
 
-type Recorded = { pid?: number; streamed?: boolean; orphan?: number; argv?: string[]; env?: Record<string, string | null>; in?: { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown } };
+type Recorded = { version?: string; pid?: number; streamed?: boolean; orphan?: number; argv?: string[]; env?: Record<string, string | null>; in?: { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown } };
 const parse = (chunk: ContentChunk) => JSON.parse(chunk.data) as Record<string, unknown>;
 const toolUpdates = (chunks: ContentChunk[]) =>
   chunks.flatMap((chunk) => {
@@ -243,6 +295,8 @@ describe("createAcpRunner (fake Copilot)", () => {
     vi.stubEnv("FAKE_RECORD", recordFile);
     vi.stubEnv("CONVOY_API_KEY", "secret");
     vi.stubEnv("COPILOT_ALLOW_ALL", "true");
+    vi.stubEnv("COPILOT_HOME", join(tmpDir, "copilot-home"));
+    resetCopilotInventoryCache();
   });
 
   afterEach(() => {
@@ -507,7 +561,235 @@ describe("createAcpRunner (fake Copilot)", () => {
     expect((error as RunnerExecutionError).launchFailed).toBe(true);
   });
 
+  // Closest are the Ask to approve tests above; none sets a model, and the fake's catalog is opt-in (FAKE_MODELS).
+  describe("models and reasoning effort", () => {
+    const configSets = () => recorded().flatMap((entry) => (entry.in?.method === "session/set_config_option" ? [entry.in.params] : []));
+    const methods = () => recorded().flatMap((entry) => (entry.in?.method ? [entry.in.method] : []));
+    const inventory = async () => loadCopilotModels(await resolveCopilotExecutablePath(), "1.0.129");
+
+    beforeEach(() => {
+      vi.stubEnv("FAKE_MODELS", "1");
+    });
+    const failure = (promise: Promise<unknown>) => promise.then(() => null, (caught: unknown) => caught as RunnerExecutionError);
+
+    it("sets the thread's model, then its effort, before the Ask check and the prompt", async () => {
+      await run({ resolvedCliModel: "gpt-5.4", resolvedCliEffort: "high", cliMode: "default", interactionBridge: bridgeAnswering(0).bridge });
+      expect(configSets()).toEqual([
+        { sessionId: "sess-1", configId: "model", value: "gpt-5.4" },
+        { sessionId: "sess-1", configId: "reasoning_effort", value: "high" },
+      ]);
+      expect(methods().lastIndexOf("session/set_config_option")).toBeLessThan(methods().indexOf("session/prompt"));
+    });
+
+    it("inventories each model's levels once per cache window and deletes the probe's session folder", async () => {
+      const sessionFolder = join(tmpDir, "copilot-home", "session-state", "sess-1");
+      mkdirSync(sessionFolder, { recursive: true });
+      expect(await inventory()).toEqual([
+        { slug: "auto", name: "auto" },
+        { slug: "gpt-5.4", name: "gpt-5.4", variants: ["low", "medium", "high", "xhigh"] },
+      ]);
+      expect(existsSync(sessionFolder)).toBe(false);
+      await inventory();
+      expect(recorded().filter((entry) => entry.argv).length).toBe(1);
+      expect(await copilotModelDefaults()).toEqual({ model: "auto", efforts: { "gpt-5.4": "medium" } });
+      expect(recorded().filter((entry) => entry.argv).length).toBe(1);
+      // Past the window, the next read spawns Copilot again.
+      const now = Date.now();
+      vi.spyOn(Date, "now").mockReturnValue(now + INVENTORY_CACHE_MS);
+      expect(await detectCopilot()).toEqual({ type: "github-copilot", version: "1.0.129", models: expect.arrayContaining([{ slug: "auto", name: "auto" }]) });
+      vi.restoreAllMocks();
+      expect(recorded().filter((entry) => entry.argv).length).toBe(2);
+    });
+
+    it("leaves out a model Copilot refuses to select, but fails when Copilot dies mid-inventory", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "listed-refused");
+      expect((await inventory())?.map((model) => model.slug)).toEqual(["auto", "gpt-5.4"]);
+      // The current model too, like auto under an env-var provider; Default still names it, so its run says why.
+      resetCopilotInventoryCache();
+      vi.stubEnv("FAKE_LOADED", "gone:");
+      expect((await inventory())?.map((model) => model.slug)).toEqual(["auto", "gpt-5.4"]);
+      expect((await copilotModelDefaults())?.model).toBe("gone");
+      resetCopilotInventoryCache();
+      vi.stubEnv("FAKE_BEHAVIOR", "exit-on-select");
+      expect(await inventory()).toBeUndefined();
+    });
+
+    it("a failed session/new still removes the folder Copilot made for it, reading only folders made during the probe", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "new-missing");
+      const root = join(tmpDir, "copilot-home", "session-state");
+      const mine = join(root, "made-by-probe");
+      const other = join(root, "someone-else");
+      mkdirSync(other, { recursive: true });
+      // A read of this would block: the scan must skip the history that was there before.
+      if (process.platform !== "win32") execFileSync("mkfifo", [join(other, "workspace.yaml")]);
+      else writeFileSync(join(other, "workspace.yaml"), "cwd: /somewhere/else\n");
+      const pending = inventory();
+      expect(await pending).toBeUndefined();
+      expect(existsSync(mine)).toBe(false);
+      expect(existsSync(other)).toBe(true);
+    });
+
+    it("a descendant holding Copilot's pipes doesn't stall the inventory", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "inventory-holder");
+      const started = Date.now();
+      try {
+        expect(await inventory()).toHaveLength(2);
+        expect(Date.now() - started).toBeLessThan(5_000);
+      } finally {
+        const holder = recorded().find((entry) => entry.orphan)?.orphan;
+        if (holder) process.kill(holder, "SIGKILL");
+      }
+    });
+
+    it("an exit while a selection is pending, with a descendant holding the pipes, fails the inventory soon after", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "inventory-holder-exit");
+      const started = Date.now();
+      try {
+        expect(await inventory()).toBeUndefined();
+        expect(Date.now() - started).toBeLessThan(4_000);
+      } finally {
+        const holder = recorded().find((entry) => entry.orphan)?.orphan;
+        if (holder) process.kill(holder, "SIGKILL");
+      }
+    });
+
+    it("waits for a model list Copilot sends after the session opens", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "late-models");
+      expect((await inventory())?.map((model) => model.slug)).toEqual(["auto", "gpt-5.4"]);
+    });
+
+    it("a failed inventory is not cached and leaves the catalog unknown", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "signed-out");
+      expect(await inventory()).toBeUndefined();
+      vi.stubEnv("FAKE_BEHAVIOR", "happy");
+      expect(await inventory()).toHaveLength(2);
+    });
+
+    // A loaded session keeps its last model and effort (verified on 1.0.129).
+    it("Default on a loaded session goes back to the inventory's model", async () => {
+      await inventory();
+      writeFileSync(recordFile, "");
+      vi.stubEnv("FAKE_LOADED", "gpt-5.4:high");
+      await run({ continuationId: "sess-1" });
+      expect(configSets()).toEqual([{ sessionId: "sess-1", configId: "model", value: "auto" }]);
+    });
+
+    // A BYOK default Copilot reports but doesn't route to until it is selected (reviewer on 1.0.129).
+    it("Default on a new session selects the model Copilot reports", async () => {
+      vi.stubEnv("FAKE_LOADED", "gpt-5.4:medium");
+      await run();
+      expect(configSets()).toEqual([{ sessionId: "sess-1", configId: "model", value: "gpt-5.4" }]);
+    });
+
+    it("Default on a follow-up fails when Copilot's default was never read", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "new-missing");
+      const error = await failure(run({ continuationId: "sess-1" }));
+      expect(error!.message).toBe(DEFAULT_UNKNOWN_MESSAGE);
+      expect(error!.continuationId).toBe("sess-1");
+      expect(methods()).not.toContain("session/prompt");
+    });
+
+    it("a Stop while the model is being set sends no effort and no prompt", async () => {
+      vi.stubEnv("FAKE_HOLD", "session/set_config_option");
+      const runner = githubCopilotRuntime.createRunner({});
+      const execution = failure(collect(runner.execute(tmpDir, "Create a.txt", options({ resolvedCliModel: "gpt-5.4", resolvedCliEffort: "high" }))));
+      await vi.waitFor(() => expect(configSets()).toHaveLength(1));
+      runner.abort();
+      writeFileSync(recordFile + ".release", "");
+      expect((await execution)!.message).toBe("Copilot run aborted");
+      expect(configSets()).toEqual([{ sessionId: "sess-1", configId: "model", value: "gpt-5.4" }]);
+      expect(methods()).not.toContain("session/prompt");
+    });
+
+    it("a Stop while Copilot's default is being read stops the run without waiting for the read", async () => {
+      vi.stubEnv("FAKE_HOLD", "--version");
+      const runner = githubCopilotRuntime.createRunner({});
+      const execution = failure(collect(runner.execute(tmpDir, "Create a.txt", options({ continuationId: "sess-1" }))));
+      await vi.waitFor(() => expect(recorded().some((entry) => entry.version === "held")).toBe(true));
+      runner.abort();
+      expect((await execution)!.message).toBe("Copilot run aborted");
+      expect(methods()).not.toContain("session/prompt");
+      // The shared read goes on and fills the cache.
+      writeFileSync(recordFile + ".release", "");
+      expect((await copilotModelDefaults())?.model).toBe("auto");
+    });
+
+    it.each([
+      ["a loaded session at another level", { continuationId: "sess-1", resolvedCliModel: "gpt-5.4", resolvedCliEffort: "max" }, "max", "gpt-5.4", "it offers low, medium, high, xhigh."],
+      ["a model with no levels", { resolvedCliModel: "auto", resolvedCliEffort: "high" }, "high", "auto", "it offers no levels."],
+    ])("a level the live model doesn't offer fails before the prompt: %s", async (_label, extra, effort, model, reason) => {
+      await inventory();
+      writeFileSync(recordFile, "");
+      vi.stubEnv("FAKE_LOADED", "gpt-5.4:high");
+      const error = await failure(run(extra));
+      expect(error!.message).toBe(`Copilot can't use the reasoning effort "${effort}" on "${model}": ${reason} Pick another level in the composer.`);
+      expect(methods()).not.toContain("session/prompt");
+    });
+
+    it("a model Copilot reports other than the one selected is left out of the inventory", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "select-reports-other");
+      expect((await inventory())?.map((model) => model.slug)).toEqual(["auto"]);
+    });
+
+    it("an effort reply that reports another model fails before the prompt", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "effort-switches-model");
+      const error = await failure(run({ resolvedCliModel: "gpt-5.4", resolvedCliEffort: "high" }));
+      expect(error!.message).toBe('Copilot reported the model "auto" after Convoy selected "gpt-5.4".');
+      expect(methods()).not.toContain("session/prompt");
+    });
+
+    // MCP and `convoy threads send` trim the id, so an id with a space at either end would pick another model.
+    it("accepts a BYOK id with inner spaces but none at either end", () => {
+      expect(isCopilotModel("My Ollama/llama3")).toBe(true);
+      expect(isCopilotModel("Fake/trailing ")).toBe(false);
+      expect(isCopilotModel(" lead")).toBe(false);
+    });
+
+    it("a level Copilot reports other than the one set fails before the prompt", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "effort-contradicts");
+      const error = await failure(run({ resolvedCliModel: "gpt-5.4", resolvedCliEffort: "high" }));
+      expect(error!.message).toBe('Copilot reported the reasoning effort "low" after Convoy selected "high".');
+      expect(methods()).not.toContain("session/prompt");
+    });
+
+    it("Default effort on a loaded session goes back to the model's own level", async () => {
+      await inventory();
+      writeFileSync(recordFile, "");
+      vi.stubEnv("FAKE_LOADED", "gpt-5.4:high");
+      await run({ continuationId: "sess-1", resolvedCliModel: "gpt-5.4" });
+      expect(configSets()).toEqual([
+        { sessionId: "sess-1", configId: "model", value: "gpt-5.4" },
+        { sessionId: "sess-1", configId: "reasoning_effort", value: "medium" },
+      ]);
+    });
+
+    it.each([
+      ["a first run reports no session", undefined],
+      ["a follow-up keeps its session", "sess-1"],
+    ])("a model Copilot refuses fails before the prompt, naming it: %s", async (_label, continuationId) => {
+      const error = await failure(run({ resolvedCliModel: "gpt-retired", resolvedCliEffort: "high", ...(continuationId ? { continuationId } : {}) }));
+      expect(error!.message).toBe(
+        "Copilot can't run the model \"gpt-retired\": Invalid modelId 'gpt-retired': not one of this session's models. Pick another model in the composer."
+      );
+      expect(error!.continuationId).toBe(continuationId);
+      expect(methods()).not.toContain("session/prompt");
+    });
+
+    // Copilot 1.0.129's auto refusal ends without a period.
+    it("ends Copilot's reason with a period before the hint", () => {
+      expect(modelRefusedMessage("Copilot", "auto", true, "choose a concrete model")).toBe(
+        'Copilot can\'t run its default model "auto": choose a concrete model. Pick another model in the composer.'
+      );
+    });
+  });
+
   describe("follow-ups", () => {
+    // A follow-up on Default selects the inventory's model, so each test starts with one read.
+    beforeEach(async () => {
+      vi.stubEnv("FAKE_MODELS", "1");
+      await loadCopilotModels(await resolveCopilotExecutablePath(), "1.0.129");
+      writeFileSync(recordFile, "");
+    });
     const promptTexts = () =>
       recorded().flatMap((entry) => (entry.in?.method === "session/prompt" ? [(entry.in.params!.prompt as Array<{ text: string }>)[0]!.text] : []));
     const failure = (promise: Promise<unknown>) => promise.then(() => null, (caught: unknown) => caught as RunnerExecutionError);
@@ -543,7 +825,7 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(payloads).toHaveLength(1);
       vi.stubEnv("FAKE_ALLOW_ALL", "on");
       await run({ continuationId: "sess-1", cliMode: "default", interactionBridge: bridge });
-      expect(recorded().filter((entry) => entry.in?.method === "session/set_config_option")).toHaveLength(1);
+      expect(recorded().filter((entry) => entry.in?.method === "session/set_config_option" && entry.in.params?.configId === "allow_all")).toHaveLength(1);
     });
 
     // The reply and a newer snapshot arrive in one write; the snapshot is read first.
@@ -606,7 +888,7 @@ describe("createAcpRunner (fake Copilot)", () => {
       // The server matches this text to keep the refused command out of the next run (COPILOT_COMMAND_NEEDS_SESSION_REASON).
       expect(error!.message).toBe("Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.");
       expect(error!.continuationId).toBeUndefined();
-      expect(existsSync(recordFile)).toBe(false);
+      expect(readFileSync(recordFile, "utf8")).toBe("");
     });
 
     it("a session Copilot no longer has fails with the new-thread message and keeps the continuation", async () => {

@@ -2,24 +2,26 @@
 
 This spec covers the shared Agent Client Protocol (ACP) runner and the agents that run on it. The transport is JSON-RPC 2.0 over newline-delimited stdio. Each run spawns its own agent process; a follow-up loads the thread's saved session ([Loading a session](#loading-a-session)). Antigravity predates this runner and keeps its own, described in [cli-antigravity-runtime.md](cli-antigravity-runtime.md).
 
-Status: slices 1 to 4 of the epic OS-3211 (OS-3213 to OS-3216). GitHub Copilot CLI is the only agent. A thread runs in Act or Ask to approve mode on Copilot's default model. It streams text, reasoning and tool rows (commands, file views and edits as rich rows), shows approval cards with Copilot's own choices and stops on Stop. A follow-up loads the thread's saved Copilot session. The composer offers Copilot's own slash commands, and a standard ACP plan shows as the thread's plan ([Plans](#plans): Copilot 1.0.129 sends none). Until the batch's acceptance run, the web app offers Copilot only behind the Developer setting **Agents: GitHub Copilot** ([user-settings-developer-section.md](user-settings-developer-section.md#current-toggles)). The setting also keeps the browser from picking Copilot by default: a draft, the last-used agent or a source thread's agent (new thread in a group) falls back to the default agent. This covers the new-thread composer, the PR guide, a new parallel workflow step and an assignment auto-start. A runtime saved on an automation or a workflow step still runs, and the CLI, MCP and API accept Copilot threads without the setting. Models, images, host file and terminal services, project MCP and registry installation come in OS-3217 to OS-3221.
+Status: slices 1 to 5 of the epic OS-3211 (OS-3213 to OS-3217). GitHub Copilot CLI is the only agent. A thread runs in Act or Ask to approve mode on the model and reasoning effort picked in the composer ([Models and reasoning effort](#models-and-reasoning-effort)). It streams text, reasoning and tool rows (commands, file views and edits as rich rows), shows approval cards with Copilot's own choices and stops on Stop. A follow-up loads the thread's saved Copilot session. The composer offers Copilot's own slash commands, and a standard ACP plan shows as the thread's plan ([Plans](#plans): Copilot 1.0.129 sends none). Until the batch's acceptance run, the web app offers Copilot only behind the Developer setting **Agents: GitHub Copilot** ([user-settings-developer-section.md](user-settings-developer-section.md#current-toggles)). The setting also keeps the browser from picking Copilot by default: a draft, the last-used agent or a source thread's agent (new thread in a group) falls back to the default agent. This covers the new-thread composer, the PR guide, a new parallel workflow step and an assignment auto-start. A runtime saved on an automation or a workflow step still runs, and the CLI, MCP and API accept Copilot threads without the setting. Images, host file and terminal services, project MCP and registry installation come in OS-3218 to OS-3221.
 
 Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (signed in, Linux container, 2026-12-21).
 
 ## Scope
 
 - Protocol code in `apps/cli/src/agent/runtimes/acp/`: the client (`client.ts`), the runner (`runner.ts`), permission handling (`interactions.ts`) and the stream policy and tool-string bounds (`streaming.ts`). Antigravity shares `client.ts` and `streaming.ts`.
-- One folder per agent for what names it: `runtimes/githubCopilot/` holds Copilot's executable, environment, detection and runtime definition.
-- Backend normalization in `apps/web/convex/cli/lib/runtimes/githubCopilot/`, over the generic mapping in `runtimes/acp/normalizeChunk.ts`. The command list reader in `runtimes/acp/slashCommands.ts` is shared with Antigravity; each agent passes the commands it hides.
+- One folder per agent for what names it: `runtimes/githubCopilot/` holds Copilot's executable, environment, detection, model inventory and runtime definition. The inventory and the model selection over ACP config options are shared with Antigravity in `acp/models.ts`.
+- Backend normalization in `apps/web/convex/cli/lib/runtimes/githubCopilot/`, over the generic mapping in `runtimes/acp/normalizeChunk.ts`. The model and effort catalog helpers in `runtimes/acp/models.ts` and `acp/effort.ts` are shared with Antigravity. The command list reader in `runtimes/acp/slashCommands.ts` is shared with Antigravity; each agent passes the commands it hides.
 - Selector, icon and modes in `apps/web/lib/cli-runtime-ui/github-copilot.tsx`.
 
 ## GitHub Copilot
 
-**Detection.** Executable: `CONVOY_COPILOT_EXECUTABLE`, then `copilot` on `PATH`. `copilot --version` prints `GitHub Copilot CLI 1.0.129.` (verified) and takes about 0.1 seconds. Output without `GitHub Copilot CLI <version>` is not advertised, since AWS Copilot also installs as `copilot`. The advertised row is `{ type: "github-copilot", version }`. Detection does not check sign-in; a signed-out run fails with the sign-in message. No minimum version is set: the runner checks the protocol version `initialize` returns instead.
+**Detection.** Executable: `CONVOY_COPILOT_EXECUTABLE`, then `copilot` on `PATH`. `copilot --version` prints `GitHub Copilot CLI 1.0.129.` (verified) and takes about 0.1 seconds. Output without `GitHub Copilot CLI <version>` is not advertised, since AWS Copilot also installs as `copilot`. The advertised row is `{ type: "github-copilot", version, models? }`, with `models` from the inventory ([Models and reasoning effort](#models-and-reasoning-effort)). Registration drops the row from a CLI older than 0.267.0 (`minAppVersion`), which would ignore the thread's model. Detection does not check sign-in; a signed-out run fails with the sign-in message. No minimum version is set: the runner checks the protocol version `initialize` returns instead.
 
 **Spawn.** `copilot --acp` in the run's working directory, detached. Child environment: the CLI's env minus `CONVOY_API_KEY` and `COPILOT_ALLOW_ALL`, plus `CONVOY_THREAD_ID` and `CONVOY_THREAD_CONTEXT`. `COPILOT_ALLOW_ALL` is removed because Copilot's help says it lets tools run without asking, and Convoy answers every request itself (see [Permissions](#permissions)). Whether it applies over ACP is unverified: with it set, the session's `allow_all` option still read `off`. Auto-update is left on: `COPILOT_AUTO_UPDATE=false` makes Copilot run the version built into the binary rather than the one `--version` reported.
 
 **What `initialize` returns** (verified): `protocolVersion: 1`, `agentInfo.version`, `loadSession: true`, `promptCapabilities.image: true`, `mcpCapabilities.http` and `sse`, `sessionCapabilities.close` and `list`, `_meta.steering.supported: true`, and one auth method `copilot-login`. Convoy uses `loadSession` and none of the others yet.
+
+**What `session/new` returns** (verified): `configOptions` with `mode`, `model` (category `model`), `allow_all` (category `permissions`) and, for a model with reasoning levels, `reasoning_effort` (category `thought_level`), plus the same models in a `models` field Convoy doesn't read.
 
 **Sign-in.** Signed out, `session/new` fails with `-32000 Authentication required` (verified, with an empty `HOME`). The run fails with "GitHub Copilot is not signed in on this machine. Run `copilot login` in a terminal, then send the message again." Convoy never calls `authenticate`: Copilot's only method runs `copilot login` in a terminal.
 
@@ -36,12 +38,13 @@ Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (sig
 1. Resolve the executable. Failure: "Copilot is not installed on this machine: …", marked as a launch failure. A Stop that lands meanwhile ends the run without spawning.
 2. Spawn Copilot and `initialize` with `protocolVersion: 1` and `clientCapabilities` `{ fs: { readTextFile: false, writeTextFile: false }, terminal: false }`. Another protocol version fails the run with "Copilot speaks ACP protocol version N; Convoy needs version 1. Update Copilot."
 3. A first run sends `session/new` with `cwd` and `mcpServers: []`. A follow-up (the run has a `continuationId`) sends `session/load` with that id, `cwd` and `mcpServers: []` ([Loading a session](#loading-a-session)).
-4. In Ask to approve, confirm `allow_all` is `off` ([Sessions](#github-copilot)).
-5. If stdout's last read ended inside a line, wait for its newline, at most 2 seconds; the line reader holds that line until then, and it may be a newer snapshot or a permission request. A line still unfinished fails the run. Then the Ask check runs again, and nothing waits between it and the prompt's write.
-6. `session/prompt` with one text block. The run ends when the prompt answers.
-7. The `convoy/acp_session` chunk goes out once Copilot shows it works on the prompt: its first text, reasoning, tool or `plan` update, or the prompt's answer. Session metadata (`session_info_update`, `available_commands_update`, `config_option_update`, `current_mode_update`, `usage_update`) doesn't count.
+4. Set the thread's model, then its reasoning effort ([Models and reasoning effort](#models-and-reasoning-effort)).
+5. In Ask to approve, confirm `allow_all` is `off` ([Sessions](#github-copilot)).
+6. If stdout's last read ended inside a line, wait for its newline, at most 2 seconds; the line reader holds that line until then, and it may be a newer snapshot or a permission request. A line still unfinished fails the run. Then the Ask check runs again, and nothing waits between it and the prompt's write.
+7. `session/prompt` with one text block. The run ends when the prompt answers.
+8. The `convoy/acp_session` chunk goes out once Copilot shows it works on the prompt: its first text, reasoning, tool or `plan` update, or the prompt's answer. Session metadata (`session_info_update`, `available_commands_update`, `config_option_update`, `current_mode_update`, `usage_update`) doesn't count.
 
-A first run reports its new session only from step 7 on, in the chunk and in a failure. A run that fails before then (setup, the Ask check, Copilot exiting as the prompt goes out) reports none, so the next message opens a fresh session with the agent instructions instead of loading one that never got them. A follow-up always reports its continuation id.
+A first run reports its new session only from step 8 on, in the chunk and in a failure. A run that fails before then (setup, a refused model, the Ask check, Copilot exiting as the prompt goes out) reports none, so the next message opens a fresh session with the agent instructions instead of loading one that never got them. A follow-up always reports its continuation id.
 
 The runner checks for Stop after every setup request, so a Stop during setup sends nothing more to Copilot, the prompt included.
 
@@ -77,13 +80,13 @@ A `-32002` from `session/new` keeps Copilot's own message.
 
 | Chunk type | Data |
 |---|---|
-| `convoy/acp_session` | `{ sessionId, agentVersion }`, for a new or a loaded session, once Copilot works on the prompt (lifecycle step 7). The continuation id comes from here |
+| `convoy/acp_session` | `{ sessionId, agentVersion }`, for a new or a loaded session, once Copilot works on the prompt (lifecycle step 8). The continuation id comes from here |
 | `session/update` | the notification params, with tool updates folded and bounded (below) |
 | `convoy/acp_text`, `convoy/acp_reasoning` | `{ sessionId, text }`, the accumulated text of one segment |
 | `convoy/acp_prompt_result` | `{ sessionId, stopReason, usage }` when the prompt answers |
 
 - Message and thought chunks are deltas. They are forwarded only with partial streaming; the backend marks them ephemeral and the flush buffer merges consecutive chunks of one kind (`acpChunkStreamPolicy`).
-- `usage_update` and `plan` are forwarded and do not close a text segment. A `plan` counts as turn output for lifecycle step 7.
+- `usage_update` and `plan` are forwarded and do not close a text segment. A `plan` counts as turn output for lifecycle step 8.
 - `available_commands_update` is forwarded once per change in a run, as a `session/update` chunk. One read during setup, the replay of a load included, goes out when the prompt does, and the copies Copilot repeats with the same list are dropped ([Slash commands](#slash-commands)).
 - Not forwarded: `session_info_update`, `current_mode_update` and `config_option_update`.
 
@@ -153,6 +156,33 @@ The generic table is in [cli-antigravity-runtime.md](cli-antigravity-runtime.md#
 
 Rows are built from the stored chunks each time, so a reload shows the same rows.
 
+## Models and reasoning effort
+
+**What Copilot offers (verified on 1.0.129).** The `model` option lists the models the account and its providers offer; Convoy's test account offers only `auto` ("Auto", listed twice). A BYOK provider adds models with ids `<provider name>/<model>` (`Fake/llama3` from a `providers.json` provider named `Fake`). When a BYOK provider's catalog request fails (its server is down), the reply to `session/new` lacks the `model` option, and a `config_option_update` brings it, without that provider's models, about a second later. With the provider up, the reply carries the list, after waiting for the provider if it is slow (reviewer: `/models` delayed 3 and 8 seconds). Signed in with a `providers.json` provider, a new session reports the provider's model as current but sends its first prompt to GitHub, which answers "400 The requested model is not supported", until the model is selected explicitly (reviewer on 1.0.129). `reasoning_effort` (category `thought_level`) appears only for the selected model, and only when the model supports it: `low`, `medium`, `high`, `xhigh` for a `gpt-5.4` provider model; none for `auto` or a model the provider reports no reasoning for. `session/set_config_option` with an id the session doesn't list fails with -32602 `Invalid modelId '<id>': not one of this session's models.`, and an effort on a model without one with -32602 `This model does not support reasoning_effort configuration.` A listed model can still fail to select: `auto` under an environment-variable BYOK provider answers -32603 "Auto is unavailable for this account; choose a concrete model". Copilot sends the selected level to the provider as `reasoning_effort` (verified against a fake OpenAI-compatible provider), so it is the same setting Convoy's effort names.
+
+**Inventory.** After the version check, detection spawns `copilot --acp` in a new temp directory, opens one session, reads the `model` option (from the reply, else from a snapshot within 5 seconds) and selects each model once, the current one too, to read its `thought_level` choices. A model Copilot refuses to select (an error reply), or whose reply reports another model as current, is left out; when that is the current model, it stays the inventory's default, so a Default run fails with Copilot's reason. Any other failure, Copilot exiting or its pipe closing, fails the inventory, so a cut-short list is never stored. Duplicate values (the two `auto` entries) count once, and at most 150 distinct values are tried. Then Copilot's process group is killed, the temp directory deleted and the session's folder `$COPILOT_HOME/session-state/<id>` (default `~/.copilot`) removed. When `session/new` failed, so there is no id, the folders whose `workspace.yaml` has `cwd:` set to the temp directory are removed instead: Copilot makes the folder before it fails. Only folders that appeared during the probe are read, so a long session history isn't scanned on every failed reconnect. An unused session isn't listed by `session/list` (verified). A process that inherited Copilot's pipes can't hold the inventory past 2 seconds after Copilot exits: then the client closes and a pending request fails. The inventory took 0.2 to 0.9 seconds on 1.0.129. The shared code is `runAcpInventory` and `collectAcpModels` in `acp/models.ts`; Antigravity's inventory runs on it too.
+
+- Each model is reported as `{ slug, name, variants? }`, the Antigravity shape, capped at 150.
+- Budget 20 seconds, fail soft: signed out, no model option or past the budget, the runtime registers without `models`, so the stored catalog is left alone.
+- **Cache.** A successful inventory is kept in the CLI process for 10 minutes, keyed by the executable and version, so a reconnect inside that window reuses it and spawns nothing beyond `copilot --version`. Concurrent reads share one inventory. A failure isn't cached. The key doesn't cover the account or `providers.json`, so a `copilot login` or a new provider shows after the window, or at once after restarting `convoy connect`.
+
+**Storage and options.** The catalog goes to `cliRuntimeCatalogs` like Antigravity's ([cli-thread-model-selection.md](cli-thread-model-selection.md#github-copilot-dynamic-models)). The composer offers `default` and each advertised model, and for a model with levels, Default plus its levels ([cli-thread-effort-selection.md](cli-thread-effort-selection.md)). `xhigh` is labeled "Extra high". A name two models share (two providers' `llama3`), or a model named "Default", is labeled with the id too: "llama3 (One/llama3)", "Default (Fake/Default)". An advertised id `default` (a provider model of that name) or one the stored-id rule rejects is dropped when the catalog is registered, so neither the composer nor MCP's `list_cli_profiles` offers it: it couldn't be stored as itself. The Default model accepts only the Default effort: the composer falls back to it, a strict MCP send with a level is rejected, and dispatch never sends one.
+
+**Run.** After `session/new` or `session/load`, the model goes out with `session/set_config_option` on the option of category `model`, then the effort on the option of category `thought_level` unless it is already current. The runner checks for Stop after each write, so a Stop between them sends no effort; a Stop while the inventory is read for a Default follow-up stops the run at once, and the shared read goes on to fill the cache. Default always means the model a new session gets, selected explicitly:
+
+| Thread | New session | Loaded session |
+|---|---|---|
+| A model | that model | that model |
+| `default` model | the model the reply reports as current (selecting it routes a BYOK default to its provider, see above) | the inventory's model, read again past the cache window (Copilot keeps a loaded session's last model, verified) |
+| An effort | that level; the run fails when the model doesn't offer it | the same |
+| `default` effort | nothing: Copilot sets the model's own level | the level the inventory read for that model (Copilot keeps the last level too, verified) |
+
+A new session whose reply lacks the `model` option (a provider down, above) on Default sets nothing. A loaded session uses the last successful inventory when a new read fails. With none since the CLI started, a follow-up on the Default model fails before the prompt: "Copilot didn't report its default model on this machine, so a follow-up on Default can't run. Pick a model in the composer, or check that Copilot is signed in (`copilot login`)." On an explicit model with the Default effort, the session then keeps its last level, as it does when the inventory's level isn't one the model now offers.
+
+A refusal fails the run before the prompt with Copilot's reason: "Copilot can't run the model "Fake/gone": Invalid modelId 'Fake/gone': not one of this session's models. Pick another model in the composer." On Default it reads "its default model". A refused level reads "Copilot can't use the reasoning effort "high" on "gpt-5.4": … Pick another level in the composer." A level the model doesn't offer fails the same way before any write. Dispatch passes a chosen level on a chosen model even when the catalog lacks it (an MCP send, a catalog that changed after the message), so the run fails here rather than on another level, with "it offers low, medium, high, xhigh." or "it offers no levels." as the reason. A reply to either write that reports another model or level than the one selected fails too. Convoy never falls back to another model. A first run reports no session, so the next message starts fresh; a follow-up keeps its continuation.
+
+**Verified end to end on 1.0.129** through the runner, with BYOK providers on a fake OpenAI-compatible server that logged each request: a thread on `Fake/llama3`, a follow-up on `Fake/claude-sonnet-4` and a follow-up on Default each reached the provider with that model (Default as `Fake/gpt-5.4`, the fresh session's); `gpt-5.4` at `high` sent `reasoning_effort: "high"`, and a Default follow-up sent `medium`. The signed-in account ran on `auto`. Not verified: a GitHub-hosted model other than `auto`, and a hosted model's levels, since the test account offers neither.
+
 ## Plans
 
 A standard ACP `plan` update (`entries` of `{ content, priority, status }`, the whole list each time) becomes the thread's plan: `plan-progress` with one step per entry whose `content` is not blank, `in_progress` as `in-progress`, and any status other than `pending`, `in_progress` or `completed` as `pending`. `priority` is not shown. An update with no usable entry stays silent metadata. The shared fold stores the plan on the thread and skips an unchanged one ([cli-thread-plan-progress.md](cli-thread-plan-progress.md)). Only Copilot opts in (`normalizeAcpChunk(…, { plans: true })`). Antigravity keeps `plan` silent: agy's plan updates have not been captured, and its spec maps them to metadata.
@@ -173,7 +203,7 @@ A standard ACP `plan` update (`entries` of `{ content, priority, status }`, the 
 
 | Command | Why |
 |---|---|
-| `model` | "The model-picker dialog is only available in the interactive CLI." (verified). Models come in OS-3217 |
+| `model` | "The model-picker dialog is only available in the interactive CLI." (verified). The composer's model picker sets the model |
 | `autopilot`, `plan` | Switch Copilot's session mode (`/autopilot` sent `current_mode_update`, verified); Convoy keeps `agent` |
 | `allow-all`, `permissions` | Change the approval policy Act and Ask to approve set |
 | `cwd`, `add-dir`, `remove-dir` | Change the session's directories, which the next run's `session/load` resets (`add-dir`, reviewer on 1.0.129). `--save` changes file access for the repository. A `/cwd` to another directory sent that directory's command list, which Convex would store under the thread's path (reviewer) |
@@ -197,5 +227,5 @@ A command's output is Copilot's message text ("Compacted conversation history an
 
 ## Not yet supported
 
-- Models and effort (OS-3217), images (OS-3218), host file and terminal services (OS-3219), project MCP (OS-3220) and registry installation (OS-3221).
+- Images (OS-3218), host file and terminal services (OS-3219), project MCP (OS-3220) and registry installation (OS-3221).
 - Steering, isolated projects (the run fails as unsandboxable) and team environments (no organization key exists for Copilot, so team runs are refused).
