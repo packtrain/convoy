@@ -3,6 +3,7 @@ import { getContentType } from "./content-type.js";
 
 describe("getContentType", () => {
   test.each([
+    ["review.MP4", "video/mp4"],
     ["run.log", "text/plain"],
     ["config.yaml", "text/yaml"],
     ["config.yml", "text/yaml"],
