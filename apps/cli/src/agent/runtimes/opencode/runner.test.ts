@@ -94,6 +94,8 @@ type FakeClientOptions = {
   commandAsyncError?: Error;
   compactSessionError?: Error;
   setSessionMetadataError?: Error;
+  /** Holds setSessionMetadata open until it settles. */
+  setSessionMetadataGate?: Promise<void>;
   /** Session model returned by session.get; null = the session has none. */
   sessionModel?: OpencodeModelRef | null;
   /** Provider default used when neither the run nor the session has a model. */
@@ -164,6 +166,7 @@ function createFakeClient(events: FakeEvent[], options?: FakeClientOptions): {
     },
     async setSessionMetadata(sessionID, metadata) {
       calls.setSessionMetadata.push({ sessionID, metadata });
+      await options?.setSessionMetadataGate;
       if (options?.setSessionMetadataError) throw options.setSessionMetadataError;
     },
     async listCommands() {
@@ -864,6 +867,26 @@ describe("createOpencodeRunner", () => {
     expect(streamedChunkTypes(chunks)).toEqual(["message.part.updated"]);
   });
 
+  // Closest is the test above, but it reads a finished part; this one stops before the part ends.
+  it("hands an unfinished part's text over after Stop when partial streaming is off (OS-3224)", async () => {
+    const runningTool = sessionEvent("message.part.updated", {
+      sessionID: "ses_1",
+      part: { id: "prt_t", sessionID: "ses_1", type: "tool", tool: "bash", callID: "call_1", state: { status: "running", input: {} } },
+    });
+    const { runner } = createRunnerWithFakeClient([busyEvent(), textPart("prt_1", "before Stop"), runningTool]);
+    const gen = runner.execute("/tmp/wd", "hi", baseOptions);
+    // The tool row comes after the text, so the text was read once it arrives.
+    for (let step = await gen.next(); !step.done && step.value.type !== "message.part.updated"; step = await gen.next());
+    // As in the processor: Stop lands while it waits for the next event.
+    const pending = gen.next();
+    runner.abort();
+    await expect(pending).rejects.toThrow("aborted");
+    expect(runner.takeUnsent!()).toEqual([
+      { type: "text.delta", data: JSON.stringify({ sessionID: "ses_1", partID: "prt_1", text: "before Stop" }) },
+    ]);
+    expect(runner.takeUnsent!()).toEqual([]);
+  });
+
   it("yields tool chunks once per running part and again on completion", async () => {
     const runningTool = (title: string) =>
       sessionEvent("message.part.updated", {
@@ -1135,6 +1158,20 @@ describe("createOpencodeRunner", () => {
     expect((error as RunnerExecutionError).message).toContain("aborted");
     expect((error as RunnerExecutionError).continuationId).toBe("ses_1");
     expect(calls.abortSession).toEqual(["ses_1"]);
+  });
+
+  // Closest is the test above, but there the prompt went out before the abort.
+  it("sends no prompt when Stop lands during session setup (OS-3224)", async () => {
+    let release!: () => void;
+    const { runner, calls } = createRunnerWithFakeClient([busyEvent()], {
+      setSessionMetadataGate: new Promise<void>((resolve) => { release = resolve; }),
+    });
+    const collecting = collectChunks(runner.execute("/tmp/wd", "hi", baseOptions)).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(calls.setSessionMetadata).toHaveLength(1));
+    runner.abort();
+    release();
+    expect(await collecting).toBeInstanceOf(RunnerExecutionError);
+    expect(calls.promptAsync).toEqual([]);
   });
 
   it("fails when the event stream ends before the session goes idle", async () => {

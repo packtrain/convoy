@@ -147,6 +147,7 @@ export function createAntigravityRunner(factoryOptions: {
   let abandonInteractions: (() => void) | null = null;
   let forceKillTimer: NodeJS.Timeout | null = null;
   let activeSteer: ((blocks: AcpContentBlock[]) => boolean) | null = null;
+  let takeUnsent: (() => ContentChunk[]) | null = null;
 
   const abort = (): void => {
     aborted = true;
@@ -165,6 +166,7 @@ export function createAntigravityRunner(factoryOptions: {
       prompt: string,
       options: RunnerExecutionOptions
     ): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
+      takeUnsent = null;
       aborted = false;
       if (auth?.mode === "disabled") throw new RunnerExecutionError(ANTIGRAVITY_DISABLED_MESSAGE, { continuationId: options.continuationId });
       const executable = await resolveAntigravityExecutablePath();
@@ -221,6 +223,10 @@ export function createAntigravityRunner(factoryOptions: {
       const closeSegment = () => {
         if (segment && segment.text.length > 0) push({ type: segment.type, data: JSON.stringify({ sessionId, text: segment.text }) });
         segment = null;
+      };
+      takeUnsent = () => {
+        closeSegment();
+        return chunks.splice(0);
       };
       // The run ends when the last prompt has answered and no non-daemon command is still running.
       let prompted = false;
@@ -440,6 +446,8 @@ export function createAntigravityRunner(factoryOptions: {
     },
 
     abort,
+
+    takeUnsent: () => takeUnsent?.() ?? [],
 
     async shutdown(): Promise<void> {
       abort();

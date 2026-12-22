@@ -535,6 +535,9 @@ export const cancelProcessingForWorkflowRun = internalMutation({
   },
 });
 
+/** How long a stopped run's session may still append its last output (OS-3224). */
+const STOPPED_RUN_DRAIN_MS = 30_000;
+
 /** `cancelProcessing`'s core, shared with the workflow boundary above; the caller resolves auth. */
 async function cancelThreadProcessing(
   ctx: MutationCtx,
@@ -612,6 +615,9 @@ async function cancelThreadProcessing(
         stoppedBy,
         claimedBySessionId: undefined,
         claimedAt: undefined,
+        stopDrain: activeAssistant.claimedBySessionId
+          ? { sessionId: activeAssistant.claimedBySessionId, until: now + STOPPED_RUN_DRAIN_MS }
+          : undefined,
         runId,
       },
       now

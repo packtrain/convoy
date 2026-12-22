@@ -107,6 +107,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     update(session, { sessionUpdate: "usage_update", used: 10, size: 100 });
     update(session, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hard." } });
     update(session, { sessionUpdate: "tool_call", ...tool, status: "in_progress" });
+    if (behavior === "open-text") return update(session, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Half a reply" } });
     if (behavior === "cancel" || behavior === "steer") return;
     // agy 1.5.14 backgrounds a command, ends the prompt, then reports it with no prompt open.
     if (behavior.startsWith("background") || behavior === "daemon") {
@@ -557,6 +558,19 @@ describe("createAntigravityRunner (fake agy)", () => {
   const textOf = (chunks: ContentChunk[]) =>
     chunks.filter((chunk) => chunk.type === "convoy/acp_text").map((chunk) => parse(chunk).text);
   const types = (chunks: ContentChunk[]) => chunks.map((chunk) => chunk.type);
+
+  // Closest is "cancels on abort…", but there agy answers the cancel; here the processor stops reading first.
+  it("hands the open text segment over after Stop (OS-3224)", async () => {
+    vi.stubEnv("FAKE_BEHAVIOR", "open-text");
+    const runner = createAntigravityRunner({});
+    const gen = runner.execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity" });
+    const reading = (async () => {
+      for (let step = await gen.next(); !step.done; step = await gen.next());
+    })().catch(() => undefined);
+    await vi.waitFor(() => expect(textOf(runner.takeUnsent!())).toEqual(["Half a reply"]), { timeout: 5_000 });
+    runner.abort();
+    await reading;
+  }, 10_000);
 
   it("steers an open prompt with a second session/prompt and sums usage into one result", async () => {
     vi.stubEnv("FAKE_BEHAVIOR", "steer");

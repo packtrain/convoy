@@ -694,6 +694,21 @@ describe("createCodexAppServerRunner (fake app-server executable)", () => {
     }))).rejects.toThrow("exit code 5");
   });
 
+  // Closest is the test above; this one checks what the run had queued when the processor stopped reading.
+  it("hands queued chunks over without being read (OS-3224)", async () => {
+    process.env.FAKE_BEHAVIOR = "happy";
+    const runner = createCodexAppServerRunner();
+    const gen = runner.execute(tmpDir, "test", { threadId: "thread_test", cliType: "codex" });
+    // The turn's notifications queue up once it has started; the processor stops reading there.
+    for (let step = await gen.next(); !step.done && step.value.type !== "turn/started"; step = await gen.next());
+    const taken: ContentChunk[] = [];
+    await vi.waitFor(() => {
+      taken.push(...runner.takeUnsent!());
+      expect(taken.map((chunk) => chunk.type)).toContain("turn/completed");
+    });
+    await gen.return({});
+  });
+
   it("can stop while draining a child approval", async () => {
     process.env.FAKE_BEHAVIOR = "drain-child";
     let ready!: () => void;
