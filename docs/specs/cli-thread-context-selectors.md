@@ -165,6 +165,8 @@ new-thread composer, no agent selector on follow-ups).
   The first execution report replaces or clears that snapshot.
   Missing profile paths do not discard known thread metadata. See the
   workspace UI section of `cli-worktrees.md` for unknown-branch behavior.
+- On the New thread page, the composer stays within the available width. Long
+  links wrap in the editor so the send button stays visible on mobile.
 - Footer toolbar keeps: attachment tools, `extraSelectorTools`, the labeled
   CLI type (model/effort) and mode selectors, and the send/stop control. The
   CLI type label truncates when the footer is too narrow for it. On mobile the edit-last-message
