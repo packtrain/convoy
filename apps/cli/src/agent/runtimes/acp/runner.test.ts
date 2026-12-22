@@ -86,7 +86,8 @@ function handle(msg) {
     return send({ id: prompt, result: { stopReason: "end_turn", usage: { inputTokens: 33371, outputTokens: 73 } } });
   }
   if (msg.method === "initialize") {
-    return send({ id: msg.id, result: { protocolVersion: behavior === "protocol-2" ? 2 : 1, agentCapabilities: { loadSession: behavior !== "no-load" }, agentInfo: { name: "Copilot", version: "1.0.129" } } });
+    const agentCapabilities = { loadSession: behavior !== "no-load", promptCapabilities: { image: behavior !== "no-image", audio: false, embeddedContext: true } };
+    return send({ id: msg.id, result: { protocolVersion: behavior === "protocol-2" ? 2 : 1, agentCapabilities, agentInfo: { name: "Copilot", version: "1.0.129" } } });
   }
   // Copilot replays the saved history before it answers a load (verified on 1.0.129).
   if (msg.method === "session/load") {
@@ -559,6 +560,52 @@ describe("createAcpRunner (fake Copilot)", () => {
     const error = await run().then(() => null, (caught: unknown) => caught);
     expect((error as RunnerExecutionError).message).toMatch(/^Copilot is not installed on this machine/);
     expect((error as RunnerExecutionError).launchFailed).toBe(true);
+  });
+
+  // Closest is the Act turn above, which asserts the prompt's one text block; images add blocks before it.
+  describe("images", () => {
+    const attach = (name: string, contentType: string) => {
+      const localPath = join(tmpDir, name);
+      writeFileSync(localPath, `${name}-bytes`);
+      return { storageId: name, fileName: name, contentType, localPath, inlineImage: githubCopilotRuntime.isInlineImageAttachment(contentType) };
+    };
+    const prepare = (...attachments: ReturnType<typeof attach>[]) =>
+      githubCopilotRuntime.prepareRunExecution({ messages: [{ id: "m1", createdAt: 1, contentText: "What is in it?", attachments }] });
+    const promptBlocks = () => recorded().find((entry) => entry.in?.method === "session/prompt")?.in?.params?.prompt as Array<Record<string, string>> | undefined;
+
+    it("inlines the four types Copilot reads and keeps BMP and SVG, which it drops unread, as paths", () => {
+      for (const type of ["image/png", "image/JPEG", "image/gif", "image/webp"]) expect(githubCopilotRuntime.isInlineImageAttachment(type)).toBe(true);
+      for (const type of ["image/bmp", "image/svg+xml", "application/pdf"]) expect(githubCopilotRuntime.isInlineImageAttachment(type)).toBe(false);
+    });
+
+    it("sends each image as a labeled image block before the prompt text, and other files as paths", async () => {
+      const image = attach("red.png", "image/png");
+      const notes = attach("notes.bmp", "image/bmp");
+      const prepared = await prepare(image, notes);
+      await collect(githubCopilotRuntime.createRunner({}).execute(tmpDir, prepared.prompt, options({ bootstrapInput: prepared.bootstrapInput })));
+      const blocks = promptBlocks()!;
+      expect(blocks.slice(0, 2)).toEqual([
+        { type: "text", text: 'user-message-1 attachment: "red.png" (image/png)' },
+        { type: "image", mimeType: "image/png", data: Buffer.from("red.png-bytes").toString("base64") },
+      ]);
+      expect(blocks).toHaveLength(3);
+      expect(blocks[2]!.text).toContain("What is in it?");
+      expect(blocks[2]!.text).toContain(`- notes.bmp (image/bmp): ${notes.localPath}`);
+      expect(blocks[2]!.text).not.toContain(image.localPath);
+    });
+
+    it("fails before opening a session when the agent doesn't take images, instead of dropping them", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "no-image");
+      const prepared = await prepare(attach("red.png", "image/png"));
+      // The server matches this text to keep the refused images out of the next run (COPILOT_IMAGES_UNSUPPORTED_REASON).
+      await expect(run({ bootstrapInput: prepared.bootstrapInput })).rejects.toThrow(
+        "Copilot on this machine doesn't accept images, so it would not see the ones attached to this message. Update Copilot, or send the message without images."
+      );
+      expect(recorded().some((entry) => entry.in?.method === "session/new" || entry.in?.method === "session/prompt")).toBe(false);
+      // Without images the same agent runs.
+      await run();
+      expect(promptBlocks()).toHaveLength(1);
+    });
   });
 
   // Closest are the Ask to approve tests above; none sets a model, and the fake's catalog is opt-in (FAKE_MODELS).

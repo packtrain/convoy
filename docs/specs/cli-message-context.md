@@ -127,7 +127,9 @@ Codex and GitHub Copilot turns are an exception, OS-2046 and OS-3213: their prom
 requeued as executable work with a later send. When the stopped run's session id
 reached Convex, Copilot's next send loads the session, which already holds the prompt; otherwise
 the input is left out (cli-acp-runtime.md#run-lifecycle). The walk skips them while looking for an older
-continuation. Explicit Retry still requeues those messages.
+continuation. Explicit Retry still requeues those messages. Two Copilot refusals before
+a session are skipped the same way: a command in a thread with no session (OS-3216) and
+images Copilot doesn't advertise (OS-3218, cli-acp-runtime.md#images), matched by their exact text.
 
 Consequences:
 - `cliMessages.listUnprocessedUserMessages` returns the stranded tail's user

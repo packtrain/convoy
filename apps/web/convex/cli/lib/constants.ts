@@ -35,6 +35,9 @@ export const STREAM_CANCELLED_BY_USER_REASON = "Response stopped by user";
 /** The CLI's refusal of a Copilot command in a thread with no session; the same text as its `commandNeedsSessionMessage`. */
 export const COPILOT_COMMAND_NEEDS_SESSION_REASON =
   "Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.";
+/** The CLI's refusal of images Copilot doesn't advertise; the same text as its `imagesUnsupportedMessage`. */
+export const COPILOT_IMAGES_UNSUPPORTED_REASON =
+  "Copilot on this machine doesn't accept images, so it would not see the ones attached to this message. Update Copilot, or send the message without images.";
 export const STREAM_THREAD_DELETED_REASON =
   "CLI thread deleted during response generation";
 export const STREAM_PROFILE_DELETED_REASON =

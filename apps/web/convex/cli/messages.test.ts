@@ -2118,7 +2118,7 @@ describe("cliMessages", () => {
         const strandedUser = await ctx.cliMessage(chat._id, profile._id, {
           role: "user",
           content: [{ type: "text", data: opts?.failedRun?.command ?? "My name is Robin", timestamp: 1000 }],
-          ...(opts?.failedRun ? { runtimeCommand: true } : {}),
+          ...(opts?.failedRun?.command.startsWith("/") ? { runtimeCommand: true } : {}),
           processedAt: 1100,
           runId: "run-stranded",
           createdAt: 1000,
@@ -2190,16 +2190,15 @@ describe("cliMessages", () => {
       });
 
       // Closest test is the cancelled-run one above; a refusal is not a stop, so it needs its own error.
-      test("does not replay a Copilot command refused because the thread had no session yet", async () => {
+      // The CLI's own texts (runner.test.ts pins the same strings), so a server-only rewording fails here.
+      test.each([
+        ["a command refused because the thread had no session yet", "/context",
+          "Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command."],
+        ["images refused because Copilot doesn't accept them", "What is in this image?",
+          "Copilot on this machine doesn't accept images, so it would not see the ones attached to this message. Update Copilot, or send the message without images."],
+      ])("does not replay a Copilot run with %s", async (_label, command, errorMessage) => {
         const ctx = createTestContext();
-        const setup = await setupStrandedThread(ctx, {
-          // The CLI's own text (runner.test.ts pins the same string), so a server-only rewording fails here.
-          failedRun: {
-            cliType: "github-copilot",
-            command: "/context",
-            errorMessage: "Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.",
-          },
-        });
+        const setup = await setupStrandedThread(ctx, { failedRun: { cliType: "github-copilot", command, errorMessage } });
         const result = await setup.asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: setup.chat._id });
         expect(result.map((message) => message._id)).toEqual([setup.followUp!._id]);
         // The next message opens a fresh session, so it carries the agent instructions.

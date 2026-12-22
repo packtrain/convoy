@@ -1,21 +1,12 @@
-import { readFile, stat } from "node:fs/promises";
-import type { AcpContentBlock } from "../acp/client.js";
-import {
-  createSandboxUnsupportedRunner,
-  type CliRuntimeDefinition,
-  type PreparedRuntimeExecution,
-  type RuntimeExecutionInput,
-} from "../contracts.js";
-import { formatInlineImageLabel, formatUserMessageBlock, rawRuntimeCommandExecution } from "../message-format.js";
+import { createSandboxUnsupportedRunner, type CliRuntimeDefinition } from "../contracts.js";
+import { prepareAcpRunExecution } from "../message-format.js";
 import { detectAntigravity } from "./detect.js";
 import { isAntigravityModel } from "./models.js";
 import { createAntigravityRunner } from "./runner.js";
 import { acpChunkStreamPolicy } from "../acp/streaming.js";
 
-/** agy's `promptCapabilities.image` types, and t3code's limits for them. */
+/** agy's `promptCapabilities.image` types. */
 const INLINE_IMAGE_TYPES = new Set(["image/bmp", "image/jpeg", "image/png", "image/webp"]);
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_TOTAL_IMAGE_BYTES = 50 * 1024 * 1024;
 
 /** Antigravity CLI (`agy acp`). Spec: docs/specs/cli-antigravity-runtime.md. */
 export const antigravityRuntime: CliRuntimeDefinition = {
@@ -30,36 +21,7 @@ export const antigravityRuntime: CliRuntimeDefinition = {
       : createAntigravityRunner({ partialStreaming: options.partialStreaming, antigravityAuth: options.antigravityAuth, convoyMcp: options.convoyMcp }),
   normalizeCliModel: (model) => (isAntigravityModel(model) ? model : undefined),
   isInlineImageAttachment: (contentType) => INLINE_IMAGE_TYPES.has(contentType.toLowerCase()),
-  async prepareRunExecution(input: RuntimeExecutionInput): Promise<PreparedRuntimeExecution> {
-    // Raw, so agy runs it ("/compact").
-    const command = rawRuntimeCommandExecution(input.messages);
-    if (command) return command;
-
-    // Images go to session/prompt as blocks; over the limits they stay path references.
-    const images: AcpContentBlock[] = [];
-    let imageBytes = 0;
-    const formattedMessages: string[] = [];
-    for (const [index, entry] of input.messages.entries()) {
-      const pathAttachments = [];
-      for (const attachment of entry.attachments) {
-        const size = attachment.inlineImage ? await stat(attachment.localPath).then((info) => info.size, () => Infinity) : Infinity;
-        if (size > MAX_IMAGE_BYTES || imageBytes + size > MAX_TOTAL_IMAGE_BYTES) {
-          pathAttachments.push(attachment);
-          continue;
-        }
-        imageBytes += size;
-        images.push(
-          { type: "text", text: formatInlineImageLabel(attachment, `user-message-${index + 1} `) },
-          { type: "image", mimeType: attachment.contentType.toLowerCase(), data: (await readFile(attachment.localPath)).toString("base64") }
-        );
-      }
-      formattedMessages.push(formatUserMessageBlock({ index, message: entry, attachments: pathAttachments }));
-    }
-    return {
-      prompt: ["Convoy user messages for this run:", formattedMessages.join("\n\n")].join("\n\n"),
-      inputFormat: "prompt",
-      ...(images.length > 0 ? { bootstrapInput: images } : {}),
-    };
-  },
+  // Raw commands go as-is, so agy runs them ("/compact").
+  prepareRunExecution: prepareAcpRunExecution,
   getChunkStreamPolicy: () => acpChunkStreamPolicy,
 };

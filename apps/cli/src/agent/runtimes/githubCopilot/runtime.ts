@@ -1,5 +1,5 @@
-import { createSandboxUnsupportedRunner, type CliRuntimeDefinition, type PreparedRuntimeExecution, type RuntimeExecutionInput } from "../contracts.js";
-import { formatUserMessageBlock, rawRuntimeCommandExecution } from "../message-format.js";
+import { createSandboxUnsupportedRunner, type CliRuntimeDefinition } from "../contracts.js";
+import { prepareAcpRunExecution } from "../message-format.js";
 import { createAcpRunner, type AcpAgent } from "../acp/runner.js";
 import { acpChunkStreamPolicy } from "../acp/streaming.js";
 import { buildCopilotSubprocessEnv, detectCopilot, resolveCopilotExecutablePath } from "./detect.js";
@@ -10,6 +10,9 @@ export const COPILOT_SIGN_IN_MESSAGE =
 
 export const ALLOW_ALL_STUCK_MESSAGE =
   "Copilot did not confirm that it will ask before running tools, so Ask to approve can't start. Turn Allow All off in Copilot, or switch the thread to Act.";
+
+/** The types Copilot 1.0.129 shows its model; it drops BMP and SVG unread (spec: #images). */
+const INLINE_IMAGE_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
 
 const copilotAgent: AcpAgent = {
   label: "Copilot",
@@ -30,13 +33,8 @@ export const githubCopilotRuntime: CliRuntimeDefinition = {
   createRunner: (options) =>
     options.sandbox ? createSandboxUnsupportedRunner("github-copilot") : createAcpRunner(copilotAgent, { partialStreaming: options.partialStreaming }),
   normalizeCliModel: (model) => (isCopilotModel(model) ? model : undefined),
-  isInlineImageAttachment: () => false,
-  async prepareRunExecution(input: RuntimeExecutionInput): Promise<PreparedRuntimeExecution> {
-    // Raw, so Copilot runs it ("/review").
-    const command = rawRuntimeCommandExecution(input.messages);
-    if (command) return command;
-    const formatted = input.messages.map((message, index) => formatUserMessageBlock({ index, message, attachments: message.attachments }));
-    return { prompt: ["Convoy user messages for this run:", formatted.join("\n\n")].join("\n\n"), inputFormat: "prompt" };
-  },
+  isInlineImageAttachment: (contentType) => INLINE_IMAGE_TYPES.has(contentType.toLowerCase()),
+  // Raw commands go as-is, so Copilot runs them ("/review").
+  prepareRunExecution: prepareAcpRunExecution,
   getChunkStreamPolicy: () => acpChunkStreamPolicy,
 };

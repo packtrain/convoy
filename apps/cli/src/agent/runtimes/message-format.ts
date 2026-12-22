@@ -1,5 +1,8 @@
+import { readFile, stat } from "node:fs/promises";
+import type { AcpContentBlock } from "./acp/client.js";
 import type {
   PreparedRuntimeExecution,
+  RuntimeExecutionInput,
   RuntimeResolvedAttachment,
   RuntimeUserMessageInput,
 } from "./contracts.js";
@@ -103,4 +106,40 @@ export function formatUserMessageBlock(args: {
       (line): line is string => typeof line === "string" && line.length > 0,
     )
     .join("\n");
+}
+
+/** t3code's limits; an image past them stays a path reference. */
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 50 * 1024 * 1024;
+
+/** ACP run envelope: inline images become labeled `session/prompt` blocks, every other file a path reference. */
+export async function prepareAcpRunExecution(input: RuntimeExecutionInput): Promise<PreparedRuntimeExecution> {
+  const command = rawRuntimeCommandExecution(input.messages);
+  if (command) return command;
+  const images: AcpContentBlock[] = [];
+  let imageBytes = 0;
+  const formattedMessages: string[] = [];
+  for (const [index, entry] of input.messages.entries()) {
+    const pathAttachments = [];
+    for (const attachment of entry.attachments) {
+      const size = attachment.inlineImage ? await stat(attachment.localPath).then((info) => info.size, () => Infinity) : Infinity;
+      // A file it can't read stays a path too, so the agent says so instead of the run stalling.
+      const data = size <= MAX_IMAGE_BYTES && imageBytes + size <= MAX_TOTAL_IMAGE_BYTES ? await readFile(attachment.localPath).catch(() => null) : null;
+      if (!data) {
+        pathAttachments.push(attachment);
+        continue;
+      }
+      imageBytes += data.length;
+      images.push(
+        { type: "text", text: formatInlineImageLabel(attachment, `user-message-${index + 1} `) },
+        { type: "image", mimeType: attachment.contentType.toLowerCase(), data: data.toString("base64") }
+      );
+    }
+    formattedMessages.push(formatUserMessageBlock({ index, message: entry, attachments: pathAttachments }));
+  }
+  return {
+    prompt: ["Convoy user messages for this run:", formattedMessages.join("\n\n")].join("\n\n"),
+    inputFormat: "prompt",
+    ...(images.length > 0 ? { bootstrapInput: images } : {}),
+  };
 }

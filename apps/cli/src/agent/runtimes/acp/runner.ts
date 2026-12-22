@@ -17,6 +17,7 @@ import {
   ACP_PERMISSION_CANCELLED,
   ACP_RESOURCE_NOT_FOUND_CODE,
   createAcpClient,
+  isAcpContentBlock,
   parseAcpConfigOptions,
   type AcpConfigOption,
 } from "./client.js";
@@ -71,6 +72,9 @@ export const modelRefusedMessage = (label: string, model: string, defaultModel: 
 
 export const effortRefusedMessage = (label: string, effort: string, model: string, reason: string) =>
   `${label} can't use the reasoning effort "${effort}" on "${model}": ${sentence(reason)} Pick another level in the composer.`;
+
+export const imagesUnsupportedMessage = (label: string) =>
+  `${label} on this machine doesn't accept images, so it would not see the ones attached to this message. Update ${label}, or send the message without images.`;
 
 export const commandNeedsSessionMessage = (label: string) =>
   `${label} runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.`;
@@ -366,6 +370,10 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         if (initialized.protocolVersion !== 1) {
           throw fail(`${label} speaks ACP protocol version ${initialized.protocolVersion ?? "unknown"}; Convoy needs version 1. Update ${label}.`);
         }
+        // Image and label blocks from prepareAcpRunExecution go before the prompt text.
+        const attachedBlocks = (options.bootstrapInput ?? []).filter(isAcpContentBlock);
+        const promptCapabilities = isRecord(initialized.agentCapabilities?.promptCapabilities) ? initialized.agentCapabilities.promptCapabilities : {};
+        if (attachedBlocks.some((block) => block.type === "image") && promptCapabilities.image !== true) throw fail(imagesUnsupportedMessage(label));
         let configOptions: AcpConfigOption[];
         try {
           if (sessionId) {
@@ -446,7 +454,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         interactions.startPrompt();
         prompting = true;
         forwardCommands();
-        acp.prompt(openedSession, [{ type: "text", text: withFirstMessageAgentInstructions(prompt, options) }]).then(
+        acp.prompt(openedSession, [...attachedBlocks, { type: "text", text: withFirstMessageAgentInstructions(prompt, options) }]).then(
           (result) => {
             answered = true;
             interactions.endPrompt();
