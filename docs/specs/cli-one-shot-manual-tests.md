@@ -505,4 +505,5 @@ pnpm --filter @useconvoy/cli run dev -- profiles list
 pnpm --filter @useconvoy/cli run dev -- profiles list --project WEB
 pnpm --filter @useconvoy/cli run dev -- profiles list --project WEB --org acme
 pnpm --filter @useconvoy/cli run dev -- profiles list --json
+pnpm --filter @useconvoy/cli run dev -- profiles rename <profileId> "Work Mac"
 ```

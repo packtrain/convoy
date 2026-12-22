@@ -451,8 +451,7 @@ notifications stay silent. Not a delivery channel: there is no `sound` in
 notification type alone picks the sound.
 
 - Preference: a per-device `localStorage` flag (`convoy.notification-sound`,
-  default on), like the inbox filter and the desktop app's native-notification
-  pref — a sound belongs to the machine you are at, not the account. Exposed as
+  default on), like the inbox filter: a sound belongs to the machine you are at, not the account. Exposed as
   a single switch at the top of the settings Notifications tab; turning Toast
   off for an agent-run type silences it there too, since sound follows the
   toast.
@@ -484,8 +483,8 @@ notification type alone picks the sound.
   would block its playback, and winning either would swallow the sound for the
   tab that could have played it. A session-restored background tab is the real
   case — it is live and reactive but has never been touched.
-- Dedup is per browser profile, so the desktop app's native notification
-  (OS-1240, its own OS sound) and a browser tab can both fire.
+- Dedup is per browser profile. The desktop app sends no thread notifications
+  since OS-3158, only ones about its own connections and memory use.
 
 ## Preferences (OS-1125)
 

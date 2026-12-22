@@ -12,8 +12,7 @@ When isolation is enabled, the CLI generates OS-level sandbox configuration
 from the resolved profile's `paths[]` and applies it to every agent it
 spawns, so agents cannot write outside the granted folders. Enforcement
 lives where the spawn happens (`apps/cli`), so terminal users get it
-directly and the desktop app inherits it for free — its folder UI writes
-`paths[]`, this feature turns those into enforcement.
+directly and the desktop app inherits it for free: it runs the same profile.
 
 ## Enabling it
 

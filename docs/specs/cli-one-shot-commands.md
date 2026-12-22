@@ -82,6 +82,7 @@ Commands covered:
 - `convoy threads checks <threadId>`
 - `convoy threads move-worktree <threadId> <path>`
 - `convoy profiles list`
+- `convoy profiles rename <profileId> <name>`
 
 This feature intentionally does **not** add `convoy mcp ...` command surface.
 
@@ -1016,6 +1017,13 @@ with no task.
 - `availableClis` entries are objects (`availableCliValidator`), printed as
   `type version`, the same pair the web hover card shows. `hostname` is optional
   and falls back to `Unknown`, as it does in the web UI.
+
+### `profiles rename <profileId> <name>`
+
+Calls `api.cli.profiles.rename`, the mutation behind Rename on the web. The
+caller must own the profile and the key's scope must cover its project. An empty
+name is refused; only the web resets a name to the hostname. There is no MCP
+tool: an agent has no reason to rename its user's machine. OS-3158, CLI 0.264.0.
 
 ## Error Semantics
 

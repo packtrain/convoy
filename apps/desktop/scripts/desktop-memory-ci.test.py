@@ -75,30 +75,20 @@ class MonitorTest(unittest.TestCase):
                     monitor.run(name)
             start.assert_not_called()
 
-    def test_configured_idle_requires_live_subscriptions_and_stopped_agents(self):
+    def test_configured_idle_allows_no_webview_and_no_agent(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
-            with monitor.configured_idle(home, {"HOME": folder, "PATH": os.environ["PATH"]}) as check:
-                config = home / ".config/convoy"
-                profiles = tomllib.loads((config / "config.toml").read_text())["profiles"]
-                self.assertEqual(len(profiles), 2)
-                self.assertEqual(len({profile["api_key"] for profile in profiles.values()}), 2)
-                for profile in profiles.values():
-                    self.assertRegex(profile["url"], r"^http://127\.0\.0\.1:\d+$")
-                check(0)
-                with self.assertRaisesRegex(RuntimeError, "subscriptions"):
-                    check(31)
-                heartbeat = home / "subscribed"
-                heartbeat.touch()
-                check(31)
-                os.utime(heartbeat, (1, 1))
-                with self.assertRaisesRegex(RuntimeError, "subscriptions"):
-                    check(60)
-                heartbeat.touch()
-                (config / "logs").mkdir()
-                (config / "logs/desktop-agent-test.log").touch()
-                with self.assertRaisesRegex(RuntimeError, "agent"):
-                    check(61)
+            check = monitor.configured_idle(home, others={50})
+            config = home / ".config/convoy"
+            profiles = tomllib.loads((config / "config.toml").read_text())["profiles"]
+            self.assertEqual(len({profile["api_key"] for profile in profiles.values()}), 2)
+            check(TABLE)
+            with self.assertRaisesRegex(RuntimeError, "webview"):
+                check(TABLE + "  70  1 2048 9999 /System/Library/com.apple.WebKit.WebContent\n")
+            (config / "logs").mkdir()
+            (config / "logs/desktop-agent-test.log").touch()
+            with self.assertRaisesRegex(RuntimeError, "agent"):
+                check(TABLE)
 
     @unittest.skipUnless(sys.platform == "darwin", "Darwin process metrics")
     def test_native_metrics(self):

@@ -1,27 +1,23 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
 
 use crate::agents::login_shell;
+use crate::events::{EventFeed, Status};
 
 /// The CLI's own SIGTERM shutdown drains workers (20s cap) and posts
 /// /api/agent/disconnect; give it room before escalating to SIGKILL.
 const GRACEFUL_STOP_TIMEOUT_MS: u64 = 25_000;
 /// App quit can't wait that long; short grace, then hard kill.
 const EXIT_STOP_TIMEOUT_MS: u64 = 2_000;
-
-// Whitelist of spawnable CLI binaries; "convoy-dev" is the developer's
-// source-checkout alias. Only these fixed strings ever reach the shell.
-const CLI_BINS: [&str; 2] = ["convoy", "convoy-dev"];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,30 +31,54 @@ struct ManagedProcessRecord {
 struct ManagedProcess {
     record: ManagedProcessRecord,
     child: Option<Child>,
+    feed: EventFeed,
+}
+
+/// A managed connection that ended without Desktop stopping it.
+pub struct Exit {
+    pub profile_key: String,
+    /// None when a signal ended it, or when a recovered connection has no exit status.
+    pub code: Option<i32>,
+    pub feed: EventFeed,
+}
+
+#[derive(Default)]
+struct Managed {
+    processes: HashMap<String, ManagedProcess>,
+    exits: Vec<Exit>,
+    quitting: bool,
 }
 
 /// Desktop-managed connections keyed by profile. A live record may have no
 /// Child handle when it was recovered after the desktop app crashed.
-pub struct AgentProcesses(Mutex<HashMap<String, ManagedProcess>>);
+pub struct AgentProcesses(Mutex<Managed>);
 
 impl Default for AgentProcesses {
     fn default() -> Self {
         let entries = scan_process_table_uncached();
-        let managed = read_process_registry()
+        let processes = read_process_registry()
             .into_iter()
             .filter(|record| entries.is_empty() || record_matches_process(record, &entries))
             .map(|record| {
+                let mut feed = EventFeed::new(events_path(&record.profile_key));
+                feed.poll();
+                // Started by a Desktop that kept no event file: alive is all we know.
+                feed.status.get_or_insert(Status::Online);
                 (
                     record.profile_key.clone(),
                     ManagedProcess {
                         record,
                         child: None,
+                        feed,
                     },
                 )
             })
             .collect::<HashMap<_, _>>();
-        persist_process_registry(&managed);
-        Self(Mutex::new(managed))
+        persist_process_registry(&processes);
+        Self(Mutex::new(Managed {
+            processes,
+            ..Managed::default()
+        }))
     }
 }
 
@@ -73,31 +93,15 @@ struct ProcessEntry {
     profile_key: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LocalAgentInfo {
-    pub id: String,
-    pub pid: u32,
-    pub process_group_id: i32,
-    pub profile_key: Option<String>,
-    pub working_directory: Option<String>,
-    pub started_at: String,
-    pub process_count: usize,
-    pub managed: bool,
-}
-
+/// One `convoy connect` process group on this machine, whoever started it.
 #[derive(Clone, Debug)]
 struct LocalAgent {
-    info: LocalAgentInfo,
+    pid: u32,
+    process_group_id: i32,
+    profile_key: Option<String>,
+    started_at: String,
     process_ids: Vec<u32>,
     owns_process_group: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StartResult {
-    pub ok: bool,
-    pub error: Option<String>,
 }
 
 fn process_registry_path() -> Option<PathBuf> {
@@ -126,25 +130,23 @@ fn persist_process_registry(managed: &HashMap<String, ManagedProcess>) {
         .map(|process| process.record.clone())
         .collect::<Vec<_>>();
     records.sort_by(|a, b| a.profile_key.cmp(&b.profile_key));
-    let Ok(bytes) = serde_json::to_vec_pretty(&records) else {
-        return;
-    };
-    let Some(parent) = path.parent() else {
+    write_private_json(&path, &records);
+}
+
+/// Atomic, owner-only write for Desktop's own state files.
+pub fn write_private_json(path: &Path, value: &impl Serialize) {
+    let (Ok(bytes), Some(parent)) = (serde_json::to_vec_pretty(value), path.parent()) else {
         return;
     };
     if fs::create_dir_all(parent).is_err() {
         return;
     }
-    let temporary = parent.join(format!(".desktop-processes-{}.tmp", std::process::id()));
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
     if fs::write(&temporary, bytes).is_err() {
         return;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600));
-    }
-    if fs::rename(&temporary, &path).is_err() {
+    let _ = fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600));
+    if fs::rename(&temporary, path).is_err() {
         let _ = fs::remove_file(temporary);
     }
 }
@@ -177,11 +179,8 @@ fn parse_ps_line(line: &str) -> Option<ProcessEntry> {
     })
 }
 
-/// `ps` forks a process and parses the whole system process table, so the
-/// idle polls used to pay for it several times a second. Commands that fire
-/// close together now share one scan. Kept just under the fastest UI poll
-/// (3s, Settings) so a visible panel still refreshes every tick while the
-/// concurrent tray/Advanced polls ride along on one scan.
+/// `ps` forks a process and parses the whole system process table. The
+/// supervisor loop's memory check and connection discovery share one scan.
 const PROCESS_TABLE_TTL: Duration = Duration::from_millis(2_500);
 
 static PROCESS_TABLE_CACHE: Mutex<Option<(Instant, Vec<ProcessEntry>)>> = Mutex::new(None);
@@ -292,29 +291,7 @@ fn record_matches_process(record: &ManagedProcessRecord, entries: &[ProcessEntry
     })
 }
 
-fn read_process_cwd(pid: u32) -> Option<String> {
-    #[cfg(target_os = "macos")]
-    let executable = "/usr/sbin/lsof";
-    #[cfg(not(target_os = "macos"))]
-    let executable = "lsof";
-
-    let output = Command::new(executable)
-        .args(["-nP", "-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .find_map(|line| line.strip_prefix('n').map(str::to_string))
-}
-
-fn discover_local_agents(
-    entries: &[ProcessEntry],
-    managed: &HashMap<String, ManagedProcess>,
-    include_working_directory: bool,
-) -> Vec<LocalAgent> {
+fn discover_local_agents(entries: &[ProcessEntry]) -> Vec<LocalAgent> {
     let candidates = entries
         .iter()
         .filter(|entry| entry.is_connection)
@@ -355,54 +332,48 @@ fn discover_local_agents(
                 None
             };
             let process_ids = group.iter().map(|entry| entry.pid).collect::<Vec<_>>();
-            let managed = managed.values().any(|process| {
-                process.record.process_group_id == process_group_id
-                    && process.record.pid == representative.pid
-                    && process.record.started_at == representative.started_at
-                    && profile_key.as_deref() == Some(process.record.profile_key.as_str())
-            });
-            let id = format!(
-                "{}:{}:{}",
-                process_group_id,
-                representative.pid,
-                representative.started_at.replace(' ', "_")
-            );
             Some(LocalAgent {
-                info: LocalAgentInfo {
-                    id,
-                    pid: representative.pid,
-                    process_group_id,
-                    profile_key,
-                    working_directory: include_working_directory
-                        .then(|| read_process_cwd(representative.pid))
-                        .flatten(),
-                    started_at: representative.started_at.clone(),
-                    process_count: process_ids.len(),
-                    managed,
-                },
+                pid: representative.pid,
+                process_group_id,
+                profile_key,
+                started_at: representative.started_at.clone(),
                 process_ids,
                 owns_process_group: representative.pid as i32 == process_group_id,
             })
         })
         .collect::<Vec<_>>();
-    agents.sort_by_key(|agent| agent.info.pid);
+    agents.sort_by_key(|agent| agent.pid);
     agents
 }
 
-fn reconcile_managed(managed: &mut HashMap<String, ManagedProcess>, entries: &[ProcessEntry]) {
-    if entries.is_empty() {
+/// Drops connections that ended on their own and queues an `Exit` for each.
+fn reconcile_managed(managed: &mut Managed, entries: &[ProcessEntry]) {
+    let ended = managed
+        .processes
+        .iter_mut()
+        .filter_map(|(key, process)| match process.child.as_mut() {
+            Some(child) => match child.try_wait() {
+                Ok(Some(status)) => Some((key.clone(), status.code())),
+                _ => None,
+            },
+            // An empty table is a failed scan, not proof that anything ended.
+            None => (!entries.is_empty() && !record_matches_process(&process.record, entries))
+                .then(|| (key.clone(), None)),
+        })
+        .collect::<Vec<_>>();
+    if ended.is_empty() {
         return;
     }
-    let previous_len = managed.len();
-    managed.retain(|_, process| {
-        if let Some(child) = process.child.as_mut() {
-            return !matches!(child.try_wait(), Ok(Some(_)));
-        }
-        record_matches_process(&process.record, entries)
-    });
-    if managed.len() != previous_len {
-        persist_process_registry(managed);
+    for (profile_key, code) in ended {
+        let mut process = managed.processes.remove(&profile_key).unwrap();
+        process.feed.poll();
+        managed.exits.push(Exit {
+            profile_key,
+            code,
+            feed: process.feed,
+        });
     }
+    persist_process_registry(&managed.processes);
 }
 
 fn memory_stop_target(
@@ -464,13 +435,25 @@ fn mac_metric(name: &std::ffi::CStr) -> Option<u64> {
     (result == 0).then_some(value)
 }
 
+pub const LOW_MEMORY: &str = "This Mac is critically low on memory. Connecting once it clears.";
+
+/// Why a connection can't start at this kernel pressure level (2 warning, 4 critical).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn memory_refusal(level: u64) -> Option<&'static str> {
+    (level >= 4).then_some(LOW_MEMORY)
+}
+
 #[cfg(target_os = "macos")]
-pub fn memory_limits() -> (bool, u64) {
-    let pressure = mac_metric(c"kern.memorystatus_vm_pressure_level").unwrap_or(0) >= 2;
+pub fn memory_level() -> u64 {
+    mac_metric(c"kern.memorystatus_vm_pressure_level").unwrap_or(0)
+}
+
+#[cfg(target_os = "macos")]
+pub fn memory_limit_kib(pressure: bool) -> u64 {
     let ram = mac_metric(c"hw.memsize")
         .filter(|bytes| *bytes > 0)
         .unwrap_or(16 << 30);
-    (pressure, ram / 1024 / if pressure { 4 } else { 2 })
+    ram / 1024 / if pressure { 4 } else { 2 }
 }
 
 fn same_process(before: &ProcessEntry, after: &ProcessEntry) -> bool {
@@ -479,8 +462,10 @@ fn same_process(before: &ProcessEntry, after: &ProcessEntry) -> bool {
         && before.started_at == after.started_at
 }
 
-pub fn check_memory(state: &AgentProcesses, limit_kib: u64) -> Option<String> {
-    if state.0.lock().unwrap().is_empty() {
+/// Stops the largest managed connection when all of them together exceed the
+/// limit. Returns its profile key and what to tell the user.
+pub fn check_memory(state: &AgentProcesses, limit_kib: u64) -> Option<(String, String)> {
+    if state.0.lock().unwrap().processes.is_empty() {
         return None;
     }
     if let Some(dir) = log_dir() {
@@ -490,7 +475,7 @@ pub fn check_memory(state: &AgentProcesses, limit_kib: u64) -> Option<String> {
         let entries = scan_process_table_uncached();
         let mut managed = state.0.lock().unwrap();
         reconcile_managed(&mut managed, &entries);
-        memory_stop_target(&entries, &managed, limit_kib)
+        memory_stop_target(&entries, &managed.processes, limit_kib)
     };
     let (profile, first) = sample()?;
     std::thread::sleep(Duration::from_secs(1));
@@ -500,7 +485,7 @@ pub fn check_memory(state: &AgentProcesses, limit_kib: u64) -> Option<String> {
     }
     let root = &tree[0];
     let rss_mib = tree.iter().map(|entry| entry.rss_kib).sum::<u64>() / 1024;
-    let message = format!("Stopping {profile} (PID {}, {rss_mib} MiB RSS). Desktop connections exceeded {} MiB combined. Restart the connection when memory use settles.", root.pid, limit_kib / 1024);
+    let message = format!("Stopping {profile} (PID {}, {rss_mib} MiB RSS). Desktop connections exceeded {} MiB combined. Choose Resume when memory use settles.", root.pid, limit_kib / 1024);
     signal_process_group(root.process_group_id, libc::SIGTERM);
     for entry in &tree {
         if entry.process_group_id != root.process_group_id {
@@ -524,7 +509,7 @@ pub fn check_memory(state: &AgentProcesses, limit_kib: u64) -> Option<String> {
             signal_process(entry.pid, libc::SIGKILL);
         }
     }
-    Some(message)
+    Some((profile, message))
 }
 
 // Matches the CLI profile key pattern ^[a-z][a-z0-9_-]*$. The key is
@@ -538,150 +523,110 @@ fn is_valid_profile_key(key: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
-#[tauri::command]
-pub async fn start_agent(
-    state: State<'_, AgentProcesses>,
-    profile_key: String,
-    cli_bin: Option<String>,
-    verbose_logging: Option<bool>,
-) -> Result<StartResult, String> {
-    if !is_valid_profile_key(&profile_key) {
-        return Ok(StartResult {
-            ok: false,
-            error: Some("invalid-profile-key".to_string()),
-        });
-    }
+pub enum Started {
+    Spawned,
+    /// Another process on this machine already runs this profile.
+    Elsewhere,
+}
 
-    let bin = cli_bin.unwrap_or_else(|| "convoy".to_string());
-    if !CLI_BINS.contains(&bin.as_str()) {
-        return Ok(StartResult {
-            ok: false,
-            error: Some("invalid-cli-bin".to_string()),
-        });
-    }
+pub const CLI_NOT_FOUND: &str = "cli-not-found";
 
-    // NEVER use an interactive shell (-i) here: without a controlling TTY the
-    // kernel stops it (SIGTTIN, state T) before it runs anything. That rules
-    // out .zshrc aliases — "convoy-dev" instead runs tsx straight from the
-    // source tree (dev builds only).
-    let launch = if bin == "convoy-dev" {
-        match dev_cli_command() {
-            Some(command) => command,
-            None => {
-                return Ok(StartResult {
-                    ok: false,
-                    error: Some("cli-not-found".to_string()),
-                })
-            }
-        }
-    } else {
-        let cli_found = tauri::async_runtime::spawn_blocking(|| {
-            crate::agents::run_login_shell("command -v convoy")
-                .map(|output| output.status.success())
-                .unwrap_or(false)
-        })
-        .await
-        .unwrap_or(false);
-        if !cli_found {
-            return Ok(StartResult {
-                ok: false,
-                error: Some("cli-not-found".to_string()),
-            });
-        }
-        "convoy".to_string()
-    };
+pub fn start(state: &AgentProcesses, profile_key: &str) -> Result<Started, String> {
+    if !is_valid_profile_key(profile_key) {
+        return Err("invalid-profile-key".into());
+    }
+    let launch = cli_launch().ok_or(CLI_NOT_FOUND)?;
 
     let mut guard = state.0.lock().unwrap();
+    if guard.quitting {
+        return Err("Convoy is quitting.".into());
+    }
     let entries = scan_process_table_uncached();
     if entries.is_empty() {
         return Err("Cannot verify running connections. Try again.".into());
     }
     #[cfg(target_os = "macos")]
-    if memory_limits().0 {
-        return Ok(StartResult {
-            ok: false,
-            error: Some("macOS reports memory pressure. Try again when it clears.".into()),
-        });
+    if let Some(refusal) = memory_refusal(memory_level()) {
+        return Err(refusal.into());
     }
     reconcile_managed(&mut guard, &entries);
-    if guard.contains_key(&profile_key)
-        || discover_local_agents(&entries, &guard, false)
-            .iter()
-            .any(|agent| agent.info.profile_key.as_ref() == Some(&profile_key))
+    if guard.processes.contains_key(profile_key) {
+        return Ok(Started::Spawned);
+    }
+    if discover_local_agents(&entries)
+        .iter()
+        .any(|agent| agent.profile_key.as_deref() == Some(profile_key))
     {
-        return Ok(StartResult {
-            ok: true,
-            error: None,
-        });
+        return Ok(Started::Elsewhere);
     }
 
-    // CONVOY_CLI_DEBUG=1 logs a line per stream chunk, which is what makes
-    // the daily log grow by gigabytes on a busy day. Opt-in (Advanced →
-    // "Verbose agent logging"); the start header and stderr land either way.
-    let verbose_logging = verbose_logging.unwrap_or(false);
+    let log = open_log(&launch, profile_key);
+    let events = events_path(profile_key);
+    let stdout = events.as_ref().and_then(|path| {
+        let file = File::options()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)
+            .ok()?;
+        file.set_len(0).ok()?;
+        Some(file)
+    });
 
-    // Child output (NDJSON events on stdout, human logs on stderr) goes to
-    // the debug log so failures inside the shell/CLI are inspectable.
-    let (log_out, log_err) = open_log(&launch, &profile_key, verbose_logging);
-
+    // NEVER use an interactive shell (-i) here: without a controlling TTY the
+    // kernel stops it (SIGTTIN, state T) before it runs anything.
     // Own process group: the shell wrapper forks the actual CLI, so signals
     // must target the group or the CLI survives the shell's death.
-    let mut command = Command::new(login_shell());
-    command
+    let mut child = Command::new(login_shell())
         .arg("-lc")
         .arg(format!("{launch} connect --json --profile {profile_key}"))
         .stdin(Stdio::null())
-        .stdout(log_out.map(Stdio::from).unwrap_or_else(Stdio::null))
-        .stderr(log_err.map(Stdio::from).unwrap_or_else(Stdio::null))
-        .process_group(0);
-    if verbose_logging {
-        command.env("CONVOY_CLI_DEBUG", "1");
-    }
-    let spawned = command.spawn();
-    match spawned {
-        Ok(mut child) => {
-            let pid = child.id();
-            let Some(entry) = process_entry(pid) else {
-                // Without a stable process identity the child cannot be
-                // recovered safely after a crash. It has only just spawned,
-                // so fail fast instead of leaving an untracked connection.
-                signal_process_group(pid as i32, libc::SIGKILL);
-                let _ = child.wait();
-                return Ok(StartResult {
-                    ok: false,
-                    error: Some("Could not read the spawned agent process".to_string()),
-                });
-            };
-            let record = ManagedProcessRecord {
-                profile_key: profile_key.clone(),
+        .stdout(stdout.map(Stdio::from).unwrap_or_else(Stdio::null))
+        .stderr(log.map(Stdio::from).unwrap_or_else(Stdio::null))
+        .process_group(0)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let pid = child.id();
+    let Some(entry) = process_entry(pid) else {
+        // Without a stable process identity the child cannot be recovered
+        // safely after a crash. It has only just spawned, so fail fast
+        // instead of leaving an untracked connection.
+        signal_process_group(pid as i32, libc::SIGKILL);
+        let _ = child.wait();
+        return Err("Could not read the spawned agent process".into());
+    };
+    guard.processes.insert(
+        profile_key.to_string(),
+        ManagedProcess {
+            record: ManagedProcessRecord {
+                profile_key: profile_key.to_string(),
                 pid,
                 process_group_id: entry.process_group_id,
                 started_at: entry.started_at,
-            };
-            guard.insert(
-                profile_key,
-                ManagedProcess {
-                    record,
-                    child: Some(child),
-                },
-            );
-            persist_process_registry(&guard);
-            Ok(StartResult {
-                ok: true,
-                error: None,
-            })
-        }
-        Err(e) => Ok(StartResult {
-            ok: false,
-            error: Some(e.to_string()),
-        }),
+            },
+            child: Some(child),
+            feed: EventFeed::new(events),
+        },
+    );
+    persist_process_registry(&guard.processes);
+    Ok(Started::Spawned)
+}
+
+/// The shell text that runs the CLI. Dev builds started with
+/// `CONVOY_DESKTOP_CLI=convoy-dev` run it from this source checkout.
+fn cli_launch() -> Option<String> {
+    if cfg!(debug_assertions) && std::env::var("CONVOY_DESKTOP_CLI").as_deref() == Ok("convoy-dev") {
+        return dev_cli_command();
     }
+    crate::agents::run_login_shell("command -v convoy")
+        .is_ok_and(|output| output.status.success())
+        .then(|| "convoy".to_string())
 }
 
 /// Dev builds run the CLI straight from the source checkout the app was
 /// compiled in (CARGO_MANIFEST_DIR = apps/desktop/src-tauri → repo root is
 /// three levels up). Paths are single-quoted for the shell string.
-#[cfg(debug_assertions)]
 fn dev_cli_command() -> Option<String> {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest.ancestors().nth(3)?;
@@ -691,12 +636,6 @@ fn dev_cli_command() -> Option<String> {
         return None;
     }
     Some(format!("'{}' '{}'", tsx.display(), entry.display()))
-}
-
-/// Release builds only ever spawn the published `convoy` binary.
-#[cfg(not(debug_assertions))]
-fn dev_cli_command() -> Option<String> {
-    None
 }
 
 fn log_dir() -> Option<PathBuf> {
@@ -726,6 +665,11 @@ fn log_path() -> Option<PathBuf> {
     log_dir().map(|dir| dir.join(format!("desktop-agent-{}.log", today_string())))
 }
 
+/// Runner events of the profile's current connection, restarted with it.
+fn events_path(profile_key: &str) -> Option<PathBuf> {
+    log_dir().map(|dir| dir.join(format!("desktop-events-{profile_key}.ndjson")))
+}
+
 const LOG_RETENTION_DAYS: u64 = 7;
 
 fn prune_old_logs(dir: &PathBuf) {
@@ -736,6 +680,11 @@ fn prune_old_logs(dir: &PathBuf) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
+        // Never deleted for age: a quiet connection still has its file open.
+        if name.starts_with("desktop-events-") {
+            truncate_log_if_oversized(&entry.path());
+            continue;
+        }
         if !name.starts_with("desktop-agent-") || !name.ends_with(".log") {
             continue;
         }
@@ -754,8 +703,7 @@ fn prune_old_logs(dir: &PathBuf) {
 
 /// Today's log is append-only across every start, so without a cap a long
 /// day of verbose agent output grows without bound. Past the cap the file is
-/// truncated and restarted rather than rotated — it is a debug tail, and the
-/// in-app viewer only ever shows the last 16 KB.
+/// truncated and restarted rather than rotated.
 const LOG_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 fn truncate_log_if_oversized(path: &PathBuf) {
@@ -772,187 +720,110 @@ fn truncate_log_if_oversized(path: &PathBuf) {
         .open(path);
 }
 
-/// Appends to today's log file with a per-start header; returns two handles
-/// (stdout/stderr) into the same file. Logs older than the retention window
-/// are pruned on each start, and an oversized current log is restarted.
-fn open_log(launch: &str, profile_key: &str, verbose: bool) -> (Option<File>, Option<File>) {
-    let Some(dir) = log_dir() else {
-        return (None, None);
-    };
-    let _ = std::fs::create_dir_all(&dir);
+/// Today's log file, for the child's stderr, with a per-start header. Logs
+/// older than the retention window are pruned on each start.
+fn open_log(launch: &str, profile_key: &str) -> Option<File> {
+    let dir = log_dir()?;
+    let _ = fs::create_dir_all(&dir);
     prune_old_logs(&dir);
-    let Some(path) = log_path() else {
-        return (None, None);
-    };
-    let Ok(mut file) = File::options()
+    log_line(&format!(
+        "start cmd=`{launch} connect --json --profile {profile_key}` shell={} -lc",
+        login_shell()
+    ))
+}
+
+/// Adds a line of Desktop's own to today's log.
+pub fn log_line(line: &str) -> Option<File> {
+    let path = log_path()?;
+    let _ = fs::create_dir_all(path.parent()?);
+    let mut file = File::options()
         .create(true)
         .append(true)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(&path)
-    else {
-        return (None, None);
-    };
+        .open(path)
+        .ok()?;
     let epoch_s = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let _ = writeln!(
-        file,
-        "[desktop] start epoch={epoch_s} cmd=`{launch} connect --json --profile {profile_key}` shell={} -lc verbose={verbose}",
-        login_shell()
-    );
-    let second = file.try_clone().ok();
-    (Some(file), second)
+    let _ = writeln!(file, "[desktop] epoch={epoch_s} {line}");
+    Some(file)
 }
 
-const LOG_TAIL_BYTES: u64 = 16 * 1024;
-
-/// Tail of the debug log for the in-app viewer. The viewer polls this every
-/// 2s while open, so it seeks to the last `LOG_TAIL_BYTES` instead of reading
-/// the file into memory — a busy day's log can be gigabytes.
-#[tauri::command]
-pub fn read_agent_log() -> String {
-    let Some(path) = log_path() else {
-        return String::new();
-    };
-    let Ok(file) = File::open(&path) else {
-        return String::new();
-    };
-    let Ok(length) = file.metadata().map(|metadata| metadata.len()) else {
-        return String::new();
-    };
-    read_log_tail(file, length)
-}
-
-fn read_log_tail(mut file: File, length: u64) -> String {
-    let start = length.saturating_sub(LOG_TAIL_BYTES);
-    if file.seek(SeekFrom::Start(start)).is_err() {
-        return String::new();
-    }
-    let mut bytes = Vec::with_capacity(length.min(LOG_TAIL_BYTES) as usize);
-    if file.take(length - start).read_to_end(&mut bytes).is_err() {
-        return String::new();
-    }
-    // A mid-file seek can land inside a UTF-8 sequence or a line; drop the
-    // partial leading line so the viewer never shows a mangled first row.
-    let text = String::from_utf8_lossy(&bytes);
-    if start == 0 {
-        return text.into_owned();
-    }
-    match text.find('\n') {
-        Some(index) => text[index + 1..].to_string(),
-        None => text.into_owned(),
-    }
-}
-
-#[tauri::command]
-pub async fn stop_agent(
-    state: State<'_, AgentProcesses>,
-    profile_key: String,
-) -> Result<(), String> {
+/// Gracefully stops Desktop's own connections, all of them or one profile's.
+/// Connections started elsewhere are left alone.
+pub fn stop_managed(state: &AgentProcesses, only: Option<&str>) {
     let entries = scan_process_table_uncached();
-    let (target, child) = {
+    let targets = {
         let mut guard = state.0.lock().unwrap();
         reconcile_managed(&mut guard, &entries);
-        let matches = discover_local_agents(&entries, &guard, false)
-            .into_iter()
-            .filter(|agent| agent.info.profile_key.as_deref() == Some(profile_key.as_str()))
-            .collect::<Vec<_>>();
-        if matches.len() > 1 {
-            return Err("multiple-local-agents".to_string());
-        }
-        let Some(target) = matches.into_iter().next() else {
-            return Ok(());
-        };
-        let child = guard
-            .get_mut(&profile_key)
-            .filter(|process| managed_process_matches_agent(process, &target))
-            .and_then(|process| process.child.take());
-        (target, child)
+        take_targets(&mut guard, &entries, only)
     };
-    tauri::async_runtime::spawn_blocking(move || {
-        stop_targets(
-            vec![StopTarget {
-                agent: target,
-                child,
-            }],
-            GRACEFUL_STOP_TIMEOUT_MS,
-        );
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let entries = scan_process_table_uncached();
+    let stopped = targets
+        .iter()
+        .filter_map(|target| target.agent.profile_key.clone())
+        .collect::<Vec<_>>();
+    stop_targets(targets, GRACEFUL_STOP_TIMEOUT_MS);
+    // The records stay until here so a crash mid-stop can still find them.
     let mut guard = state.0.lock().unwrap();
-    if guard
-        .get(&profile_key)
-        .is_some_and(|process| !record_matches_process(&process.record, &entries))
-    {
-        guard.remove(&profile_key);
+    for key in stopped {
+        guard.processes.remove(&key);
     }
-    persist_process_registry(&guard);
-    Ok(())
+    persist_process_registry(&guard.processes);
 }
 
-#[tauri::command]
-pub fn list_local_agents(state: State<'_, AgentProcesses>) -> Vec<LocalAgentInfo> {
-    let entries = scan_process_table();
-    let mut guard = state.0.lock().unwrap();
-    reconcile_managed(&mut guard, &entries);
-    discover_local_agents(&entries, &guard, true)
+/// Stops every connection on this machine that uses the profile (sign out).
+pub fn stop_everywhere(state: &AgentProcesses, profile_key: &str) {
+    stop_managed(state, Some(profile_key));
+    let targets = discover_local_agents(&scan_process_table_uncached())
         .into_iter()
-        .map(|agent| agent.info)
+        .filter(|agent| agent.profile_key.as_deref() == Some(profile_key))
+        .map(|agent| StopTarget { agent, child: None })
+        .collect::<Vec<_>>();
+    stop_targets(targets, GRACEFUL_STOP_TIMEOUT_MS);
+}
+
+fn take_targets(
+    managed: &mut Managed,
+    entries: &[ProcessEntry],
+    only: Option<&str>,
+) -> Vec<StopTarget> {
+    let discovered = discover_local_agents(entries);
+    managed
+        .processes
+        .iter_mut()
+        .filter(|(key, _)| only.is_none_or(|only| only == key.as_str()))
+        .filter_map(|(_, process)| {
+            let record = &process.record;
+            let agent = discovered
+                .iter()
+                .find(|agent| managed_process_matches_agent(process, agent))
+                .cloned()
+                // Our own unreaped child: its PID cannot have been reused,
+                // so a failed scan must not keep it running.
+                .or_else(|| {
+                    process.child.as_ref().map(|_| LocalAgent {
+                        pid: record.pid,
+                        process_group_id: record.process_group_id,
+                        profile_key: Some(record.profile_key.clone()),
+                        started_at: record.started_at.clone(),
+                        process_ids: vec![record.pid],
+                        owns_process_group: record.pid as i32 == record.process_group_id,
+                    })
+                })?;
+            Some(StopTarget {
+                agent,
+                child: process.child.take(),
+            })
+        })
         .collect()
 }
 
-#[tauri::command]
-pub async fn stop_local_agent(state: State<'_, AgentProcesses>, id: String) -> Result<(), String> {
-    let entries = scan_process_table_uncached();
-    let (target, managed_profile, child) = {
-        let mut guard = state.0.lock().unwrap();
-        reconcile_managed(&mut guard, &entries);
-        let target = discover_local_agents(&entries, &guard, false)
-            .into_iter()
-            .find(|agent| agent.info.id == id)
-            .ok_or("local-agent-not-found")?;
-        let managed_profile = guard.iter().find_map(|(profile_key, process)| {
-            managed_process_matches_agent(process, &target).then(|| profile_key.clone())
-        });
-        let child = managed_profile
-            .as_ref()
-            .and_then(|profile_key| guard.get_mut(profile_key))
-            .and_then(|process| process.child.take());
-        (target, managed_profile, child)
-    };
-    tauri::async_runtime::spawn_blocking(move || {
-        stop_targets(
-            vec![StopTarget {
-                agent: target,
-                child,
-            }],
-            GRACEFUL_STOP_TIMEOUT_MS,
-        );
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    if let Some(profile_key) = managed_profile {
-        let entries = scan_process_table_uncached();
-        let mut guard = state.0.lock().unwrap();
-        if guard
-            .get(&profile_key)
-            .is_some_and(|process| !record_matches_process(&process.record, &entries))
-        {
-            guard.remove(&profile_key);
-        }
-        persist_process_registry(&guard);
-    }
-    Ok(())
-}
-
 fn managed_process_matches_agent(process: &ManagedProcess, agent: &LocalAgent) -> bool {
-    process.record.pid == agent.info.pid
-        && process.record.process_group_id == agent.info.process_group_id
-        && process.record.started_at == agent.info.started_at
-        && agent.info.profile_key.as_deref() == Some(process.record.profile_key.as_str())
+    process.record.pid == agent.pid
+        && process.record.process_group_id == agent.process_group_id
+        && process.record.started_at == agent.started_at
+        && agent.profile_key.as_deref() == Some(process.record.profile_key.as_str())
 }
 
 struct StopTarget {
@@ -974,7 +845,7 @@ fn signal_process(pid: u32, signal: libc::c_int) {
 
 fn signal_target(target: &LocalAgent, signal: libc::c_int) {
     if target.owns_process_group {
-        signal_process_group(target.info.process_group_id, signal);
+        signal_process_group(target.process_group_id, signal);
         return;
     }
     for pid in &target.process_ids {
@@ -991,7 +862,7 @@ fn target_is_alive(target: &mut StopTarget) -> bool {
         let _ = child.try_wait();
     }
     if target.agent.owns_process_group {
-        return process_exists(-target.agent.info.process_group_id);
+        return process_exists(-target.agent.process_group_id);
     }
     target
         .agent
@@ -1008,11 +879,11 @@ fn stop_targets(mut targets: Vec<StopTarget>, timeout_ms: u64) {
     for target in &targets {
         signal_target(&target.agent, libc::SIGTERM);
     }
-    let deadline = std::time::Instant::now() + Duration::from_millis(timeout_ms);
-    while std::time::Instant::now() < deadline {
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    loop {
         targets.retain_mut(target_is_alive);
-        if targets.is_empty() {
-            return;
+        if targets.is_empty() || Instant::now() >= deadline {
+            break;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -1024,54 +895,83 @@ fn stop_targets(mut targets: Vec<StopTarget>, timeout_ms: u64) {
             let _ = child.wait();
         }
     }
+    // The shared scan may still list what was just stopped.
+    *PROCESS_TABLE_CACHE.lock().unwrap() = None;
 }
 
-/// Profile keys with a live local connection. This includes recovered
-/// desktop children and independently launched local processes, which keeps
-/// profile controls from spawning duplicates.
-#[tauri::command]
-pub fn running_agents(state: State<'_, AgentProcesses>) -> Vec<String> {
+/// What the menu shows for one managed connection.
+pub struct ManagedStatus {
+    pub profile_key: String,
+    pub status: Option<Status>,
+    pub runs: usize,
+}
+
+/// Reads new runner events and reaps children that exited. Forks nothing.
+pub fn poll(state: &AgentProcesses) -> (Vec<ManagedStatus>, Vec<Exit>) {
+    let mut guard = state.0.lock().unwrap();
+    reconcile_managed(&mut guard, &[]);
+    let mut statuses = guard
+        .processes
+        .iter_mut()
+        .map(|(key, process)| {
+            process.feed.poll();
+            ManagedStatus {
+                profile_key: key.clone(),
+                status: process.feed.status,
+                runs: process.feed.threads.len(),
+            }
+        })
+        .collect::<Vec<_>>();
+    statuses.sort_by(|a, b| a.profile_key.cmp(&b.profile_key));
+    (statuses, std::mem::take(&mut guard.exits))
+}
+
+/// Profile keys connected by something other than this Desktop, such as a
+/// terminal. Scans the process table, so callers must not run it on every tick.
+pub fn connected_elsewhere(state: &AgentProcesses) -> Vec<String> {
     let entries = scan_process_table();
     let mut guard = state.0.lock().unwrap();
     reconcile_managed(&mut guard, &entries);
-    let mut profile_keys = discover_local_agents(&entries, &guard, false)
+    let mut keys = discover_local_agents(&entries)
         .into_iter()
-        .filter_map(|agent| agent.info.profile_key)
+        .filter(|agent| {
+            !guard
+                .processes
+                .values()
+                .any(|process| managed_process_matches_agent(process, agent))
+        })
+        .filter_map(|agent| agent.profile_key)
         .collect::<Vec<_>>();
-    profile_keys.sort();
-    profile_keys.dedup();
-    profile_keys
+    keys.sort();
+    keys.dedup();
+    keys
 }
 
 // Called from the RunEvent::Exit handler so Quit never orphans an agent.
 pub fn kill_agents(state: &AgentProcesses) {
     let entries = scan_process_table_uncached();
-    let mut guard = state.0.lock().unwrap();
-    reconcile_managed(&mut guard, &entries);
-    let discovered = discover_local_agents(&entries, &guard, false);
-    let mut targets = Vec::new();
-    for (_, mut process) in guard.drain() {
-        if let Some(agent) = discovered
-            .iter()
-            .find(|agent| managed_process_matches_agent(&process, agent))
-            .cloned()
-        {
-            targets.push(StopTarget {
-                agent,
-                child: process.child.take(),
-            });
-        }
-    }
-    drop(guard);
-    if !targets.is_empty() {
-        stop_targets(targets, EXIT_STOP_TIMEOUT_MS);
-    }
+    let targets = {
+        let mut guard = state.0.lock().unwrap();
+        guard.quitting = true;
+        reconcile_managed(&mut guard, &entries);
+        let targets = take_targets(&mut guard, &entries, None);
+        guard.processes.clear();
+        targets
+    };
+    stop_targets(targets, EXIT_STOP_TIMEOUT_MS);
     persist_process_registry(&HashMap::new());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connects_under_memory_warning_but_not_critical_pressure() {
+        assert_eq!(memory_refusal(1), None);
+        assert_eq!(memory_refusal(2), None);
+        assert_eq!(memory_refusal(4), Some(LOW_MEMORY));
+    }
 
     #[test]
     fn parses_process_identity_and_profile() {
@@ -1117,61 +1017,19 @@ mod tests {
             .unwrap(),
         ];
 
-        let agents = discover_local_agents(&entries, &HashMap::new(), false);
+        let agents = discover_local_agents(&entries);
 
         assert_eq!(agents.len(), 1);
-        assert_eq!(agents[0].info.pid, 34649);
-        assert_eq!(agents[0].info.process_count, 2);
-        assert_eq!(agents[0].info.profile_key.as_deref(), Some("os-local"));
+        assert_eq!(agents[0].pid, 34649);
+        assert_eq!(agents[0].process_ids.len(), 2);
+        assert_eq!(agents[0].profile_key.as_deref(), Some("os-local"));
         assert!(agents[0].owns_process_group);
-        assert!(!agents[0].info.managed);
-    }
-
-    fn tail_of(path: &PathBuf) -> String {
-        let file = File::open(path).expect("log file");
-        let length = file.metadata().expect("metadata").len();
-        read_log_tail(file, length)
     }
 
     fn temp_log(name: &str, contents: &[u8]) -> PathBuf {
         let path = std::env::temp_dir().join(format!("convoy-test-{}-{}.log", name, std::process::id()));
         fs::write(&path, contents).expect("write temp log");
         path
-    }
-
-    #[test]
-    fn reads_a_short_log_in_full() {
-        let path = temp_log("short", b"line one\nline two\n");
-
-        assert_eq!(tail_of(&path), "line one\nline two\n");
-
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn tails_a_large_log_without_reading_it_all() {
-        // 32 KiB of numbered lines: well past the 16 KiB tail window.
-        let mut contents = String::new();
-        for index in 0..4_000 {
-            contents.push_str(&format!("line {index}\n"));
-        }
-        let path = temp_log("large", contents.as_bytes());
-
-        let tail = tail_of(&path);
-
-        assert!(contents.len() as u64 > LOG_TAIL_BYTES);
-        assert!(tail.len() as u64 <= LOG_TAIL_BYTES);
-        assert!(tail.ends_with("line 3999\n"));
-        // The partial first line produced by the mid-file seek is dropped.
-        assert!(tail.starts_with("line "));
-        let growing = read_log_tail(File::open(&path).unwrap(), LOG_TAIL_BYTES);
-        assert!(
-            growing.len() <= LOG_TAIL_BYTES as usize,
-            "read {} bytes",
-            growing.len()
-        );
-
-        let _ = fs::remove_file(path);
     }
 
     /// Writing a 64 MiB fixture just to see it deleted is not worth the test
@@ -1233,6 +1091,7 @@ mod tests {
             ManagedProcess {
                 record,
                 child: None,
+                feed: EventFeed::default(),
             },
         )]);
         assert!(memory_stop_target(&entries, &managed, 1000).is_none());
@@ -1255,15 +1114,18 @@ mod tests {
             process_group_id: 123,
             started_at: "Thu Jul 16 17:35:50 2026".into(),
         };
-        let mut managed = HashMap::from([(
+        let mut managed = Managed::default();
+        managed.processes.insert(
             "local".into(),
             ManagedProcess {
                 record,
                 child: None,
+                feed: EventFeed::default(),
             },
-        )]);
+        );
         reconcile_managed(&mut managed, &[]);
-        assert!(managed.contains_key("local"));
+        assert!(managed.processes.contains_key("local"));
+        assert!(managed.exits.is_empty());
     }
 
     #[test]
@@ -1280,5 +1142,27 @@ mod tests {
         };
 
         assert!(!record_matches_process(&record, &entries));
+    }
+
+    // The other cases feed synthetic rows; this one needs a real process and the shared scan.
+    #[test]
+    fn a_stopped_connection_is_gone_from_the_next_shared_scan() {
+        let child = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        assert!(scan_process_table_uncached().iter().any(|entry| entry.pid == pid));
+        let agent = LocalAgent {
+            pid,
+            process_group_id: pid as i32,
+            profile_key: None,
+            started_at: String::new(),
+            process_ids: vec![pid],
+            owns_process_group: true,
+        };
+        stop_targets(vec![StopTarget { agent, child: Some(child) }], 2_000);
+        assert!(!scan_process_table().iter().any(|entry| entry.pid == pid));
     }
 }

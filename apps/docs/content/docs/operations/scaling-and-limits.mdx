@@ -14,8 +14,8 @@ backpressure, not preemptively.
 
 `convoy connect --concurrency <n>` caps how many claimed chats the
 process handles in parallel. Without the flag, Convoy uses the resolved
-profile's optional `concurrency` value, then `10`. The Desktop app exposes the
-same profile setting under Settings → Profiles.
+profile's optional `concurrency` value, then `10`. The Desktop app uses the
+profile's value too.
 
 - Default: profile `concurrency`, otherwise `10`
 - Hard cap: `50` (enforced in the CLI)

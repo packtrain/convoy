@@ -23,11 +23,3 @@ serde_json = "1"
 toml_edit = "0.22"
 dirs = "6"
 libc = "0.2"
-
-# macOS-only: native NSMenuItem.subtitle for tray menu rows (no muda API).
-# tray-icon must track the version tauri uses (pin tauri minor when bumping).
-[target."cfg(target_os = \"macos\")".dependencies]
-tray-icon = "0.24"
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString"] }
-objc2-app-kit = { version = "0.3", features = ["NSMenu", "NSMenuItem", "NSStatusItem", "NSStatusBar", "NSResponder", "NSView"] }

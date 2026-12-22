@@ -266,6 +266,14 @@ convoy profiles list --project WEB
 convoy profiles list --output json
 ```
 
+### `profiles rename <profileId> <name>`
+
+Change the name one of your connected machines shows in Convoy.
+
+```bash
+convoy profiles rename <profileId> "Work Mac"
+```
+
 ### `threads`
 
 Read and drive CLI threads. A thread group lists as one row with a child count;
