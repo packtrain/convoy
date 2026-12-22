@@ -2,17 +2,16 @@ import { ConvexError, v } from "convex/values";
 import { action, internalQuery } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import { AGENT_OR_PROJECT_RUN, getOptionalAuthenticatedAccess } from "../../lib/access/auth";
-import { type AgentRun, checkProjectRunGrant, hasProjectAccess, projectRunRepositoryId } from "../../lib/access/permissions";
+import { checkProjectRunGrant, hasProjectAccess, projectRunRepositoryId } from "../../lib/access/permissions";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
 import { findLinkedRepository } from "./lib/integrationRepositoriesRepo";
 import { listActiveRepositoryLinksForProject } from "./lib/integrationRepositoryLinksRepo";
 import { GITHUB_HOST, readGithubAppConfig } from "./lib/constants";
 import { botCommitAuthor } from "./lib/naming";
+import { pushRefusal } from "./lib/permissions";
 import { isAccessLoss, mintCloneToken, requireConfig, toUserError } from "./lib/github";
 import { errors } from "./errors";
-import type { GitAccess } from "../../lib/contracts/attribution";
-import { WORKTREE_SETUP_CONTEXT_MIN_CLI_VERSION } from "../../../lib/worktrees/cli-version";
 
 /** The linked repository a Space's running turn asks git credentials for; null for any other caller or repository. */
 export const runRepository = internalQuery({
@@ -42,19 +41,6 @@ export const runRepository = internalQuery({
     };
   },
 });
-
-const READ_ONLY_GIT: Record<Exclude<GitAccess, "write">, string> = {
-  setup: errors.PUSH_WORKTREE_SETUP,
-  outdatedCli: errors.pushNeedsCliUpdate(WORKTREE_SETUP_CONTEXT_MIN_CLI_VERSION),
-};
-
-/** Why a run's git may not push, or null: a member's run whose context grants write, never a setup script or project run. */
-function pushRefusal(run: AgentRun, projectRun: boolean): string | null {
-  if (projectRun) return errors.PUSH_PROJECT_RUN;
-  // Signed before pushing existed, and still live after a deploy.
-  if (!run.git) return errors.PUSH_RUN_PREDATES;
-  return run.git === "write" ? null : READ_ONLY_GIT[run.git];
-}
 
 /**
  * `convoy git-credential` in a Space: a token for one repository the thread's project links, an hour long, asked again

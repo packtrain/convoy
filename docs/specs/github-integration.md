@@ -437,7 +437,65 @@ Delivered in the slice order below:
 - Merge when ready: GitHub's auto-merge, turned on and canceled from
   Convoy ([Merge when ready](#merge-when-ready)).
 - Merge queue and revert (`revertPullRequest`).
-- Creating a PR from Convoy.
+- Creating a PR from Convoy ([below](#creating-a-pr-from-convoy)).
+
+### Creating a PR from Convoy
+
+OS-2689. An agent opens a PR with `convoy threads create-pr <threadId>
+--title <text> [--body <text> | --body-file <path>] [--base <branch>]
+[--draft]` instead of `gh pr create`. The head is the checkout's current
+branch, under the same name on GitHub, never the branch it tracks: a Space's
+worktree branch tracks its base. The command warns when `origin/<branch>`
+lacks local commits. The repository is the one
+`origin` names on github.com, over HTTPS or SSH. When origin's push URL names
+another repository, the command stops: `git push` sent the branch there, not
+to the PR's repository. The base defaults to the
+repository's default branch, read from GitHub. A head with an owner
+(`fork:branch`) is refused: only the linked repository's branches.
+
+`integrations/github/pullRequestCreation.create` opens the PR with the Linked
+GitHub account of the member the call acts for: the key's owner on a personal
+machine, the thread's owner from a team environment's Space, whose agent
+credential acts for that member. GitHub then shows the member as the PR's
+author, so its rule that an author can't approve their own PR still applies,
+even when the App's bot pushed the commits ([pushing from a
+Space](cli-team-environments.md#pushing-from-a-space)). The thread must be the
+caller's own, not a thread group, in a project where they have `CLI_THREAD`,
+and the repository must be one the project links. A project run (Run as
+Project) is refused: it has no member's account, even when a person triggered
+or approved it. A Space's run must hold a context that may push
+([pushing from a Space](cli-team-environments.md#pushing-from-a-space)), so a
+worktree setup script never opens a PR as the member.
+
+After GitHub opens it, Convoy attaches the PR to the thread when the thread
+has none, and schedules the repository sync for that number, so the list
+shows it at once and the You filters match the member. A thread that already
+has a PR attached keeps it; the command says so. With the PR attached, it
+prints `convoy threads watch-pr <threadId>`, since the watch reads a GitHub
+URL or `owner/repo#N`, not the Convoy link. It prints none for a workflow lane
+or a Done thread, which refuse a watch. The body is sent as written, untrimmed,
+so Markdown indentation survives. Once GitHub has the PR, a
+failure to attach or schedule is logged and the command still succeeds. The command prints the PR's
+Convoy link for messages; JSON output is `{ "pullRequest", "number", "url",
+"githubUrl", "base", "draft", "attached", "watchable" }`.
+
+When GitHub answers 422, Convoy asks it why, since GitHub explains only in
+prose. An open PR for the same head and base is attached to the thread when
+it has none, as for one the member opened by hand, and gets "A pull request is
+already open for this branch and base: <Convoy link>", plus "It's attached to
+this thread." when it is; its sync is scheduled as for a new one. A head GitHub doesn't have gets "GitHub has no
+branch <branch>. Push it first: git push -u origin HEAD"; a missing base gets
+"GitHub has no base branch <base>. Pass an existing branch to --base." Any
+other 422 passes GitHub's reason on, such as "No commits between main and
+topic", or `field code` for an entry with no message. With
+no Linked GitHub account: "Opening a pull request acts as your Linked GitHub
+account. Connect GitHub in Convoy first, then run the command again."
+
+Cost: one action per command. GitHub calls: the default-branch read when no
+`--base` is given, the create, and on a 422 one PR list and at most two
+branch reads. Then one PR sync, as after any write. There is no MCP tool: the
+agent that opens a PR has a shell and a checkout, and every tool adds to each
+agent's context.
 
 ## Guides
 

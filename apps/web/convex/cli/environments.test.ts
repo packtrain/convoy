@@ -16,7 +16,7 @@ import { readThreadContext, signThreadContext, TEAM_CONTEXT_OF_OTHER_KEY } from 
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { errors as watchErrors, errors as githubErrors } from "../integrations/github/errors";
 import { teamCommitAuthor } from "../integrations/github/credentials";
-import { connectedProject, drain, fakePullRequest, signedWebhook, stubGithubAppEnv } from "../../convex-testing/github";
+import { connectedProject, drain, fakePullRequest, linkGithubAccount, signedWebhook, stubGithubAppEnv } from "../../convex-testing/github";
 
 const VERIFIER = "test-verifier-secret";
 type Ctx = ReturnType<typeof createTestContext>;
@@ -1412,7 +1412,7 @@ describe("team environments slice 4: the project's repositories are cloned, and 
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
     try {
-      const { t, asUser, project, user, environmentId, machineKey, github, ctx, link } = await linkedSpace();
+      const { t, asUser, project, user, org, environmentId, machineKey, github, ctx, link } = await linkedSpace();
       vi.stubEnv("GITHUB_APP_BOT_USER_ID", "4242");
       const alice = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
       // Alice starts a thread in her clone of acme/repo-1, whose setup script the admin saved.
@@ -1445,10 +1445,24 @@ describe("team environments slice 4: the project's repositories are cloned, and 
       // A member's run pushes, with no Linked GitHub account: the token writes to this one repository.
       expect(await ask(credential)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number) });
       expect(minted()).toEqual({ repository_ids: [1], permissions: { contents: "write", metadata: "read" } });
+      // The bot pushed, but the PR is opened as the member's Linked GitHub account (OS-2689).
+      const openPr = (apiKey: string) => t.action(api.integrations.github.pullRequestCreation.create, { threadId, owner: "acme", name: "repo-1", head: "topic", title: "Fix", apiKey });
+      await expect(openPr(credential)).rejects.toThrow(githubErrors.CREATE_PR_ACCOUNT_REQUIRED);
+      await linkGithubAccount(asUser, github, org._id, { id: 42, login: "alice-gh" });
+      expect(await openPr(credential)).toMatchObject({ pullRequest: "acme/repo-1#1", attached: true });
+      expect(github.state.pulls.get(1)?.[0].author).toEqual({ id: 42, login: "alice-gh" });
+      // The bridge's worker key acts for no one.
+      await expect(openPr(alice.worker.key)).rejects.toThrow("Not authenticated");
+      // Only create-pr reaches the member's account: auto-merge from a Space stays refused (CR round 1 #1).
+      const requests = github.state.requests.length;
+      await expect(t.action(api.integrations.github.pullRequestWatches.watch, { threadId, autoMerge: "squash", apiKey: credential })).rejects.toThrow("Not authenticated");
+      expect(github.state.requests.slice(requests).filter((request) => request.startsWith("POST /graphql"))).toEqual([]);
       // The setup script gets a context of its own, which only reads (CR round 1 #1).
       expect(started.worktreeSetup).toMatchObject({ status: "approved", script: "npm ci", threadContext: expect.any(String) });
       const setupContext = started.worktreeSetup?.status === "approved" ? started.worktreeSetup.threadContext : undefined;
       expect(await ask(`sk_agent_${setupContext}`)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number), readOnlyReason: githubErrors.PUSH_WORKTREE_SETUP });
+      // A context that can't push can't open a PR as the member either (CR round 1 #2).
+      await expect(openPr(`sk_agent_${setupContext}`)).rejects.toThrow(githubErrors.createPullRequestReadOnly(githubErrors.PUSH_WORKTREE_SETUP));
       expect(minted().permissions).toEqual({ contents: "read", metadata: "read" });
       // A context signed before pushing existed, still live after a deploy, never writes (CR round 3 #1).
       const signed = await readThreadContext(started.threadContext);
@@ -1456,6 +1470,7 @@ describe("team environments slice 4: the project's repositories are cloned, and 
       const { git, ...legacy } = signed;
       expect(git).toBe("write");
       expect(await ask(`sk_agent_${await signThreadContext(legacy)}`)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number), readOnlyReason: githubErrors.PUSH_RUN_PREDATES });
+      await expect(openPr(`sk_agent_${await signThreadContext(legacy)}`)).rejects.toThrow(githubErrors.createPullRequestReadOnly(githubErrors.PUSH_RUN_PREDATES));
       expect(minted().permissions).toEqual({ contents: "read", metadata: "read" });
       // Any repository the project links, each with a token of its own (CR round 3 #6).
       await link(2);
@@ -1479,8 +1494,13 @@ describe("team environments slice 4: the project's repositories are cloned, and 
       // the turn's context, so that turn reads only (CR round 2 #3).
       for (const appVersion of ["0.262.3", undefined]) {
         await t.run(async (db) => db.db.patch("cliSessions", alice.sessionId, { appVersion }));
-        const outdated = await startRun(await asUser.mutation(api.cli.threads.core.create, { profileId: alice.profileId, pathId: root.id, cliType: "claude-code", content: "push it" }));
+        const outdatedThread = await asUser.mutation(api.cli.threads.core.create, { profileId: alice.profileId, pathId: root.id, cliType: "claude-code", content: "push it" });
+        const outdated = await startRun(outdatedThread);
         expect(await ask(`sk_agent_${outdated.threadContext}`)).toStrictEqual({ token: expect.stringMatching(/^installation-77-/), expiresAt: expect.any(Number), readOnlyReason: githubErrors.pushNeedsCliUpdate("0.263.0") });
+        const requests = github.state.requests.length;
+        await expect(t.action(api.integrations.github.pullRequestCreation.create, { threadId: outdatedThread, owner: "acme", name: "repo-1", head: "next", title: "Fix", apiKey: `sk_agent_${outdated.threadContext}` }))
+          .rejects.toThrow(githubErrors.createPullRequestReadOnly(githubErrors.pushNeedsCliUpdate("0.263.0")));
+        expect(github.state.requests.length).toBe(requests);
         expect(minted().permissions).toEqual({ contents: "read", metadata: "read" });
         await t.mutation(api.cli.messages.complete, { messageId: outdated.assistantMessageId, sessionId: alice.sessionId, apiKey: alice.worker.key });
       }
@@ -1679,6 +1699,9 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
       await expect(t.query(api.integrations.github.guides.readForRun, { threadId: thread._id, apiKey: run.credential })).rejects.toThrow("Not authenticated");
       const mcp = await t.fetch("/api/mcp", { method: "POST", headers: { Authorization: `Bearer ${run.credential}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
       expect(mcp.status).toBe(401);
+      // No member's account opens a PR for it (OS-2689).
+      await expect(t.action(api.integrations.github.pullRequestCreation.create, { threadId: thread._id, owner: "acme", name: "repo-1", head: "topic", title: "Fix", apiKey: run.credential }))
+        .rejects.toThrow(githubErrors.CREATE_PR_PROJECT_RUN);
 
       // Pausing revokes: the next token, the next submit and the next run start are refused.
       await asUser.mutation(api.automations.core.setPaused, { automationId: thread.automationId!, paused: true });

@@ -14,7 +14,6 @@ const DISABLED_SETTINGS = {
   extraProjectSettings: false,
   taskListShowRank: false,
   showUnfinishedItems: false,
-  teamEnvironments: false,
   toolCallDebug: false,
   connectionsPreview: false,
 } as const;

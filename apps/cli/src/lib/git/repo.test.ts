@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { runGit } from "./exec.js";
-import { discoverRepositories, folderRepoPaths, getCurrentBranch, listBranchRefs, listRepositoryPaths, nativeGitPath, readRepoBranches } from "./repo.js";
+import { discoverRepositories, folderRepoPaths, countUnpushedCommits, getCurrentBranch, getGitRemoteUrl, listBranchRefs, listRepositoryPaths, nativeGitPath, readRepoBranches } from "./repo.js";
 
 // A new helper: no existing test reads Git's printed paths directly.
 describe("nativeGitPath", () => {
@@ -48,6 +48,35 @@ describe("getCurrentBranch (real git)", () => {
 
   it("returns null for a missing directory", async () => {
     expect(await getCurrentBranch(join(repo, "missing"))).toBeNull();
+  });
+
+  it("returns the branch when a tag has its name (CR OS-2689 round 3 #2)", async () => {
+    await runGit(repo, ["tag", "main"]);
+    expect(await getCurrentBranch(repo)).toBe("main");
+  });
+
+  // Beside getCurrentBranch, whose repository it uses (OS-2689 CR round 1 #13, round 2 #1 and #2, round 3 #3).
+  it("counts HEAD's commits missing from origin's branch of the same name, whatever the branch tracks", async () => {
+    const git = (...args: string[]) => runGit(repo, ["-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    const origin = await mkdtemp(join(tmpdir(), "convoy-origin-test-"));
+    onTestFinished(() => rm(origin, { recursive: true, force: true }));
+    await runGit(origin, ["init", "--bare"]);
+    await git("remote", "add", "origin", origin);
+    expect(await countUnpushedCommits(repo, "main")).toBeNull();
+    await git("push", "origin", "HEAD:main");
+    expect(await countUnpushedCommits(repo, "main")).toBe(0);
+    await git("commit", "--allow-empty", "-m", "local");
+    // No upstream set, as after a plain `git push origin HEAD`.
+    expect(await countUnpushedCommits(repo, "main")).toBe(1);
+    // Tracking a base at HEAD, as a worktree started from origin/<base> does, changes nothing.
+    await git("push", "origin", "HEAD:base");
+    await git("branch", "--set-upstream-to=origin/base");
+    expect((await git("rev-parse", "--symbolic-full-name", "@{u}")).stdout.trim()).toBe("refs/remotes/origin/base");
+    expect(await countUnpushedCommits(repo, "main")).toBe(1);
+    // The push URL is read apart from the fetch URL (CR OS-2689 round 3 #1).
+    await git("remote", "set-url", "--push", "origin", "https://github.com/maya/app.git");
+    expect(await getGitRemoteUrl(repo)).toBe(origin);
+    expect(await getGitRemoteUrl(repo, { push: true })).toBe("https://github.com/maya/app.git");
   });
 
   // No closer test: listBranchRefs had none; worktree-op-processor.test.ts covers `ahead` on a few refs only.

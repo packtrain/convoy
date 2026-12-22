@@ -97,4 +97,19 @@ export const errors = {
   RERUN_REFUSED:
     "GitHub refused to re-run the checks. The Convoy GitHub App needs Actions read and write, and your GitHub account write access to the repository.",
   watchPullRequestEnded: (number: number, state: "closed" | "merged") => `Pull request #${number} is already ${state}.`,
+  CREATE_PR_TITLE_REQUIRED: "Give the pull request a title.",
+  CREATE_PR_BODY_TOO_LONG: "A pull request's description can be at most 65,536 characters.",
+  CREATE_PR_CONTAINER: "A thread group can't open a pull request. Open it from a thread in the group.",
+  CREATE_PR_PROJECT_RUN: "A project run can't open a pull request: Convoy opens one only as the member whose thread it is.",
+  CREATE_PR_ACCOUNT_REQUIRED: "Opening a pull request acts as your Linked GitHub account. Connect GitHub in Convoy first, then run the command again.",
+  CREATE_PR_REFUSED: "GitHub refused to open the pull request. Your GitHub account may not have access to the repository.",
+  createPullRequestNotConnected: (repository: string) =>
+    `${repository} isn't connected to this project. Connect it in the project's Integrations settings, or open the pull request from a clone of a connected repository.`,
+  CREATE_PR_HEAD_INVALID: "Open the pull request from a branch of the connected repository: name the branch without an owner.",
+  createPullRequestBranchNotPushed: (branch: string) => `GitHub has no branch ${branch}. Push it first: git push -u origin HEAD`,
+  createPullRequestBaseNotFound: (base: string) => `GitHub has no base branch ${base}. Pass an existing branch to --base.`,
+  createPullRequestExists: (url: string, attached: boolean) =>
+    `A pull request is already open for this branch and base: ${url}${attached ? " It's attached to this thread." : ""}`,
+  createPullRequestReadOnly: (reason: string) => `This run can't open a pull request. ${reason}`,
+  createPullRequestFailed: (detail: string | null) => `GitHub could not open the pull request${detail ? `: ${detail}` : "."}`,
 } as const;

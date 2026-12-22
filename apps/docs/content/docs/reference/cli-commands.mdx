@@ -1463,6 +1463,27 @@ fails, and starts no watch, when the repository doesn't allow auto-merge or
 the PR can be merged now. While auto-merge is on, the watch tells the thread
 if it turns off.
 
+### `convoy threads create-pr <threadId>`
+
+```bash
+convoy threads create-pr "$CONVOY_THREAD_ID" --title "Fix invoice rounding" --body-file pr.md
+```
+
+Opens a GitHub pull request from the current branch, as your Linked GitHub
+account, so GitHub shows you as its author. Push the branch first, under the same
+name (`git push -u origin HEAD`); the command warns about commits you haven't
+pushed. The repository is the one `origin` names, and it must be
+connected to the project.
+`--base` picks the branch to merge into (default: the repository's default
+branch), `--body` or `--body-file` the description, and `--draft` opens a
+draft. The PR is attached to the thread when the thread has none, and the
+command prints its Convoy link. When a PR is already open for the branch and
+base, the command fails with that PR's link and attaches it to the thread if
+the thread has none. To watch the attached PR, run the
+`convoy threads watch-pr <threadId>` command it prints, without a URL. On a team environment, where `gh` has no
+login, this is how an agent opens a PR. JSON output is
+`{ "pullRequest", "number", "url", "githubUrl", "base", "draft", "attached", "watchable" }`.
+
 ### `convoy threads unwatch-pr <threadId>`
 
 Stops the watch. The pull request stays attached. JSON output is

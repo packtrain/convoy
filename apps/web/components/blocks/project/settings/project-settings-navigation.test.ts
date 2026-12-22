@@ -11,7 +11,6 @@ const toHref = (target: RouteTarget | string) =>
   typeof target === "string" ? target : href(target);
 
 const DEV_SETTINGS_ALL_DISABLED = {
-  teamEnvironments: false,
   connectionsPreview: false,
   toolCallDebug: false,
   extraProjectSettings: false,
@@ -61,6 +60,11 @@ describe("getProjectSettingsNavItems", () => {
     const templates = items.find((item) => item.id === "templates");
 
     expect(templates?.disabled).toBe(true);
+  });
+
+  test("shows Environments with every developer setting off (OS-2689)", () => {
+    const environments = build(DEV_SETTINGS_ALL_DISABLED).find((item) => item.id === "environments");
+    expect(environments && !environments.disabled && toHref(environments.href)).toBe("/o/acme/OS/settings/environments");
   });
 
   test("keeps Workflows available when extra project settings are off", () => {

@@ -340,6 +340,7 @@ export function createFakeGithub() {
       owner: { login: repo.owner },
       private: repo.private,
       html_url: `https://github.com/${repo.owner}/${repo.name}`,
+      default_branch: "main",
       permissions: { admin: repo.admin, pull: true },
     };
   }
@@ -1021,7 +1022,25 @@ export function createFakeGithub() {
     match = /^\/repositories\/(\d+)\/pulls(?:\/(\d+)(\/files)?)?$/.exec(path);
     if (match) {
       const pulls = state.pulls.get(Number(match[1])) ?? [];
+      if (!match[2] && method === "POST") {
+        // A PR opened as the person: GitHub refuses a second open one for the same head and base.
+        if (!person) return json(401, {});
+        const body = JSON.parse(String(init?.body)) as { title: string; body: string; head: string; base: string; draft: boolean };
+        if (pulls.some((pr) => pr.state === "open" && pr.headRef === body.head && (pr.baseRef ?? "main") === body.base)) {
+          return json(422, { message: "Validation Failed", errors: [{ resource: "PullRequest", code: "custom", message: `A pull request already exists for acme:${body.head}.` }] });
+        }
+        const number = Math.max(0, ...pulls.map((pr) => pr.number), ...(state.issues.get(Number(match[1])) ?? []).map((issue) => issue.number)) + 1;
+        const pr = fakePullRequest(number, { title: body.title, body: body.body, headRef: body.head, baseRef: body.base, draft: body.draft, author: person });
+        pulls.push(pr);
+        state.pulls.set(Number(match[1]), pulls);
+        return json(201, pullDetailJson(pr, Number(match[1])));
+      }
       if (!match[2]) {
+        const head = url.searchParams.get("head")?.split(":")[1];
+        const base = url.searchParams.get("base");
+        if (head !== undefined) {
+          return json(200, pulls.filter((pr) => pr.state === "open" && pr.headRef === head && (base === null || (pr.baseRef ?? "main") === base)).map(pullJson));
+        }
         const perPage = Number(url.searchParams.get("per_page"));
         const page = Number(url.searchParams.get("page"));
         const listState = url.searchParams.get("state");

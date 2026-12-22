@@ -71,8 +71,8 @@ have at most 100 team environments. Delete one first."
 
 ## Organization settings → Environments
 
-A section of Organization settings, shown only with the **Team environments**
-developer setting on. The route works without it.
+A section of Organization settings. Until OS-2689 it was shown only with the
+**Team environments** developer setting on; that setting is gone.
 
 Owners and admins manage environments (`OrgPermission.ENVIRONMENTS_MANAGE`).
 Any other member sees "Only organization owners and admins can manage
@@ -247,8 +247,7 @@ with no enrollment.
 ## Connecting a project
 
 OS-2685. Project settings → Environments lists the organization's team
-environments that allow this project, shown with the **Team environments**
-developer setting on. Each row shows the name, Online or "Last seen …" or
+environments that allow this project. Each row shows the name, Online or "Last seen …" or
 "Waiting for the machine", and Connect or Connected. Only a role with
 `ProjectPermission.ENVIRONMENTS_MANAGE` (project admins) sees the section;
 `listForProject` and `connectProject` refuse anyone else with "Only project
@@ -675,6 +674,22 @@ then shows that name, while the push is still the App's.
 Convoy records who asked for the work: the thread's owner and the run's
 signed context, as for any run. Commits carry no human co-author.
 
+### Opening a pull request from a Space
+
+OS-2689. A Space has no `gh` login, so its agent opens a PR with `convoy
+threads create-pr`, which opens it as the member's Linked GitHub account
+([creating a PR from
+Convoy](github-integration.md#creating-a-pr-from-convoy)). The bot pushes the
+branch and the member is the PR's author, so the member can't approve it on
+GitHub. The agent credential acts for the thread's owner, the member whose
+Space it is, and only from a context that may push: a worktree setup script,
+an outdated CLI's turn and a context signed before pushing existed get
+"This run can't open a pull request." with the push refusal's reason. A
+project run is refused, even when a person triggered or approved it. A member
+with no Linked GitHub account is told to connect one. No other call reaches
+the member's account from a Space: `getCallerAccount` takes the agent
+credential only when its caller asks, and only `create` does.
+
 ### Threads run in worktrees
 
 On a Space every thread starts in a new worktree from what is on GitHub at
@@ -831,13 +846,16 @@ reads and writes `convoy tasks` and the task MCP tools use (`tasks.core`,
 artifacts and artifact comments), the reads they resolve with (task types,
 lists, labels, checklists, projects, organizations), Guide read and submit,
 and PR watch and unwatch, plus `move_tasks_to_list`, a recurrence's read,
-`convoy tasks artifacts upload-image` and the git credential helper's token
-([Git in a Space](#git-in-a-space)). MCP `tools/list` shows only the matching
+`convoy tasks artifacts upload-image`, the git credential helper's token
+([Git in a Space](#git-in-a-space)) and `convoy threads create-pr`
+([opening a pull request](#opening-a-pull-request-from-a-space)). MCP `tools/list` shows only the matching
 tools (`TEAM_AGENT_TOOLS`) without their `recurrence` argument, other tools
 answer "Unknown tool", and a call that passes `recurrence` is refused before
 anything is written: "A team workspace's agent can't set a repeat." So is
-`watch_pull_request` with `autoMerge`, which needs the member's Linked GitHub
-account: "A team workspace's agent can't turn on auto-merge." Neither argument
+`watch_pull_request` with `autoMerge`: "A team workspace's agent can't turn on
+auto-merge." Only `create-pr` asks for the member's Linked GitHub account
+(`withUserToken`'s `agent` option), so `convoy threads watch-pr --auto-merge`
+from a Space is refused too, as "Not authenticated". Neither argument
 is in a team agent's schemas. Artifact tools are offered under both their
 names. `move_task` and `convoy tasks move` take the credential, sections
 included: `tasks.sections.list` reads them for it. The tool
@@ -1058,5 +1076,7 @@ fetch. Slice 4.1 (OS-2832): idle worktrees are removed, their branch kept and
 their uncommitted changes saved in git on the machine, then restored on the
 thread's next message. Slice 4.5 (OS-2921, OS-2922): automatic Guides run as
 the project's service account in its own Space, under per-Automation grants.
-The rest follows the list in the
+Slice 5 (OS-2688): a member's run pushes as the App's bot. Slice 6 (OS-2689):
+the agent opens a PR as the member, and Environments shows without a
+developer setting. The rest follows the list in the
 OS-2648 plan.

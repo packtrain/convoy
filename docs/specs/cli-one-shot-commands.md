@@ -74,6 +74,7 @@ Commands covered:
 - `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--inline] [--caption <text> ...] [--check <key> ...]`
 - `convoy threads attach-task <threadId> <task>`
 - `convoy threads attach-pr <threadId> <pullRequest>`
+- `convoy threads create-pr <threadId> --title <text> [--body <text> | --body-file <path>] [--base <branch>] [--draft]`
 - `convoy threads watch-pr <threadId> [<pullRequest>]`
 - `convoy threads unwatch-pr <threadId>`
 - `convoy threads unsubscribe <threadId>`
@@ -1046,6 +1047,18 @@ JSON output is `{ threadId }`; text output confirms success. It requires no
 project lookup. Running targets or containers with running children are rejected
 before any writes. Errors return a nonzero exit without a success message.
 See `cli-thread-read-state.md` for ownership, scope, cascade and activity rules.
+
+### `threads create-pr`
+
+`convoy threads create-pr <threadId> --title <text> [--body <text> |
+--body-file <path>] [--base <branch>] [--draft] [--json]` reads the current
+branch and `origin` in the working directory, then calls `api.integrations.github.pullRequestCreation.create`.
+It refuses before any call on a detached HEAD, an `origin` off github.com
+(naming only its host, since a remote URL can hold a token), a push URL for
+another repository than the fetch URL, or both body options, and warns on stderr when `origin/<branch>` lacks local commits.
+Prints `✓ Opened owner/repo#N: <head> into <base>` and the PR's Convoy link.
+Rules: [github-integration.md → Creating a PR from
+Convoy](github-integration.md#creating-a-pr-from-convoy).
 
 ### `threads unsubscribe`
 

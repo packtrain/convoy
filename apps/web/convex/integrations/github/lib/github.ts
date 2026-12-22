@@ -52,9 +52,22 @@ function readRateLimit(response: Response, body: string): { rateLimited: boolean
   return { rateLimited: response.status === 429 || primary || secondary, retryAfterMs };
 }
 
+/** One entry of a 422's `errors`: its message, else `field code`; null for a shape GitHub doesn't document. */
+function validationReason(entry: unknown): string | null {
+  if (typeof entry === "string") return entry || null;
+  if (typeof entry !== "object" || entry === null) return null;
+  const { message, field, code } = entry as Record<string, unknown>;
+  if (typeof message === "string" && message) return message;
+  const parts = [field, code].filter((part) => typeof part === "string" && part);
+  return parts.length ? parts.join(" ") : null;
+}
+
 function githubMessage(body: string): string | null {
   try {
-    const message = record(JSON.parse(body)).message;
+    const { message, errors } = record(JSON.parse(body));
+    // A 422's "Validation Failed" says why only in `errors`: "No commits between main and topic", or `base invalid`.
+    const reasons = message === "Validation Failed" && Array.isArray(errors) ? errors.map(validationReason).filter((text) => text !== null) : [];
+    if (reasons.length) return reasons.join("; ");
     return typeof message === "string" && message ? message : null;
   } catch {
     return null;

@@ -40,12 +40,12 @@ export async function getCheckoutIdentity(cwd: string, timeoutMs?: number): Prom
 }
 
 /**
- * Get the git remote "origin" URL for a directory.
+ * Get the git remote "origin" URL for a directory, or the one `git push` uses with `push`.
  * Returns null if the directory is not a git repo or has no origin remote.
  */
-export async function getGitRemoteUrl(dir: string): Promise<string | null> {
+export async function getGitRemoteUrl(dir: string, { push = false } = {}): Promise<string | null> {
   try {
-    const result = await runGit(dir, ["remote", "get-url", "origin"]);
+    const result = await runGit(dir, ["remote", "get-url", ...(push ? ["--push"] : []), "origin"]);
     return result.stdout.trim() || null;
   } catch {
     return null;
@@ -88,15 +88,19 @@ export async function getOriginHeadBranch(dir: string): Promise<string | null> {
  */
 export async function getCurrentBranch(dir: string): Promise<string | null> {
   try {
-    const result = await runGit(dir, ["rev-parse", "--abbrev-ref", "HEAD"], { allowNonZeroExit: true });
-    if (result.exitCode !== 0) {
-      return null;
-    }
-    const name = result.stdout.trim();
-    return name.length > 0 && name !== "HEAD" ? name : null;
+    // Not `rev-parse --abbrev-ref`: a same-named tag makes it print `heads/<name>`.
+    const result = await runGit(dir, ["symbolic-ref", "-q", "HEAD"], { allowNonZeroExit: true });
+    const ref = result.stdout.trim();
+    return result.exitCode === 0 && ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null;
   } catch {
     return null;
   }
+}
+
+/** How many of HEAD's commits `origin/<branch>` lacks, by the last fetch or push; null when Git has no such ref. */
+export async function countUnpushedCommits(dir: string, branch: string): Promise<number | null> {
+  const ahead = await runGit(dir, ["rev-list", "--count", `refs/remotes/origin/${branch}..HEAD`], { allowNonZeroExit: true });
+  return ahead.exitCode === 0 ? Number(ahead.stdout.trim()) : null;
 }
 
 /** Whether a local branch with this exact name exists. */
