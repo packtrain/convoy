@@ -124,8 +124,9 @@ everything above it is stranded. A turn is settled when any of these holds:
 
 A `failed` turn with no continuation id is normally stranded. User-stopped Claude,
 Codex and GitHub Copilot turns are an exception, OS-2046 and OS-3213: their prompts are never automatically
-requeued as executable work with a later send. Copilot has no history path for
-stopped input yet, so its next send leaves the stopped prompt out. The walk skips them while looking for an older
+requeued as executable work with a later send. When the stopped run's session id
+reached Convex, Copilot's next send loads the session, which already holds the prompt; otherwise
+the input is left out (cli-acp-runtime.md#run-lifecycle). The walk skips them while looking for an older
 continuation. Explicit Retry still requeues those messages.
 
 Consequences:

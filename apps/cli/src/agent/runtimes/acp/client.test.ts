@@ -116,7 +116,7 @@ describe("createAcpClient", () => {
     await tick();
 
     expect(onRequestPermission).toHaveBeenCalledTimes(1);
-    expect(onRequestPermission).toHaveBeenCalledWith({ sessionId: "s", toolCall, options: [{ optionId: "a", name: "Allow", kind: "allow_once" }] });
+    expect(onRequestPermission).toHaveBeenCalledWith({ sessionId: "s", toolCall, options: [{ optionId: "a", name: "Allow", kind: "allow_once" }] }, undefined);
     expect(written).toContainEqual({ jsonrpc: "2.0", id: 1, result: { outcome: { outcome: "selected", optionId: "a" } } });
     for (const id of [2, 3, 4]) expect(written).toContainEqual({ jsonrpc: "2.0", id, result: { outcome: { outcome: "cancelled" } } });
     acp.close();

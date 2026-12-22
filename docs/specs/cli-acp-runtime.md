@@ -1,8 +1,8 @@
 # ACP runtime specification
 
-This spec covers the shared Agent Client Protocol (ACP) runner and the agents that run on it. The transport is JSON-RPC 2.0 over newline-delimited stdio. Each run spawns its own agent process. Antigravity predates this runner and keeps its own, described in [cli-antigravity-runtime.md](cli-antigravity-runtime.md).
+This spec covers the shared Agent Client Protocol (ACP) runner and the agents that run on it. The transport is JSON-RPC 2.0 over newline-delimited stdio. Each run spawns its own agent process; a follow-up loads the thread's saved session ([Loading a session](#loading-a-session)). Antigravity predates this runner and keeps its own, described in [cli-antigravity-runtime.md](cli-antigravity-runtime.md).
 
-Status: slice 1 of the epic OS-3211 (OS-3213). GitHub Copilot CLI is the only agent. A thread runs in Act or Ask to approve mode on Copilot's default model. It streams text, reasoning and tool rows, shows approval cards with Copilot's own choices and stops on Stop. A follow-up message fails with an explicit error until OS-3214 adds session loading, so the web app offers Copilot only behind the Developer setting **Agents: GitHub Copilot** ([user-settings-developer-section.md](user-settings-developer-section.md#current-toggles)). The setting also keeps the browser from picking Copilot by default: a draft, the last-used agent or a source thread's agent (new thread in a group) falls back to the default agent. This covers the new-thread composer, the PR guide, a new parallel workflow step and an assignment auto-start. A runtime saved on an automation or a workflow step still runs, and the CLI, MCP and API accept Copilot threads without the setting. Rich tool rows, plans, slash commands, models, images, host file and terminal services, project MCP and registry installation come in OS-3215 to OS-3221.
+Status: slices 1 and 2 of the epic OS-3211 (OS-3213, OS-3214). GitHub Copilot CLI is the only agent. A thread runs in Act or Ask to approve mode on Copilot's default model. It streams text, reasoning and tool rows, shows approval cards with Copilot's own choices and stops on Stop. A follow-up loads the thread's saved Copilot session. Until the batch's acceptance run, the web app offers Copilot only behind the Developer setting **Agents: GitHub Copilot** ([user-settings-developer-section.md](user-settings-developer-section.md#current-toggles)). The setting also keeps the browser from picking Copilot by default: a draft, the last-used agent or a source thread's agent (new thread in a group) falls back to the default agent. This covers the new-thread composer, the PR guide, a new parallel workflow step and an assignment auto-start. A runtime saved on an automation or a workflow step still runs, and the CLI, MCP and API accept Copilot threads without the setting. Rich tool rows, plans, slash commands, models, images, host file and terminal services, project MCP and registry installation come in OS-3215 to OS-3221.
 
 Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (signed in, Linux container, 2026-12-21).
 
@@ -19,7 +19,7 @@ Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (sig
 
 **Spawn.** `copilot --acp` in the run's working directory, detached. Child environment: the CLI's env minus `CONVOY_API_KEY` and `COPILOT_ALLOW_ALL`, plus `CONVOY_THREAD_ID` and `CONVOY_THREAD_CONTEXT`. `COPILOT_ALLOW_ALL` is removed because Copilot's help says it lets tools run without asking, and Convoy answers every request itself (see [Permissions](#permissions)). Whether it applies over ACP is unverified: with it set, the session's `allow_all` option still read `off`. Auto-update is left on: `COPILOT_AUTO_UPDATE=false` makes Copilot run the version built into the binary rather than the one `--version` reported.
 
-**What `initialize` returns** (verified): `protocolVersion: 1`, `agentInfo.version`, `loadSession: true`, `promptCapabilities.image: true`, `mcpCapabilities.http` and `sse`, `sessionCapabilities.close` and `list`, `_meta.steering.supported: true`, and one auth method `copilot-login`. Convoy uses none of the optional capabilities yet.
+**What `initialize` returns** (verified): `protocolVersion: 1`, `agentInfo.version`, `loadSession: true`, `promptCapabilities.image: true`, `mcpCapabilities.http` and `sse`, `sessionCapabilities.close` and `list`, `_meta.steering.supported: true`, and one auth method `copilot-login`. Convoy uses `loadSession` and none of the others yet.
 
 **Sign-in.** Signed out, `session/new` fails with `-32000 Authentication required` (verified, with an empty `HOME`). The run fails with "GitHub Copilot is not signed in on this machine. Run `copilot login` in a terminal, then send the message again." Convoy never calls `authenticate`: Copilot's only method runs `copilot login` in a terminal.
 
@@ -27,23 +27,27 @@ Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (sig
 
 **Other session updates** (verified): Copilot sends `available_commands_update` up to six times per session, `config_option_update` with its mode, model and permission options, `session_info_update` with a title, and `usage_update` before each step. On a cancel with no reply text yet, and after a denied edit, it sends the message chunk "Info: Operation cancelled by user", which the transcript shows.
 
-**Sessions.** Copilot's session modes (agent, plan, autopilot) are left at `agent`. In Ask to approve, a session whose `allow_all` config option is not `off` (a saved Allow All, say) gets `session/set_config_option` to `off` before the prompt, so Copilot keeps asking. The prompt goes out only once `session/new` or that reply shows `allow_all` at `off`. A missing option, a missing or non-string value, or a reply that still says `on` fails the run before the prompt: "Copilot did not confirm that it will ask before running tools, so Ask to approve can't start. Turn Allow All off in Copilot, or switch the thread to Act." Act leaves it alone.
+**Sessions.** Copilot's session modes (agent, plan, autopilot) are left at `agent`. In Ask to approve, a session whose `allow_all` config option is not `off` (a saved Allow All, say) gets `session/set_config_option` to `off` before the prompt, so Copilot keeps asking. The check runs on a new and on a loaded session. The prompt goes out only once the reply to `session/new`, `session/load` or `session/set_config_option` shows `allow_all` at `off`, and so does the newest `config_option_update` read since that request, if one came. Copilot sends that full snapshot with the reply, in the same write (verified after `session/load`); a snapshot without `allow_all` counts as not `off`. A missing option, a missing or non-string value, or a reply or snapshot that still says `on` fails the run before the prompt: "Copilot did not confirm that it will ask before running tools, so Ask to approve can't start. Turn Allow All off in Copilot, or switch the thread to Act." Act leaves it alone.
 
 **Commands.** Copilot starts each shell command in its own session and process group (verified by a reviewer on 1.0.129). Stop's group kill does not reach them. Copilot kills a foreground command when it answers `cancelled`, but a command it detached (`mode: "async", detach: true`) keeps running after the run, and so can a foreground command when the 5-second force kill ends Copilot first.
 
 ## Run lifecycle
 
-1. With a `continuationId` the run fails before spawning: "Convoy can't reopen a Copilot session yet, so this thread can't take a follow-up. Start a new thread." The error keeps the continuation id. A fresh session never replaces a lost one silently.
-2. Resolve the executable. Failure: "Copilot is not installed on this machine: …", marked as a launch failure. A Stop that lands meanwhile ends the run without spawning.
-3. `initialize` with `protocolVersion: 1` and `clientCapabilities` `{ fs: { readTextFile: false, writeTextFile: false }, terminal: false }`. Another protocol version fails the run with "Copilot speaks ACP protocol version N; Convoy needs version 1. Update Copilot."
-4. `session/new` with `cwd` and `mcpServers: []`, then the `convoy/acp_session` chunk.
-5. `session/prompt` with one text block. The run ends when the prompt answers.
+1. Resolve the executable. Failure: "Copilot is not installed on this machine: …", marked as a launch failure. A Stop that lands meanwhile ends the run without spawning.
+2. Spawn Copilot and `initialize` with `protocolVersion: 1` and `clientCapabilities` `{ fs: { readTextFile: false, writeTextFile: false }, terminal: false }`. Another protocol version fails the run with "Copilot speaks ACP protocol version N; Convoy needs version 1. Update Copilot."
+3. A first run sends `session/new` with `cwd` and `mcpServers: []`. A follow-up (the run has a `continuationId`) sends `session/load` with that id, `cwd` and `mcpServers: []` ([Loading a session](#loading-a-session)).
+4. In Ask to approve, confirm `allow_all` is `off` ([Sessions](#github-copilot)).
+5. If stdout's last read ended inside a line, wait for its newline, at most 2 seconds; the line reader holds that line until then, and it may be a newer snapshot or a permission request. A line still unfinished fails the run. Then the Ask check runs again, and nothing waits between it and the prompt's write.
+6. `session/prompt` with one text block. The run ends when the prompt answers.
+7. The `convoy/acp_session` chunk goes out once Copilot shows it works on the prompt: its first text, reasoning or tool update, or the prompt's answer. Session metadata (`session_info_update`, `available_commands_update`, `config_option_update`, `current_mode_update`, `usage_update`) doesn't count.
+
+A first run reports its new session only from step 7 on, in the chunk and in a failure. A run that fails before then (setup, the Ask check, Copilot exiting as the prompt goes out) reports none, so the next message opens a fresh session with the agent instructions instead of loading one that never got them. A follow-up always reports its continuation id.
 
 The runner checks for Stop after every setup request, so a Stop during setup sends nothing more to Copilot, the prompt included.
 
-**Stop and the next send.** A stopped turn's prompt is never resent with the next message, even when Copilot never reported a session ([cli-message-context.md](cli-message-context.md#stranded-tail-rule-os-1672)). Explicit Retry still resends it.
+**Stop and the next send.** A stopped turn's prompt is never resent with the next message, even when Copilot never reported a session ([cli-message-context.md](cli-message-context.md#stranded-tail-rule-os-1672)). Explicit Retry still resends it. When the stopped run's session id reached Convex, the next message loads the session, which holds the stopped prompt but none of the reply streamed before Stop (verified by a reviewer on 1.0.129: 122 characters streamed, none replayed). The transcript shows that partial reply; Copilot doesn't remember it. Otherwise (a Stop during setup, or on a first run before its session chunk was saved) the stopped input is left out: the next message loads the previous session, if there is one, or starts fresh.
 
-**Stop.** Open approval cards are cancelled with `abandoned: true` before the `session/cancel` notification, and Copilot gets `cancelled` for each. Copilot answers the prompt with `stopReason: "cancelled"` within a second (verified, during an approval and mid-reply). The runner SIGKILLs Copilot's process group 5 seconds after Stop if Copilot is still alive, and after every run. See [Commands](#github-copilot) for what that kill misses.
+**Stop.** Open approval cards are cancelled with `abandoned: true` before the `session/cancel` notification, and Copilot gets `cancelled` for each. Copilot answers the prompt with `stopReason: "cancelled"` within a second (verified, during an approval and mid-reply). The runner SIGKILLs Copilot's process group 5 seconds after Stop if Copilot is still alive, and when the run ends. See [Commands](#github-copilot) for what that kill misses.
 
 **Partial output.** Every end of a run closes the open text segment: the prompt answer, a failed prompt, the process dying. A stopped reply keeps the text streamed so far: with partial streaming, the delta rows already sent stay on a stopped message. The closing segment itself reaches Convex only while the run still holds its claim, which Stop has already taken, so the text not yet flushed is lost, as on every runtime (OS-3224). That tail has no fixed bound: the flush buffer waits 500 ms, and a slow or retried append delays it further. With `--buffered` the open segment is lost; segments closed before Stop (text before a tool call, say) were already sent and stay. Tool rows still open when the reply ends show as interrupted, from the existing settled-message handling in the web app, without the output Copilot had sent so far (see [Tool calls](#tool-calls)).
 
@@ -53,11 +57,27 @@ The runner checks for Stop after every setup request, so a Stop during setup sen
 
 **Idle watchdog.** No ACP traffic for 600 seconds stops the run as Stop does and fails it with "Copilot produced no output for 10 minutes and was terminated.", during setup as well as during the prompt. An open approval card re-arms the watchdog.
 
+## Loading a session
+
+Copilot answers `session/load` after it replays the session's history as `session/update` notifications: `session_info_update`, `user_message_chunk`, `agent_message_chunk` and tool calls (verified). The runner forwards updates only once it sends `session/prompt`, so the replay never reaches the transcript. A `config_option_update` and an `available_commands_update` come after the answer (verified); neither is forwarded. A history update Copilot sent after the prompt went out would show as new content; none has been seen. Loading works from another working directory (verified), so a thread whose worktree moved still continues. Agent instructions go only before a new session's first prompt; a loaded session already holds them.
+
+Measured on 1.0.129: a follow-up that loads its session answers in about 4.5 seconds, against 1.5 seconds on a process kept alive. Convoy doesn't keep idle processes: each idle Copilot holds about 280 MB, and a kept process would keep the first run's environment (its signed thread context, for one) for every later turn.
+
+A follow-up never opens a fresh session in place of a lost one. Each failure keeps the continuation id, so the next message fails the same way:
+
+| Case | Message |
+|---|---|
+| `initialize` lacks `loadSession: true` | "Copilot on this machine can't reopen a saved session, so this thread can't continue here. Start a new thread to continue." |
+| `session/load` answers `-32002` (verified for an unknown id: "Resource not found: Session … not found") | "Copilot no longer has this thread's session, so it can't continue the conversation. Start a new thread to continue." |
+| `session/load` answers `-32000` | The sign-in message |
+
+A `-32002` from `session/new` keeps Copilot's own message.
+
 ## Chunk contract
 
 | Chunk type | Data |
 |---|---|
-| `convoy/acp_session` | `{ sessionId, agentVersion }`, after `session/new`. The continuation id comes from here |
+| `convoy/acp_session` | `{ sessionId, agentVersion }`, for a new or a loaded session, once Copilot works on the prompt (lifecycle step 7). The continuation id comes from here |
 | `session/update` | the notification params, with tool updates folded and bounded (below) |
 | `convoy/acp_text`, `convoy/acp_reasoning` | `{ sessionId, text }`, the accumulated text of one segment |
 | `convoy/acp_prompt_result` | `{ sessionId, stopReason, usage }` when the prompt answers |
@@ -98,7 +118,7 @@ A denied command or edit ends `failed` with `rawOutput.message` "The user reject
 
 **Lifecycle.**
 
-- Requests reach the bridge from the `session/prompt` until the prompt answers. One that arrives before or after is answered `cancelled`. The ACP client hands each request on only after the lines read with it are handled, so a request that follows the prompt's answer in the same read finds the prompt closed, in Act as well.
+- Requests reach the bridge from the `session/prompt` until the prompt answers. One that arrives before or after is answered `cancelled`. The ACP client hands each request on only after the lines read with it are handled, so a request that follows the prompt's answer in the same read finds the prompt closed, in Act as well. Whether the prompt was out is judged when the request's line is read, and setup finishes a line already begun before the prompt goes out (lifecycle step 5). A request read during setup (with the `session/load` answer, before or after it, or split from it) is `cancelled`.
 - When the prompt answers with requests still open, Copilot has withdrawn them. The runner cancels each with `abandoned: false`.
 - When the run is stopped or the prompt fails, open requests are cancelled with `abandoned: true` and Copilot gets `cancelled`.
 - In Ask to approve without an interaction bridge, every request is `cancelled`.
@@ -110,6 +130,5 @@ The generic table is in [cli-antigravity-runtime.md](cli-antigravity-runtime.md#
 
 ## Not yet supported
 
-- Continuing a thread (OS-3214).
 - File, diff and terminal rows (OS-3215), plans and slash commands (OS-3216), models and effort (OS-3217), images (OS-3218), host file and terminal services (OS-3219), project MCP (OS-3220) and registry installation (OS-3221).
 - Steering, isolated projects (the run fails as unsandboxable) and team environments (no organization key exists for Copilot, so team runs are refused).

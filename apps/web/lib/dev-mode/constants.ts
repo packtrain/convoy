@@ -34,7 +34,7 @@ export const DEV_SETTINGS = {
   },
   githubCopilot: {
     label: "Agents: GitHub Copilot",
-    description: "Offer GitHub Copilot CLI in the agent picker and in setup. A Copilot thread can't take a follow-up message yet.",
+    description: "Offer GitHub Copilot CLI in the agent picker and in setup, while its support is still being built.",
     storageKey: "convoy.dev-setting.github-copilot",
   },
   toolCallDebug: {

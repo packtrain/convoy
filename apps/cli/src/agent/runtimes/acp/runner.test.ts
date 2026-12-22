@@ -8,7 +8,7 @@ import { COPILOT_EXECUTABLE_ENV } from "../githubCopilot/detect.js";
 import { ALLOW_ALL_STUCK_MESSAGE, COPILOT_SIGN_IN_MESSAGE, githubCopilotRuntime } from "../githubCopilot/runtime.js";
 import { isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
 import { resolveCopilotExecutablePath } from "../githubCopilot/detect.js";
-import { continuationUnsupportedMessage, createAcpRunner } from "./runner.js";
+import { continuationUnsupportedMessage, createAcpRunner, sessionLostMessage } from "./runner.js";
 
 // Replays Copilot CLI 1.0.129 ACP shapes recorded for OS-3213 (docs/specs/cli-acp-runtime.md#github-copilot).
 const FAKE_COPILOT = String.raw`
@@ -19,6 +19,20 @@ const record = (entry) => fs.appendFileSync(process.env.FAKE_RECORD, JSON.string
 record({ pid: process.pid, argv: process.argv.slice(2), env: { thread: process.env.CONVOY_THREAD_ID ?? null, key: process.env.CONVOY_API_KEY ?? null, allowAll: process.env.COPILOT_ALLOW_ALL ?? null } });
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 const update = (u) => send({ method: "session/update", params: { sessionId: "sess-1", update: u } });
+// Several messages in one stdout write, as Copilot batches them.
+// FAKE_SPLIT names a method whose reply write holds back its last newline for 50 ms.
+const sendAll = (msgs, method) => {
+  const text = msgs.map((msg) => JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n").join("");
+  if (!method || process.env.FAKE_SPLIT !== method) return process.stdout.write(text);
+  process.stdout.write(text.slice(0, -1));
+  setTimeout(() => process.stdout.write("\n"), 50);
+};
+const allowAllOption = (value) => ({ type: "select", id: "allow_all", category: "permissions", currentValue: value, options: [{ value: "off", name: "Manual" }, { value: "on", name: "Allow All" }] });
+const modeOption = { type: "select", id: "mode", currentValue: "agent", options: [{ value: "agent", name: "Agent" }] };
+// The full snapshot Copilot sends after a session opens, in the same write as the reply (verified on 1.0.129).
+// FAKE_NOTIFY: "on" or "dropped" (no allow_all) makes it disagree with the reply.
+const configUpdate = (value) => ({ method: "session/update", params: { sessionId: "sess-1", update: { sessionUpdate: "config_option_update",
+  configOptions: process.env.FAKE_NOTIFY === "dropped" ? [modeOption] : [modeOption, allowAllOption(process.env.FAKE_NOTIFY ?? value)] } } });
 const shell = { toolCallId: "call_1", title: "printf hi > a.txt && cat a.txt", kind: "execute" };
 const output = "hi\n<shellId: 0 completed with exit code 0>";
 let prompt = null;
@@ -48,21 +62,36 @@ function handle(msg) {
     return send({ id: prompt, result: { stopReason: "end_turn", usage: { inputTokens: 33371, outputTokens: 73 } } });
   }
   if (msg.method === "initialize") {
-    return send({ id: msg.id, result: { protocolVersion: behavior === "protocol-2" ? 2 : 1, agentCapabilities: { loadSession: true }, agentInfo: { name: "Copilot", version: "1.0.129" } } });
+    return send({ id: msg.id, result: { protocolVersion: behavior === "protocol-2" ? 2 : 1, agentCapabilities: { loadSession: behavior !== "no-load" }, agentInfo: { name: "Copilot", version: "1.0.129" } } });
+  }
+  // Copilot replays the saved history before it answers a load (verified on 1.0.129).
+  if (msg.method === "session/load") {
+    if (behavior === "load-missing") return send({ id: msg.id, error: { code: -32002, message: "Resource not found: Session " + msg.params.sessionId + " not found" } });
+    if (behavior === "signed-out") return send({ id: msg.id, error: { code: -32000, message: "Authentication required" } });
+    update({ sessionUpdate: "session_info_update", title: "Create a file" });
+    update({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Create a.txt" } });
+    update({ sessionUpdate: "tool_call", ...shell, status: "completed", rawInput: { command: shell.title } });
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Replayed reply." } });
+    const value = process.env.FAKE_ALLOW_ALL ?? "off";
+    // A request that lands with the load's answer, before or after it, belongs to no prompt.
+    const early = behavior.startsWith("load-permission") ? [{ id: "perm-early", method: "session/request_permission", params: { sessionId: "sess-1", toolCall: { ...shell, status: "pending" },
+      options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow once" }] } }] : [];
+    const reply = [{ id: msg.id, result: { configOptions: [modeOption, allowAllOption(value)] } }, configUpdate(value)];
+    return sendAll(behavior === "load-permission-after" ? [...reply, ...early] : [...early, ...reply], "session/load");
   }
   if (msg.method === "session/new") {
     if (behavior === "signed-out") return send({ id: msg.id, error: { code: -32000, message: "Authentication required" } });
     // FAKE_ALLOW_ALL: a value, "absent" (no option), "unset" (no currentValue) or "boolean".
     const setting = process.env.FAKE_ALLOW_ALL ?? "off";
     const currentValue = setting === "unset" ? undefined : setting === "boolean" ? true : setting;
-    const allowAll = { type: "select", id: "allow_all", category: "permissions", currentValue, options: [{ value: "off", name: "Manual" }, { value: "on", name: "Allow All" }] };
-    send({ id: msg.id, result: { sessionId: "sess-1", configOptions: setting === "absent" ? [] : [allowAll] } });
+    if (behavior === "new-missing") return send({ id: msg.id, error: { code: -32002, message: "Resource not found: model" } });
+    const allowAll = allowAllOption(currentValue);
+    sendAll([{ id: msg.id, result: { sessionId: "sess-1", configOptions: setting === "absent" ? [] : [allowAll] } }, ...(setting === "absent" ? [] : [configUpdate(currentValue)])]);
     return update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }] });
   }
   if (msg.method === "session/set_config_option") {
     const value = behavior === "allow-all-stuck" ? "on" : msg.params.value;
-    const reply = () => send({ id: msg.id, result: { configOptions: [{ type: "select", id: "allow_all", currentValue: value, options: [{ value: "off", name: "Manual" }, { value: "on", name: "Allow All" }] }] } });
-    return reply();
+    return sendAll([{ id: msg.id, result: { configOptions: [allowAllOption(value)] } }, configUpdate(value)], "session/set_config_option");
   }
   if (msg.method === "session/cancel") {
     if (behavior === "stream") update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Info: Operation cancelled by user" } });
@@ -72,6 +101,12 @@ function handle(msg) {
   if (msg.method === "session/prompt") {
     prompt = msg.id;
     update({ sessionUpdate: "session_info_update", title: "Create a file" });
+    // Session metadata only, then gone.
+    if (behavior === "exit-on-prompt") {
+      update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }] });
+      update({ sessionUpdate: "config_option_update", configOptions: [allowAllOption("off")] });
+      process.exit(3);
+    }
     if (behavior === "crash") { process.stderr.write("fatal: boom\n"); process.exit(3); }
     if (behavior === "answer-exit") {
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
@@ -378,10 +413,116 @@ describe("createAcpRunner (fake Copilot)", () => {
     expect((error as RunnerExecutionError).launchFailed).toBe(true);
   });
 
-  it("refuses a follow-up without starting Copilot, instead of opening a fresh session", async () => {
-    const error = await run({ continuationId: "sess-1" }).then(() => null, (caught: unknown) => caught);
-    expect((error as RunnerExecutionError).message).toBe(continuationUnsupportedMessage("Copilot"));
-    expect((error as RunnerExecutionError).continuationId).toBe("sess-1");
-    expect(existsSync(recordFile)).toBe(false);
+  describe("follow-ups", () => {
+    const promptTexts = () =>
+      recorded().flatMap((entry) => (entry.in?.method === "session/prompt" ? [(entry.in.params!.prompt as Array<{ text: string }>)[0]!.text] : []));
+    const failure = (promise: Promise<unknown>) => promise.then(() => null, (caught: unknown) => caught as RunnerExecutionError);
+
+    it("loads the saved session and drops its replayed history", async () => {
+      const { chunks, result } = await run({ continuationId: "sess-1", agentPrompt: "Be terse." });
+      expect(result).toEqual({ continuationId: "sess-1" });
+      const load = recorded().find((entry) => entry.in?.method === "session/load")!.in!.params;
+      expect(load).toEqual({ sessionId: "sess-1", cwd: tmpDir, mcpServers: [] });
+      expect(recorded().some((entry) => entry.in?.method === "session/new")).toBe(false);
+      expect(chunks.map((chunk) => chunk.data).join("")).not.toMatch(/Replayed reply|user_message_chunk/);
+      // This turn's rows only: one tool's input and result, then its reply.
+      expect(chunks.map((chunk) => chunk.type)).toEqual(["convoy/acp_session", "session/update", "session/update", "session/update", "convoy/acp_text", "convoy/acp_prompt_result"]);
+      // The loaded session already holds the instructions.
+      expect(promptTexts()).toEqual(["Create a.txt"]);
+    });
+
+    it.each([
+      ["load-permission", ""],
+      ["load-permission-after", ""],
+      ["load-permission-after", "session/load"],
+    ])("answers cancelled to a permission request read with the load's answer (%s, split %s), in Act too", async (behavior, split) => {
+      vi.stubEnv("FAKE_BEHAVIOR", behavior);
+      vi.stubEnv("FAKE_SPLIT", split);
+      await run({ continuationId: "sess-1" });
+      expect(recorded().find((entry) => entry.in?.id === "perm-early")?.in?.result).toEqual({ outcome: { outcome: "cancelled" } });
+      expect(permissionReply()).toEqual({ outcome: { outcome: "selected", optionId: "allow_once" } });
+    });
+
+    it("in Ask to approve, confirms Manual on a loaded session before the prompt", async () => {
+      const { bridge, payloads } = bridgeAnswering(0);
+      await run({ continuationId: "sess-1", cliMode: "default", interactionBridge: bridge });
+      expect(payloads).toHaveLength(1);
+      vi.stubEnv("FAKE_ALLOW_ALL", "on");
+      await run({ continuationId: "sess-1", cliMode: "default", interactionBridge: bridge });
+      expect(recorded().filter((entry) => entry.in?.method === "session/set_config_option")).toHaveLength(1);
+    });
+
+    // The reply and a newer snapshot arrive in one write; the snapshot is read first.
+    it.each([
+      ["a new session", "on", undefined],
+      ["a new session", "dropped", undefined],
+      ["a loaded session", "on", "sess-1"],
+      ["a loaded session", "dropped", "sess-1"],
+    ])("in Ask to approve, %s whose latest snapshot has allow_all %s does not prompt", async (_label, notify, continuationId) => {
+      vi.stubEnv("FAKE_NOTIFY", notify);
+      await expect(run({ continuationId, cliMode: "default", interactionBridge: bridgeAnswering(0).bridge })).rejects.toThrow(ALLOW_ALL_STUCK_MESSAGE);
+      expect(promptTexts()).toEqual([]);
+    });
+
+    // The snapshot's newline lands in a later read than the reply, which the line reader waits for.
+    it.each([
+      ["session/load", "off"],
+      ["session/set_config_option", "on"],
+    ])("in Ask to approve, a snapshot whose newline arrives after the %s reply still stops the prompt", async (split, saved) => {
+      vi.stubEnv("FAKE_SPLIT", split);
+      vi.stubEnv("FAKE_ALLOW_ALL", saved);
+      vi.stubEnv("FAKE_NOTIFY", "on");
+      await expect(run({ continuationId: "sess-1", cliMode: "default", interactionBridge: bridgeAnswering(0).bridge })).rejects.toThrow(ALLOW_ALL_STUCK_MESSAGE);
+      expect(promptTexts()).toEqual([]);
+    });
+
+    it("in Ask to approve, a snapshot that contradicts the set_config_option reply does not prompt", async () => {
+      vi.stubEnv("FAKE_ALLOW_ALL", "on");
+      vi.stubEnv("FAKE_NOTIFY", "on");
+      await expect(run({ cliMode: "default", interactionBridge: bridgeAnswering(0).bridge })).rejects.toThrow(ALLOW_ALL_STUCK_MESSAGE);
+      expect(promptTexts()).toEqual([]);
+    });
+
+    // A reported session is one the next send loads, and a loaded session gets no instructions.
+    it.each([
+      ["fails Ask to approve's check", "allow-all-stuck", ALLOW_ALL_STUCK_MESSAGE],
+      ["loses Copilot right after sending its prompt", "exit-on-prompt", "Copilot exited before the turn completed (exit code 3)."],
+    ])("a first run that %s reports no session", async (_label, behavior, message) => {
+      vi.stubEnv("FAKE_BEHAVIOR", behavior);
+      vi.stubEnv("FAKE_ALLOW_ALL", "on");
+      const chunks: ContentChunk[] = [];
+      const error = await failure(run({ cliMode: "default", interactionBridge: bridgeAnswering().bridge }, (chunk) => void chunks.push(chunk)));
+      expect(error!.message).toBe(message);
+      expect(error!.continuationId).toBeUndefined();
+      expect(chunks.map((chunk) => chunk.type)).not.toContain("convoy/acp_session");
+    });
+
+    it("a session Copilot no longer has fails with the new-thread message and keeps the continuation", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "load-missing");
+      const error = await failure(run({ continuationId: "sess-gone" }));
+      expect(error!.message).toBe(sessionLostMessage("Copilot"));
+      expect(error!.continuationId).toBe("sess-gone");
+      expect(recorded().some((entry) => entry.in?.method === "session/new" || entry.in?.method === "session/prompt")).toBe(false);
+    });
+
+    it("a load while signed out fails with the sign-in message and keeps the continuation", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "signed-out");
+      const error = await failure(run({ continuationId: "sess-1" }));
+      expect(error!.message).toBe(COPILOT_SIGN_IN_MESSAGE);
+      expect(error!.continuationId).toBe("sess-1");
+    });
+
+    it("a not-found error on a first run keeps Copilot's own message", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "new-missing");
+      await expect(run()).rejects.toThrow("Resource not found: model");
+    });
+
+    it("an agent that can't load sessions fails a follow-up instead of opening a fresh session", async () => {
+      vi.stubEnv("FAKE_BEHAVIOR", "no-load");
+      const error = await failure(run({ continuationId: "sess-1" }));
+      expect(error!.message).toBe(continuationUnsupportedMessage("Copilot"));
+      expect(error!.continuationId).toBe("sess-1");
+      expect(recorded().some((entry) => entry.in?.method === "session/new" || entry.in?.method === "session/load")).toBe(false);
+    });
   });
 });

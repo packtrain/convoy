@@ -12,11 +12,18 @@ import {
 import { getDebugLevel } from "../debug.js";
 import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { JsonRpcError } from "../json-rpc.js";
-import { ACP_AUTH_REQUIRED_CODE, createAcpClient, type AcpConfigOption } from "./client.js";
+import {
+  ACP_AUTH_REQUIRED_CODE,
+  ACP_PERMISSION_CANCELLED,
+  ACP_RESOURCE_NOT_FOUND_CODE,
+  createAcpClient,
+  parseAcpConfigOptions,
+  type AcpConfigOption,
+} from "./client.js";
 import { createAcpInteractions } from "./interactions.js";
 import { boundToolStrings } from "./streaming.js";
 
-/** One ACP agent process per run. Spec: docs/specs/cli-acp-runtime.md. */
+/** One ACP agent process per run; a follow-up loads the thread's session. Spec: docs/specs/cli-acp-runtime.md. */
 
 /** What the shared runner needs to know about one ACP agent. */
 export interface AcpAgent {
@@ -35,6 +42,8 @@ const IDLE_TIMEOUT_MS = 600_000;
 const IDLE_CHECK_INTERVAL_MS = 30_000;
 const ABORT_FORCE_KILL_MS = 5_000;
 const STDERR_TAIL_LINES = 12;
+/** How long setup waits for the rest of a line the agent began writing. */
+const LINE_END_TIMEOUT_MS = 2_000;
 /** After the agent exits, how long a command that inherited its pipes may hold them. */
 const STDIO_DRAIN_MS = 2_000;
 
@@ -44,7 +53,10 @@ const UNFORWARDED_UPDATES = new Set(["session_info_update", "current_mode_update
 const TERMINAL_TOOL_STATUSES = new Set(["completed", "failed"]);
 
 export const continuationUnsupportedMessage = (label: string) =>
-  `Convoy can't reopen a ${label} session yet, so this thread can't take a follow-up. Start a new thread.`;
+  `${label} on this machine can't reopen a saved session, so this thread can't continue here. Start a new thread to continue.`;
+
+export const sessionLostMessage = (label: string) =>
+  `${label} no longer has this thread's session, so it can't continue the conversation. Start a new thread to continue.`;
 
 export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStreaming?: boolean }): CliRuntimeRunner {
   const { label } = agent;
@@ -76,15 +88,16 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
   return {
     async *execute(workingDirectory: string, prompt: string, options: RunnerExecutionOptions): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
       aborted = false;
-      // Never a fresh session in place of a lost one (OS-3214 adds session/load).
-      if (options.continuationId) throw new RunnerExecutionError(continuationUnsupportedMessage(label), { continuationId: options.continuationId });
       let executable: ResolvedExecutable;
       try {
         executable = await agent.resolveExecutable();
       } catch (error) {
-        throw new RunnerExecutionError(`${label} is not installed on this machine: ${error instanceof Error ? error.message : String(error)}`, { launchFailed: true });
+        throw new RunnerExecutionError(`${label} is not installed on this machine: ${error instanceof Error ? error.message : String(error)}`, {
+          launchFailed: true,
+          continuationId: options.continuationId,
+        });
       }
-      if (aborted) throw new RunnerExecutionError(`${label} run aborted`);
+      if (aborted) throw new RunnerExecutionError(`${label} run aborted`, { continuationId: options.continuationId });
       const child = spawn(executable.command, [...executable.args, ...agent.args], {
         cwd: workingDirectory,
         env: agent.env(options),
@@ -121,7 +134,21 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         wake?.();
       };
 
-      let sessionId: string | undefined;
+      let sessionId = options.continuationId;
+      // The session the run reports. A new one only once the agent works on its first prompt, so a setup that fails starts fresh next time.
+      let reportedSessionId = options.continuationId;
+      let sessionChunk: ContentChunk | null = null;
+      const publishSession = () => {
+        if (!sessionChunk) return;
+        reportedSessionId = sessionId;
+        push(sessionChunk);
+        sessionChunk = null;
+      };
+      // Updates reach the transcript only once the prompt is out, so a load's replayed history is dropped.
+      let prompting = false;
+      // The approval option's value in the latest config snapshot since the last config request; null when none came.
+      let notifiedApproval: string | undefined | null = null;
+      const approval = agent.approvalOption;
       let segment: { type: "convoy/acp_text" | "convoy/acp_reasoning"; text: string } | null = null;
       const closeSegment = () => {
         if (segment && segment.text.length > 0) push({ type: segment.type, data: JSON.stringify({ sessionId, text: segment.text }) });
@@ -150,14 +177,37 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         label,
       });
 
+      // Whether stdout's last read ended inside a line, which the line reader holds until its newline.
+      let partialLine = false;
+      let onLineEnd: (() => void) | null = null;
+      const lineEnd = () =>
+        partialLine
+          ? new Promise<void>((resolve, reject) => {
+              const timer = setTimeout(() => reject(new Error(`${label} left a message unfinished during setup.`)), LINE_END_TIMEOUT_MS);
+              onLineEnd = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+            }).finally(() => (onLineEnd = null))
+          : Promise.resolve();
+
       const acp = createAcpClient(
         { stdin: child.stdin!, stdout: child.stdout! },
         {
           onSessionUpdate(params) {
             lastActivityAt = Date.now();
-            debugLog("update", JSON.stringify(params));
+            if (getDebugLevel() >= 1) debugLog("update", JSON.stringify(params));
             const update = isRecord(params.update) ? params.update : {};
             const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : "";
+            // Each snapshot is complete: an option it leaves out is gone.
+            if (kind === "config_option_update" && approval) {
+              notifiedApproval = parseAcpConfigOptions(update.configOptions).find((option) => option.id === approval.id)?.currentValue;
+            }
+            if (!prompting || UNFORWARDED_UPDATES.has(kind)) return;
+            // The context meter; it does not close a text segment.
+            if (kind === "usage_update") return push({ type: "session/update", data: JSON.stringify(params) });
+            // Only the turn's own output shows the agent got the prompt; session metadata doesn't.
+            publishSession();
             if (kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
               const type = kind === "agent_message_chunk" ? "convoy/acp_text" : "convoy/acp_reasoning";
               const content = isRecord(update.content) ? update.content : {};
@@ -169,9 +219,6 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
               if (partialStreaming) push({ type: "session/update", data: JSON.stringify(params) });
               return;
             }
-            if (UNFORWARDED_UPDATES.has(kind)) return;
-            // The context meter; it does not close a text segment.
-            if (kind === "usage_update") return push({ type: "session/update", data: JSON.stringify(params) });
             closeSegment();
             const id = typeof update.toolCallId === "string" ? update.toolCallId : undefined;
             if ((kind !== "tool_call" && kind !== "tool_call_update") || !id) return pushUpdate(params, update);
@@ -185,13 +232,21 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
               tools.set(id, merged);
             }
           },
-          onRequestPermission(request) {
+          // Whether the prompt was out when the request was read; one read before it belongs to no prompt.
+          onPermissionRead: () => prompting,
+          onRequestPermission(request, readDuringPrompt) {
             lastActivityAt = Date.now();
-            return interactions.onRequestPermission(request);
+            return readDuringPrompt === true ? interactions.onRequestPermission(request) : Promise.resolve(ACP_PERMISSION_CANCELLED);
           },
         },
         label
       );
+
+      // After the client's line reader, so a line this read completes is already handled.
+      child.stdout?.on("data", (data: Buffer) => {
+        partialLine = data.length > 0 && data[data.length - 1] !== 0x0a;
+        if (!partialLine) onLineEnd?.();
+      });
 
       // The first outcome wins: an exit after the prompt answered leaves the turn answered.
       let answered = false;
@@ -239,7 +294,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       }, IDLE_CHECK_INTERVAL_MS);
       idleWatchdog.unref();
 
-      const fail = (message: string) => new RunnerExecutionError(message, { continuationId: sessionId, launchFailed: child.pid === undefined });
+      const fail = (message: string) => new RunnerExecutionError(message, { continuationId: reportedSessionId, launchFailed: child.pid === undefined });
       const stoppedError = () =>
         fail(idleTimedOut ? `${label} produced no output for ${IDLE_TIMEOUT_MS / 60_000} minutes and was terminated.` : `${label} run aborted`);
       // Stop can land during any setup request; nothing after it may reach the agent.
@@ -255,32 +310,44 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         }
         let configOptions: AcpConfigOption[];
         try {
-          ({ sessionId, configOptions } = await acp.newSession({ cwd: workingDirectory }));
+          if (sessionId) {
+            // Never a fresh session in place of a lost one.
+            if (initialized.agentCapabilities?.loadSession !== true) throw fail(continuationUnsupportedMessage(label));
+            ({ configOptions } = await acp.loadSession({ sessionId, cwd: workingDirectory }));
+          } else {
+            ({ sessionId, configOptions } = await acp.newSession({ cwd: workingDirectory }));
+          }
         } catch (error) {
           if (error instanceof JsonRpcError && error.code === ACP_AUTH_REQUIRED_CODE) throw fail(agent.signInMessage);
+          if (error instanceof JsonRpcError && error.code === ACP_RESOURCE_NOT_FOUND_CODE && options.continuationId) throw fail(sessionLostMessage(label));
           throw error;
         }
-        yield { type: "convoy/acp_session", data: JSON.stringify({ sessionId, agentVersion: initialized.agentInfo?.version ?? null }) };
         stopIfAborted();
-        // Ask to approve only works while the agent asks: prompt only once the agent confirms it will.
-        const approval = agent.approvalOption;
-        if (approval && options.cliMode === "default") {
-          let current = configOptions.find((option) => option.id === approval.id)?.currentValue;
-          if (current !== undefined && current !== approval.value) {
-            const updated = await acp.setConfigOption(sessionId, approval.id, approval.value);
-            stopIfAborted();
-            current = updated.find((option) => option.id === approval.id)?.currentValue;
-          }
-          if (current !== approval.value) throw fail(approval.unconfirmedMessage);
-        }
-
         const openedSession = sessionId;
+        // Ask to approve only works while the agent asks: prompt only once the reply and any newer snapshot confirm it will.
+        const ask = approval && options.cliMode === "default" ? approval : undefined;
+        let current = ask && configOptions.find((option) => option.id === ask.id)?.currentValue;
+        const confirmed = () => ask !== undefined && current === ask.value && (notifiedApproval === null || notifiedApproval === ask.value);
+        if (ask && current !== undefined && !confirmed()) {
+          notifiedApproval = null;
+          const updated = await acp.setConfigOption(openedSession, ask.id, ask.value);
+          stopIfAborted();
+          current = updated.find((option) => option.id === ask.id)?.currentValue;
+        }
+        // A line read in part may be a newer snapshot or a request from before the prompt: finish it first.
+        await lineEnd();
+        stopIfAborted();
+        // Nothing awaits between this check and the prompt's write.
+        if (ask && !confirmed()) throw fail(ask.unconfirmedMessage);
+        sessionChunk = { type: "convoy/acp_session", data: JSON.stringify({ sessionId: openedSession, agentVersion: initialized.agentInfo?.version ?? null }) };
         cancelActive = () => acp.cancel(openedSession);
         interactions.startPrompt();
+        prompting = true;
         acp.prompt(openedSession, [{ type: "text", text: withFirstMessageAgentInstructions(prompt, options) }]).then(
           (result) => {
             answered = true;
             interactions.endPrompt();
+            publishSession();
             closeSegment();
             push({ type: "convoy/acp_prompt_result", data: JSON.stringify({ sessionId, ...result }) });
             failure = null;
@@ -310,7 +377,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
 
         stopIfAborted();
         if (failure !== null) throw fail(failure);
-        return { continuationId: sessionId };
+        return { continuationId: openedSession };
       } catch (error) {
         if (error instanceof RunnerExecutionError) throw error;
         stopIfAborted();

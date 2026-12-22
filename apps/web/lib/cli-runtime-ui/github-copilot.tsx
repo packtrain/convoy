@@ -7,7 +7,7 @@ export const githubCopilotRuntimeUi: CliRuntimeUiDefinition = {
   type: "github-copilot",
   icon: GithubCopilotIcon,
   availableInSelector: true,
-  // Until a Copilot thread can take a follow-up (OS-3214).
+  // Until the Copilot batch's acceptance run (OS-3211).
   devSettingId: "githubCopilot",
   modes: [
     {

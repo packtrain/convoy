@@ -6,6 +6,8 @@ import { createJsonRpc } from "../json-rpc.js";
 
 /** ACP error code an agent answers `session/new` with when it needs sign-in. */
 export const ACP_AUTH_REQUIRED_CODE = -32000;
+/** ACP error code for an unknown resource, e.g. a session `session/load` can't find. */
+export const ACP_RESOURCE_NOT_FOUND_CODE = -32002;
 
 export interface AcpInitializeResult {
   protocolVersion?: number;
@@ -106,8 +108,10 @@ export function parseAcpPermissionRequest(params: Record<string, unknown>): AcpP
 
 export interface AcpClientHandlers {
   onSessionUpdate(params: Record<string, unknown>): void;
+  /** Called as a request is read, before its dispatch is deferred; the result comes back as `readState`. */
+  onPermissionRead?(): unknown;
   /** Never sees a malformed request; the client answers those `cancelled`. */
-  onRequestPermission(request: AcpPermissionRequest): Promise<AcpPermissionReply>;
+  onRequestPermission(request: AcpPermissionRequest, readState?: unknown): Promise<AcpPermissionReply>;
 }
 
 export interface AcpClient {
@@ -115,6 +119,8 @@ export interface AcpClient {
   authenticate(methodId: string): Promise<void>;
   newSession(params: { cwd: string; _meta?: Record<string, unknown> }): Promise<{ sessionId: string; configOptions: AcpConfigOption[] }>;
   resumeSession(params: { sessionId: string; cwd: string; _meta?: Record<string, unknown> }): Promise<{ configOptions: AcpConfigOption[] }>;
+  /** Needs `agentCapabilities.loadSession`; the agent replays the session's history as updates before it answers. */
+  loadSession(params: { sessionId: string; cwd: string }): Promise<{ configOptions: AcpConfigOption[] }>;
   /** Resolves with the session's updated config options. */
   setConfigOption(sessionId: string, configId: string, value: string): Promise<AcpConfigOption[]>;
   prompt(sessionId: string, prompt: AcpContentBlock[]): Promise<AcpPromptResult>;
@@ -135,10 +141,11 @@ export function createAcpClient(
       },
       onRequest: async (method, params) => {
         if (method !== "session/request_permission") throw new Error(`Unsupported ACP request "${method}"`);
+        const readState = handlers.onPermissionRead?.();
         // A prompt answer read just before must settle first, so a late request finds the prompt closed.
         await new Promise((resolve) => setImmediate(resolve));
         const request = parseAcpPermissionRequest(params);
-        return request ? handlers.onRequestPermission(request) : ACP_PERMISSION_CANCELLED;
+        return request ? handlers.onRequestPermission(request, readState) : ACP_PERMISSION_CANCELLED;
       },
     },
     { label, envelope: true }
@@ -160,6 +167,10 @@ export function createAcpClient(
     },
     async resumeSession({ sessionId, cwd, _meta }) {
       const result = await rpc.request("session/resume", { sessionId, cwd, mcpServers: [], ...(_meta ? { _meta } : {}) });
+      return { configOptions: parseAcpConfigOptions(isRecord(result) ? result.configOptions : undefined) };
+    },
+    async loadSession({ sessionId, cwd }) {
+      const result = await rpc.request("session/load", { sessionId, cwd, mcpServers: [] });
       return { configOptions: parseAcpConfigOptions(isRecord(result) ? result.configOptions : undefined) };
     },
     async setConfigOption(sessionId, configId, value) {
