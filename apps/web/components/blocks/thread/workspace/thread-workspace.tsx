@@ -1574,12 +1574,10 @@ function ThreadWorkspaceBody({
       indicator: statusInput ? (
         <ThreadStatusIndicator
           status={getThreadDisplayStatus(statusInput)}
-          // On a settled tab this is the only thing left to show, so a finished
-          // run the user hasn't opened still reads as new (OS-1618).
           isUnread={statusInput.hasUnread}
-          isWatching={statusInput.pullRequestWatched}
+          watch={statusInput}
           resting="blank"
-          className="flex size-3.5 items-center justify-center"
+          className="flex size-3.5 items-center justify-center gap-0.5"
         />
       ) : undefined,
       // Only the active tab's ref links to the task; on the others the whole

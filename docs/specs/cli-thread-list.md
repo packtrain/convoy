@@ -36,6 +36,10 @@ project thread list.
   primary contrast. The background is the dominant cue and remains on hover;
   the outline only defines the rounded card edge. The existing
   unread/working/waiting/failed corner highlight continues to render.
+- Full and compact rows keep the [PR watch eye](pull-request-watch.md#watch-status-slice-4)
+  visible beside the agent status, including on hover. On full rows the
+  status label or time swaps out while the glyphs stay visible. Hidden
+  timestamps and actions take no space between the status dot and its label.
 - Full-layout rows render as rounded cards with a subtle background and no
   separator lines between rows. Card anatomy:
   - Top line: optional task ref chip + thread title on the left; on the right,

@@ -395,11 +395,16 @@ that as the starting state without sending a message.
 
 ## Watch status (slice 4)
 
-A settled thread that watches its PR shows an eye in thread lists, group
-tabs, and Watch Tower cards for as long as the watch lasts, so no eye means
-not subscribed (OS-3255). The eye is gray and its tooltip reads "Watching
-pull request". Unread activity adds the blue dot to its corner. A live run, a
-failure, a question, and "Checks running" show their own glyph instead.
+Thread lists, compact rows, group tabs and both Watch Tower views show an
+eye throughout a PR watch (OS-3257). The tooltip and accessible name read
+"Watching PR" on a gray eye and "Watching PR · Checks running" on a blue
+eye. Group rows use "A child thread is watching a PR" with the same suffix
+when the group reports running checks. Attaching a PR alone shows no eye.
+
+The eye comes first, followed by the spinner, waiting dot or error dot. Unread activity adds
+a blue dot, even during checks. Ending the watch or marking the thread Done
+removes the eye. The UI uses the two existing flags below without extra
+subscriptions, writes or GitHub requests.
 
 - `cliThreads.pullRequestWatched` (`true` or absent) holds it. Watch start
   sets it, every way a watch ends clears it, and an evaluation sets it on a
@@ -449,8 +454,8 @@ thread's own state decides its bucket again.
 - Watch Tower's Running section has no checkboxes or bulk actions, and
   that stays so for these rows: the thread leaves it when its checks
   finish, and the thread's own "..." menu still marks it read or done. The
-  row's glyph is the eye with "Checks running", which hides the unread dot
-  until then, as for a live run.
+  table shows the eye by the title so it stays visible on narrow screens
+  where the status column is hidden.
 - No CLI command: `watch-pr` already prints the running checks, and this
   is a display rule (AGENTS.md rule 19).
 

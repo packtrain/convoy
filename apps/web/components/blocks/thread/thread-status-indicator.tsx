@@ -3,62 +3,73 @@
 import { Check, Circle, Eye } from "lucide-react";
 import { Spinner } from "@/components/custom/spinner";
 import type { ThreadDisplayStatus } from "@/lib/threads/types";
+import { isContainerThread } from "@/lib/threads/containers";
 import { cn } from "@/lib/utils";
+import type { ThreadListItemData } from "./thread-list-item";
 
-/**
-* The status glyph for a thread, shared by every surface that renders one from a
-* `ThreadStatus`. New surfaces belong here rather than in a local switch. Companion to
-* `THREAD_STATUS_META`, which owns the *words* — that catalog was extracted when three
-* surfaces' labels had drifted, and the glyphs were drifting the same way.
-*
-* Two dots are deliberately not this component: `AgentThreadWorkStatusDot` has its own palette
-* (while sharing the wording catalog), and `threads-demo` keeps a private copy. Surfaces differ
-* in only two ways, so both are props: whether a finished thread shows a checkmark, and what
-* the resting state occupies.
-*/
-export function ThreadStatusIndicator({
+export type ThreadWatch = Pick<ThreadListItemData, "kind" | "pullRequestWatched" | "pullRequestChecksRunning" | "isDone">;
+
+export function ThreadWatchIndicator({ watch, isUnread }: { watch: ThreadWatch; isUnread?: boolean }) {
+  if (!watch.pullRequestWatched || watch.isDone) return null;
+
+  const subject = isContainerThread(watch) ? "A child thread is watching a PR" : "Watching PR";
+  const label = watch.pullRequestChecksRunning ? `${subject} · Checks running` : subject;
+  return (
+    <span className="relative inline-flex shrink-0">
+      <span
+        role="img"
+        title={label}
+        aria-label={label}
+        className={cn("pointer-events-auto", watch.pullRequestChecksRunning ? "text-info" : "text-muted-foreground")}
+      >
+        <Eye aria-hidden className="size-3" />
+      </span>
+      {isUnread && (
+        <span title="Unread" className="absolute -right-1 -top-1">
+          <Circle className="size-1.5 fill-info text-info" />
+        </span>
+      )}
+    </span>
+  );
+}
+
+interface ThreadStatusProps {
+  status: ThreadDisplayStatus;
+  isUnread?: boolean;
+  isDone?: boolean;
+  watch?: ThreadWatch;
+  resting?: "placeholder" | "blank";
+  showDoneCheck?: boolean;
+  className?: string;
+}
+
+/** Watch state is independent of the agent's status (docs/specs/pull-request-watch.md). */
+export function ThreadStatusIndicator({ watch, ...props }: ThreadStatusProps) {
+  if (!watch?.pullRequestWatched || watch.isDone || props.isDone) {
+    return <StatusGlyph {...props} />;
+  }
+
+  const active = props.status !== "completed" && props.status !== "checks_running";
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1", props.className, active && "w-auto")}>
+      <ThreadWatchIndicator watch={watch} isUnread={props.isUnread} />
+      {active && <StatusGlyph status={props.status} />}
+    </span>
+  );
+}
+
+function StatusGlyph({
   status,
   isUnread = false,
   isDone = false,
-  isWatching = false,
   resting = "placeholder",
   showDoneCheck = false,
   className,
-}: {
-  status: ThreadDisplayStatus;
-  isUnread?: boolean;
-  /** Explicitly marked done (OS-1382); only rendered with `showDoneCheck`. */
-  isDone?: boolean;
-  /** It watches its pull request: a settled thread shows an eye (docs/specs/pull-request-watch.md). */
-  isWatching?: boolean;
-  /**
-   * What a read, finished thread leaves behind. `placeholder` keeps a
-   * transparent dot so a column of rows doesn't reflow as threads settle;
-   * `blank` renders an empty box, for surfaces that size their own slot.
-   */
-  resting?: "placeholder" | "blank";
-  /**
-   * Render `isDone` as a checkmark. Off for the full row (its done treatment is
-   * elsewhere in the row) and for tabs, where a tab is already tight on width
-   * with the task-ref chip beside it (OS-1594).
-   */
-  showDoneCheck?: boolean;
-  /** The wrapper's classes — each surface sizes its own slot. */
-  className?: string;
-}) {
+}: ThreadStatusProps) {
   if (status === "streaming" || status === "pending") {
     return (
       <span title={status === "pending" ? "Pending" : "Streaming response"} className={className}>
         <Spinner className="size-3" />
-      </span>
-    );
-  }
-
-  // The agent is idle; only the watched PR's CI runs, so no spinner.
-  if (status === "checks_running") {
-    return (
-      <span title="Checks running" className={cn("text-info", className)}>
-        <Eye className="size-3" />
       </span>
     );
   }
@@ -77,17 +88,6 @@ export function ThreadStatusIndicator({
     return (
       <span title="Done" className={cn("text-muted-foreground", className)}>
         <Check className="size-3.5" />
-      </span>
-    );
-  }
-
-  if (isWatching) {
-    return (
-      <span title={isUnread ? "Unread, watching pull request" : "Watching pull request"} className={cn("text-muted-foreground", className)}>
-        <span className="relative">
-          <Eye className="size-3" />
-          {isUnread ? <Circle className="absolute -right-1 -top-1 size-1.5 fill-info text-info" /> : null}
-        </span>
       </span>
     );
   }

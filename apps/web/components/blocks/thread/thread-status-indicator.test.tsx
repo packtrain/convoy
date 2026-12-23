@@ -65,18 +65,25 @@ describe("ThreadStatusIndicator", () => {
     expect(done?.getAttribute("title")).toBe("Done");
   });
 
-  test("a watched thread keeps its eye while settled, with a dot when unread (OS-3255)", () => {
-    const render1 = (props: Partial<Parameters<typeof ThreadStatusIndicator>[0]>) => {
-      cleanup();
-      return render(<ThreadStatusIndicator status="completed" isWatching resting="blank" {...props} />).container.firstElementChild;
-    };
-    expect(render1({})?.getAttribute("title")).toBe("Watching pull request");
-    expect(render1({})?.querySelectorAll("svg")).toHaveLength(1);
-    expect(render1({ isUnread: true })?.getAttribute("title")).toBe("Unread, watching pull request");
-    expect(render1({ isUnread: true })?.querySelectorAll("svg")).toHaveLength(2);
-    // Live and blocked states say more than the watch does.
-    expect(render1({ status: "streaming" })?.getAttribute("title")).toBe("Streaming response");
-    expect(render1({ status: "failed" })?.getAttribute("title")).toBe("Error");
+  test("keeps the eye and unread dot through checks and agent activity until unwatch or Done", () => {
+    const watching = { pullRequestWatched: true, pullRequestChecksRunning: false };
+    const checking = { ...watching, pullRequestChecksRunning: true };
+    const view = render(<ThreadStatusIndicator status="checks_running" watch={checking} isUnread />);
+    const eye = (name: string) => view.getByRole("img", { name });
+    expect(eye("Watching PR · Checks running").classList.contains("text-info")).toBe(true);
+    expect(view.getByTitle("Unread")).toBeTruthy();
+
+    for (const status of ["completed", "pending", "streaming", "waiting_input", "failed"] as const) {
+      view.rerender(<ThreadStatusIndicator status={status} watch={watching} isUnread />);
+      expect(eye("Watching PR").classList.contains("text-muted-foreground")).toBe(true);
+      expect(view.getByTitle("Unread")).toBeTruthy();
+    }
+
+    view.rerender(<ThreadStatusIndicator status="completed" watch={{ ...watching, pullRequestWatched: false }} />);
+    expect(view.queryByRole("img")).toBeNull();
+    view.rerender(<ThreadStatusIndicator status="completed" watch={watching} isDone showDoneCheck />);
+    expect(view.queryByRole("img")).toBeNull();
+    expect(view.getByTitle("Done")).toBeTruthy();
   });
 
   test("done renders no checkmark without showDoneCheck — the tab strip's case (OS-1594)", () => {

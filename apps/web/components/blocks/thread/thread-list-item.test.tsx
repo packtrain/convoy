@@ -71,6 +71,7 @@ describe("ThreadListItem", () => {
         chat={{
           _id: "thread_1" as Id<"cliThreads">,
           title: "Streaming thread",
+          pullRequestWatched: true,
           status: "streaming",
           cliType: "codex",
           hasUnread: false,
@@ -88,6 +89,7 @@ describe("ThreadListItem", () => {
 
     expect(screen.getByTitle("Streaming response")).toBeDefined();
     expect(screen.getByText("Working")).toBeDefined();
+    expect(screen.getByRole("img", { name: "Watching PR" })).toBeDefined();
   });
 
   // Extends the streaming case: same row, but the agent is idle and only CI runs.
@@ -97,6 +99,7 @@ describe("ThreadListItem", () => {
         chat={{
           _id: "thread_1" as Id<"cliThreads">,
           title: "Watching CI",
+          pullRequestWatched: true,
           status: "completed",
           cliType: "codex",
           hasUnread: false,
@@ -112,7 +115,7 @@ describe("ThreadListItem", () => {
       />
     );
 
-    expect(screen.getByTitle("Checks running")).toBeDefined();
+    expect(screen.getByTitle("Watching PR · Checks running")).toBeDefined();
     expect(screen.getByText("Checks running")).toBeDefined();
     expect(screen.queryByTitle("Streaming response")).toBeNull();
     expect(screen.queryByText("Working")).toBeNull();
@@ -125,6 +128,7 @@ describe("ThreadListItem", () => {
         chat={{
           _id: "thread_1" as Id<"cliThreads">,
           title: "Watching a PR",
+          kind: "group",
           status: "completed",
           cliType: "codex",
           hasUnread: false,
@@ -141,7 +145,7 @@ describe("ThreadListItem", () => {
       />
     );
 
-    expect(screen.getByTitle("Watching pull request")).toBeDefined();
+    expect(screen.getByTitle("A child thread is watching a PR")).toBeDefined();
   });
 
   test.each([

@@ -118,40 +118,23 @@ export function WatchTowerThreadCard({
               />
             </h4>
           </div>
-          {/* The column already says the bucket, so a settled thread shows no
-              status word — only live/blocked states and the unclaimed queue,
-              which the column can't express. */}
-          {waitingForAgent ? (
-            <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <ThreadStatusIndicator status="pending" resting="blank" className="flex items-center" />
-              Waiting for agent
-            </span>
-          ) : displayStatus === "completed" ? (
+          <span
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 text-xs",
+              waitingForAgent ? "text-muted-foreground" : ["font-medium", statusMeta.className]
+            )}
+          >
             <ThreadStatusIndicator
-              status="completed"
+              status={waitingForAgent ? "pending" : displayStatus}
               isUnread={thread.hasUnread}
               isDone={thread.isDone}
-              isWatching={thread.pullRequestWatched}
+              watch={thread}
               showDoneCheck
               resting="blank"
-              className="flex size-4 shrink-0 items-center justify-center"
+              className="flex min-w-4 items-center justify-center"
             />
-          ) : (
-            <span
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 text-xs font-medium",
-                statusMeta.className
-              )}
-            >
-              <ThreadStatusIndicator
-                status={displayStatus}
-                isUnread={thread.hasUnread}
-                resting="blank"
-                className="flex items-center"
-              />
-              {statusMeta.label}
-            </span>
-          )}
+            {waitingForAgent ? "Waiting for agent" : displayStatus !== "completed" && statusMeta.label}
+          </span>
         </div>
         <div className="mt-1.5 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1.5">

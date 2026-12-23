@@ -214,6 +214,9 @@ visibility does not grant transcript access or permission to control a run.
 - Per-column pagination: each column carries its own "Show more" under its card
   stack, driven by that section's own paginated query. Columns show no count
   badge — a page is 25 rows, so the number would understate a busy bucket.
+- The [PR watch eye](pull-request-watch.md#watch-status-slice-4) sits beside
+  the title in the list and beside the agent status on cards. It remains
+  visible when the list hides its Status column on mobile.
 - Cards mirror the project thread list's **non-compact card** layout (see
   `cli-thread-list.md`), two `minmax(0,1fr) auto` grid rows:
   1. task-ref chip (the shared `ThreadTaskRefLink`, ref only — the title

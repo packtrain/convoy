@@ -107,7 +107,7 @@ export interface ThreadListItemData {
   requiresAttention: boolean;
   /** The watched PR's checks still run, so a settled row shows as working (docs/specs/pull-request-watch.md). */
   pullRequestChecksRunning: boolean;
-  /** It watches its PR, or a group's thread does: the eye on a settled row. */
+  /** It watches its PR, or a group's thread does. */
   pullRequestWatched?: boolean;
   /** Explicitly marked done after the latest activity (OS-1382); absent on surfaces without the enriched field. */
   isDone?: boolean;
@@ -973,7 +973,7 @@ function ThreadListItemComponent({
           lastActivityAt={chat.lastActivityAt}
           isUnread={chat.hasUnread}
           isDone={showDoneState && chat.isDone}
-          isWatching={chat.pullRequestWatched}
+          watch={chat}
           forceStatusIndicator={showStatusIndicator}
           agent={chat.agent}
           userName={chat.ownerName}
@@ -1140,50 +1140,36 @@ function ThreadListItemComponent({
               <SlashCommandDisplayText text={chat.title || "New thread"} highlightCommands={false} />
             </h4>
           </div>
-          {displayStatus === "completed" ? (
-            <span className="grid shrink-0 items-center justify-items-end">
-              <span
-                className={cn(
-                  "col-start-1 row-start-1 flex items-center gap-1.5 text-xs text-muted-foreground/70",
-                  showDoneQuickAction && "group-hover:hidden group-has-[[data-state=open]]:hidden"
-                )}
-              >
-                {(chat.hasUnread || chat.pullRequestWatched) && (
-                  <ThreadStatusIndicator status="completed" isUnread={chat.hasUnread} isWatching={chat.pullRequestWatched} />
-                )}
+          <div className="flex shrink-0 items-center gap-1">
+            {(displayStatus !== "completed" || chat.hasUnread || chat.pullRequestWatched) && (
+              <ThreadStatusIndicator
+                status={displayStatus}
+                isUnread={chat.hasUnread}
+                watch={chat}
+                className={cn("gap-1.5", THREAD_STATUS_META[displayStatus].className)}
+              />
+            )}
+            <span
+              className={cn(
+                "text-xs",
+                displayStatus === "completed" ? "text-muted-foreground/70" : "font-medium",
+                (showDoneQuickAction || displayStatus !== "completed") &&
+                  "group-hover:hidden group-has-[[data-state=open]]:hidden",
+                displayStatus !== "completed" && THREAD_STATUS_META[displayStatus].className
+              )}
+            >
+              {displayStatus === "completed" ? formatRelativeTime(chat.lastActivityAt) : THREAD_STATUS_META[displayStatus].label}
+            </span>
+            {showDoneQuickAction ? (
+              <span className="hidden items-center group-hover:flex group-has-[[data-state=open]]:flex [&_*]:transition-none">
+                {doneQuickAction}
+              </span>
+            ) : displayStatus !== "completed" ? (
+              <span className="hidden text-xs text-muted-foreground/70 group-hover:block group-has-[[data-state=open]]:block">
                 {formatRelativeTime(chat.lastActivityAt)}
               </span>
-              {showDoneQuickAction ? (
-                <span className="invisible col-start-1 row-start-1 flex items-center group-hover:visible group-has-[[data-state=open]]:visible [&_*]:transition-none">
-                  {doneQuickAction}
-                </span>
-              ) : null}
-            </span>
-          ) : (
-            <span className="grid shrink-0 items-center justify-items-end">
-              <span
-                className={cn(
-                  "col-start-1 row-start-1 flex items-center gap-1.5 text-xs font-medium",
-                  showDoneQuickAction
-                    ? "group-hover:hidden group-has-[[data-state=open]]:hidden"
-                    : "group-hover:invisible group-has-[[data-state=open]]:invisible",
-                  THREAD_STATUS_META[displayStatus].className
-                )}
-              >
-                <ThreadStatusIndicator status={displayStatus} isUnread={chat.hasUnread} />
-                {THREAD_STATUS_META[displayStatus].label}
-              </span>
-              {showDoneQuickAction ? (
-                <span className="invisible col-start-1 row-start-1 flex items-center group-hover:visible group-has-[[data-state=open]]:visible [&_*]:transition-none">
-                  {doneQuickAction}
-                </span>
-              ) : (
-                <span className="invisible col-start-1 row-start-1 text-xs text-muted-foreground/70 group-hover:visible group-has-[[data-state=open]]:visible">
-                  {formatRelativeTime(chat.lastActivityAt)}
-                </span>
-              )}
-            </span>
-          )}
+            ) : null}
+          </div>
         </div>
         <div className="mt-1.5 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
           {branchLabel || pullRequests.length > 0 || isShared || isWorkflowRun || chat.background ? (

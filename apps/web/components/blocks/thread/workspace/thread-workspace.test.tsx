@@ -104,6 +104,8 @@ let groupQueryResult:
         // The tab indicator's inputs (OS-1618); omitted where a test is about
         // something else, which reads as a settled, already-read thread.
         status?: ThreadStatus;
+        pullRequestWatched?: boolean;
+        pullRequestChecksRunning?: boolean;
         hasPendingInteraction?: boolean;
         requiresAttention?: boolean;
         hasUnread?: boolean;
@@ -5165,9 +5167,7 @@ describe("ThreadWorkspace", () => {
           expect(tabStatus(headerTabs()[1])).toBeNull();
         });
 
-        // Live state outranks read state: a running tab says it is running, and
-        // the dot waits until there is nothing more urgent to show.
-        test("a live status wins over unread on the same tab", () => {
+        test("a watched tab shows live status, running checks and unread activity together", () => {
           useGroupChildThread();
           groupQueryResult = {
             children: [
@@ -5178,6 +5178,8 @@ describe("ThreadWorkspace", () => {
                 lastActivityAt: 2,
                 status: "streaming",
                 hasUnread: true,
+                pullRequestWatched: true,
+                pullRequestChecksRunning: true,
               },
             ],
             totalRowCount: 2,
@@ -5185,7 +5187,10 @@ describe("ThreadWorkspace", () => {
 
           renderWorkspace();
 
-          expect(tabStatus(headerTabs()[1])).toBe("Streaming response");
+          const slot = indicatorSlot(headerTabs()[1])!;
+          for (const title of ["Streaming response", "Watching PR · Checks running", "Unread"]) {
+            expect(slot.querySelector(`[title="${title}"]`)).toBeTruthy();
+          }
         });
 
         test("the active tab takes unread from its own doc, like its status", () => {

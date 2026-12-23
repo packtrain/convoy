@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/custom/spinner";
 import { ThreadDiffStat } from "@/components/blocks/thread/thread-diff-stat";
-import { ThreadUnreadIndicator } from "@/components/blocks/thread/thread-status-indicator";
+import { ThreadUnreadIndicator, ThreadWatchIndicator } from "@/components/blocks/thread/thread-status-indicator";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { slashCommandDisplayText } from "@/lib/slash-commands/display";
 import { THREAD_BATCH_ACTION_MAX } from "@/lib/threads/constants";
@@ -95,6 +95,7 @@ function ThreadRow({
         </span>
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+            <ThreadWatchIndicator watch={thread} />
             <ThreadUnreadIndicator isUnread={thread.hasUnread} />
             <span className="truncate">{threadTitle}</span>
           </div>
