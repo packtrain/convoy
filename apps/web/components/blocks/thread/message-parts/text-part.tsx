@@ -57,7 +57,12 @@ export function TextPart({ part, isStreaming, onOpenTask, onOpenArtifact }: Text
   }, [ready]);
 
   if (!ready) {
-    return <div className="whitespace-pre-wrap text-sm">{part.text}</div>;
+    // Off screen, skip laying out text that is about to be replaced (OS-3192).
+    return (
+      <div className="whitespace-pre-wrap text-sm [content-visibility:auto] [contain-intrinsic-size:auto_200px]">
+        {part.text}
+      </div>
+    );
   }
 
   return (

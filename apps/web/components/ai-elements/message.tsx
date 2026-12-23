@@ -13,10 +13,11 @@ import {
 } from "@/components/ui/tooltip";
 import { CopyableTable } from "@/components/blocks/table-copy";
 import { taskLinkComponents } from "@/components/blocks/task-links";
+import { createMarkdownCodePlugin } from "@/lib/code-highlighting/markdown-code-plugin";
 import { useCodeTheme } from "@/lib/threads/hooks/use-diff-theme";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
-import { createCodePlugin } from "@streamdown/code";
+import type { createCodePlugin } from "@streamdown/code";
 import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import type { UIMessage } from "ai";
@@ -341,7 +342,7 @@ function getCachedCodePlugin(light: CodePluginThemes[0], dark: CodePluginThemes[
   const key = `${String(light)}:${String(dark)}`;
   let plugin = codePluginCache.get(key);
   if (!plugin) {
-    plugin = createCodePlugin({ themes: [light, dark] });
+    plugin = createMarkdownCodePlugin([light, dark]);
     codePluginCache.set(key, plugin);
   }
   return plugin;

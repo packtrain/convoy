@@ -86,6 +86,7 @@ import type {
 } from "@/lib/ai-tools/ask-user-question";
 import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages";
 import { unapprovedWorktreeSetupRepoKey } from "@/lib/cli-stream-ui/runtime-notices";
+import { DiffWorkerPool } from "@/lib/code-highlighting/diff-worker-pool";
 import { rendersAsOwnRow } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
@@ -1242,7 +1243,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           data-thread-print-root
           className="mx-auto max-w-3xl px-4 py-6"
         >
-          {body}
+          <DiffWorkerPool>{body}</DiffWorkerPool>
           {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
         </ConversationContent>
         <ConversationScrollButton />
