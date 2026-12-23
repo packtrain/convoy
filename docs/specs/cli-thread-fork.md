@@ -255,7 +255,8 @@ and that ancestor is a fork itself, the next click reads the grandparent's
 first window instead, and so on up the chain. The button stays while either
 is left. An ancestor with nothing before its copied run (a fork branched at
 the run it copied) is passed through in the same read, so the walk never
-stops on an empty hop.
+stops on an empty hop. A page that hangs offers Retry, as the thread's own
+history does (`cli-thread-message-pagination.md`, Stalled Request).
 
 Messages render once both their envelope and their chunks are present; rows
 of the forked run itself arrive without an envelope and are dropped.

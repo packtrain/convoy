@@ -552,6 +552,22 @@ describe("useThreadDetailMessageVisibility", () => {
     expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
   });
 
+  // New: the cancelled-request test above ends its request; this one stays in flight.
+  test("a stalled request offers Retry, or the loaded rows first when a slide hid some (OS-3187)", () => {
+    const loadOlderChunks = vi.fn();
+    const stalled = { hasOlderChunks: true, isLoadingOlderChunks: true, olderHistoryStalled: true, loadOlderChunks };
+    const { result, rerender } = renderVisibility({ messages: createMessages(1), ...stalled });
+    expect(result.current.showOlderMessagesPlaceholder).toBe(true);
+    expect(result.current.showOlderMessagesStalled).toBe(true);
+    act(() => result.current.handleShowOlderMessages());
+    expect(loadOlderChunks).toHaveBeenCalledTimes(1);
+
+    rerender({ messages: createMessages(60), ...stalled });
+    expect(result.current.showOlderMessagesPlaceholder).toBe(false);
+    expect(result.current.showOlderMessagesStalled).toBe(false);
+    expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
+  });
+
   test("shows the generic cut when older chunk pages remain", () => {
     const { result } = renderVisibility({ messages: createMessages(1), hasOlderChunks: true });
 

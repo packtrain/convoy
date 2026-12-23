@@ -52,6 +52,7 @@ function loadedPrefix(overrides: Record<string, unknown> = {}) {
     userMessageResponseMap: new Map(),
     hasOlder: false,
     isLoadingOlder: false,
+    isOlderStalled: false,
     loadOlder: vi.fn(),
     ...overrides,
   };
@@ -122,7 +123,7 @@ describe("ThreadForkHistory", () => {
     queryMock.mockResolvedValue({ _id: "thread_parent", title: "Fix the bug" });
     const userMessageResponseMap = new Map();
     useForkPrefixMock.mockReturnValue(
-      loadedPrefix({ segments: [{ forkedFrom, messages: [{ _id: "m1" }, { _id: "m2" }] }], userMessageResponseMap, hasOlder: true })
+      loadedPrefix({ segments: [{ forkedFrom, messages: [{ _id: "m1" }, { _id: "m2" }] }], userMessageResponseMap, hasOlder: true, isLoadingOlder: true, isOlderStalled: true })
     );
 
     render(<ThreadForkHistory forkedFrom={forkedFrom} {...common} />);
@@ -131,7 +132,7 @@ describe("ThreadForkHistory", () => {
     expect(screen.getByTestId("prefix-list").textContent).toBe("2 earlier");
     expect(screen.queryByRole("button", { name: /earlier messages/ })).toBeNull();
     const listProps = listPropsMock.mock.calls.at(-1)?.[0];
-    expect(listProps).toMatchObject({ embedded: true, userMessageResponseMap, showOlderMessagesCut: true });
+    expect(listProps).toMatchObject({ embedded: true, userMessageResponseMap, showOlderMessagesCut: true, showOlderMessagesPlaceholder: true, showOlderMessagesStalled: true });
     expect(listProps?.showOlderMessagesLabel).toBeUndefined();
     expect(listProps).not.toHaveProperty("onSubmitEditLast");
     expect(listProps.onBranchFromHere).toBeUndefined();

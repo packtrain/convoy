@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery, type ConvexReactClient } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { CliProposedPlanSource, ImageDimensions } from "@/convex/lib/contracts/validators";
@@ -52,6 +52,45 @@ const HISTORY_CACHE_MESSAGES = 50;
 const MAX_ENVELOPE_PAGES_PER_REQUEST = 4;
 /** Envelope pages a gap fill may read: a tab away for over a thousand messages keeps the rest as a gap. */
 const MAX_GAP_PAGES = 20;
+/** How long a history page may stay unanswered before the cut offers Retry (OS-3187). */
+export const HISTORY_STALL_MS = 10_000;
+
+/**
+ * One-time reads that leave the client's query set when `signal` aborts. A plain
+ * `query()` can't be cancelled, and repeating one still in flight joins it, so a
+ * retry would send nothing.
+ */
+export function cancellableReads(
+  convex: Pick<ConvexReactClient, "watchQuery">,
+  signal: AbortSignal
+): Pick<ConvexReactClient, "query"> {
+  return {
+    query: (query, ...args) =>
+      new Promise((resolve, reject) => {
+        signal.throwIfAborted();
+        const watch = convex.watchQuery(query, ...args);
+        const existing = watch.localQueryResult();
+        if (existing !== undefined) {
+          resolve(existing);
+          return;
+        }
+        const handleAbort = () => {
+          leave();
+          reject(signal.reason);
+        };
+        const leave = watch.onUpdate(() => {
+          signal.removeEventListener("abort", handleAbort);
+          leave();
+          try {
+            resolve(watch.localQueryResult()!);
+          } catch (error) {
+            reject(error);
+          }
+        });
+        signal.addEventListener("abort", handleAbort, { once: true });
+      }),
+  };
+}
 
 export interface CliMessageAttachmentInput {
   storageId: Id<"_storage">;
@@ -127,6 +166,8 @@ export interface UseCliMessagesResult {
   isLoadingOlderChunks: boolean;
   /** A bounded history request stopped before reaching another message. */
   olderHistoryPaused?: boolean;
+  /** The page being loaded has not answered for a while; `loadOlderChunks` asks for it again. */
+  olderHistoryStalled?: boolean;
   loadOlderChunks: () => void;
   /** Let loaded history beyond the client cache go; call when the view is back at the live end. */
   releaseHistory: (oldestShownId?: string) => void;
@@ -197,7 +238,8 @@ type StreamAction =
       envelopes: MessageEnvelope[];
       hasOlderEnvelopes: boolean;
     }
-  | { type: "requestOlder" }
+  /** `stalled`: the request the reader is retrying. */
+  | { type: "requestOlder"; stalled: HistoryRequest | null }
   | {
       type: "window";
       older: boolean;
@@ -367,7 +409,10 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
 
     case "requestOlder": {
       if (state.isLoadingOlderChunks) {
-        return state;
+        // A new object re-runs the read; the page budget carries on.
+        return action.stalled && action.stalled === state.historyRequest
+          ? { ...state, historyRequest: { ...action.stalled } }
+          : state;
       }
       const historyRequest: HistoryRequest | null =
         state.hasOlderChunks && state.nextOlderCursor
@@ -748,14 +793,19 @@ export function useCliMessages(
   // Older history is read once per page, never subscribed: a chunk page, then the
   // envelopes down from the oldest loaded one until every loaded row has its own.
   const historyRequest = stream.historyRequest;
+  // Compared with the current request, so a page, a retry or a reset ends the stall by replacing it.
+  const [stalledRequest, setStalledRequest] = useState<HistoryRequest | null>(null);
   useEffect(() => {
     if (!threadId || !historyRequest) {
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const client = cancellableReads(convex, signal);
+    const stall = setTimeout(() => setStalledRequest(historyRequest), HISTORY_STALL_MS);
     const read = async () => {
       const window = historyRequest.before
-        ? await convex.query(api.cli.messageChunks.listWindowByThread, { threadId, before: historyRequest.before, limit: WINDOW_LIMIT })
+        ? await client.query(api.cli.messageChunks.listWindowByThread, { threadId, before: historyRequest.before, limit: WINDOW_LIMIT })
         : { page: [], nextOlderCursor: null, hasMore: false };
       const state = streamRef.current;
       const known = new Set<string>([...(state.liveEnvelopes ?? []), ...state.history].map((envelope) => envelope._id));
@@ -767,7 +817,7 @@ export function useCliMessages(
       let hasOlderEnvelopes = state.hasOlderEnvelopes;
       // Once chunks run out, read the rest too, so the start marker never hides a chunkless message.
       for (let reads = 0; hasOlderEnvelopes && reads < MAX_ENVELOPE_PAGES_PER_REQUEST && (missing.size > 0 || !window.hasMore); reads += 1) {
-        const page = await convex.query(api.cli.messages.listEnvelopesByThread, { threadId, upTo });
+        const page = await client.query(api.cli.messages.listEnvelopesByThread, { threadId, upTo });
         const fresh = page.envelopes.filter((envelope) => !known.has(envelope._id));
         fresh.forEach((envelope) => {
           known.add(envelope._id);
@@ -783,7 +833,7 @@ export function useCliMessages(
     };
     read().then(
       ({ window, added, hasOlderEnvelopes }) => {
-        if (cancelled) return;
+        if (signal.aborted) return;
         dispatch({
           type: "window",
           older: true,
@@ -795,11 +845,12 @@ export function useCliMessages(
         });
       },
       (error: unknown) => {
-        if (!cancelled) setReadError(error);
+        if (!signal.aborted) setReadError(error);
       }
     );
     return () => {
-      cancelled = true;
+      clearTimeout(stall);
+      controller.abort();
     };
   }, [convex, historyRequest, threadId]);
 
@@ -1109,7 +1160,7 @@ export function useCliMessages(
   );
 
   // The reducer picks the read: a chunk page, or the envelopes left once chunks run out.
-  const loadOlderChunks = useCallback(() => dispatch({ type: "requestOlder" }), []);
+  const loadOlderChunks = useCallback(() => dispatch({ type: "requestOlder", stalled: stalledRequest }), [stalledRequest]);
   const releaseHistory = useCallback((oldestShownId?: string) => dispatch({ type: "releaseHistory", oldestShownId }), []);
 
   return {
@@ -1129,6 +1180,7 @@ export function useCliMessages(
     hasOlderEnvelopes: stream.hasOlderEnvelopes,
     isLoadingOlderChunks: stream.isLoadingOlderChunks,
     olderHistoryPaused: stream.olderHistoryPaused,
+    olderHistoryStalled: historyRequest !== null && historyRequest === stalledRequest,
     loadOlderChunks,
     releaseHistory,
     assistantRenderById: renderStateByMessageId,
