@@ -1469,14 +1469,21 @@ The list:
   List).
 - Each row has a switch, named "Run <name>" and on while the Automation
   runs, and a menu with Edit and Delete. The row opens the Automation's page.
-- "New automation" sits above the list, and in the empty state when there
-  are none.
-- A settings button at the right of that row opens a dialog, "Automation
-  settings", with Runs per hour. A value outside 1 to 10,000, or not a whole
-  number, turns Save off and says so under the field. It shows with no Automations too, so the
-  number can be set before the first one. The section subscribes to
-  `automations.core.runLimit`, the call the CLI uses, rather than reading the
-  project doc.
+- Runs per hour sits above the list or empty panel. Project admins save
+  a whole number from 1 to 10,000 on blur or Enter. Escape cancels an edit.
+  Invalid values show the range inline. Other members see a disabled input.
+  The section reads `automations.core.runLimit`, the same query as the CLI.
+- "New automation" opens the blank form. It sits above the list or inside
+  the shared empty panel, directly below the settings row. Members with
+  thread access also see four template shortcuts in that panel. Each opens
+  an editable draft. Nothing runs until the member creates the rule.
+  The new route reads `template` and ignores unknown values.
+  - Write a PR Guide generates a Guide when a pull request opens.
+  - Issue to task creates a task when an issue opens. Pick the List in the form.
+  - Debug failures starts a thread with the failed checks prompt.
+  - Plan new tasks starts a thread with a planning prompt when a task is created.
+- These shortcuts only prefill the web form. The CLI already supports all
+  four rules and the hourly limit, so it needs no new command.
 - A pull request or issue Trigger with no Connected repository shows an
   empty state that links to Integrations.
 - Members without `CLI_THREAD` see the list read-only.

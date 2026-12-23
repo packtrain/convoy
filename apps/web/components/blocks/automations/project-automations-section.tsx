@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { AlertTriangle, MoreHorizontal, Plus, Settings, Zap } from "lucide-react";
+import { AlertTriangle, MoreHorizontal, Plus, Zap } from "lucide-react";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
-import { EmptyState } from "@/components/custom/empty-state";
+import { EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -18,8 +18,8 @@ import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { formatRelativeTime } from "@/lib/format-relative-time";
-import { TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
-import { AutomationSettingsDialog } from "./automation-settings-dialog";
+import { AUTOMATION_TEMPLATES, TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
+import { AutomationRunLimit, RunLimitSkeleton } from "./automation-run-limit";
 import { useRepositoryNames } from "./use-condition-options";
 
 interface ProjectAutomationsSectionProps {
@@ -38,20 +38,20 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
   const [isDeleting, setIsDeleting] = useState(false);
   const runLimit = useQuery(api.automations.core.runLimit, projectId ? { projectId } : "skip");
   const repositoryNames = useRepositoryNames(projectId);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const navigation = useNavigation();
   const newHref = appRoute.projectAutomationNew(organizationSlug, projectAlias);
 
   if (automations === undefined) return <AutomationListSkeleton />;
 
-  const newButton = (variant: "outline" | "secondary") =>
-    canUseThreads ? (
-      <Button variant={variant} size="settings" asChild className="self-start">
-        <AppLink href={newHref}>
-          <Plus className="size-4" />
-          New automation
-        </AppLink>
-      </Button>
-    ) : null;
+  const empty = automations.length === 0;
+  const newButton = canUseThreads ? (
+    <Button variant={empty ? "default" : "outline"} size={empty ? "sm" : "settings"} asChild>
+      <AppLink href={newHref}>
+        <Plus />
+        New automation
+      </AppLink>
+    </Button>
+  ) : null;
 
   const togglePaused = async (automation: AutomationReturn) => {
     try {
@@ -74,26 +74,44 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
     }
   };
 
-  const empty = automations.length === 0;
   return (
-    <section className="flex flex-1 flex-col space-y-5">
-      {/* Runs per hour can be set before the first Automation and after the last. */}
-      <div className="flex items-center justify-between gap-2">
-        {(empty ? null : newButton("outline")) ?? <span />}
-        <Button variant="ghost" size="icon-sm" aria-label="Automation settings" disabled={!runLimit} onClick={() => setSettingsOpen(true)}>
-          <Settings />
-        </Button>
-      </div>
+    <section className="space-y-6">
+      {projectId && runLimit ? (
+        <AutomationRunLimit key={projectId} projectId={projectId} runsPerHour={runLimit.runsPerHour} canChange={runLimit.canChange} />
+      ) : (
+        <RunLimitSkeleton />
+      )}
       {empty ? (
         <EmptyState
-          fill
+          variant="panel"
+          titleAs="h2"
           icon={Zap}
           title="No automations yet"
-          description="An automation starts a thread, creates a task, or writes a PR Guide when something happens to a pull request, an issue, a task, or a check."
-          action={newButton("secondary")}
-        />
+          description="Create an automation to start a thread, create a task, or write a PR Guide."
+          action={newButton}
+        >
+          {canUseThreads && (
+            <EmptySection label="Or start with a template">
+              {AUTOMATION_TEMPLATES.map(({ id, name, icon: Icon, color }) => (
+                <EmptyShortcut
+                  key={id}
+                  className="basis-52 cursor-pointer text-sm"
+                  icon={
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background">
+                      <Icon className={`size-5 ${color}`} />
+                    </span>
+                  }
+                  onClick={() => navigation.push(appRoute.projectAutomationNew(organizationSlug, projectAlias, id))}
+                >
+                  {name}
+                </EmptyShortcut>
+              ))}
+            </EmptySection>
+          )}
+        </EmptyState>
       ) : (
         <>
+          {newButton}
           <SettingsCatalogListFrame>
             {automations.map((automation) => (
               <AutomationRow
@@ -108,9 +126,6 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
           </SettingsCatalogListFrame>
         </>
       )}
-      {settingsOpen && projectId && runLimit ? (
-        <AutomationSettingsDialog projectId={projectId} runsPerHour={runLimit.runsPerHour} canChange={runLimit.canChange} onClose={() => setSettingsOpen(false)} />
-      ) : null}
       <SettingsCatalogDeleteDialog
         title="Delete automation?"
         description={`Delete ${deleting?.name ?? "this automation"}? Threads it started stay.`}
@@ -205,11 +220,9 @@ function AutomationRow({
 /** The list's shape: the New button and two-line rows at their real height (AGENTS.md rule 18). */
 function AutomationListSkeleton() {
   return (
-    <div className="space-y-5" aria-label="Loading automations">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-9 w-40 rounded-md" />
-        <Skeleton className="size-7 rounded-md" />
-      </div>
+    <div className="space-y-6" aria-label="Loading automations">
+      <RunLimitSkeleton />
+      <Skeleton className="h-8 w-40 rounded-md" />
       <SettingsCatalogListFrame>
         {Array.from({ length: 3 }).map((_, index) => (
           <div key={index} className="flex items-center gap-3 p-4">

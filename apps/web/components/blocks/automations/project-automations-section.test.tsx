@@ -3,22 +3,23 @@
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { appRoute, href } from "@/lib/navigation";
 import { ProjectAutomationsSection } from "./project-automations-section";
 
 // New file: no test renders the list. The row's warning and last result come from the Automation's own fields.
-const live = vi.hoisted(() => ({ automations: [] as unknown[] }));
+const live = vi.hoisted(() => ({ automations: [] as unknown[], canChange: true, canUseThreads: true, save: vi.fn(), push: vi.fn() }));
 const convexClient = vi.hoisted(() => ({ query: async () => [{ id: "repo_1", name: "acme/web" }] }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
-    args === "skip" ? undefined : ({ list: live.automations, runLimit: { runsPerHour: 100, canChange: true } } as Record<string, unknown>)[ref],
-  useMutation: () => vi.fn(),
+    args === "skip" ? undefined : ({ list: live.automations, runLimit: { runsPerHour: 100, canChange: live.canChange } } as Record<string, unknown>)[ref],
+  useMutation: (ref: string) => ref === "setRunLimit" ? live.save : vi.fn(),
   useConvex: () => convexClient,
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: { automations: { core: { list: "list", runLimit: "runLimit", setRunLimit: "setRunLimit", setPaused: "setPaused", remove: "remove", repositories: "repositories" } } },
 }));
-vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: () => ({ canUseThreads: true }) }));
-vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: () => ({ canUseThreads: live.canUseThreads }) }));
+vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: live.push }) }));
 
 const base = {
   projectId: "project_1",
@@ -37,7 +38,10 @@ function renderSection() {
 }
 
 describe("ProjectAutomationsSection", () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    live.canChange = live.canUseThreads = true;
+  });
 
   test("each row reads its rule, who it runs as, and its last result, or the warning that takes its place", async () => {
     live.automations = [
@@ -86,19 +90,46 @@ describe("ProjectAutomationsSection", () => {
     expect(row("Waiting")).toContain("as Project · queued 2m ago");
   });
 
-  test("with no automations, the settings button still opens Runs per hour", () => {
+  test("with no automations, templates open drafts and Runs per hour saves inline", async () => {
     live.automations = [];
     renderSection();
     expect(screen.getByText("No automations yet")).toBeTruthy();
-    expect(screen.getByText(/a pull request, an issue, a task, or a check/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Automation settings" }));
+    const newHref = href(appRoute.projectAutomationNew("acme", "WEB"));
+    expect(screen.getByRole("link", { name: "New automation" }).getAttribute("href")).toBe(newHref);
+    for (const [name, template] of [
+      ["Write a PR Guide", "pr-guide"],
+      ["Issue to task", "issue-task"],
+      ["Debug failures", "debug-checks"],
+      ["Plan new tasks", "plan-tasks"],
+    ]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(href(live.push.mock.lastCall![0])).toBe(`${newHref}?template=${template}`);
+    }
     expect((screen.getByLabelText("Runs per hour") as HTMLInputElement).value).toBe("100");
-    // Save turns off with the range named (UXR OS-2801 #18).
+    // Invalid limits stay local.
     fireEvent.change(screen.getByLabelText("Runs per hour"), { target: { value: "0" } });
     expect(screen.getByText("Enter a whole number from 1 to 10,000.")).toBeTruthy();
     expect(screen.getByLabelText("Runs per hour").getAttribute("aria-invalid")).toBe("true");
-    // A cleared field says the same, not only a Save gone off.
+    fireEvent.blur(screen.getByLabelText("Runs per hour"));
+    expect(live.save).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Runs per hour"), { target: { value: "" } });
     expect(screen.getByText("Enter a whole number from 1 to 10,000.")).toBeTruthy();
+    const input = screen.getByLabelText("Runs per hour");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect((input as HTMLInputElement).value).toBe("100");
+    input.focus();
+    fireEvent.change(input, { target: { value: "42" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(live.save).toHaveBeenCalledWith({ projectId: "project_1", runsPerHour: 42 }));
+  });
+
+  // The empty admin test above cannot cover a viewer without either permission.
+  test("viewers can read the limit but cannot create rules or edit the limit", () => {
+    live.automations = [];
+    live.canChange = live.canUseThreads = false;
+    renderSection();
+    expect((screen.getByLabelText("Runs per hour") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByText("New automation")).toBeNull();
+    expect(screen.queryByText("Or start with a template")).toBeNull();
   });
 });

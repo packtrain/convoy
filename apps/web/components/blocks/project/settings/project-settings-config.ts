@@ -144,7 +144,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     id: "automations",
     icon: Zap,
     label: "Automations",
-    description: "Rules that start a thread, create a task, or write a PR Guide when a pull request, issue, task, or check changes.",
+    description: "Run actions when pull requests, issues, tasks, or checks change.",
   },
   {
     id: "pull-requests",
