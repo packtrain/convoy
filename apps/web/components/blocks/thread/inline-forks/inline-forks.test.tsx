@@ -103,9 +103,9 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
 
   test("a draft creates nothing until it is sent, and survives collapsing", async () => {
     render(<Transcript />);
-    expect(screen.getAllByRole("button", { name: "Fork inline" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Side chat" })).toHaveLength(2);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Fork inline" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "Side chat" })[0]!);
     typeDraft("Why?");
     fireEvent.click(screen.getByRole("button", { name: "New fork" }));
     expect(screen.queryByPlaceholderText(placeholder)).toBeNull();
@@ -120,7 +120,7 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
 
   test("a failed first send keeps the draft and says why", async () => {
     render(<Transcript />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Fork inline" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "Side chat" })[0]!);
     typeDraft("Why?");
     forkInline.mockRejectedValue(new ConvexError("This reply already has an inline fork"));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -133,7 +133,7 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
   test("shows one fork at a time and loads messages only for the open one", () => {
     state.forks = [fork("reply_1"), fork("reply_2")];
     render(<Transcript />);
-    expect(screen.queryByRole("button", { name: "Fork inline" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Side chat" })).toBeNull();
     expect(screen.queryByText(/^Messages of/)).toBeNull();
 
     fireEvent.click(marker("reply_1"));
@@ -182,7 +182,7 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
 
   test("a first send that fails after its card was reopened leaves the focus in the main composer", async () => {
     render(<Transcript />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Fork inline" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "Side chat" })[0]!);
     typeDraft("Mine");
     const send = Promise.withResolvers<string>();
     forkInline.mockReturnValue(send.promise);
@@ -200,7 +200,7 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
 
   test("a first send that loses to another tab ends in the fork's composer with its text", async () => {
     const { rerender } = render(<Transcript />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Fork inline" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "Side chat" })[0]!);
     expect(document.querySelector("form")!.dataset.autofocus).toBe("true");
     typeDraft("Mine");
     const send = Promise.withResolvers<string>();
@@ -218,7 +218,7 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
 
   test("a draft moves into the fork another tab created", () => {
     const { rerender } = render(<Transcript />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Fork inline" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "Side chat" })[0]!);
     typeDraft("Unsent");
 
     act(() => {
@@ -233,7 +233,7 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
   test("a read-only viewer opens forks but creates none", () => {
     state.forks = [fork("reply_1")];
     render(<Transcript canCreate={false} />);
-    expect(screen.queryByRole("button", { name: "Fork inline" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Side chat" })).toBeNull();
     fireEvent.click(marker("reply_1"));
     expect(screen.getByText("Messages of fork_reply_1")).toBeTruthy();
   });

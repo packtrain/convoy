@@ -6,7 +6,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useThreadDraft } from "../thread-draft-provider";
 import { hasDraftContent, inlineForkDraftKey, inlineForkTriggerId, useInlineForks } from "./inline-forks-provider";
 
-/** "Fork inline" in a reply's footer; gone once the reply has a fork or its draft is open. */
+/** "Side chat" in a reply's footer; gone once the reply has a fork or its draft is open. */
 export function InlineForkButton({ threadId, replyId }: { threadId: Id<"cliThreads"> | undefined; replyId: string }) {
   const forks = useInlineForks(threadId);
   if (!forks?.canCreate || forks.byReply.has(replyId) || forks.openReplyId === replyId) return null;
@@ -16,7 +16,7 @@ export function InlineForkButton({ threadId, replyId }: { threadId: Id<"cliThrea
 function OpenDraftButton({ replyId, onOpen }: { replyId: string; onOpen: (replyId: string) => void }) {
   const { draft } = useThreadDraft(inlineForkDraftKey(replyId));
   const hasDraft = hasDraftContent(draft);
-  const label = hasDraft ? "Resume draft" : "Fork inline";
+  const label = hasDraft ? "Resume draft" : "Side chat";
   return (
     <Button
       type="button"

@@ -297,7 +297,7 @@ The approved design is `/playground/inline-forks-path`.
 
 ### Creating one
 
-**Fork inline** (`CornerDownRight`) sits after the branch icon in the reply's
+**Side chat** (`CornerDownRight`) sits after the branch icon in the reply's
 footer, under the same `canBranchFromReply` gate. On a phone-width footer only
 its icon shows. It opens an empty composer under the reply and writes nothing.
 Collapsing it leaves nothing behind either, unless there is text or an
