@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   optimisticCallbacks: new Map<string, (localStore: unknown, args: unknown) => unknown>(),
   optimisticPaginatedUpdate: vi.fn(),
   setQuery: vi.fn(),
-  pages: vi.fn<(args: unknown) => unknown[]>(() => []),
+  pages: vi.fn<(args: unknown, limit: number) => unknown[]>(() => []),
+  canLoadMore: false,
   // Convex memoizes `useMutation` per function reference, so the base mutation
   // survives re-renders — but `withOptimisticUpdate` builds a fresh mutation on
   // every call, which is why an optimistic mutation has to be memoized by the
@@ -23,9 +24,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
-  usePaginatedQuery: (_query: unknown, args: unknown) => ({
-    results: mocks.pages(args),
-    status: "Exhausted",
+  usePaginatedQuery: (_query: unknown, args: unknown, options: { initialNumItems: number }) => ({
+    results: mocks.pages(args, options.initialNumItems),
+    status: args !== "skip" && mocks.canLoadMore ? "CanLoadMore" : "Exhausted",
     loadMore: mocks.loadMore,
   }),
   useQuery: () => [],
@@ -129,8 +130,35 @@ describe("useCliThreads done state", () => {
 describe("useCliThreads done grouping (OS-1394)", () => {
   afterEach(() => {
     cleanup();
+    mocks.canLoadMore = false;
+    mocks.loadMore.mockClear();
     mocks.pages.mockReset();
     mocks.pages.mockReturnValue([]);
+  });
+
+  // Unlike "keeps one ungrouped list", this needs a live cursor and multiple pages.
+  test.each([true, false])("loads 60 rows in two subscriptions before manual paging (groupDone=%s)", (groupDone) => {
+    mocks.canLoadMore = true;
+    let extra = 0;
+    mocks.pages.mockImplementation((args, limit) => {
+      if (args === "skip") return [];
+      const isDone = (args as { isDone?: boolean }).isDone ?? false;
+      return Array.from({ length: limit + (isDone ? 0 : extra) }, (_, i) =>
+        thread({ _id: String(isDone) + i, isDone, lastActivityAt: i })
+      );
+    });
+    const { result, rerender } = renderHook(() => useCliThreads(projectId, { groupDone, sortBy: "lastActivity" }));
+
+    expect(result.current.threads).toHaveLength(30);
+    expect(result.current.doneThreads).toHaveLength(groupDone ? 20 : 0);
+    expect(mocks.loadMore).toHaveBeenCalledExactlyOnceWith(30);
+
+    extra = 30;
+    rerender();
+    expect(result.current.threads).toHaveLength(60);
+    expect(mocks.loadMore).toHaveBeenCalledTimes(1);
+    result.current.loadMore();
+    expect(mocks.loadMore).toHaveBeenLastCalledWith(60);
   });
 
   test("keeps one ungrouped list when grouping is off", () => {

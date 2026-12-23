@@ -376,8 +376,12 @@ freshness** below for the rule that guarantees it.
   Active and Done are separate paginated queries
   (`listByProject` with `isDone: false` / `true`), each with its own Load
   more; the Load more for Done sits inside the collapsible section. Pinned
-  keeps its own non-paginated query and needs no Load more. Done loads a
-  smaller first page (20 vs 60) since the section starts collapsed.
+  keeps its own non-paginated query and needs no Load more. Done loads 20
+  rows since the section starts collapsed.
+- Active and the ungrouped list initially show up to 60 rows. The client
+  requests 30 and automatically loads the next 30 when available, before
+  filtering pins. This keeps a status or read change on the first page
+  from refreshing the second page (OS-3195). Load more still requests 60.
 - The list queries wait for the grouping preference to resolve before the
   first fetch, so a grouped user never briefly loads and renders the
   ungrouped list on navigation.
