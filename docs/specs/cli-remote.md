@@ -1,13 +1,16 @@
 # Remote service targets over SSH
 
 OS-1996, CLI 0.108.0. The host client reaches a Convoy service on another
-machine through SSH. The service, its projects, paths, credentials and logs
+machine through SSH. The host can be macOS, Linux or, since CLI 0.272.0, Windows
+([Linux SSH targets](cli-windows.md#linux-ssh-targets)); the target is always
+POSIX. The service, its projects, paths, credentials and logs
 stay on that machine. Nothing is synced, provisioned or installed remotely.
 
 ## Targets
 
 `convoy remote add <name> --host <destination> [--container <name>] [--command <path>]`
-saves a target in the private `~/.convoy/remotes.json` (mode 0600, owner-only).
+saves a target in the private `~/.convoy/remotes.json` (mode 0600, owner-only; on
+Windows its access rules are checked instead).
 The destination is an SSH destination, `ssh://` URI or `~/.ssh/config` alias. It
 can never start with `-`. `--container` runs Convoy inside an existing container
 on that host through `docker exec`. `--command` gives the absolute path of a remote
@@ -36,7 +39,8 @@ Login-shell output before the bridge marker is discarded like other startup outp
 Every call uses the account's SSH configuration, keys, agent and `known_hosts`, with
 these overrides: `BatchMode=yes`, `ForwardAgent=no`, `ForwardX11=no`,
 `ClearAllForwardings=yes`, `ConnectTimeout=15`, `ServerAliveInterval=15` and
-`ServerAliveCountMax=3`. SSH never prompts, so an unknown or changed host key and a
+`ServerAliveCountMax=3`. A Windows host adds `ControlMaster=no` and
+`ControlPath=none`, since its OpenSSH can't share a connection. SSH never prompts, so an unknown or changed host key and a
 missing key fail. Run `ssh <destination>` once to accept a host key. Host-key
 checking is never disabled. No management port is opened.
 
@@ -221,6 +225,9 @@ the remote CLI. `--env`, `--environment` and `--remote` stay as they were.
   refuses a name a managed environment has, and `convoy run` (and TUI creation)
   refuses to create an environment named like a saved remote. Existing
   environments are not checked, so resuming one keeps working.
+- `remote add` checks the name again on the list it saves to, so a name another
+  command saved during the SSH check is refused. `remote remove` removes only the
+  target it found, and fails if another one took the name meanwhile. Two saves at the same instant can still lose one of them.
 - A clash saved before 0.120.0 fails with `<name> is both a managed environment
   and a remote. Use --env <name> or --remote <name>.` Nothing guesses.
 - `browser` and the `environment` subcommands stay Docker-only and keep `--env`.

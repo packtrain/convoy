@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 describe("precheck processor (worktree ops do not claim or run Bash)", () => {
+  // Windows has no TERM to ignore; process-group.test.ts covers its tree kill.
   it.skipIf(process.platform === "win32")("unlike an ordinary exit, stop waits for a process ignoring TERM", async () => {
     const path = mkdtempSync(join(tmpdir(), "precheck-"));
     const marker = join(path, "pid");
@@ -25,7 +26,7 @@ describe("precheck processor (worktree ops do not claim or run Bash)", () => {
     const mutation = vi.fn().mockResolvedValueOnce({ path: process.cwd(), script: "sleep 2", checkTimeoutSeconds: 1, env: {} });
     const processor = createPrecheckProcessor({ mutation } as never, "session");
     processor.enqueue([{ _id: "slow" }]);
-    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), { timeout: 4000 });
+    await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), { timeout: 15_000 });
     expect(mutation.mock.lastCall?.[1]).toEqual({ opId: "slow", sessionId: "session", error: "timeout" });
   });
   it("claims once and reports only the exit code, never output", async () => {

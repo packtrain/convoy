@@ -112,8 +112,9 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
   const inspect = state.scope.details && !state.credentials && !state.runtimes ? () => void browser.inspectEnvironment() : undefined;
   const retry = !state.credentials && !state.runtimes ? () => browser.retryNow() : undefined;
   // Credentials needs 12 rows of its own (19 with the frame), so a long error is cut there; Details has all of it.
+  const panel = Boolean(state.credentials || state.runtimes);
   const errorLines = state.error ? wrapLines(plain(state.error), actionWidth) : [];
-  const shortError = Boolean(state.credentials || state.runtimes) && errorLines.length > 2;
+  const shortError = panel && errorLines.length > 2;
   // A hint names its key only where the key and click work.
   const contextLines: { text: string; warn?: boolean; run?: () => void }[] = reading ? [] : [
     ...errorLines.slice(0, shortError ? 2 : 5).map(text => ({ text, warn: true })),
@@ -122,11 +123,13 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
     ...(observation.checkingEnvironment ? [{ text: "Checking status…" }] : []),
     ...(state.stale && observation.snapshot ? [{ text: `Last observation is stale.${retry ? " [f] Retry connection" : ""}`, run: retry }] : []),
     ...(state.scope.details && !state.credentials && !target.maintenance ? [{ text: "Host lifecycle is not managed here. Service controls are in Actions." }] : []),
-  ].slice(0, Math.max(1, size.height - (shortError ? 19 : 9) - header));
+  ].slice(0, Math.max(1, size.height - (panel ? 19 : 9) - header));
   const warnings = state.scope.addProject || editing ? [] : warningGroups(observation.profiles, state.scope.profile);
-  const warningHeight = warnings.length && !reading ? 2 : 0;
+  const contextHeight = contextLines.length && contextLines.length + 1;
+  // The banner gives way to those 12 rows; w still opens the notices.
+  const warningHeight = warnings.length && !reading && !(panel && size.height - 8 - header - contextHeight < 12) ? 2 : 0;
   const toolbar = !reading && state.scope.details && !state.actions && !state.credentials && !state.runtimes && !state.scope.addProject;
-  const contentHeight = Math.max(1, size.height - 6 - header - (contextLines.length && contextLines.length + 1) - warningHeight - (toolbar ? 2 : 0));
+  const contentHeight = Math.max(1, size.height - 6 - header - contextHeight - warningHeight - (toolbar ? 2 : 0));
   const compact = contentHeight < 10;
   const tableLines = contentHeight - 1 - (compact ? 0 : 2) - (state.rows[selectedRow]?.run ? 1 : 0);
   const visibleRows = Math.max(1, Math.floor(tableLines / 2));
@@ -295,7 +298,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
           {tabs.length ? tabs.map(([label, selected, activate]) => <Clickable key={label} flexShrink={0} onClick={unlocked(activate)}><Text {...(selected ? fill(true, true) : { color: palette.accent })}>{` ${label} `}</Text></Clickable>) : <Text bold color={palette.text}>{title}</Text>}
           <Box flexShrink={1}><Text wrap="truncate" color={palette.muted}>{plain(target.name)}{state.scope.profile ? ` / ${plain(state.scope.profile)}` : ""}{state.history ? " / execution history" : ""}</Text></Box>
         </Box>
-        {!reading && warnings.length > 0 && <Clickable marginBottom={1} gap={1} onClick={unlocked(() => setWarningsOpen(true))}>
+        {warningHeight > 0 && <Clickable marginBottom={1} gap={1} onClick={unlocked(() => setWarningsOpen(true))}>
           <Box flexShrink={1}><Text wrap="truncate-end" color={palette.warning}>! {warnings[0].profile}: {warnings[0].summary}</Text></Box>
           <Box flexShrink={0}><Text color={palette.muted}>{warnings.length > 1 ? `· +${warnings.length - 1} more ` : ""}· <Text color={palette.accent}>[w]</Text> all notices</Text></Box>
         </Clickable>}

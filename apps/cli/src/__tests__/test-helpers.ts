@@ -52,12 +52,14 @@ export function npmCmdShim(relativeScript: string): string {
   ].join("\r\n");
 }
 
-/** A runnable command running `script` in Node: a shebang file on POSIX, an npm `.cmd` shim on Windows. Returns its path. */
+/** A runnable command running `script` in this Node, whatever PATH holds: a shebang file on POSIX, an npm `.cmd` shim on Windows. Returns its path. */
 export function writeNodeCommand(directory: string, name: string, script: string): string {
   const { chmodSync, writeFileSync } = process.getBuiltinModule("node:fs");
   if (process.platform !== "win32") {
+    // Linux ends the interpreter's path at a space, and the fake would fail with a confusing error.
+    if (/\s/.test(process.execPath)) throw new Error(`Fake commands need a Node path without spaces, not ${process.execPath}.`);
     const file = join(directory, name);
-    writeFileSync(file, `#!/usr/bin/env node\n${script}`, { mode: 0o755 });
+    writeFileSync(file, `#!${process.execPath}\n${script}`, { mode: 0o755 });
     chmodSync(file, 0o755);
     return file;
   }

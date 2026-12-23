@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import { stubPlatform } from "../../__tests__/test-helpers.js";
 vi.mock("../environment/docker.js", async importOriginal => ({ ...await importOriginal<typeof import("../environment/docker.js")>(), docker: vi.fn(), bridge: vi.fn(() => "/fixture") }));
 const { startService } = vi.hoisted(() => ({ startService: vi.fn() }));
 vi.mock("../service/command.js", async importOriginal => ({ ...await importOriginal<typeof import("../service/command.js")>(), startService }));
-// Managed Docker records and saved remotes: Windows lists no records, and remotes wait for OS-2987.
+// Managed Docker records: Windows lists none.
 const posix = it.skipIf(process.platform === "win32");
 const homes: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); for (const home of homes) rmSync(home, { recursive: true, force: true }); homes.length = 0; });
@@ -141,21 +142,26 @@ posix("opens an AWS endpoint without streaming helper output over the TUI", asyn
   expect(options?.progress).toBeFalsy();
 });
 
-posix("lists saved SSH remotes after managed environments", async () => {
+it("lists saved SSH remotes after managed environments, with a Linux target's actions on every client", () => {
   const root = home(); saved(root, "good");
   writeFileSync(join(root, ".convoy/remotes.json"), JSON.stringify({ schema: 1, remotes: [{ name: "vm", host: "dev@vm", container: "box" }, { name: "ts", host: "dev@100.64.0.7" }] }), { mode: 0o600 });
-  const result = connections(undefined, root);
-  expect(result.targets.map(t => [t.id, t.transport, t.endpoint])).toEqual([["local", "unix", join(root, ".convoy/service/control.sock")],
-    ["good", "docker", expect.any(String)], ["vm", "ssh", "ssh dev@vm docker exec box"], ["ts", "ssh · Tailscale", "ssh dev@100.64.0.7"]]);
-  expect([typeof result.targets[2].start, typeof result.targets[2].savedLogs, typeof result.targets[2].shell]).toEqual(["function", "function", "function"]);
-  expect(result.targets[2].addProjectUnavailable).toBe("Update the CLI on vm, restart its service, then retry. Or add projects from a terminal: convoy project add <path> --remote vm.");
-  expect([result.targets[2].addProject, result.targets[2].checkProject, result.targets[2].credentials?.status]).toEqual([expect.any(Function), expect.any(Function), expect.any(Function)]);
+  const result = connections(undefined, root), windows = process.platform === "win32";
+  expect(result.warnings).toEqual([]);
+  expect(result.targets.map(t => [t.id, t.transport, t.endpoint])).toEqual([["local", windows ? "pipe" : "unix", join(root, ".convoy/service", windows ? "control.json" : "control.sock")],
+    ...windows ? [] : [["good", "docker", expect.any(String)]], ["vm", "ssh", "ssh dev@vm docker exec box"], ["ts", "ssh · Tailscale", "ssh dev@100.64.0.7"]]);
+  const vm = result.targets.find(target => target.id === "vm")!;
+  expect([typeof vm.start, typeof vm.savedLogs, typeof vm.shell]).toEqual(["function", "function", "function"]);
+  expect(vm.addProjectUnavailable).toBe("Update the CLI on vm, restart its service, then retry. Or add projects from a terminal: convoy project add <path> --remote vm.");
+  expect([vm.addProject, vm.checkProject, vm.credentials?.status]).toEqual([expect.any(Function), expect.any(Function), expect.any(Function)]);
 });
 
 it("explains why saved remotes cannot be read", () => {
   const root = home(); mkdirSync(join(root, ".convoy"), { mode: 0o700 });
-  writeFileSync(join(root, ".convoy/remotes.json"), JSON.stringify({ schema: 1, remotes: [] }), { mode: 0o644 });
-  expect(connections(undefined, root).warnings).toEqual([expect.stringContaining("Unsafe remote targets file")]);
+  const file = join(root, ".convoy/remotes.json");
+  writeFileSync(file, JSON.stringify({ schema: 1, remotes: [] }), { mode: 0o644 });
+  // Windows has no mode bits: another account's read grant is the same mistake there.
+  if (process.platform === "win32") execFileSync("icacls.exe", [file, "/grant", "*S-1-5-32-545:R"], { stdio: "ignore" });
+  expect(connections(undefined, root).warnings).toEqual([expect.stringContaining(process.platform === "win32" ? `${file} grants access to S-1-5-32-545` : "Unsafe remote targets file")]);
 });
 posix("reads a managed Docker record without mode as isolated (OS-2249)", () => {
   const root = home(); const legacy = saved(root, "legacy");

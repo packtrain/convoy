@@ -479,7 +479,8 @@ it.skipIf(ON_WINDOWS)("names the overlapping profile, its folder and the fix (OS
   await expect(addProject("b-worktrees", options)).rejects.toThrow('This folder overlaps /workspace/b-worktrees, where profile "os-local" keeps its worktrees.');
 });
 
-describe("project login", () => {
+// These registrations are isolated; the shared login is covered below.
+describe.skipIf(ON_WINDOWS)("project login", () => {
   const identity = "a".repeat(64);
   const worker = (patch: object) => ({ profiles: [{ profile: "a", identity, status: "online", activeRuns: 0, ...patch }], pid: 1, stopping: false });
   beforeEach(() => { mocks.state.config = { profiles: { a: { paths: ["/workspace/a"], project_isolation: { identity } } } } as unknown as ConfigFile; });

@@ -22,7 +22,8 @@ convoy init skill --cli claude,codex --scope project --force
 
 Project-scoped installs keep one copy of the skill in
 `.agents/skills/convoy`. Claude Code raw skill installs create
-`.claude/skills/convoy` as a symlink to that shared copy. If an
+`.claude/skills/convoy` as a symlink to that shared copy (on Windows, a second
+copy: run the command again after an update). If an
 existing skill directory or link is found, Convoy prompts before
 replacing it; use `--force` to replace without a prompt. The
 `--claude-method` flag selects the Claude Code install method when more

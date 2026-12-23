@@ -91,9 +91,7 @@ const CONVOY_INSTRUCTIONS = convoyInstructions({ threadId: "thread_test" }, fals
 // Windows ignores mode bits; the folder's access rules keep the file private there (paths.test.ts).
 const FILE_MODE = process.platform === "win32" ? expect.any(Number) : 0o600;
 // Windows reads the temp folder's access rules through PowerShell, about 1 s idle and more under a parallel suite.
-const ACL_TIMEOUT = 30_000;
-// Every run with settings pays that check, so a test with several runs needs more than the default 5 s there.
-if (process.platform === "win32") vi.setConfig({ testTimeout: ACL_TIMEOUT });
+const ACL_TIMEOUT = 90_000;
 
 type QueryParams = {
   prompt: string | AsyncIterable<SDKUserMessage>;

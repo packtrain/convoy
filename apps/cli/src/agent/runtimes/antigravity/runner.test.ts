@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { RunnerExecutionError, type ContentChunk } from "../contracts.js";
+import { writeNodeCommand } from "../../../__tests__/test-helpers.js";
 import { convoyInstructions } from "../agent-instructions.js";
 import { ANTIGRAVITY_EXECUTABLE_ENV, detectAntigravity } from "./detect.js";
 import { ANTIGRAVITY_BUILD } from "../../../commands/project/formatters.js";
@@ -203,17 +205,15 @@ describe("createAntigravityRunner (fake agy)", () => {
   beforeEach(() => {
     tmpDir = mkdtempSync(join(tmpdir(), "agy-runner-test-"));
     recordFile = join(tmpDir, "record.jsonl");
-    const file = join(tmpDir, "agy");
-    writeFileSync(file, `#!/usr/bin/env node\n${FAKE_AGY}`);
-    chmodSync(file, 0o755);
-    vi.stubEnv(ANTIGRAVITY_EXECUTABLE_ENV, file);
+    vi.stubEnv(ANTIGRAVITY_EXECUTABLE_ENV, writeNodeCommand(tmpDir, "agy", FAKE_AGY));
     vi.stubEnv("FAKE_RECORD", recordFile);
     vi.stubEnv("CONVOY_API_KEY", "secret");
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllEnvs();
-    rmSync(tmpDir, { recursive: true, force: true });
+    // Windows refuses to remove a folder an ending agy still runs in; not rmSync, whose retries would block the runner's delayed kill.
+    await rm(tmpDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 
   it("streams a turn: session marker, closed segments, compacted tool updates and the prompt result", async () => {
@@ -259,7 +259,9 @@ describe("createAntigravityRunner (fake agy)", () => {
   });
 
   // Mirrors agy 1.5.14's layout; re-probe docs/specs/cli-antigravity-runtime.md#mcp before moving the pin.
-  it("supplies convoy through a per-run --gemini-dir and leaves the user's ~/.gemini alone", async () => {
+  // Links to the user's files, which need Developer Mode on Windows; without them agy starts without Convoy's MCP server.
+  const linked = it.skipIf(process.platform === "win32");
+  linked("supplies convoy through a per-run --gemini-dir and leaves the user's ~/.gemini alone", async () => {
     const home = join(tmpDir, "home");
     const gemini = join(home, ".gemini");
     mkdirSync(join(gemini, "config", "projects"), { recursive: true });
@@ -298,7 +300,7 @@ describe("createAntigravityRunner (fake agy)", () => {
     expect(ANTIGRAVITY_BUILD).toBe("1.5.14");
   });
 
-  it("starts without --gemini-dir when the user's mcp_config.json is not JSON, and with it when there is no ~/.gemini", async () => {
+  linked("starts with --gemini-dir when there is no ~/.gemini", async () => {
     const home = join(tmpDir, "home");
     vi.stubEnv("HOME", home);
     const convoyMcp = { url: "https://site.example/api/mcp", apiKey: "cvy_key" };
@@ -307,9 +309,13 @@ describe("createAntigravityRunner (fake agy)", () => {
     expect(fresh!.argv).toContain("--gemini-dir");
     expect(layout!.geminiDir!.mcp).toEqual({ mcpServers: { convoy: { serverUrl: convoyMcp.url, headers: { Authorization: "Bearer cvy_key" } } } });
     expect(existsSync(join(home, ".gemini", "antigravity-cli"))).toBe(true);
+  });
 
-    writeFileSync(recordFile, "");
-    mkdirSync(join(home, ".gemini", "config"));
+  it("starts without --gemini-dir when the user's mcp_config.json is not JSON", async () => {
+    const home = join(tmpDir, "home");
+    vi.stubEnv("HOME", home);
+    const convoyMcp = { url: "https://site.example/api/mcp", apiKey: "cvy_key" };
+    mkdirSync(join(home, ".gemini", "config"), { recursive: true });
     writeFileSync(join(home, ".gemini", "config", "mcp_config.json"), "{ not json");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { result } = await collect(createAntigravityRunner({ convoyMcp }).execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity" }));
@@ -740,18 +746,16 @@ describe("detectAntigravity", () => {
   beforeEach(() => {
     tmpDir = mkdtempSync(join(tmpdir(), "agy-detect-test-"));
     recordFile = join(tmpDir, "record.jsonl");
-    const file = join(tmpDir, "agy");
-    writeFileSync(file, `#!/usr/bin/env node\n${FAKE_AGY}`);
-    chmodSync(file, 0o755);
-    vi.stubEnv(ANTIGRAVITY_EXECUTABLE_ENV, file);
+    vi.stubEnv(ANTIGRAVITY_EXECUTABLE_ENV, writeNodeCommand(tmpDir, "agy", FAKE_AGY));
     vi.stubEnv("FAKE_RECORD", recordFile);
     // The inventory deletes the session's files under ~/.gemini; keep them in the test dir.
     vi.stubEnv("HOME", tmpDir);
     vi.stubEnv("FAKE_SESSION_FILES", "1");
   });
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllEnvs();
-    rmSync(tmpDir, { recursive: true, force: true });
+    // Windows refuses to remove a folder an ending agy still runs in; not rmSync, whose retries would block the runner's delayed kill.
+    await rm(tmpDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 
   it("advertises agy 1.5.12 and newer only", async () => {
@@ -789,7 +793,7 @@ describe("detectAntigravity", () => {
   it("registers without models when the inventory cannot create its temp directory", async () => {
     const notADirectory = join(tmpDir, "not-a-dir");
     writeFileSync(notADirectory, "");
-    vi.stubEnv("TMPDIR", notADirectory);
+    vi.stubEnv(process.platform === "win32" ? "TEMP" : "TMPDIR", notADirectory);
     await expect(detectAntigravity()).resolves.toEqual({ type: "antigravity", version: "1.5.13" });
   });
 

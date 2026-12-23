@@ -505,7 +505,8 @@ process.exit(0);`);
       return;
     }
     await expect(outcome).resolves.toBe("completed");
-    expect(isRunning(Number(readFileSync(pidFile, "utf8")))).toBe(false);
+    // The kill is sent; a busy machine takes a moment to end the process.
+    await vi.waitFor(() => expect(isRunning(Number(readFileSync(pidFile, "utf8")))).toBe(false));
   }, 20_000);
 
   // The test above has a child in Codex's group; this one's tool started its own session, which no group kill reaches.

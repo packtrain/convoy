@@ -538,14 +538,18 @@ describe("worktree cleanup saves and restores changes (real git)", () => {
     expect((await savedRef("feat/hidden")).exitCode).toBe(0);
   });
 
-  it("keeps a worktree whose file sizes it can't read, and counts a deleted file as nothing", async () => {
+  it("counts a deleted file as nothing", async () => {
     const created = await createWorktree({ parentPath: repo, branch: "feat/names", baseRef: "main" });
     await rm(join(created.path, "b.txt"));
     expect(await save(created.path, "feat/names", 1)).toEqual(SAVED);
-    await runGit(repo, ["update-ref", "-d", savedChangesRef("feat/names")]);
+  });
+
+  // Windows file names are UTF-16, so git never prints one that isn't UTF-8.
+  it.skipIf(process.platform === "win32")("keeps a worktree whose file sizes it can't read", async () => {
+    const created = await createWorktree({ parentPath: repo, branch: "feat/unreadable", baseRef: "main" });
     // A name that isn't UTF-8 reaches us mangled, so its size can't be read.
     await writeFile(Buffer.concat([Buffer.from(created.path + "/"), Buffer.from([0x67, 0xe9])]), "y".repeat(100));
-    expect(await save(created.path, "feat/names", 1000)).toEqual({ kept: expect.stringContaining("size") });
+    expect(await save(created.path, "feat/unreadable", 1000)).toEqual({ kept: expect.stringContaining("size") });
   });
 
   it("tells whether the checkout still matches what was saved", async () => {
@@ -576,7 +580,7 @@ describe("worktree cleanup saves and restores changes (real git)", () => {
     await rm(created.path, { recursive: true, force: true });
     expect(await createWorktree({ parentPath: repo, branch: "feat/vanished", baseRef: "main" })).toMatchObject({ path: created.path, reused: false });
     // A worktree moved by hand (or on an unmounted volume) is still git's to repair.
-    expect((await runGit(repo, ["worktree", "list", "--porcelain"])).stdout).toContain(moved.path);
+    expect((await runGit(repo, ["worktree", "list", "--porcelain"])).stdout).toContain(moved.path.replaceAll("\\", "/"));
   });
 });
 

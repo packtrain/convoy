@@ -69,7 +69,8 @@ describe("convoy git-credential (OS-2687)", () => {
     expect(env).not.toHaveProperty("GIT_CONFIG_KEY_0");
   });
 
-  it("the Space's git environment asks only the helper for github.com, never a helper a config file planted", () => {
+  // Team workspaces need isolation, which Windows lacks; the planted helpers are sh.
+  it.skipIf(process.platform === "win32")("the Space's git environment asks only the helper for github.com, never a helper a config file planted", () => {
     const dir = mkdtempSync(join(tmpdir(), "git-credential-"));
     const log = join(dir, "log");
     // A run planted `store`-like helpers in HOME; a gitlab login stays.

@@ -20,7 +20,8 @@ it.skipIf(process.platform === "win32")("starts without a hardcoded deployment w
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-it("firewall hostname loading treats generated input as data", () => {
+// The firewall script runs in the Linux container only.
+it.skipIf(process.platform === "win32")("firewall hostname loading treats generated input as data", () => {
   const dir = mkdtempSync(join(tmpdir(), "convoy-domains-"));
   try {
     writeFileSync(join(dir, "convoy-domains"), "api.example.com\n$(touch unexpected)\nother.example.com\n");

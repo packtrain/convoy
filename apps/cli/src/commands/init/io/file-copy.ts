@@ -136,14 +136,10 @@ export async function symlinkDirectoryWithOverwrite(config: {
   const spinner = ora(`Linking skill files for ${config.label}...`).start();
   try {
     fs.mkdirSync(path.dirname(resolvedDestination), { recursive: true });
-    const symlinkTarget =
-      process.platform === "win32"
-        ? resolvedSource
-        : path.relative(path.dirname(resolvedDestination), resolvedSource);
     fs.symlinkSync(
-      symlinkTarget,
+      path.relative(path.dirname(resolvedDestination), resolvedSource),
       resolvedDestination,
-      process.platform === "win32" ? "junction" : "dir"
+      "dir"
     );
     spinner.succeed(`Skill files linked for ${config.label}`);
     console.log(chalk.dim(`  Destination: ${resolvedDestination}`));

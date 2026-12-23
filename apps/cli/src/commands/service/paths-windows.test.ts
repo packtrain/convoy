@@ -75,6 +75,7 @@ const { ServiceClient, serviceEndpoint } = await import("./client.js");
 const { ServiceEndpointError } = await import("./errors.js");
 const { readLocalEnvironment, updateEnrollment } = await import("../environment/paths.js");
 const { environmentMode } = await import("../environment/resolution.js");
+const { readRemotes, saveRemotes } = await import("../remote/paths.js");
 const { enrollLocal, unenrollLocal } = await import("../environment/enroll.js");
 const { sharedServiceSnapshot } = await import("./resolution.js");
 const { getConfigPath, mutateConfig, readRegistrationConfig } = await import("../../lib/config/toml.js");
@@ -92,6 +93,30 @@ const STATE_ERROR_START = "Service state requires canonical, private control-acc
 // A failed record check is kept a minute (CR1 #5); a test that fixes the rules moves past it.
 const afterFailure = () => { const now = Date.now() + 61_000; vi.spyOn(Date, "now").mockReturnValue(now); };
 afterEach(() => { vi.restoreAllMocks(); });
+
+// OS-2987: saved SSH targets name the host and command ssh runs, so they get a private record's rules, not mode bits.
+it("keeps saved remotes in a checked record, and reads nothing when there is none", () => {
+  const dir = home(), convoy = join(dir, ".convoy"), file = join(convoy, "remotes.json"), remotes = [{ name: "vm", host: "dev@vm" }];
+  expect(readRemotes(dir)).toEqual([]);
+  expect(reader.calls).toEqual([]);
+  saveRemotes(remotes, dir);
+  expect(readRemotes(dir)).toEqual(remotes);
+  expect(checked()).toEqual(expect.arrayContaining([dir, convoy, file]));
+  // Rules changed in place keep the file ID, so a save reads them again, and it changes what is saved then.
+  const seen = reader.calls.length;
+  saveRemotes(saved => [...saved, { name: "b", host: "b" }], dir);
+  expect(reader.calls.length).toBeGreaterThan(seen);
+  expect(readRemotes(dir).map(remote => remote.name)).toEqual(["vm", "b"]);
+  expect(readdirSync(convoy)).toEqual(["remotes.json"]);
+  reader.refuse.add(file); expect(() => saveRemotes(remotes, dir)).toThrow(`${file} grants access to S-1-5-32-545`);
+  reader.refuse.clear();
+  reader.refuse.add(file); renameSync(file, `${file}.old`); writeFileSync(file, readFileSync(`${file}.old`));
+  expect(() => readRemotes(dir)).toThrow(`${file} grants access to S-1-5-32-545`);
+  const shared = home();
+  reader.refuse.add(join(shared, ".convoy"));
+  expect(() => saveRemotes(remotes, shared)).toThrow("grants access to S-1-5-32-545");
+  expect(readdirSync(join(shared, ".convoy"))).toEqual([]);
+});
 
 // CR1 #5: a lease's folder holds lock files, so it is checked before the first lease path is handed out.
 it("creates and checks the leases folder with the others, and hands out no lease path when it is refused", () => {

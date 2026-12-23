@@ -1,4 +1,6 @@
-import { expect, it, vi } from "vitest";
+import { expect, it as anyIt, vi } from "vitest";
+// The isolated launcher is Linux only.
+const it = anyIt.skipIf(process.platform === "win32");
 const mocks = vi.hoisted(() => ({ spawn: vi.fn(), spawnSync: vi.fn() }));
 vi.mock("node:child_process", () => ({ ...mocks, execFile: vi.fn() }));
 import { spawnProjectLauncher } from "./launcher.js";

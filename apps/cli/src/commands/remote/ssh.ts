@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { Duplex } from "node:stream";
+import { Duplex, finished } from "node:stream";
 import { ServiceTransportError } from "../service/errors.js";
 import { isTailnet } from "./resolution.js";
 import type { Remote } from "./validators.js";
@@ -10,6 +10,8 @@ const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 const INSTALL_PATHS = ["/opt/convoy/node_modules/.bin/convoy", "/usr/local/bin/convoy"];
 // ssh errors that mean the host was never reached, unlike a host-key or auth failure.
 const UNREACHABLE = /timed out|no route to host|network is unreachable|could not resolve hostname/i;
+// Windows' ssh.exe hangs on Node's default pipes; elsewhere this is the same. Spec: docs/specs/cli-windows.md#linux-ssh-targets
+const PIPES: ["overlapped", "overlapped", "overlapped"] = ["overlapped", "overlapped", "overlapped"];
 class CliNotFoundError extends ServiceTransportError {}
 
 /**
@@ -19,9 +21,14 @@ class CliNotFoundError extends ServiceTransportError {}
 export function sshArgs(remote: Remote, args: string[], options: { tty?: boolean; marker?: boolean } = {}) {
   const command = [...(remote.container ? ["docker", "exec", "-i", ...(options.tty ? ["-t"] : []), remote.container] : []), remote.command ?? "convoy", ...args];
   return [options.tty ? "-t" : "-T", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes",
-    "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", remote.host,
+    "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+    // Windows' OpenSSH can't share a connection. Spec: docs/specs/cli-windows.md#linux-ssh-targets
+    ...(process.platform === "win32" ? ["-o", "ControlMaster=no", "-o", "ControlPath=none"] : []), "--", remote.host,
     `exec "$SHELL" -lc ${quote(`${options.marker ? `echo ${MARKER}; ` : ""}exec ${command.map(quote).join(" ")}`)}`];
 }
+
+/** Windows' ssh.exe ends a dropped connection with -1, read back unsigned, where others exit 255. */
+const exitStatus = (code: number | null) => code === 0xffffffff ? 255 : code;
 
 function failure(remote: Remote, code: number | null, stderr: string) {
   // eslint-disable-next-line no-control-regex -- strip terminal control bytes from remote stderr
@@ -37,7 +44,7 @@ function failure(remote: Remote, code: number | null, stderr: string) {
 
 /** Protocol stream to the remote service. Shell startup output before the marker is discarded. */
 export function sshBridge(remote: Remote): Duplex {
-  const child = spawn("ssh", sshArgs(remote, ["service", "bridge"], { marker: true }), { stdio: "pipe" });
+  const child = spawn("ssh", sshArgs(remote, ["service", "bridge"], { marker: true }), { stdio: PIPES });
   let preamble: Buffer | undefined = Buffer.alloc(0), stderr = "";
   const stream = new Duplex({
     read() { child.stdout.resume(); },
@@ -57,30 +64,34 @@ export function sshBridge(remote: Remote): Duplex {
   });
   child.stdout.on("end", () => stream.push(null));
   child.stdout.on("error", error => stream.destroy(error));
-  child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4096); });
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
+  child.stderr.on("error", error => stream.destroy(error));
   child.stdin.on("error", () => {});
   child.once("error", () => stream.destroy(new ServiceTransportError("Cannot run ssh. Install an OpenSSH client on this host.")));
-  child.once("close", code => { if (!stream.destroyed) stream.destroy(code ? failure(remote, code, stderr) : undefined); });
+  child.once("close", code => { if (!stream.destroyed) stream.destroy(code ? failure(remote, exitStatus(code), stderr) : undefined); });
   return stream;
 }
 
 /** Runs one CLI command without a terminal; resolves its stdout after the marker. */
 export function sshRun(remote: Remote, args: string[], timeout = 30_000, input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn("ssh", sshArgs(remote, args, { marker: true }), { stdio: "pipe" });
+    const child = spawn("ssh", sshArgs(remote, args, { marker: true }), { stdio: PIPES });
     child.stdin.on("error", () => {});
     child.stdin.end(input);
-    let stdout = "", stderr = "", timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeout);
-    child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); if (stdout.length > 1024 * 1024) child.kill("SIGKILL"); });
-    child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4096); });
+    let stdout = "", stderr = "", ended: string | undefined;
+    const end = (reason: string) => { ended ??= reason; child.kill("SIGKILL"); };
+    const timer = setTimeout(() => end(`Remote ${remote.name} did not answer within ${Math.round(timeout / 1000)} seconds.`), timeout);
+    // setEncoding keeps a character split across two reads whole.
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; if (stdout.length > 1024 * 1024) child.kill("SIGKILL"); });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
+    for (const output of [child.stdout, child.stderr]) output.on("error", error => end(`SSH to ${remote.host} failed: ${error.message}.`));
     child.once("error", () => reject(new ServiceTransportError("Cannot run ssh. Install an OpenSSH client on this host.")));
     child.once("close", code => {
       clearTimeout(timer);
       const start = stdout.indexOf(MARKER + "\n");
-      if (timedOut) reject(new ServiceTransportError(`Remote ${remote.name} did not answer within ${Math.round(timeout / 1000)} seconds.`));
+      if (ended) reject(new ServiceTransportError(ended));
       else if (code === 0 && start >= 0) resolve(stdout.slice(start + MARKER.length + 1).trim());
-      else reject(code === 0 ? new ServiceTransportError(`Remote ${remote.name} returned no output.`) : failure(remote, code, stderr));
+      else reject(code === 0 ? new ServiceTransportError(`Remote ${remote.name} returned no output.`) : failure(remote, exitStatus(code), stderr));
     });
   });
 }
@@ -102,13 +113,36 @@ export async function remoteVersion(remote: Remote, timeout = 30_000, paths = IN
 
 /** Runs one CLI command on the remote with this terminal attached; resolves its exit status. */
 export function sshForward(remote: Remote, args: string[], signal?: AbortSignal): Promise<number> {
-  const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const child = spawn("ssh", sshArgs(remote, args, { tty }), { stdio: "inherit", signal });
+  const { stdin, stdout, stderr } = process, tty = Boolean(stdin.isTTY && stdout.isTTY);
+  // Windows: a pipe this process was given may be the kind ssh.exe hangs on, so it is relayed.
+  const handle = (terminal: boolean) => process.platform === "win32" && !terminal ? "overlapped" : "inherit";
+  const child = spawn("ssh", sshArgs(remote, args, { tty }), { stdio: [handle(stdin.isTTY), handle(stdout.isTTY), handle(stderr.isTTY)], signal });
+  let broken = false;
+  // A reader that closed early (`| head`) ends ssh, as a broken pipe does where ssh holds it. So does any other relay that fails.
+  const stop = () => { broken = true; child.stdout?.destroy(); child.stderr?.destroy(); child.kill(); };
+  const watches: (() => void)[] = [];
+  if (child.stdin) {
+    // ssh closing its input isn't a failure: its own exit status follows.
+    child.stdin.on("error", (error: NodeJS.ErrnoException) => { if (child.exitCode === null && error.code !== "EPIPE" && error.code !== "EOF") stop(); });
+    stdin.pipe(child.stdin);
+    watches.push(finished(stdin, { writable: false }, error => { if (error) stop(); }));
+  }
+  for (const [from, to] of [[child.stdout, stdout], [child.stderr, stderr]] as const) {
+    if (!from) continue;
+    from.on("error", stop).pipe(to, { end: false });
+    watches.push(finished(to, { readable: false }, stop));
+  }
   return new Promise((resolve, reject) => {
-    child.once("error", error => reject(error.name === "AbortError" ? error : new ServiceTransportError("Cannot run ssh. Install an OpenSSH client on this host.")));
+    // An input that stays open must not keep the command running.
+    const release = () => {
+      for (const unwatch of watches) unwatch();
+      if (child.stdin) { stdin.unpipe(child.stdin); stdin.pause(); }
+    };
+    child.once("error", error => { release(); reject(error.name === "AbortError" ? error : new ServiceTransportError("Cannot run ssh. Install an OpenSSH client on this host.")); });
     child.once("close", code => {
+      release();
       if (code === 127) console.error(failure(remote, code, "").message);
-      resolve(code ?? 1);
+      resolve(broken ? 1 : exitStatus(code) ?? 1);
     });
   });
 }

@@ -2,17 +2,21 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { stubPlatform } from "../../__tests__/test-helpers.js";
+import { stubPlatform, writeNodeCommand } from "../../__tests__/test-helpers.js";
 import { claudeSubscriptionSignedIn, sharedRuntimeStates, sharedShell, spawnSharedWorker, watchSharedLogins } from "./launcher.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-it("spawns the worker as this account with a trimmed environment, the runtimes' config homes, the starting PATH and one frame", async () => {
+// A worker that reports how it started and its frame, without waiting for stdin to end: the service keeps it open.
+const REPORT_FRAME = `let input = ""; process.stdin.on("data", c => { input += c; if (input.includes("\\n")) {
+  console.log(JSON.stringify({ env: process.env, cwd: process.cwd(), frame: JSON.parse(input) })); process.exit(0); } });`;
+
+// The next test is its Windows counterpart.
+it.skipIf(process.platform === "win32")("spawns the worker as this account with a trimmed environment, the runtimes' config homes, the starting PATH and one frame", async () => {
   const dir = mkdtempSync(join(tmpdir(), "cv-shared-")); dirs.push(dir);
   const worker = join(dir, "worker.mjs");
-  writeFileSync(worker, `let input = ""; process.stdin.on("data", c => { input += c; if (input.includes("\\n")) {
-    console.log(JSON.stringify({ env: process.env, cwd: process.cwd(), frame: JSON.parse(input) })); process.exit(0); } });`);
+  writeFileSync(worker, REPORT_FRAME);
   vi.stubEnv("PATH", `/opt/homebrew/bin:${process.env.PATH}`);
   vi.stubEnv("SECRET_TOKEN", "leak");
   vi.stubEnv("TERM", "xterm");
@@ -45,7 +49,7 @@ it("spawns the worker as this account with a trimmed environment, the runtimes' 
 it("spawns the worker on Windows with the allowlist, the runtime overrides and the profile as its folder", async () => {
   const dir = mkdtempSync(join(tmpdir(), "cv-shared-")); dirs.push(dir);
   const worker = join(dir, "worker.mjs");
-  writeFileSync(worker, `console.log(JSON.stringify({ env: process.env, cwd: process.cwd() }));`);
+  writeFileSync(worker, REPORT_FRAME);
   // stubEnv, not a replaced process.env: a plain-object env leaked into later spawns on Node 24.
   for (const [name, value] of Object.entries({ USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming", PATHEXT: ".COM;.EXE", ComSpec: "C:\\Windows\\system32\\cmd.exe",
     CODEX_HOME: "C:\\codex", CONVOY_CLAUDE_EXECUTABLE: "/opt/claude/claude.exe", AWS_BEARER_TOKEN_BEDROCK: "provider-secret", GITHUB_TOKEN: "other-secret", TERM: "xterm", LANG: "C.UTF-8" })) vi.stubEnv(name, value);
@@ -60,73 +64,74 @@ it("spawns the worker on Windows with the allowlist, the runtime overrides and t
     ComSpec: "C:\\Windows\\system32\\cmd.exe", CODEX_HOME: "C:\\codex", CONVOY_CLAUDE_EXECUTABLE: resolve("/opt/claude/claude.exe") });
   for (const name of ["AWS_BEARER_TOKEN_BEDROCK", "GITHUB_TOKEN", "TERM", "LANG"]) expect(result.env).not.toHaveProperty(name);
   expect(result.cwd).toBe(homedir());
+  expect(result.frame).toMatchObject({ mode: "shared", paths: ["C:\\code\\a"], projectIdentity: "a".repeat(64) });
 });
 
 describe("shared runtime states (OS-2247)", () => {
   const fake = (scripts: Record<string, string>) => {
     const dir = mkdtempSync(join(tmpdir(), "cv-shared-bin-")); dirs.push(dir);
-    for (const [name, body] of Object.entries(scripts)) writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    for (const [name, script] of Object.entries(scripts)) writeNodeCommand(dir, name, script);
     vi.stubEnv("PATH", dir);
   };
+  /** A fake that records how it was called. */
+  const recorder = (who: string, out: string) => `require("node:fs").writeFileSync(${JSON.stringify(out)}, [${JSON.stringify(who)}, ...process.argv.slice(2)].join(" "));`;
+  const signedOutCodex = `console.error("Not logged in"); process.exitCode = 1;`;
+  const print = (value: object | string) => `console.log(${JSON.stringify(typeof value === "string" ? value : JSON.stringify(value))});`;
   afterEach(() => { vi.unstubAllEnvs(); });
   it("finds runtimes on PATH and asks each one's own status command", async () => {
-    fake({ codex: `echo "Not logged in" >&2; exit 1`, claude: `echo '{"loggedIn":true,"email":"a@example.com"}'`, opencode: "exit 0" });
+    fake({ codex: signedOutCodex, claude: print({ loggedIn: true, email: "a@example.com" }), opencode: "" });
     expect(await sharedRuntimeStates()).toEqual({ codex: { installed: true, login: "signed-out" }, "claude-code": { installed: true, login: "signed-in" },
       cursor: { installed: false, login: "unknown" }, opencode: { installed: true, login: "unknown" }, antigravity: { installed: false, login: "unknown" } });
   });
   it("counts a Claude.ai login only, not Bedrock or an API key, as the subscription (OS-2835)", async () => {
-    fake({ claude: `echo '{"loggedIn":true,"authMethod":"claude.ai","storedClaudeAiLogin":true}'` });
+    fake({ claude: print({ loggedIn: true, authMethod: "claude.ai", storedClaudeAiLogin: true }) });
     expect(await claudeSubscriptionSignedIn()).toBe(true);
-    fake({ claude: `echo '{"loggedIn":true,"authMethod":"third_party"}'` });
+    fake({ claude: print({ loggedIn: true, authMethod: "third_party" }) });
     expect(await claudeSubscriptionSignedIn()).toBe(false);
     // Bedrock settings mask a stored login unless the probe turns the cloud flags off, as the key's run does.
-    fake({ claude: `case "$2" in *'"CLAUDE_CODE_USE_BEDROCK":"0"'*) [ "$CLAUDE_CODE_USE_MANTLE" = 0 ] && echo '{"loggedIn":true,"authMethod":"claude.ai","storedClaudeAiLogin":true}' && exit;; esac
-      echo '{"loggedIn":true,"authMethod":"third_party"}'` });
+    fake({ claude: `if (process.argv[3].includes('"CLAUDE_CODE_USE_BEDROCK":"0"') && process.env.CLAUDE_CODE_USE_MANTLE === "0") {
+      ${print({ loggedIn: true, authMethod: "claude.ai", storedClaudeAiLogin: true })} } else { ${print({ loggedIn: true, authMethod: "third_party" })} }` });
     expect(await claudeSubscriptionSignedIn()).toBe(true);
     fake({});
     expect(await claudeSubscriptionSignedIn()).toBe(false);
   });
   it("reads agy's version only and flags one below the floor (OS-2474)", async () => {
-    fake({ antigravity: "echo 1.5.11" });
+    fake({ antigravity: print("1.5.11") });
     expect((await sharedRuntimeStates()).antigravity).toEqual({ installed: true, login: "unknown", unusable: "1.5.11 is older than Convoy supports" });
-    fake({ antigravity: "echo 1.5.14" });
+    fake({ antigravity: print("1.5.14") });
     expect((await sharedRuntimeStates()).antigravity).toEqual({ installed: true, login: "unknown" });
   });
   it("finds agy the way the worker does: the override, then agy, then antigravity (OS-2474)", async () => {
-    fake({ agy: "echo 1.5.14" });
+    fake({ agy: print("1.5.14") });
     expect((await sharedRuntimeStates()).antigravity).toEqual({ installed: true, login: "unknown" });
-    fake({ agy: "echo 1.5.14", antigravity: "echo 1.5.11" });
+    fake({ agy: print("1.5.14"), antigravity: print("1.5.11") });
     expect((await sharedRuntimeStates()).antigravity).toEqual({ installed: true, login: "unknown" });
     const dir = mkdtempSync(join(tmpdir(), "cv-agy-override-")); dirs.push(dir);
-    writeFileSync(join(dir, "my-agy"), "#!/bin/sh\necho 1.5.11\n", { mode: 0o755 });
-    vi.stubEnv("CONVOY_ANTIGRAVITY_EXECUTABLE", join(dir, "my-agy"));
+    vi.stubEnv("CONVOY_ANTIGRAVITY_EXECUTABLE", writeNodeCommand(dir, "my-agy", print("1.5.11")));
     expect((await sharedRuntimeStates()).antigravity).toMatchObject({ installed: true, unusable: "1.5.11 is older than Convoy supports" });
   });
   // The agy test above covers its own override; Codex's status probe used PATH only (CR1 #6).
   it("asks the Codex the worker runs: CONVOY_CODEX_EXECUTABLE before PATH (OS-2780)", async () => {
-    fake({ codex: `echo "Not logged in" >&2; exit 1` });
+    fake({ codex: signedOutCodex });
     const dir = mkdtempSync(join(tmpdir(), "cv-codex-override-")); dirs.push(dir);
-    writeFileSync(join(dir, "my-codex"), "#!/bin/sh\necho 'Logged in using an API key - sk-***'\n", { mode: 0o755 });
-    vi.stubEnv("CONVOY_CODEX_EXECUTABLE", join(dir, "my-codex"));
+    vi.stubEnv("CONVOY_CODEX_EXECUTABLE", writeNodeCommand(dir, "my-codex", print("Logged in using an API key - sk-***")));
     expect((await sharedRuntimeStates()).codex).toEqual({ installed: true, login: "signed-in" });
   });
   // Status and login must reach the same Codex; login used PATH's (CR3 #4).
   it("runs the Codex sign-in with the executable the status check found (OS-2780)", async () => {
     const out = join(mkdtempSync(join(tmpdir(), "cv-codex-login-")), "args"); dirs.push(join(out, ".."));
-    fake({ codex: `echo "path $@" > ${out}` });
+    fake({ codex: recorder("path", out) });
     const dir = mkdtempSync(join(tmpdir(), "cv-codex-override-")); dirs.push(dir);
-    writeFileSync(join(dir, "my-codex"), `#!/bin/sh\necho "override $@" > ${out}\n`, { mode: 0o755 });
-    vi.stubEnv("CONVOY_CODEX_EXECUTABLE", join(dir, "my-codex"));
+    vi.stubEnv("CONVOY_CODEX_EXECUTABLE", writeNodeCommand(dir, "my-codex", recorder("override", out)));
     await sharedShell(tmpdir(), undefined, "codex");
     expect(readFileSync(out, "utf8").trim()).toBe("override login --device-auth");
   });
   // Claude's status, subscription probe and sign-in found `claude` on PATH while launch used the override (OS-2984).
   it("asks and signs in the Claude Code a run launches: CONVOY_CLAUDE_EXECUTABLE before PATH (OS-2984)", async () => {
     const out = join(mkdtempSync(join(tmpdir(), "cv-claude-login-")), "args"); dirs.push(join(out, ".."));
-    fake({ claude: `echo '{"loggedIn":false}'; echo "path $@" > ${out}; exit 1` });
+    fake({ claude: `${print({ loggedIn: false })} ${recorder("path", out)} process.exitCode = 1;` });
     const dir = mkdtempSync(join(tmpdir(), "cv-claude-override-")); dirs.push(dir);
-    writeFileSync(join(dir, "my-claude"), `#!/bin/sh\necho "override $@" > ${out}\necho '{"loggedIn":true,"authMethod":"claude.ai","storedClaudeAiLogin":true}'\n`, { mode: 0o755 });
-    vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", join(dir, "my-claude"));
+    vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", writeNodeCommand(dir, "my-claude", `${recorder("override", out)} ${print({ loggedIn: true, authMethod: "claude.ai", storedClaudeAiLogin: true })}`));
     expect((await sharedRuntimeStates())["claude-code"]).toEqual({ installed: true, login: "signed-in" });
     expect(await claudeSubscriptionSignedIn()).toBe(true);
     await sharedShell(tmpdir(), undefined, "claude-code");
@@ -136,8 +141,7 @@ describe("shared runtime states (OS-2247)", () => {
   it("starts no Claude Code sign-in canceled during the executable lookup", async () => {
     const out = join(mkdtempSync(join(tmpdir(), "cv-claude-login-")), "args"); dirs.push(join(out, ".."));
     const dir = mkdtempSync(join(tmpdir(), "cv-claude-override-")); dirs.push(dir);
-    writeFileSync(join(dir, "my-claude"), `#!/bin/sh\necho "override $@" > ${out}\n`, { mode: 0o755 });
-    vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", join(dir, "my-claude"));
+    vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", writeNodeCommand(dir, "my-claude", recorder("override", out)));
     const abort = new AbortController();
     const login = sharedShell(tmpdir(), abort.signal, "claude-code");
     abort.abort();
@@ -150,20 +154,26 @@ describe("shared runtime states (OS-2247)", () => {
     fake({});
     await expect(sharedShell(tmpdir(), undefined, runtime)).rejects.toThrow(`${name} is not installed on this account.`);
   });
-  it.each([["exits 1", "echo boom >&2; exit 1"], ["prints no version", "echo hello"]])("flags an agy whose version probe %s as unusable (OS-2474)", async (_, body) => {
+  // The test above covers a missing runtime; Windows has no /bin/sh to run these two (OS-2987).
+  it.each(["cursor", "opencode"] as const)("refuses %s's sign-in on Windows, naming the command to run", async (runtime) => {
+    stubPlatform("win32");
+    await expect(sharedShell(tmpdir(), undefined, runtime)).rejects.toThrow("from Convoy is unsupported on Windows. Run ");
+  });
+  it.each([["exits 1", `console.error("boom"); process.exitCode = 1;`], ["prints no version", `console.log("hello");`]])("flags an agy whose version probe %s as unusable (OS-2474)", async (_, body) => {
     fake({ agy: body });
     expect((await sharedRuntimeStates()).antigravity).toEqual({ installed: true, login: "unknown", unusable: "did not report its version" });
   });
   it("runs agy's sign-in with the executable the worker uses (OS-2474)", async () => {
     const out = join(mkdtempSync(join(tmpdir(), "cv-agy-login-")), "args"); dirs.push(join(out, ".."));
-    fake({ agy: `echo "$@" > ${out}` });
+    fake({ agy: recorder("agy", out) });
     await sharedShell(tmpdir(), undefined, "antigravity");
-    expect(readFileSync(out, "utf8").trim()).toBe("acp --login");
+    expect(readFileSync(out, "utf8").trim()).toBe("agy acp --login");
   });
-  it("stops the runtime itself when a shared login is aborted (OS-2248)", async () => {
+  // Only Cursor and OpenCode sign in through /bin/sh, which Convoy refuses on Windows.
+  it.skipIf(process.platform === "win32")("stops the runtime itself when a shared login is aborted (OS-2248)", async () => {
     const pidFile = join(mkdtempSync(join(tmpdir(), "cv-shared-pid-")), "pid"); dirs.push(join(pidFile, ".."));
     // Cursor's login has an env prefix, so /bin/sh would otherwise fork it instead of exec'ing it.
-    fake({ "cursor-agent": `[ "$NO_OPEN_BROWSER" = 1 ] && echo $$ > ${pidFile}; exec /bin/sleep 30` });
+    fake({ "cursor-agent": `if (process.env.NO_OPEN_BROWSER === "1") require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 30_000);` });
     const abort = new AbortController();
     const login = sharedShell(tmpdir(), abort.signal, "cursor");
     await vi.waitFor(() => expect(readFileSync(pidFile, "utf8")).toMatch(/\d/), { timeout: 10_000 }); // Slow CI starts the shell late.
@@ -173,7 +183,7 @@ describe("shared runtime states (OS-2247)", () => {
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 10_000 });
   });
   it("reports unknown, never signed-out, when a status command gives no clear answer", async () => {
-    fake({ codex: `echo "error: keyring unavailable" >&2; exit 1`, claude: "echo not json; exit 1" });
+    fake({ codex: `console.error("error: keyring unavailable"); process.exitCode = 1;`, claude: `console.log("not json"); process.exitCode = 1;` });
     expect(await sharedRuntimeStates()).toMatchObject({ codex: { installed: true, login: "unknown" }, "claude-code": { installed: true, login: "unknown" } });
   });
 
@@ -183,7 +193,7 @@ describe("shared runtime states (OS-2247)", () => {
       const home = mkdtempSync(join(tmpdir(), "cv-claude-home-")); dirs.push(home);
       vi.stubEnv("CLAUDE_CONFIG_DIR", home);
       vi.stubEnv("CODEX_HOME", join(home, "missing-codex"));
-      fake({ claude: `[ -f "${home}/.credentials.json" ] && echo '{"loggedIn":true}' || { echo '{"loggedIn":false}'; exit 1; }` });
+      fake({ claude: `const loggedIn = require("node:fs").existsSync(${JSON.stringify(join(home, ".credentials.json"))}); console.log(JSON.stringify({ loggedIn })); process.exitCode = loggedIn ? 0 : 1;` });
       return home;
     };
     afterEach(() => { vi.useRealTimers(); });

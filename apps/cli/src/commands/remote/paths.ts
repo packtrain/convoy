@@ -1,6 +1,7 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { present, verifyPrivateRecord } from "../service/paths.js";
 import { remotesSchema, type Remote } from "./validators.js";
 
 function remotesFile(home: string, create = false) {
@@ -12,16 +13,28 @@ function remotesFile(home: string, create = false) {
 /** Saved SSH targets. Only the owner may read or replace this private file. */
 export function readRemotes(home = homedir()): Remote[] {
   const file = remotesFile(home);
-  if (!existsSync(file)) return [];
-  const info = lstatSync(file);
-  if (!info.isFile() || (info.mode & 0o077) || (process.getuid && info.uid !== process.getuid())) throw new Error(`Unsafe remote targets file ${file}. It must be private and owned by this account.`);
+  // Windows reports no mode bits; access rules are checked instead. Spec: docs/specs/cli-windows.md#linux-ssh-targets
+  if (process.platform === "win32") {
+    if (!present(file)) return [];
+    verifyPrivateRecord(file, home);
+  } else {
+    if (!existsSync(file)) return [];
+    const info = lstatSync(file);
+    if (!info.isFile() || (info.mode & 0o077) || (process.getuid && info.uid !== process.getuid())) throw new Error(`Unsafe remote targets file ${file}. It must be private and owned by this account.`);
+  }
   return remotesSchema.parse(JSON.parse(readFileSync(file, "utf8"))).remotes;
 }
 
-export function saveRemotes(remotes: Remote[], home = homedir()) {
+/** Saves the list `change` makes from the current one. ponytail: read-then-rename, so of two saves at once one can be lost; lock it if that happens. */
+export function saveRemotes(change: Remote[] | ((saved: Remote[]) => Remote[]), home = homedir()) {
   const file = remotesFile(home, true), temporary = `${file}.${process.pid}.tmp`;
-  writeFileSync(temporary, JSON.stringify(remotesSchema.parse({ schema: 1, remotes })) + "\n", { mode: 0o600, flag: "wx" });
-  renameSync(temporary, file);
+  // The renamed copy inherits the folder's rules, so they are checked first, and before the slow check can age what is read.
+  if (process.platform === "win32") verifyPrivateRecord(file, home, { fresh: true });
+  const remotes = typeof change === "function" ? change(readRemotes(home)) : change;
+  try {
+    writeFileSync(temporary, JSON.stringify(remotesSchema.parse({ schema: 1, remotes })) + "\n", { mode: 0o600, flag: "wx" });
+    renameSync(temporary, file);
+  } finally { rmSync(temporary, { force: true }); }
 }
 
 export function readRemote(name: string, home = homedir()): Remote {

@@ -12,7 +12,7 @@ vi.mock("../toml.js", () => ({
 import { CredentialStore } from "./store.js";
 import { mutateCredentials, authDescriptor, applyTeamBindings, dropTeamBindings } from "./resolution.js";
 // On Windows each write runs two PowerShell checks, about 1.5 s (cli-windows.md#managed-keys); these tests write dozens.
-if (process.platform === "win32") vi.setConfig({ testTimeout: 180_000 });
+if (process.platform === "win32") vi.setConfig({ testTimeout: 300_000 });
 import type { Binding } from "./validators.js";
 import { projectIdentity } from "../../../commands/project/validators.js";
 const identity = projectIdentity("https://example.convex.cloud", "org", "project");

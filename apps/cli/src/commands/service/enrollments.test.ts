@@ -387,7 +387,8 @@ it("~/ resolves to the home folder, or to /workspace in a shared managed Docker 
 });
 
 // A team key mints no worker keys, so a leftover isolated profile is never renewed from it (CR round 1 #10).
-it("offers no current key to mint from on a team enrollment", async () => {
+// Team enrollments need isolation, which Windows refuses.
+it.skipIf(process.platform === "win32")("offers no current key to mint from on a team enrollment", async () => {
   const home = mkdtempSync(join(tmpdir(), "cv-enrollments-")); homes.push(home);
   updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-t", apiKey: "key-t", scope: "team" }));
   const monitor = new EnrollmentMonitor(home, async () => ({ status: "ok" as const, environmentId: "env-t", name: "Box", apiKeyId: "id-t" }), instancesFile(home));

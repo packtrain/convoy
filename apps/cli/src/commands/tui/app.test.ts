@@ -6,7 +6,8 @@ import { expect, it, vi } from "vitest";
 import { loaded } from "../../__tests__/loaded-machine.mjs";
 
 // Drivers get one limit, and the test's sits above it, so a slow driver fails with its own output (OS-2278).
-const DRIVER_MS = 60000;
+// Windows starts processes slowly: eight drivers at once took 50 to 60 s on four CPUs.
+const DRIVER_MS = process.platform === "win32" ? 180_000 : 60_000;
 // Each test waits on its own driver process, so they run concurrently; serially the file took ~4 min.
 vi.setConfig({ testTimeout: DRIVER_MS + 5000, maxConcurrency: 8 });
 const fixture = (name: string) => fileURLToPath(new URL(`./__tests__/${name}`, import.meta.url));

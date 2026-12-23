@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -9,6 +9,7 @@ import {
   supportedCursorFlags,
 } from "./detect.js";
 import { CURSOR_EXECUTABLE_ENV } from "./runner.js";
+import { writeNodeCommand } from "../../../__tests__/test-helpers.js";
 
 describe("parseCursorVersion", () => {
   it("accepts cursor's bare date-version line", () => {
@@ -28,10 +29,7 @@ describe("cursor-agent probes (fake executable)", () => {
   let previousExecutable: string | undefined;
 
   function writeFakeCursorAgent(script: string): void {
-    const file = join(tmpDir, "cursor-agent");
-    writeFileSync(file, `#!/usr/bin/env node\n${script}`);
-    chmodSync(file, 0o755);
-    process.env[CURSOR_EXECUTABLE_ENV] = file;
+    process.env[CURSOR_EXECUTABLE_ENV] = writeNodeCommand(tmpDir, "cursor-agent", script);
   }
 
   beforeEach(() => {

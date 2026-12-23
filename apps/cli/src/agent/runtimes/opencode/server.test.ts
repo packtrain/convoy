@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, it as anyIt, expect, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import type { ChildProcess } from "node:child_process";
@@ -90,7 +90,9 @@ describe("parseServerListeningUrl", () => {
   });
 });
 
+// No slice claims OpenCode on Windows. Stop there kills by process tree, which these fake children have none of; process-group.test.ts covers it.
 describe("createOpencodeServerManager", () => {
+  const it = anyIt.skipIf(process.platform === "win32");
   // The shared server outlives every thread, so a leaked key is readable by
   // every agent it serves (OS-1735).
   it("strips the API key from the server env", async () => {
@@ -192,7 +194,7 @@ describe("createOpencodeServerManager", () => {
   });
 
   // Detection and runs share this start, so one guard keeps keys off an untested binary (OS-2018 #2).
-  it("refuses a managed start before any process gets the keys", async () => {
+  anyIt("refuses a managed start before any process gets the keys", async () => {
     const { manager, spawnImpl, managedRefusal } = createManager({ refusal: "OpenCode 1.14.19 is not tested with managed keys." });
     await expect(manager.getServer({ mode: "managed", keys: { openai: "sk-openai-sentinel" } })).rejects.toThrow("OpenCode 1.14.19 is not tested with managed keys.");
     expect(managedRefusal).toHaveBeenCalledTimes(1);
@@ -348,7 +350,7 @@ describe("createOpencodeServerManager", () => {
     expect(children[0].exitCode !== null || children[0].signalCode !== null).toBe(true);
   });
 
-  it("shutdown is a no-op when nothing is running", async () => {
+  anyIt("shutdown is a no-op when nothing is running", async () => {
     const { manager } = createManager();
     await expect(manager.shutdown()).resolves.toBeUndefined();
   });

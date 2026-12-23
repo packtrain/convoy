@@ -64,7 +64,8 @@ it.skipIf(process.platform === "win32")("lets no other command save a mode while
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-describe("host folder mounts (OS-2251)", () => {
+// Mounts belong to managed Docker environments, which Windows refuses.
+describe.skipIf(process.platform === "win32")("host folder mounts (OS-2251)", () => {
   const home = "/Users/me", real = (folder: string) => folder;
   const resolve = (folders: string[]) => resolveMounts(folders, home, real);
   it("expands ~, resolves the list and keeps each folder at its own path", () => {

@@ -11,7 +11,8 @@ const config = { convexUrl: "https://example.com", apiKey: "secret-value", proje
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("CONVOY_PROJECT_IDENTITY", config.projectIdentity);
-  vi.spyOn(process, "getuid").mockReturnValue(20001);
+  // Absent on Windows, where the worker runs shared frames through the same code.
+  if (process.getuid) vi.spyOn(process, "getuid").mockReturnValue(20001);
   mocks.query.mockResolvedValue({ kind: "organization", organizationId: "org", projectIds: ["a"] });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
@@ -166,7 +167,7 @@ it("runs a team workspace as its member's identity, with a private profile that 
   expect(mocks.connect).toHaveBeenCalledWith(expect.objectContaining({ team: true, apiKey: "secret-value" }));
   // The agent's `convoy` runs the CLI, not this worker again (CR round 2 #1).
   const { cliEntry } = mocks.connect.mock.calls[0][0] as { cliEntry: string };
-  expect(cliEntry).toMatch(/bin\/convoy\.ts$/);
+  expect(cliEntry).toMatch(/bin[\\/]convoy\.ts$/);
   expect(fs.existsSync(cliEntry)).toBe(true);
   expect(mocks.connect.mock.calls[0][0]).not.toHaveProperty("executionIdentity");
 

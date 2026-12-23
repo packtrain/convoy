@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll } from "vitest";
+import { afterAll, vi } from "vitest";
 
 // Spawned CLIs must not inherit the agent shell's bridge identity or its relative tsx tsconfig (OS-2275).
 for (const key of Object.keys(process.env)) {
@@ -30,6 +30,12 @@ afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
 
 // Test repos stay byte-exact: Git for Windows' system config sets core.autocrlf=true (checkpoint.test.ts covers it).
 Object.assign(process.env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.autocrlf", GIT_CONFIG_VALUE_0: "false" });
+
+// vi.waitFor gives up after 1 s by default, less than a process start takes on a busy Windows machine. Vitest has no setting for it.
+if (process.platform === "win32") {
+  const { waitFor } = vi;
+  vi.waitFor = (callback, options) => waitFor(callback, typeof options === "number" ? options : { timeout: 30_000, ...options });
+}
 
 // Windows' os.homedir() reads USERPROFILE, so a test's HOME stub would otherwise miss it.
 if (process.platform === "win32") {

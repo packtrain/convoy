@@ -142,14 +142,23 @@ try {
       // A long refusal must leave the panel the rows it needs at 80×24.
       const snapshot = browser.getSnapshot();
       snapshot.error = `Cannot attach, retrying every 30 s: Unsafe service state: C:\\Users\\someone\\control.json. ${"Only your account may open it. ".repeat(6)}`;
+      snapshot.observations[0].profiles[0].warning = "Codex is not logged in for this project.";
       snapshot.stale = true; snapshot.observations[0].health = "reconnecting";
-      stdout.columns = 80; stdout.rows = 24; stdout.emit("resize"); await settle(80);
-      assert(frame.includes("retrying every 30 s") && frame.includes("[d] Details has the full message") && !frame.includes("Resize to"), screen);
+      stdout.columns = 80; stdout.rows = 24; stdout.emit("resize"); await until("retrying every 30 s");
+      assert(frame.includes("[d] Details has the full message") && !frame.includes("Resize to"), screen);
+      // A two-line error, then an ordinary disconnect, keep the panel too.
+      snapshot.error = "Cannot attach, retrying every 30 s: the service did not answer before its deadline.";
+      stdout.emit("resize"); await until("before its deadline");
+      assert(!frame.includes("Resize to"), screen);
+      snapshot.error = "Service disconnected. Reconnecting…"; stdout.emit("resize"); await until("Service disconnected.");
+      assert(!frame.includes("Resize to"), screen);
       await key("f");
     }
     await until("work-openai · enabled · 1 assigned · rev 2");
     const reads = statusReads;
-    if (scenario === "status-error") { assert.equal(statusReads, 2); assert.equal(retries, 0, "f rereads status only"); }
+    if (scenario === "status-error") { assert.equal(statusReads, 2); assert.equal(retries, 0, "f rereads status only");
+      assert(!frame.includes("[w] all notices"), screen);
+      await key("w"); await until("Codex is not logged in for this project."); }
     else if (scenario === "mouse") {
       // SGR press and release at the first cell of `text`.
       const click = async (text: string) => {

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 
 const { mockSelect, mockRunUpdate } = vi.hoisted(() => ({ mockSelect: vi.fn(), mockRunUpdate: vi.fn() }));
 
@@ -61,11 +62,13 @@ describe("canPromptForUpdate", () => {
 
 describe("offerUpdate", () => {
   // Otherwise Windows can't cancel a later console read, and quitting the TUI waits for Enter (OS-2785).
-  it("leaves raw mode only after the prompt's reader has stopped", async () => {
+  it.each([["win32", ["raw true", "reader stopped", "raw false"]], ["linux", ["raw true", "raw false", "reader stopped"]]] as const)("leaves raw mode only after the prompt's reader has stopped, on Windows alone: %s", async (platform, order) => {
+    stubPlatform(platform);
     const calls: string[] = [];
     const setRawMode = vi.fn((mode: boolean) => { calls.push(`raw ${mode}`); return process.stdin; });
     const original = process.stdin.setRawMode;
     process.stdin.setRawMode = setRawMode;
+    onTestFinished(() => { process.stdin.setRawMode = original; });
     // As readline does on close: raw mode goes off at once, the reader stops on the next tick.
     mockSelect.mockImplementation(async () => {
       process.stdin.setRawMode(true); process.nextTick(() => calls.push("reader stopped")); process.stdin.setRawMode(false);
@@ -73,9 +76,9 @@ describe("offerUpdate", () => {
     });
 
     await expect(offerUpdate("999.0.0")).resolves.toBe(false);
-    expect(calls).toEqual(["raw true", "reader stopped", "raw false"]);
+    await new Promise(setImmediate);
+    expect(calls).toEqual(order);
     expect(process.stdin.setRawMode).toBe(setRawMode);
-    process.stdin.setRawMode = original;
   });
 
   it("runs the update and reports success", async () => {

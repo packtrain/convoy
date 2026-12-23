@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { loaded } from "../../../__tests__/loaded-machine.mjs";
 
 // The test's limit sits above the driver's, so a slow driver fails with its own output (OS-2278).
-const DRIVER_MS = 60000;
+const DRIVER_MS = process.platform === "win32" ? 180_000 : 60_000;
 vi.setConfig({ testTimeout: DRIVER_MS + 5000 });
 const fixture = (name: string) => fileURLToPath(new URL(`../__tests__/${name}`, import.meta.url));
 const renderer = (scenario: string, env: Record<string, string> = {}) =>

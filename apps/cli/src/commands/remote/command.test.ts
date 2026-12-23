@@ -3,9 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ forward: vi.fn(), version: vi.fn(), transport: vi.fn() }));
+const mocks = vi.hoisted(() => ({ forward: vi.fn(), version: vi.fn(), transport: vi.fn(), during: undefined as (() => void) | undefined }));
+// `during` runs once inside the save's access check, which takes seconds on Windows. Elsewhere no real check runs: it needs PowerShell.
+const windows = process.platform === "win32";
+vi.mock("../service/paths.js", async (original) => {
+  const actual = await original<typeof import("../service/paths.js")>();
+  return { ...actual, verifyPrivateRecord: (...args: Parameters<typeof actual.verifyPrivateRecord>) => {
+    if (args[2]?.fresh) { const during = mocks.during; mocks.during = undefined; during?.(); }
+    if (windows) actual.verifyPrivateRecord(...args);
+  } };
+});
 vi.mock("./ssh.js", () => ({ sshForward: mocks.forward, remoteVersion: mocks.version, sshBridge: vi.fn() }));
 vi.mock("../service/client.js", () => ({ configureServiceTransport: mocks.transport }));
+import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { registerRemoteCommands } from "./command.js";
 import { readRemotes, saveRemotes } from "./paths.js";
 import { isTailnet, setTargetRemote, targetRemote } from "./resolution.js";
@@ -32,7 +42,8 @@ it("checks the installation before saving a private target", async () => {
   mocks.version.mockResolvedValue({ version: "0.108.0" });
   await program().root.parseAsync(["remote", "add", "vm", "--host", "dev@vm", "--command", "/opt/my convoy"], { from: "user" });
   expect(readRemotes(home)).toEqual([{ name: "vm", host: "dev@vm", command: "/opt/my convoy" }]);
-  expect(statSync(join(home, ".convoy", "remotes.json")).mode & 0o777).toBe(0o600);
+  // Windows reports no mode bits; service/paths-windows.test.ts covers its access rules.
+  if (process.platform !== "win32") expect(statSync(join(home, ".convoy", "remotes.json")).mode & 0o777).toBe(0o600);
 });
 
 it("saves the install path the version check found", async () => {
@@ -116,6 +127,30 @@ it("keeps a target saved by another command during the SSH check", async () => {
   expect(readRemotes(home).map(remote => remote.name)).toEqual(["other", "vm"]);
 });
 
+// The test above saves another name, before the save starts (OS-2987).
+it("refuses a name another command saved during the save's own access check", async () => {
+  stubPlatform("win32");
+  mocks.version.mockResolvedValue({ version: "0.108.0" });
+  mocks.during = () => saveRemotes([{ name: "vm", host: "first" }], home);
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  await program().root.parseAsync(["remote", "add", "vm", "--host", "second"], { from: "user" });
+  expect(readRemotes(home)).toEqual([{ name: "vm", host: "first" }]);
+  expect(process.exitCode).toBe(1); expect(error).toHaveBeenCalledWith("Remote vm already exists. Remove it first.");
+  error.mockRestore();
+});
+
+it("removes only the target it found, not one saved under its name since (OS-2987)", async () => {
+  stubPlatform("win32");
+  saveRemotes([{ name: "vm", host: "first" }], home);
+  mocks.during = () => saveRemotes([{ name: "vm", host: "second" }], home);
+  const error = vi.spyOn(console, "error").mockImplementation(() => {}), log = vi.spyOn(console, "log").mockImplementation(() => {});
+  await program().root.parseAsync(["remote", "remove", "vm"], { from: "user" });
+  expect(readRemotes(home)).toEqual([{ name: "vm", host: "second" }]);
+  expect(process.exitCode).toBe(1); expect(log).not.toHaveBeenCalled();
+  expect(error).toHaveBeenCalledWith("Remote vm changed while it was being removed. Check convoy remote list, then try again.");
+  error.mockRestore(); log.mockRestore();
+});
+
 it("rejects a relative remote command", async () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   await program().root.parseAsync(["remote", "add", "vm", "--host", "vm", "--command", "bin/convoy"], { from: "user" });
@@ -133,6 +168,8 @@ it("runs keys on the host against the remote's service, never forwarding the sec
   expect(error).toHaveBeenCalledWith(expect.stringContaining("dev@vm")); error.mockRestore();
 });
 
+// Managed environment records are POSIX state; Windows refuses managed Docker.
+const posix = it.skipIf(process.platform === "win32");
 function saveEnvironmentNamed(name: string) {
   saveEnvironment(environmentDirectory(name, home), { schema: 1, name, owner: "00000000-0000-4000-8000-000000000000", daemon: "engine", version: "0.119.0", deployment: "", domains: "" });
 }
@@ -146,7 +183,7 @@ it("routes --target to a saved remote and does not forward it (OS-2215)", async 
   exit.mockRestore();
 });
 
-it("routes --target to a managed environment as --environment (OS-2215)", async () => {
+posix("routes --target to a managed environment as --environment (OS-2215)", async () => {
   saveEnvironmentNamed("demo");
   const { root, status } = program();
   await root.parseAsync(["service", "status", "--target", "demo"], { from: "user" });
@@ -154,7 +191,7 @@ it("routes --target to a managed environment as --environment (OS-2215)", async 
   expect(mocks.transport).not.toHaveBeenCalled(); expect(mocks.forward).not.toHaveBeenCalled();
 });
 
-it("rejects a --target name used by both lists, naming the explicit flags (OS-2215)", async () => {
+posix("rejects a --target name used by both lists, naming the explicit flags (OS-2215)", async () => {
   saveRemotes([{ name: "demo", host: "vm" }], home); saveEnvironmentNamed("demo");
   await expect(program().root.parseAsync(["service", "status", "--target", "demo"], { from: "user" })).rejects.toThrow("Use --env demo or --remote demo");
 });
@@ -165,7 +202,7 @@ it("rejects an unknown --target and --target with another target flag (OS-2215)"
   await expect(program().root.parseAsync(["project", "add", "x", "--target", "vm", "--remote", "vm"], { from: "user" })).rejects.toThrow("one of --target");
 });
 
-it("refuses a remote name already used by a managed environment (OS-2215)", async () => {
+posix("refuses a remote name already used by a managed environment (OS-2215)", async () => {
   saveEnvironmentNamed("demo");
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   await program().root.parseAsync(["remote", "add", "demo", "--host", "vm"], { from: "user" });

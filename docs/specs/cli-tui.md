@@ -407,7 +407,7 @@ controls, so background failures do not repeatedly interrupt browsing. Standalon
 one-shot command prompts retain their existing terminal behavior and flags.
 These presentation changes add no service or database requests.
 
-CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" on a shared target since 0.265.0) and
+CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" on a shared target since 0.272.0) and
 v Remove project from environment to Actions. These controls require one selected
 registered project and a live service with host-cli-v1. All projects and connection
 scope report why a project control is unavailable. Opening Actions or returning
@@ -1974,7 +1974,7 @@ with the same path doesn't scan again. No Convex requests.
 `reuse` flag sent on Register; `reuse-many-repos` checks that 20 repos at 24 rows
 still leave Register reachable.
 
-## Local on Windows, CLI 0.265.0, OS-2785
+## Local and saved remotes on Windows, CLI 0.272.0, OS-2785 and OS-2987
 
 On native Windows the TUI manages Local over its named pipe and hides what
 needs managed Docker. Rules and reasons:
@@ -1982,7 +1982,13 @@ needs managed Docker. Rules and reasons:
 refused service endpoint now retries every 30 s instead of every 3 s, and a
 Local start's warnings show in the action's result. A connection error shows up
 to five lines, not two, and stays while you switch between that environment's
-views. A shared project's shell is labelled "Project shell".
+views. Credentials and Agent runtimes keep 12 rows of their own: a longer error
+is cut to two lines with a pointer to Details, and the project notices line
+hides when it would take those rows (`w` still opens it). A shared project's
+shell is labelled "Project shell".
+
+Saved SSH remotes show on Windows as elsewhere, with the actions of a Linux
+target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
 
 ### Request cost
 
@@ -1990,7 +1996,7 @@ No Convex requests. A refused endpoint makes a tenth of the attempts it made.
 
 ### Verification
 
-`tui/resolution.test.ts` covers the pipe label, the hidden records, start
+`tui/resolution.test.ts` covers the pipe label, the hidden records, saved remotes, start
 warnings and the endpoint error; `tui/workflow.test.ts` the 30 s retry and the
 Add environment guard; `navigation.tsx no-add-environment` the sidebar, `E`, `↑`
 and the key list, and `navigation.tsx error` a real refusal at 80 columns;

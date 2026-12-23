@@ -113,7 +113,7 @@ export async function startService(background: boolean, quiet = false, warn: (li
   try {
     await new Promise<void>((resolve, reject) => {
       // Windows checks the state through PowerShell first, and -b compiles its helper.
-      const timer = setTimeout(() => { if (!windows) child.kill("SIGTERM"); reject(new Error("Service startup timed out. Check project list and launcher setup.")); }, windows ? 30000 : 15000);
+      const timer = setTimeout(() => { if (!windows) child.kill("SIGTERM"); reject(new Error("Service startup timed out. Check project list and launcher setup.")); }, windows ? 60000 : 15000);
       let output = "", settled = false;
       const fail = (error: Error) => { settled = true; clearTimeout(timer); reject(error); };
       cancelStartup = () => fail(new Error("Service start cancelled."));

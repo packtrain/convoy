@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import chalk from "chalk";
 import type { Command } from "commander";
@@ -1003,7 +1004,7 @@ describe("threads write commands", () => {
       inspectWorktreeMoveTargetMock.mockResolvedValueOnce(target);
       mutation.mockResolvedValueOnce(null);
       await invoke(moveWorktreeCommand, ["thr_1", "/repo-worktrees/feat-x/src"]);
-      expect(inspectWorktreeMoveTargetMock).toHaveBeenCalledWith("/repo", "/repo-worktrees/feat-x/src");
+      expect(inspectWorktreeMoveTargetMock).toHaveBeenCalledWith("/repo", resolve("/repo-worktrees/feat-x/src"));
       expect(mutation).toHaveBeenCalledWith(api.cli.worktrees.moveThread, { threadId: "thr_1", ...target });
       expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " The thread's next run starts in /repo-worktrees/feat-x on feat/x");
     });

@@ -4,7 +4,7 @@ OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
 (OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0), 05 (OS-2781, CLI
 0.241.0), 06 (OS-2985, CLI 0.242.0), 07 (OS-2986), 08
 (OS-2782), 09 (OS-2783) and 10 (OS-2784), all four in CLI 0.260.0, and 11
-(OS-2785, CLI 0.265.0). Their
+(OS-2785) and 12 (OS-2987), both in CLI 0.272.0. Their
 verification records name the packed builds tested before release.
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
@@ -31,13 +31,15 @@ that. Later slices extend it.
   Code installed with npm or the native installer, on x64 (slice 04).
   Cursor, OpenCode and
   Antigravity share the executable resolution and Stop below, but no slice
-  has run them on Windows, so they are not claimed.
+  has run them on Windows, so they are not claimed. Antigravity's per-run
+  folder needs symlinks, so without Developer Mode it runs without Convoy's
+  MCP server.
 - Worktree threads with Git for Windows or MinGit, without Bash (slice 05).
   Worktree setup scripts and Workflow Bash steps run in Git Bash, which only
   Git for Windows has (slice 06).
-- Not refused, not verified: Linux SSH targets managed from a Windows client
-  (slice 12, OS-2987). Saved remotes fail today: `readRemotes` requires POSIX
-  private mode bits, which Windows files don't report.
+- Linux SSH targets managed from a Windows client, with `convoy remote`,
+  `--remote` and `convoy tui` (slice 12); see
+  [Linux SSH targets](#linux-ssh-targets).
 - Refused: local isolation, team hosting, managed Docker. There is no silent
   downgrade to shared mode.
 - Out of scope: Windows as a Convoy SSH target.
@@ -87,6 +89,11 @@ A source checkout is a separate path from the package:
   affected. Use
   `pnpm exec tsc`, not `npx tsc`: under the hoisted layout `npx` resolved a
   wrong path.
+- On current `main` the hoisted install ends with an error on
+  `apps\web\node_modules\@convoy\integrations`, a workspace package pnpm still
+  links with a junction. Slice 12 installed with
+  `--filter @useconvoy/cli` added: pnpm prints the same error, but the CLI's
+  packages are in place, and its build and tests run.
 
 ## Refused before side effects
 
@@ -309,6 +316,13 @@ Slice 04. What actually launches:
   resolver. npm's `claude.cmd` doesn't start that way, so on Windows
   `convoy init` finds only a native `claude.exe` on `PATH`. That is not part
   of running threads.
+- `convoy init skill --scope project` copies the skill folder into
+  `.claude\skills` on Windows. It used to link it with a junction to
+  `.agents\skills`, which Windows 11 26H2 refuses to open for a standard user, so
+  it said "installed" and Claude Code found nothing. Running it again
+  replaces such a junction. Elsewhere it stays a symlink. The copy doesn't
+  follow later edits in `.agents\skills`; run the command again after an
+  update.
 - Only x64 is verified. ARM64 Windows has not been run, and x64 results say
   nothing about it.
 
@@ -594,7 +608,7 @@ reconciliation (a failed check is an invalid configuration that keeps the
 running state). `project add` checks before the backend and again before it
 saves.
 
-Readiness waits up to 30 s on Windows (15 s on POSIX): the state check runs
+Readiness waits up to 60 s on Windows (15 s on POSIX): the state check runs
 through PowerShell in both the CLI and the entrypoint, and `-b` compiles its
 helper. Ctrl+C on a foreground start before `ready` ends the start ("Service
 start cancelled.") and kills only the starting service's tree; a `ready` line
@@ -1041,8 +1055,8 @@ the ones above.
   sidebar row, `E`, its key hints), which creates managed Docker, and
   managed Docker records in `~/.convoy/environments`, without a warning. The
   choice between shared and isolated never opens. An SSH target keeps its own
-  actions: what a target offers follows the target, not the client. Saved
-  remotes are slice 12.
+  actions: what a target offers follows the target, not the client
+  ([Linux SSH targets](#linux-ssh-targets)).
 - A service that isn't running, a stale record and a dropped connection retry
   every 3 s. A `ServiceEndpointError` (unsafe state, an invalid record, a pipe
   that failed the handshake) retries every 30 s, and `f` retries at once: each
@@ -1081,6 +1095,49 @@ the ones above.
 - Cursor's sign-in note leaves out the `NO_OPEN_BROWSER=1` prefix, which
   neither cmd.exe nor PowerShell can run.
 
+## Linux SSH targets
+
+Slice 12. A Windows client adds, lists and manages Linux targets as macOS and
+Linux do ([cli-remote.md](cli-remote.md)). Windows is never the target:
+`service bridge` refuses there.
+
+- **Saved targets.** `~\.convoy\remotes.json` names the host ssh connects to
+  and the command it runs, so it gets a
+  [private record's](#private-records) check instead of mode bits:
+  `verifyPrivateRecord` before each read, and again, uncached, before each save in the folder the
+  new copy inherits its rules from. A missing file reads as "no targets"
+  without PowerShell. A check costs about a second, once per process. The TUI
+  shows a refusal as a warning and still opens Local.
+- **ssh.** `spawn("ssh")` finds the first `ssh.exe` on `PATH`, normally
+  Windows' own OpenSSH client. The working folder is never searched
+  (`NoDefaultCurrentDirectoryInExePath`). Node quotes the arguments and ssh
+  passes the remote command on as one string, so POSIX paths and the target's
+  own quoting arrive unchanged.
+- **Overlapped pipes.** `ssh.exe` 9.5p2 hangs on the pipes Node makes by
+  default (`stdio: "pipe"`): with an open one as stdin it never connects, with
+  one as stdout and no console it never exits, and with one as stderr it
+  doesn't exit once the connection drops. So the bridge and captured
+  commands use Node's `"overlapped"` pipes, which are the same as `"pipe"` on
+  macOS and Linux. A forwarded command gives ssh the terminal itself. Whichever
+  of its stdin, stdout and stderr isn't a terminal, such as a pipe from an agent
+  or a script, is relayed through an overlapped pipe, on Windows only. An input
+  that stays open doesn't keep the command running. When the reader of a relayed output
+  goes away (`convoy service logs --remote vm | head`), or a relayed stream
+  fails, Convoy ends ssh and the command fails.
+- **No multiplexing.** Windows' OpenSSH can't share a connection between
+  processes. With `ControlMaster auto` and a `ControlPath` in the account's
+  config it prints "getsockname failed: Not a socket" and hangs without
+  running the command. So on Windows every call adds `ControlMaster=no` and
+  `ControlPath=none`. Convoy itself never relied on sharing. Elsewhere the account's setting stays.
+- **Refusals follow the target.** `--remote`, and `--target` naming an SSH
+  remote, skip the [Windows refusals](#refused-before-side-effects), so
+  `remote add --mode isolated` and isolated projects work on a Linux target
+  that supports them. Local still refuses them.
+- **Failures.** A missing `ssh.exe`, a login that would need a prompt and a
+  dropped connection end with ssh's own error. A command whose connection
+  drops fails (exit 255; `ssh.exe` itself ends with -1) even if the target had already printed its success line, and a
+  bridge request that got no answer names its request ID.
+
 ## Test suite
 
 `src/__tests__/setup.ts` gives every test file a disposable profile: `HOME`,
@@ -1094,10 +1151,10 @@ canonical path, since private-state checks refuse a HOME under a link
 stub.
 
 `writeNodeCommand` (`src/__tests__/test-helpers.ts`) writes a fake runtime
-that runs anywhere: a `#!/usr/bin/env node` file on POSIX, and on Windows a
-`.js` file with npm's real `.cmd` shim text. The Codex app-server and exec
-fakes and Claude Code's detection fake use it, so they also exercise the shim
-parsing. Tests against a real runtime are separate and gated
+that runs anywhere, with only its own folder on `PATH` too: a shebang file
+naming the test's Node on POSIX, and on Windows a `.js` file with npm's real
+`.cmd` shim text. The fakes for every runtime but OpenCode, whose tests fake
+`spawn`, use it, so they also exercise the shim parsing. Tests against a real runtime are separate and gated
 (`REAL_CODEX_TEST`, `REAL_CLAUDE_TEST`), because a fixture proves only
 Convoy's side. The real exec test points Codex at a local Responses
 server through a throwaway `CODEX_HOME`, so it needs no credentials and no
@@ -1109,12 +1166,16 @@ startup. Other startup traffic Codex may send is not ruled out.
 The other fake commands are `/bin/sh` scripts. `fakeCommandPath`
 (`src/__tests__/test-helpers.ts`) puts their folder first on `PATH` and throws
 unless each fake resolves there, so a broken fake never runs the real command.
-Tests whose fakes stand in for `ssh`, `npm`, `gh`, `docker` or the
+Tests whose fakes stand in for `npm`, `gh`, `docker` or the
 devcontainer CLI skip on Windows (`POSIX_FAKES`), because Windows runs neither
-the scripts nor their shebangs. Git hooks are `/bin/sh` scripts too, and MinGit
+the scripts nor their shebangs. The SSH tests' fake is a Node script
+(`remote/__tests__/fake-ssh.mjs`) that the mocked `spawn` runs in place of `ssh`,
+so they never reach a real host and run on Windows too. There it decodes the
+remote command and joins the test's service itself, because the Linux target's
+`sh` is missing. Git hooks are `/bin/sh` scripts too, and MinGit
 has no `sh`, so the checkpoint tests whose hooks slow Git down skip there. Each slice builds the Windows fixture for the
 commands it delivers: Codex app-server in 02, Codex exec and Claude Code in
-03–04, Git in 05, Bash in 06, SSH in 12. Managed Docker stays refused, so
+03–04, Git in 05, Bash in 06, and SSH in 12. Managed Docker stays refused, so
 its fakes stay POSIX-only.
 
 Git tests run the real `git`. On Windows the setup builds its folder from the
@@ -1123,10 +1184,9 @@ Git prints long; the thread processor's Git fixtures resolve their own root,
 for a symlinked `TMPDIR`. The setup also sets `core.autocrlf=false` through
 `GIT_CONFIG_COUNT`, so fixtures are byte-exact everywhere; one checkpoint test
 turns it back on to cover CRLF. Every spawn costs about 300 ms on the VM, so
-on Windows the test and hook timeouts are 30 s (`vitest.config.ts`), the
-thread and worktree processors' waits get more than `vi.waitFor`'s 1 s, and
-history fixtures write
-their 50-commit chains with one `git fast-import`. A test that times out while
+on Windows the test and hook timeouts are 90 s (`vitest.config.ts`),
+`vi.waitFor` (`setup.ts`) and `expect.poll` wait 30 s by default instead of
+1 s, and history fixtures write their 50-commit chains with one `git fast-import`. A test that times out while
 Git still runs in its folder fails its teardown with `EBUSY`, so that error
 usually points at the timeout. Skipped on Windows, with reasons: symlink
 reads (Developer Mode), an unreadable folder (mode bits). Script runner and
@@ -1143,19 +1203,53 @@ links, which need no Developer Mode. Their mode-bit cases, the file symlink
 case and isolated direct connects skip on Windows (slice 10).
 The TUI's service fixtures listen on a named pipe on Windows
 (`src/__tests__/test-service.ts`, without a Vitest import, because the renderer
-drivers run under `tsx`). Skipped there: the PTY tests (Linux only), managed
-Docker records, and saved remotes until slice 12 (slice 11).
+drivers run under `tsx`). Skipped there: the PTY tests (Linux only) and managed
+Docker records.
+
+### Skipped on Windows
+
+What a full run skips there, by category. Each skip sits next to its reason
+in the test:
+
+| Skipped | Why | What covers Windows |
+|---|---|---|
+| Managed Docker: `environment/workflow.test.ts`, `docker.test.ts`, host folder mounts, managed records in `shell.test.ts` and `remote/command.test.ts`, the runtime probe in `environment/resolution.test.ts` | Refused on Windows | The refusals: `resolution-windows.test.ts`, `environment/command.test.ts`, `service/command.test.ts` |
+| Isolated projects: `project/launcher.test.ts`, `launcher-credentials.test.ts`, the isolated parts of `project/workflow.test.ts`, `connect.test.ts` and `environment/resolution.test.ts` | Refused; they need the Linux launcher and accounts | The same refusals; `service/workflow-shared.test.ts` and the shared parts of the same files, and all of `project/worker.test.ts` |
+| Team environments: isolated records in `enroll.test.ts` and `enrollments.test.ts`, the Space's Git helper | Team workspaces need isolation | Shared enrollment in the same files |
+| Mode bits, POSIX ownership, unreadable folders | Windows uses ACLs. `convoy init`'s Antigravity config has no Windows check: it keeps the rules of the user's `~\.gemini` | `paths-windows.test.ts`, the Windows cases in `paths.test.ts` and `store.test.ts` |
+| File symlinks in the store, Git and private-state tests | Need Developer Mode | Junction and hard-link cases |
+| Folder links: Antigravity's per-run `--gemini-dir`, the MCP config scan through a link | Need Developer Mode, or a junction Windows won't open | Nothing; no slice claims Antigravity |
+| A file name that isn't UTF-8 (`worktrees.test.ts`) | Windows file names are UTF-16 | Nothing to cover |
+| The kernel singleton lock and its supervisor (`service/lifecycle.test.ts`) | Linux only: they need `flock` | The holder-death and contention tests in `service/paths.test.ts` |
+| Takeover of a dead owner's lock (`service/paths-lock.test.ts`) | Windows has no takeover: the kernel frees a dead holder's handle | The same tests |
+| A folder name ending in a carriage return (`worktrees.test.ts`) | Windows file names can't hold one | Nothing to cover |
+| A process that ignores `TERM` (`precheck-op-processor.test.ts`), the sweep of a thread's escaped processes and the OOM priority (`process-group.test.ts`) | POSIX signals and process groups; the priority is Linux only | The Windows tree-kill cases in `process-group.test.ts` and the hard abort in `claudeCode/sdk.test.ts`; Windows has no OOM priority |
+| PTY tests | Need Linux's `script` | Manual runs in the [verification record](#verification-record) |
+| Fake `npm`, `gh`, `docker`, devcontainer CLI, slow Git hooks | `/bin/sh` scripts | Nothing on Windows; the code is shared |
+| The bridge (`bridge.test.ts`) and the target's `sh` launcher in `ssh.test.ts` | They run on the Linux target | Nothing to cover |
+| Cursor's sign-in through `/bin/sh`; OpenCode's server start and stop | Refused; no slice claims OpenCode | The refusal in `launcher-shared.test.ts`; `process-group.test.ts` for the tree kill |
+| The devcontainer's firewall script and container setup | Run in a Linux container | Nothing to cover |
+
+Three groups can run on Windows but need a switch, so a plain run skips them:
+the real Codex tests (`REAL_CODEX_TEST=1`) and the real Claude Code test
+(`REAL_CLAUDE_TEST=1`), which CI runs in their own steps, and the launcher's
+registry round trip (`TEST_WINDOWS_HKCU=1`). The last one writes the account's
+real `HKCU` Run key, so CI leaves it off. It ran on the VM's test account
+([verification record](#verification-record), OS-2783).
 
 ## Native CI
 
 The `cli-windows` job in `.github/workflows/ci.yml` runs on `windows-latest`
-for every pull request. It has not run yet, and as of slice 07 it is not in
-`ci.yml` on `main`: PR #87 merged without it.
-The Linux `cli` job also runs the packed smoke. Required steps:
+for every pull request. As of slice 12 it is not in `ci.yml` on `main` and has
+not run: agents' push tokens can't change workflow files, so a maintainer has
+to add it. The same change makes the Linux `cli` job run the packed smoke.
+Steps, all required:
 
 1. `pnpm install --frozen-lockfile` on a default checkout.
-2. A snapshot of the runner's profile, minus `AppData\Local` and the
-   registry hive.
+2. A snapshot of the runner's profile, minus `AppData\Local`,
+   `AppData\Roaming\Microsoft` and the registry hive (`ntuser*` in the
+   profile's root). A folder it can't read is listed as unreadable and raises
+   a job warning.
 3. Build typecheck and `npm pack`.
 4. `scripts/packed-smoke.mjs`. It installs the tarball with npm into folders
    with spaces and a throwaway profile, with npm's cache inside it. Then it
@@ -1179,34 +1273,13 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    Convex sync WebSocket that answers `projects/core:listAccessible` only for
    its key. A timeout or a signal fails the smoke; on Windows a timeout kills
    the whole process tree.
-5. Supported scenarios, files that pass whole on Windows: the harness, the
-   refusals (`command.test.ts`, `resolution-windows.test.ts`), setup
-   resolution and prompts, browser login, project listing, executable
-   resolution, process trees, both Codex runners, private temp folders
-   (`src/lib/paths.test.ts`), the Claude Code runtime folder, and from slice
-   05 `src/lib/git`, the worktree op processor and the thread processor, and
-   from 06 the script runner and the worktree setup queue. The runner's Git
-   for Windows has Git Bash, so the setup-script tests run there too; the
-   step sets
-   `VITEST_REQUIRE_GIT_BASH`, so a lookup that stops finding it fails the
-   step instead of skipping them. From
-   `connect/workflow.test.ts` and `lib/config/toml.test.ts`, only the agent
-   `convoy` tests and slice 05's folder registration tests: the rest maps
-   devcontainer folders with POSIX paths, and no slice owns that yet. From
-   slice 07, `src/commands/service`, from slice 08 `enrollments.test.ts`
-   too, and `workflow-shared.test.ts`, which runs shared registrations through
-   the service. From slice 10, `src/lib/config/credentials`,
-   `src/commands/keys` and `connect/credentials.test.ts`. From slice 11,
-   `src/commands/tui`, on an install with one React copy
-   ([Contributor checkouts](#contributor-checkouts)). Until the job is in
-   `ci.yml`, these are planned; the
-   [verification record](#verification-record) has the runs made by hand. `store.test.ts`'s
-   `icacls` case is the only test that reads a real ACL on the store.
-   `bridge.test.ts` skips on Windows: the bridge is a Linux
-   target's end of the SSH transport. On Windows a viewer whose stdout pipe is
-   full blocks in its write, since Node writes pipes synchronously there; the
-   blocked-viewer test checks that the service drops it and serves the next
-   client.
+5. The whole CLI suite. Vitest also fails it on an unhandled error. It only
+   prints a message for a worker or a run that won't close, so this step and
+   the next two look for that message and fail. What skips, and why, is in
+   [Skipped on Windows](#skipped-on-windows). The runner's Git for Windows
+   has Git Bash, and the step sets `VITEST_REQUIRE_GIT_BASH`, so a lookup
+   that stops finding it fails the step instead of skipping the script
+   tests. The JSON report is uploaded.
 6. A real Codex from npm: the gated app-server test resolves npm's shim, gets
    the real server's answers up to `account/read` (the test profile has no
    login), and leaves no `codex` process. The gated exec test detects the
@@ -1223,14 +1296,11 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    file: without `--settings` the run fails in under a second. The test
    resumes that session, stops a turn the server holds open, and leaves no
    `claude` process. The step fails unless it ran.
-8. The full suite as a diagnostic, after a failed scenario too. The log and
-   JSON report are uploaded, and the step summary shows counts, failed files
-   and unhandled errors. A started run with no report fails the job.
-9. Fails on a surviving `node`, `ssh`, `gh`, `docker`, `codex` or `claude`
+8. Fails on a surviving `node`, `ssh`, `gh`, `docker`, `codex` or `claude`
    process, and on any change in the profile snapshot.
 
-There is no failure allowance: a scenario moves into step 5 when its slice
-delivers it.
+There is no failure allowance and no diagnostic run: a test that can't run on
+Windows skips with its reason, and anything else must pass.
 
 ## Verification record
 
@@ -1496,3 +1566,37 @@ user. No `cli-windows` CI run: the job isn't in `ci.yml`.
 | SSH: remove the project, unenroll | Both done; the environment is gone from the web, and the idle service stops |
 | Quit or a handoff over SSH with the alternate screen on, before the screen change | `conhost.exe` 10.0.26100.10248 crashes (`c0000005`) and the SSH session ends, every time |
 | How the window looks in Windows Terminal, mouse clicks there; sign-in to an agent from the TUI | Not verified |
+
+Slice 12, 2026-12-23, same VM and owner account, Node 24.24.0, Git 2.56.1,
+Windows' OpenSSH 9.5p2, over SSH. Packed CLI 0.272.0, built from `340057a9c4`
+plus this slice after its third review, sha256 `c80b49474df6…`, installed
+unmodified in a prefix with spaces. No Linux host was available. The SSH rows
+ran the real `ssh.exe` against a loopback SSH server on the VM that decodes
+each remote command and answers it. No `cli-windows` CI run yet: the branch
+isn't pushed.
+
+| Check | Result |
+|---|---|
+| Whole CLI suite natively, before the slice's test changes | 3,013 pass, 222 fail, 156 skipped, 1 unhandled error |
+| The same on the final code, 4 workers | 3,094 pass, none fail, 315 skipped, no unhandled errors or hung workers, 28 min. The three full runs before it failed on one or two time limits each; those limits, `vi.waitFor`'s default and `service start`'s 60 s wait came from them |
+| Whole CLI suite on Linux (arm64, Node 22) | 3,379 pass, 31 skipped |
+| Packed smoke on the VM and on Linux | Pass |
+| `remote add`, then `remote list` in a new process | Saved and listed |
+| `remote add` with a taken name, no accepted key, a closed port or an unknown host key | Exit 1 with the cause; nothing saved |
+| Any remote command without `ssh.exe` on `PATH` | "Cannot run ssh. Install an OpenSSH client on this host." |
+| `~\.ssh\config` with `ControlMaster auto` and a `ControlPath` | Ignored; every command connects |
+| `remote add --mode isolated` without a terminal | The mode command reaches the target |
+| `service status` over the bridge | Answers |
+| The connection dropped during `service stop`, and during `service start -b` after its success line | Exit 1 with the request ID; exit 255 |
+| `project add "/srv/it's my project"` with stdin left open | Arrives as typed; ends when the target's command does |
+| Output to a file and a pipe, from cmd.exe and Windows PowerShell | Complete |
+| The reader closes early | Convoy ends ssh, exit 1 |
+| `project shell --remote` in a terminal: Ctrl+C, then an exit status of 7 | Ctrl+C reaches the target and the shell stays open; the local command fails, the prompt returns |
+| `remotes.json` readable by Users | Refused, naming the path and SID |
+| Local `--mode isolated`, `service bridge` | Refused |
+| `convoy tui` with a saved remote | Listed; Details connects over ssh and shows the endpoint; `q` returns a working prompt |
+| `init skill --scope project` for Claude Code and Codex | Both folders hold the skill |
+| The CI job's Vitest guard and profile snapshot, with a fake `pnpm` and profile, Windows PowerShell 5.1 | A close timeout, a worker left running and a failed run each fail all three steps; an unreadable folder raises the warning. Not run on PowerShell 7 |
+| `main` at `e0365905da` merged in a scratch tree, runtime tests natively | 908 pass, 63 fail, 70 skipped: 62 in the new Copilot runner's tests, nearly all their folder cleanup, and 1 in `antigravity/runtime.test.ts` |
+| A real Linux target: a web thread, the TUI's status against the CLI's, sign-in handoff and return, isolation there | Not verified: no authorized host |
+| ARM64 Windows, an Administrator account, PowerShell 7, macOS | Not verified |

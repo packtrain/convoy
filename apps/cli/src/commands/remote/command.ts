@@ -1,10 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
 import { Command, Option } from "commander";
 import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
 import type { EnvironmentMode } from "../environment/validators.js";
 import { configureServiceTransport } from "../service/client.js";
 import { readRemote, readRemotes, saveRemotes } from "./paths.js";
 import { remoteVersion, sshBridge, sshForward } from "./ssh.js";
-import { remoteSchema } from "./validators.js";
+import { remoteSchema, type Remote } from "./validators.js";
 import { remoteTransport, setTargetRemote, targetOption } from "./resolution.js";
 import { environmentExists } from "../environment/paths.js";
 import { commandPath } from "../../lib/argv.js";
@@ -43,15 +44,15 @@ export function registerRemoteCommands(program: Command) {
     .addOption(new Option("--mode <mode>", "Environment mode on a fresh Linux target (default: shared)").choices(["shared", "isolated"]))
     .action((name: string, { mode, ...options }: { host: string; container?: string; command?: string; mode?: EnvironmentMode }) => report(async () => {
       const remote = remoteSchema.parse({ name, ...options });
-      const exists = () => {
-        if (readRemotes().some(value => value.name === name)) throw new Error(`Remote ${name} already exists. Remove it first.`);
+      const refuseTaken = (remotes: Remote[]) => {
+        if (remotes.some(value => value.name === name)) throw new Error(`Remote ${name} already exists. Remove it first.`);
         if (environmentExists(name)) throw new Error(`Environment ${name} already uses this name, so --target ${name} would be ambiguous. Choose another name.`);
       };
-      exists();
+      refuseTaken(readRemotes());
       const { version, command } = await remoteVersion(remote);
-      exists(); // Reread: another command may have saved during the SSH check.
       const saved = command ? { ...remote, command } : remote;
-      saveRemotes([...readRemotes(), saved]);
+      // Checked again on the list it extends: another command may have saved this name since.
+      saveRemotes(remotes => { refuseTaken(remotes); return [...remotes, saved]; });
       console.log(`Saved remote ${name}: Convoy ${version} on ${remote.host}${remote.container ? ` in ${remote.container}` : ""}${command ? ` at ${command}` : ""}. Use --target ${name}.`);
       // The remote CLI asks only while its mode is open; sudo prompts over ssh -t. Spec: docs/specs/cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets
       if (!mode && !(process.stdin.isTTY && process.stdout.isTTY)) return;
@@ -70,8 +71,12 @@ export function registerRemoteCommands(program: Command) {
   }));
   command.command("remove <name>").description("Forget a saved target; the remote is unchanged")
     .action((name: string) => report(async () => {
-      readRemote(name);
-      saveRemotes(readRemotes().filter(value => value.name !== name));
+      const target = readRemote(name);
+      saveRemotes(remotes => {
+        const kept = remotes.filter(value => !isDeepStrictEqual(value, target));
+        if (kept.length === remotes.length) throw new Error(`Remote ${name} changed while it was being removed. Check convoy remote list, then try again.`);
+        return kept;
+      });
       console.log(`Removed remote ${name}. Nothing on the remote host was changed.`);
     }));
 
