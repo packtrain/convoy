@@ -6,12 +6,12 @@ import { serviceServer } from "../../service/server.js";
 import { ServiceClient } from "../../service/client.js";
 import type { EnrollmentStatus, ServiceInspection, ServiceRequest, WorkerState } from "../../service/validators.js";
 import { Browser } from "../workflow.js";
+import { listenTestService, testServiceKey } from "../../../__tests__/test-helpers.js";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.reverse()) await cleanup(); cleanups.length = 0; });
 async function fixture(shell = vi.fn(async () => {})) {
   const directory = mkdtempSync(join(tmpdir(), "cv-project-actions-"));
-  const socket = join(directory, "s");
   const projects: WorkerState[] = ["a", "b"].map(profile => ({ profile, identity: profile, status: "online", attempts: 1, activeRuns: 1 }));
   const requests: ServiceRequest[] = [];
   const hooks: { beforeStatus?: () => Promise<void>; afterPause?: () => void } = {};
@@ -21,6 +21,7 @@ async function fixture(shell = vi.fn(async () => {})) {
   const apply = (profile: string) => { inspection.profiles = [{ profile, projectId: "p", endpoint: "https://example.convex.cloud", concurrency: saved }]; };
   const enrollments: EnrollmentStatus[] = [];
   const snapshot = () => ({ pid: 1, stopping: false, profiles: projects, enrollments });
+  const key = testServiceKey();
   const control = serviceServer(snapshot, async request => {
     requests.push(request);
     if (request.op === "status") { await hooks.beforeStatus?.(); return snapshot(); }
@@ -44,8 +45,8 @@ async function fixture(shell = vi.fn(async () => {})) {
       return { registered: false, applied: true };
     }
     return { result: { page: [{ threadId: "thread", title: "test", lastActivityAt: 1 }], isDone: true, continueCursor: "" } };
-  }, () => {});
-  await new Promise<void>(resolve => control.server.listen(socket, resolve));
+  }, () => {}, key);
+  const socket = await listenTestService(control.server, directory, key);
   cleanups.push(async () => { control.dispose(); await new Promise<void>(resolve => control.server.close(() => resolve())); rmSync(directory, { recursive: true, force: true }); });
   const connection = { id: "fixture", name: "Fixture", endpoint: socket, transport: "unix", shell, open: (signal: AbortSignal) => ServiceClient.open(socket, signal) };
   const handoff = vi.fn(async (operation: (signal: AbortSignal) => Promise<void>) => operation(new AbortController().signal));
@@ -191,6 +192,8 @@ it("opens a shared project's shell without pausing it (OS-2248)", async () => {
   expect(f.shell).toHaveBeenCalledWith("a", "a", expect.any(AbortSignal), undefined);
   expect(f.requests.some(r => r.op === "reconcile")).toBe(false);
   expect(f.browser.getSnapshot().action?.message).toBe("Shell exited. Logins made there apply to every project in this environment.");
+  f.browser.beginAction("pause"); f.browser.confirmAction(); await settle(f.browser);
+  expect(f.browser.getSnapshot().action?.message).toContain("Project shell is available.");
 });
 
 it("checks the selected project on its target without a confirmation or service request", async () => {
@@ -353,4 +356,31 @@ it("targets newly registered project login without leaving onboarding", async ()
   expect(f.shell).toHaveBeenCalledWith("b", "b", expect.any(AbortSignal), "codex");
   expect(f.browser.getSnapshot().onboarding).toBe(true);
   expect(f.projects[0].paused).toBeUndefined();
+});
+
+// A Windows job that keeps the service: said in the result, since the TUI holds the console (OS-2785).
+it("shows what a service start warned about", async () => {
+  const start = vi.fn<() => Promise<string>>().mockResolvedValueOnce("The service stops when the terminal closes.").mockResolvedValueOnce("");
+  const browser = new Browser([{ id: "local", name: "Local", transport: "pipe", endpoint: "local", start, open: async () => { throw new Error("offline"); } }]);
+  cleanups.push(() => browser.dispose());
+  browser.beginAction("start"); browser.confirmAction(); await settle(browser);
+  expect(browser.getSnapshot().action?.message).toBe("Service start completed. Reconnecting. The service stops when the terminal closes.");
+  browser.dismissAction(); browser.beginAction("start"); browser.confirmAction(); await settle(browser);
+  expect(browser.getSnapshot().action?.message).toBe("Service start completed. Reconnecting.");
+  expect(browser.starting).toBeUndefined();
+});
+
+it.each([
+  ["warning", (resolve: (warning: string) => void) => resolve("The service stops when the terminal closes."), "The service stops when the terminal closes."],
+  ["failure", (_resolve: (warning: string) => void, reject: (error: Error) => void) => reject(new Error("Service start failed.")), "Service start failed."],
+  ["success", (resolve: (warning: string) => void) => resolve(""), ""],
+])("keeps a start's %s for the shell after a detach", async (_name, finish, line) => {
+  let settle!: () => void;
+  const started = new Promise<string>((resolve, reject) => { settle = () => finish(resolve, reject); });
+  const browser = new Browser([{ id: "local", name: "Local", transport: "pipe", endpoint: "local", start: () => started, open: async () => { throw new Error("offline"); } }]);
+  browser.beginAction("start"); browser.confirmAction();
+  browser.dispose(); settle();
+  // Also when it settles before the renderer has restored the shell.
+  await new Promise(resolve => setImmediate(resolve));
+  expect(await browser.starting).toBe(line);
 });

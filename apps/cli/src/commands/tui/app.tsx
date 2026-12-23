@@ -27,7 +27,7 @@ const VIEW_KEYS: Record<"Sidebar" | "Details" | "Actions" | "Credentials" | "Age
   Sidebar: [["↑/↓ j/k", "select a row; its view opens"], ["→ / ←", "expand / collapse an environment"], ["Enter / Space", "expand an environment or focus its view"], ["E", "add environment"], ["+", "add project"]],
   Details: [["↑/↓ j/k", "select a runtime row"], ["PgUp / PgDn", "scroll"], ["[key] on a row", "that row's action"], ["s", "inspect status"], ["+", "add project"]],
   Actions: [["↑/↓ j/k", "select an action"], ["Enter", "run the selected action"], ["[key] on a row", "run that action"], ["Esc", "back"]],
-  Credentials: [["↑/↓ j/k", "select"], ["Enter", "open"], ["Esc", "back"]],
+  Credentials: [["↑/↓ j/k", "select"], ["Enter", "open"], ["f", "refresh"], ["Esc", "back"]],
   "Agent runtimes": [["↑/↓ j/k", "select"], ["Space", "check a runtime"], ["Esc", "back"]],
   Runs: [["↑/↓ j/k", "select a thread"], ["Enter", "open its execution history"], ["n / PgDn", "next page"], ["p / PgUp", "previous page"], ["Home", "first page"]],
   "Execution history": [["↑/↓ j/k", "select a run"], ["Enter", "open its logs"], ["c", "cancel the selected active run"], ["n / p", "next / previous page"], ["Esc", "back to threads"]],
@@ -111,14 +111,18 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
   // A line with a key hint runs that key on click, where the key works too.
   const inspect = state.scope.details && !state.credentials && !state.runtimes ? () => void browser.inspectEnvironment() : undefined;
   const retry = !state.credentials && !state.runtimes ? () => browser.retryNow() : undefined;
+  // Credentials needs 12 rows of its own (19 with the frame), so a long error is cut there; Details has all of it.
+  const errorLines = state.error ? wrapLines(plain(state.error), actionWidth) : [];
+  const shortError = Boolean(state.credentials || state.runtimes) && errorLines.length > 2;
   // A hint names its key only where the key and click work.
   const contextLines: { text: string; warn?: boolean; run?: () => void }[] = reading ? [] : [
-    ...(state.error ? wrapLines(plain(state.error), actionWidth).slice(0, 2).map(text => ({ text, warn: true })) : []),
+    ...errorLines.slice(0, shortError ? 2 : 5).map(text => ({ text, warn: true })),
+    ...(shortError && !editing ? [{ text: "[d] Details has the full message", run: () => chooseView({ connection: state.scope.connection, details: true }) }] : []),
     ...(observation.environmentError ? wrapLines(`${plain(observation.environmentError)}${inspect ? " · [s] Retry check" : ""}`, actionWidth).slice(0, 2).map(text => ({ text, warn: true, run: inspect })) : []),
     ...(observation.checkingEnvironment ? [{ text: "Checking status…" }] : []),
     ...(state.stale && observation.snapshot ? [{ text: `Last observation is stale.${retry ? " [f] Retry connection" : ""}`, run: retry }] : []),
     ...(state.scope.details && !state.credentials && !target.maintenance ? [{ text: "Host lifecycle is not managed here. Service controls are in Actions." }] : []),
-  ].slice(0, Math.max(1, size.height - 9 - header));
+  ].slice(0, Math.max(1, size.height - (shortError ? 19 : 9) - header));
   const warnings = state.scope.addProject || editing ? [] : warningGroups(observation.profiles, state.scope.profile);
   const warningHeight = warnings.length && !reading ? 2 : 0;
   const toolbar = !reading && state.scope.details && !state.actions && !state.credentials && !state.runtimes && !state.scope.addProject;
@@ -193,14 +197,14 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
     if (key.leftArrow && !(pane === "content" && state.runtimes)) { setPane("sidebar"); return; }
     if (key.rightArrow && !(pane === "content" && state.runtimes)) { setPane("content"); return; }
     if (key.tab) { setPane(value => value === "sidebar" ? "content" : "sidebar"); return; }
-    if (input === "E") { browser.openEnvironment("create"); return; }
+    if (input === "E" && browser.canAddEnvironment) { browser.openEnvironment("create"); return; }
     if (input === "+") { browser.openOnboarding(); setPane("content"); return; }
     if (input === "a" && state.scope.profile) { browser.showActions(true); setPane("content"); return; }
     if ((input === "a" || (input === "c" && !(detailsShown && pane === "content"))) && state.scope.details) { chooseView({ connection: state.scope.connection, details: true }, input === "a" ? "actions" : "credentials"); setPane("content"); return; }
     if (input === "d") { browser.showActions(false); choose({ connection: state.scope.connection, details: true }); return; }
     if (input === "r" && state.scope.profile) { browser.showActions(false); return; }
     if (input === "s" && state.scope.details && !state.credentials && !state.runtimes) { void browser.inspectEnvironment(); return; }
-    if (input === "f" && !state.credentials && !state.runtimes) { browser.retryNow(); return; }
+    if (input === "f" && retry) { retry(); return; }
     if (pane === "sidebar" && addEnvironmentSelected && (input === " " || key.return)) { browser.openEnvironment("create"); return; }
     if (pane === "sidebar" && (input === " " || key.return) && view) { setPane("content"); return; }
     if (pane === "sidebar" && (input === " " || key.return) && state.scope.details) {
@@ -219,7 +223,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
     const delta = key.upArrow || input === "k" ? -1 : key.downArrow || input === "j" ? 1 : 0;
     if (!delta) return;
     if (pane === "sidebar") {
-      if (delta < 0 && selectedSidebar === 0) setAddEnvironmentSelected(true);
+      if (delta < 0 && selectedSidebar === 0) setAddEnvironmentSelected(browser.canAddEnvironment);
       else if (addEnvironmentSelected) setAddEnvironmentSelected(false);
       else { const row = sidebar[Math.max(0, Math.min(sidebar.length - 1, selectedSidebar + delta))]; chooseView(row.scope, row.view); }
     }
@@ -234,7 +238,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
   // The focused view's keys first; the tail always fits. Spec: docs/specs/cli-tui.md#tui-ux-review-cli-01700-os-2547
   const environmentRow = state.scope.details && !state.scope.addProject && !view;
   const viewHints: Record<keyof typeof VIEW_KEYS, [string, string][]> = {
-    Sidebar: [["[Enter]", "open"], ...environmentRow ? [["[←/→]", "expand"] as [string, string]] : [], ["[E]", "add environment"], ["[f]", "retry"], ["[↑/↓]", "select"]],
+    Sidebar: [["[Enter]", "open"], ...environmentRow ? [["[←/→]", "expand"] as [string, string]] : [], ...browser.canAddEnvironment ? [["[E]", "add environment"] as [string, string]] : [], ...retry ? [["[f]", "retry"] as [string, string]] : [], ["[↑/↓]", "select"]],
     Details: [["[↑/↓]", "rows"], ["[s]", "inspect"], ["[f]", "retry"], ["[Esc]", "sidebar"]],
     Actions: [["[Enter]", "choose"], ["[Esc]", "back"], ["[↑/↓]", "select"]],
     Credentials: [["[Enter]", "open"], ["[Esc]", "back"], ["[↑/↓]", "select"]],
@@ -258,7 +262,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
     <Box height={Math.max(1, size.height - (state.detail ? 1 : 2 + header))}>
       <Box display={small || sidebarWidth === 0 ? "none" : "flex"} width={sidebarWidth} flexShrink={0} flexDirection="column" paddingRight={1} paddingTop={1} backgroundColor={palette.surface}>
         <Text color={palette.muted}>  ENVIRONMENTS</Text>
-        <Clickable onClick={sidebarClick(() => browser.openEnvironment("create"))} backgroundColor={fill(addEnvironmentSelected, pane === "sidebar").backgroundColor}><Text wrap="truncate" color={fill(addEnvironmentSelected, pane === "sidebar").color ?? palette.muted}>{addEnvironmentSelected ? "›" : " "} + Add environment</Text></Clickable>
+        {browser.canAddEnvironment && <Clickable onClick={sidebarClick(() => browser.openEnvironment("create"))} backgroundColor={fill(addEnvironmentSelected, pane === "sidebar").backgroundColor}><Text wrap="truncate" color={fill(addEnvironmentSelected, pane === "sidebar").color ?? palette.muted}>{addEnvironmentSelected ? "›" : " "} + Add environment</Text></Clickable>}
         <Text> </Text>
         {sidebarWindow.above > 0 && <Text color={palette.muted}>  ↑ {sidebarWindow.above} more</Text>}
         {sidebarLines.slice(sidebarWindow.start, sidebarWindow.end).map((row, index) => {
@@ -299,7 +303,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
         {toolbar && <Box marginBottom={1} gap={2}>{([["[s]", "Inspect status", () => void browser.inspectEnvironment()], ["[f]", "Retry connection", () => browser.retryNow()], ["[+]", "Add project", () => { browser.openOnboarding(); setPane("content"); }]] as const)
           .map(([hint, label, run]) => <Clickable key={hint} flexShrink={0} onClick={unlocked(run)}>{keys([[hint, label]])}</Clickable>)}</Box>}
         {keysOpen ? <Dialog inline scrollable width={actionWidth} height={contentHeight}
-          lines={[`Keys · ${viewName}`, "↑/↓ PgUp/PgDn scroll · Esc back", "", ...alignColumns(VIEW_KEYS[viewName]), "", "Everywhere", ...alignColumns(GLOBAL_KEYS)]}
+          lines={[`Keys · ${viewName}`, "↑/↓ PgUp/PgDn scroll · Esc back", "", ...alignColumns(VIEW_KEYS[viewName].filter(([key]) => key !== "E" || browser.canAddEnvironment)), "", "Everywhere", ...alignColumns(GLOBAL_KEYS.filter(([key]) => key !== "f" || retry))]}
           buttons={[{ label: "Back", activate: () => setKeysOpen(false) }]} onCancel={() => setKeysOpen(false)} />
           : warningsOpen ? <Dialog inline scrollable width={actionWidth} height={contentHeight}
           lines={[`Warning details · ${plain(target.name)}`, "↑/↓ PgUp/PgDn scroll · Esc back", ...(warnings.length ? warnings.flatMap(warning => ["", `${warning.profile} · ${warning.status}`, ...warning.details]) : ["No current project notices."])]}

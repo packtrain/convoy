@@ -328,6 +328,12 @@ it("on Windows, a -b whose service is ready succeeds even if the helper's report
     await expect(started).resolves.toBeUndefined();
     expect(mocks.tree).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("could not confirm"));
+    // OS-2785: the TUI takes the lines, since the console holds its frame.
+    warn.mockClear(); const lines: string[] = [], next = child();
+    mocks.outside.mockImplementation(() => ({ helper: next, stdout: next.stdout, pid: Promise.resolve(42), started: Promise.resolve({ pid: 42, breakaway: false }) }));
+    const quiet = startService(true, true, line => lines.push(line)); next.stdout.write("ready\n"); await quiet;
+    expect(lines).toEqual([expect.stringContaining("stops when the terminal closes")]);
+    expect(warn).not.toHaveBeenCalled();
   } finally { restore(); }
 });
 it("on Windows, a -b that fails names the helper's cause, and an entrypoint that exits on its own is not killed", async () => {

@@ -1,5 +1,5 @@
 import * as resolution from "./resolution.js";
-import { ServiceCompatibilityError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
+import { ServiceCompatibilityError, ServiceEndpointError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,14 +8,15 @@ import { serviceServer } from "../service/server.js";
 import { ServiceClient } from "../service/client.js";
 import type { ServiceRequest } from "../service/validators.js";
 import { Browser } from "./workflow.js";
+import { listenTestService, stubPlatform, testServiceKey } from "../../__tests__/test-helpers.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.reverse()) await cleanup(); cleanups.length = 0; });
 async function fixture(execute?: (request: ServiceRequest) => Promise<unknown>, inspection: unknown = { nodeVersion: "v22", profiles: [] }) {
   const directory = mkdtempSync(join(tmpdir(), "cv-tui-"));
-  const socket = join(directory, "s");
   const requests: ServiceRequest[] = [];
   const profiles = ["a", "b"];
+  const key = testServiceKey();
   const control = serviceServer(() => ({ pid: 123, stopping: false, profiles: profiles.map(profile => ({ profile, status: "online", attempts: 1 })) }), async request => {
     requests.push(request);
     if (request.op === "inspect") {
@@ -24,8 +25,8 @@ async function fixture(execute?: (request: ServiceRequest) => Promise<unknown>, 
     }
     if (request.op === "logs") return { entries: [], cursor: request.after ?? 0 };
     return { result: execute ? await execute(request) : page(request.profile!) };
-  }, () => {});
-  await new Promise<void>(resolve => control.server.listen(socket, resolve));
+  }, () => {}, key);
+  const socket = await listenTestService(control.server, directory, key);
   cleanups.push(async () => { control.dispose(); await new Promise<void>(resolve => control.server.close(() => resolve())); rmSync(directory, { recursive: true, force: true }); });
   return { control, requests, profiles, connection: { id: socket, name: "Test", endpoint: socket, transport: "unix", open: (signal: AbortSignal) => ServiceClient.open(socket, signal) } };
 }
@@ -72,14 +73,57 @@ it("discards an old scope response and does not overlap page requests", async ()
 });
 
 it("reconnects with a new snapshot and marks disconnected data stale", async () => {
-  const f = await fixture(); const browser = new Browser([f.connection]); await start(browser);
+  const f = await fixture();
+  let gate = Promise.resolve();
+  const subscribing = vi.fn();
+  const browser = new Browser([{ ...f.connection, open: async (signal: AbortSignal) => {
+    const client = await f.connection.open(signal), subscribe = client.subscribe.bind(client);
+    client.subscribe = async (...args) => { subscribing(); await gate; return subscribe(...args); };
+    return client;
+  } }]);
+  await start(browser);
   browser.select({ connection: 0, details: false, profile: "a" }); await ready(browser, "a");
+  let release!: () => void;
+  gate = new Promise(resolve => { release = resolve; });
   f.control.dispose();
   await vi.waitFor(() => expect(browser.getSnapshot().stale).toBe(true));
   browser.retryNow();
+  await vi.waitFor(() => expect(subscribing).toHaveBeenCalledTimes(2));
+  // Attached, but the new snapshot is still on its way: every view keeps the old one marked.
+  const pages = f.requests.length;
+  for (const details of [true, false]) {
+    browser.select({ connection: 0, details, profile: details ? undefined : "a" });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(browser.getSnapshot()).toMatchObject({ stale: true, error: "Service disconnected. Reconnecting…" });
+  }
+  expect(f.requests).toHaveLength(pages);
+  // Retry replaces an attach that hangs.
+  browser.retryNow();
+  await vi.waitFor(() => expect(subscribing).toHaveBeenCalledTimes(3));
+  release();
   await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
   await ready(browser, "a");
-  expect(f.requests.filter(r => r.op === "inspect")).toHaveLength(2);
+  expect(browser.getSnapshot()).toMatchObject({ stale: false, error: undefined });
+  // Actions reads no page, so nothing there would ever clear a stale marker for the rows it covers.
+  browser.showActions(true); f.control.dispose();
+  await vi.waitFor(() => expect(browser.getSnapshot().stale).toBe(true));
+  browser.retryNow();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
+  expect(browser.getSnapshot()).toMatchObject({ stale: false, rows: [] });
+  browser.showActions(false); await ready(browser, "a");
+  expect(f.requests.filter(r => r.op === "inspect")).toHaveLength(3);
+});
+
+it("clears a failed offline inspection once the service connects", async () => {
+  const f = await fixture(); let offline = true;
+  const browser = new Browser([{ ...f.connection, open: async (signal: AbortSignal) => { if (offline) throw new Error("offline"); return f.connection.open(signal); } }]);
+  cleanups.push(() => browser.dispose()); browser.start();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("reconnecting"));
+  await browser.inspectEnvironment();
+  expect(browser.getSnapshot().observations[0].environmentError).toContain("Service disconnected");
+  offline = false; browser.retryNow();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
+  expect(browser.getSnapshot().observations[0].environmentError).toBeUndefined();
 });
 
 it("keeps repeated executions distinct and fetches history only when opened", async () => {
@@ -334,11 +378,17 @@ it("does not reopen a transport when maintenance finishes after detach", async (
   expect(open).not.toHaveBeenCalled();
 });
 
-it("does not open environment lifecycle controls on unsupported transports", () => {
+// Windows has no managed Docker to create (OS-2785).
+it.each([
+  ["update", "linux", undefined, expect.stringContaining("unavailable")],
+  ["create", "linux", "create", undefined],
+  ["create", "win32", undefined, undefined],
+] as const)("opens environment lifecycle controls only where they can run: %s on %s", (mode, platform, environment, error) => {
+  stubPlatform(platform);
   const browser = new Browser([{ id: "local", name: "Local", transport: "unix", endpoint: "local", open: async () => { throw new Error(); } }]);
-  browser.openEnvironment("update");
-  expect(browser.getSnapshot().environment).toBeUndefined();
-  expect(browser.getSnapshot().error).toContain("unavailable");
+  browser.openEnvironment(mode);
+  expect(browser.getSnapshot().environment).toBe(environment);
+  expect(browser.getSnapshot().error).toEqual(error);
   browser.dispose();
 });
 
@@ -508,17 +558,27 @@ it("pauses run paging while a project's credential editor covers it", async () =
   await vi.waitFor(() => expect(f.requests.length).toBeGreaterThan(pages));
 });
 
-it("keeps a failing attach reconnecting across retries instead of flashing connecting", async () => {
+// A refused endpoint waits longer: on Windows each look at it runs PowerShell, which blocks the screen for about a second (OS-2785).
+it.each([
+  ["a failed attach", new Error("ENOENT"), 3000, "Cannot attach: ENOENT. Retrying…"],
+  ["a refused endpoint", new ServiceEndpointError("Unsafe service state."), 30_000, "Cannot attach, retrying every 30 s: Unsafe service state."],
+])("keeps %s reconnecting across retries and views, on its own interval", async (_name, failure, delay, message) => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   cleanups.push(() => { vi.useRealTimers(); });
-  const browser = new Browser([{ id: "local", name: "Local", transport: "unix", endpoint: "local", open: async () => { throw new Error("ENOENT"); } }]);
+  const open = vi.fn(async () => { throw failure; });
+  const browser = new Browser([{ id: "local", name: "Local", transport: "unix", endpoint: "local", open }]);
   cleanups.push(() => browser.dispose()); browser.start();
   await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("reconnecting"));
   const seen: [string, string | undefined][] = [];
   browser.subscribe(() => { const s = browser.getSnapshot(); seen.push([s.observations[0].health, s.error]); });
-  await vi.advanceTimersByTimeAsync(3000);
+  browser.select({ connection: 0, details: true }); browser.showActions(true); browser.select({ connection: 0, details: true });
+  expect(browser.getSnapshot()).toMatchObject({ error: message, stale: true });
+  await vi.advanceTimersByTimeAsync(delay - 500);
+  expect(open).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(open).toHaveBeenCalledTimes(2);
   expect(seen.length).toBeGreaterThan(0);
-  expect(seen.filter(([health, error]) => health !== "reconnecting" || !error?.includes("Cannot attach"))).toEqual([]);
+  expect(seen.filter(([health, error]) => health !== "reconnecting" || error !== message)).toEqual([]);
 });
 
 it("does not double the period of an attach error that ends a sentence", async () => {

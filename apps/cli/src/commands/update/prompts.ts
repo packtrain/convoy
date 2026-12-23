@@ -17,6 +17,10 @@ export async function offerUpdate(latest: string): Promise<boolean> {
   const timer = setTimeout(() => controller.abort(), UPDATE_PROMPT_TIMEOUT_MS);
   const onKeypress = (_: string, key?: { name?: string }) => { if (key?.name === "escape") controller.abort(); };
   process.stdin.on("keypress", onKeypress);
+  // readline leaves raw mode before its reader stops; Windows then can't cancel later console reads, and quitting the TUI
+  // waits for Enter. So raw mode stays on until the reader has stopped. Spec: docs/specs/cli-windows.md#local-in-the-tui
+  const { stdin } = process, { setRawMode } = stdin;
+  stdin.setRawMode = mode => mode ? setRawMode.call(stdin, true) : stdin;
   let choice: string;
   try {
     choice = await select({
@@ -34,6 +38,9 @@ export async function offerUpdate(latest: string): Promise<boolean> {
   } finally {
     clearTimeout(timer);
     process.stdin.off("keypress", onKeypress);
+    stdin.setRawMode = setRawMode;
+    await new Promise<void>(resolve => process.nextTick(resolve));
+    stdin.setRawMode?.(false);
   }
   return choice === "update" && runUpdate() === 0;
 }

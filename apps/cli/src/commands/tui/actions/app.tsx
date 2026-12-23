@@ -2,6 +2,7 @@ import { loginRuntime, type Action } from "./validators.js";
 import { useState } from "react";
 import { Text, useInput } from "ink";
 import type { Browser } from "../workflow.js";
+import type { EnvironmentMode } from "../../environment/validators.js";
 import type { BrowseState, Row } from "../validators.js";
 import { enrollmentLabel, palette, plain, scrollWindow, terminalJson, wrapLines } from "../formatters.js";
 import { confirmationLines } from "./formatters.js";
@@ -10,6 +11,8 @@ import { parseConcurrency } from "../../project/validators.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../../agent/app/runtime-config.js";
 
 const labels: Record<Action, string> = { status: "Service status", logs: "Saved service JSON logs", start: "Start shared service", stop: "Stop shared service", pause: "Pause project", reload: "Reload project", shell: "Private project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll environment", unenroll: "Unenroll environment" };
+/** A shared project's shell runs as this account, with its logins; only an isolated one is private. */
+const actionLabel = (kind: Action, mode?: EnvironmentMode) => kind === "shell" && mode === "shared" ? "Project shell" : labels[kind];
 export function ActionDialog({ state, browser, width, height, inline = false }: { state: BrowseState; browser: Browser; width: number; height: number; inline?: boolean }) {
   const action = state.action;
   if (!action || action.entries || Boolean(action.pending) === inline) return null;
@@ -17,7 +20,7 @@ export function ActionDialog({ state, browser, width, height, inline = false }: 
   if (action.pending && action.kind === "unenroll") return <UnenrollDialog state={state} browser={browser} width={width} height={height} />;
   const close = () => browser.dismissAction();
   const lines = action.pending ? confirmationLines(state, browser.targets[state.scope.connection].name)
-    : [`${plain(browser.targets[state.scope.connection].name)}${action.profile && !action.environment ? ` / ${plain(action.profile)}` : ""}`, ...(action.busy ? `Working: ${labels[action.kind]}` : action.message ?? "").split("\n"), "↑/↓ PgUp/PgDn scroll · Esc back"];
+    : [`${plain(browser.targets[state.scope.connection].name)}${action.profile && !action.environment ? ` / ${plain(action.profile)}` : ""}`, ...(action.busy ? `Working: ${actionLabel(action.kind, browser.targets[state.scope.connection].mode)}` : action.message ?? "").split("\n"), "↑/↓ PgUp/PgDn scroll · Esc back"];
   return <Dialog inline={inline} key={`${action.kind}:${Boolean(action.pending)}`} lines={lines} width={width} height={height} scrollable={!action.pending}
     onCancel={close} buttons={action.pending ? [{ label: "Cancel", activate: close },
       { label: action.environment ? "Sign in" : action.pauseBeforeShell ? loginRuntime(action.kind) ? "Pause and log in" : "Pause and enter shell" : labels[action.kind], activate: () => browser.confirmAction() }]
@@ -146,7 +149,7 @@ export function Actions({ browser, state, row, active, width, height, selectedKe
   </>;
   const menu = controls.flatMap((control, i) => [
     ...(i === 0 || control.section !== controls[i - 1].section ? [{ text: control.section, index: -1 }] : []),
-    { text: `${i === choice ? "›" : " "} [${control.key}] ${control.label}${unavailable(control) ? " · unavailable" : ""}`, index: i },
+    { text: `${i === choice ? "›" : " "} [${control.key}] ${control.type === "action" ? actionLabel(control.kind, target.mode) : control.label}${unavailable(control) ? " · unavailable" : ""}`, index: i },
   ]);
   const focused = controls[choice];
   const reason = focused ? unavailable(focused) : undefined;

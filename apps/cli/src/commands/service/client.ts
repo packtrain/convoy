@@ -9,11 +9,11 @@ import { FRAME_LIMIT, RESPONSE_LIMIT, responseSchema, type ServiceRequest, type 
 let transport: (() => Duplex) | undefined;
 export function configureServiceTransport(factory?: () => Duplex) { transport = factory; }
 /** Unsafe or unreadable state is an endpoint error: retrying won't fix it, and its message names the path. */
-export function serviceEndpoint(): string | Duplex {
-  if (transport) return transport();
-  try { return servicePaths(undefined, false).socket; }
+export function localEndpoint(home?: string): string {
+  try { return servicePaths(home, false).socket; }
   catch (error) { throw new ServiceEndpointError(error instanceof Error ? error.message : "Unsafe service state."); }
 }
+export const serviceEndpoint = (): string | Duplex => transport ? transport() : localEndpoint();
 
 type Operation = Omit<ServiceRequest, "v" | "id">;
 

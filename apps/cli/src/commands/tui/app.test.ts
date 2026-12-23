@@ -76,7 +76,8 @@ it.concurrent.each(["sidebar-names", "target-incompatible", "creation-form", "fo
   expect(result.stdout).toContain("Onboarding review checks passed: " + scenario);
 });
 
-it.concurrent.each(["update", "cancel", "narrow", "failure", "unpublished", "transport", "create", "create-local", "retained", "probe-retry", "probe-start", "diagnostics", "installed", "cursor"])("environment renderer: %s", async scenario => {
+// `diagnostics` runs a fake `docker` script, which Windows can't.
+it.concurrent.each(["update", "cancel", "narrow", "failure", "unpublished", "transport", "create", "create-local", "retained", "probe-retry", "probe-start", ...process.platform === "win32" ? [] : ["diagnostics"], "installed", "cursor"])("environment renderer: %s", async scenario => {
   const result = await tsx("environments.tsx", [scenario]);
   expect(result.stdout).toContain("Environment renderer checks passed: " + scenario);
 });
@@ -86,7 +87,7 @@ it.skipIf(process.platform !== "linux").concurrent.each(["normal", "detach"])("r
   expect(result.stdout).toContain("PTY environments passed");
 });
 
-it.concurrent.each(["sidebar", "scope", "local", "error", "project", "draft", "stopped", "progress", "network", "restricted-network", "separation", "buttons", "stop-result", "delete-confirm", "delete-success", "warnings", "warning-layout", "warning-layout-narrow", "sidebar-views", "sidebar-arrows", "sidebar-loading", "mouse", "mouse-buttons"])("TUI navigation guidelines: %s", async scenario => {
+it.concurrent.each(["sidebar", "no-add-environment", "scope", "local", "error", "project", "draft", "stopped", "progress", "network", "restricted-network", "separation", "buttons", "stop-result", "delete-confirm", "delete-success", "warnings", "warning-layout", "warning-layout-narrow", "sidebar-views", "sidebar-arrows", "sidebar-loading", "mouse", "mouse-buttons"])("TUI navigation guidelines: %s", async scenario => {
   const result = await tsx("navigation.tsx", [scenario]);
   expect(result.stdout).toContain("Navigation checks passed: " + scenario);
 });

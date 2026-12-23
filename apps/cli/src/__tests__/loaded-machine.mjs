@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-
 // Preload that simulates a loaded machine for subprocess tests (OS-2278): tsx starts late and
 // React's Scheduler ticks, which bind `useInput` handlers, run after the drivers' timers.
 const startMs = Number(process.env.LOADED_START_MS ?? 0);
@@ -17,4 +15,4 @@ if (tickMs) {
 }
 
 /** Child env that loads this preload, e.g. `loaded({ LOADED_TICK_MS: "100" })`. */
-export const loaded = (env = {}) => ({ NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${fileURLToPath(import.meta.url)}`.trim(), ...env });
+export const loaded = (env = {}) => ({ NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${import.meta.url}`.trim(), ...env });

@@ -17,6 +17,8 @@ const browser = new Browser([...(scenario === "delete-success" ? [{ id: "local",
   ...(scenario === "mouse-buttons" ? { start: async () => { started++; } } : {}),
   ...(scenario === "local" ? {} : { maintenance: { status: async () => ({}), release: async () => ({ installed: "0.100.0", proposed: "0.103.1" }), execute: async () => { executed++; return scenario === "delete-success" ? { deleted: true } : {}; } } }),
 }], scenario === "delete-success" ? 1 : 0);
+// Managed Docker, except on Windows (OS-2785).
+browser.canAddEnvironment = scenario !== "no-add-environment";
 const instance = render(<App browser={browser} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, debug: true, exitOnCtrlC: false, patchConsole: false });
 async function key(value: string) { stdin.write(value); await settle(80); }
 // Body rows below the header, split into the sidebar (22 columns below 100, else 30) and the panel.
@@ -115,6 +117,13 @@ try {
     assert(plain(frame).includes("Environment name"), plain(frame));
     assert(sidebar().some(line => line.includes("Test target")), "Setup must retain the sidebar");
     assert(!plain(frame).includes("╭"), "Multi-field setup must not be a popup");
+  } else if (scenario === "no-add-environment") {
+    assert(!plain(frame).toLowerCase().includes("add environment"), plain(frame));
+    await key("E"); await key("\u001b[A"); await key("\r");
+    assert.equal(browser.getSnapshot().environment, undefined);
+    assert(sidebar().some(line => line.startsWith("›") && line.includes("Test target")), "↑ on the first row keeps it selected: " + plain(frame));
+    await key("?");
+    assert(!plain(frame).toLowerCase().includes("add environment"), plain(frame));
   } else if (scenario === "progress") {
     browser.prepareEnvironment = async form => ({ ...form, version: "0.103.2", install: true });
     browser.createEnvironment = async () => { await new Promise<void>(() => {}); };
@@ -157,9 +166,20 @@ try {
     // The connection banner is set off from the panel below it, and its hints only show where they work.
     const rows = panel().split("\n"), at = rows.findIndex(line => line.includes("Cannot attach"));
     assert(at > 0 && rows[at + 1].trim() === "", panel());
+    // At 80 columns a refusal still shows its interval, path and who has access; the toolbar has the retry key.
+    stdout.columns = 80; stdout.rows = 24;
+    browser.getSnapshot().error = "Cannot attach, retrying every 30 s: Unsafe service state: C:\\Users\\someone.WindowsDev\\.convoy\\service\\control.json grants access to S-1-5-32-545. Only your account, SYSTEM and Administrators may change your profile or open C:\\Users\\someone.WindowsDev\\.convoy\\service.";
+    stdout.emit("resize"); await settle(80);
+    assert(["retrying every 30 s", "control.json", "S-1-5-32-545", "[f] Retry connection"].every(text => plain(frame).includes(text)), "The refusal shows its interval, path, SID and retry key: " + plain(frame));
+    stdout.columns = 110; stdout.rows = 38;
     browser.getSnapshot().observations[0].environmentError = "Service disconnected.";
     await key("c"); stdout.emit("resize"); await settle(80);
     assert(panel().includes("Service disconnected.") && !panel().includes("[s] Retry check"), panel());
+    // In Credentials f refreshes the list, so neither the key list nor the sidebar's hints call it a connection retry.
+    await key("?");
+    assert(panel().includes("refresh") && !panel().includes("retry connection"), panel());
+    await key("\u001b"); await key("\u001b");
+    assert(plain(frame).includes("[q] detach") && !plain(frame).includes("[f] retry"), plain(frame));
     assert(!plain(frame).includes("0 observed active"), "An unobserved environment must not imply zero activity");
   } else if (scenario.startsWith("warning-layout")) {
     const warning = "Claude Code is not logged in for this project. Run project login a --runtime claude-code. Cursor is not logged in for this project. Run project login a --runtime cursor. OpenCode is not logged in for this project. Run project login a --runtime opencode.";

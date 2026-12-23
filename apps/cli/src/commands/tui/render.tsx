@@ -10,9 +10,13 @@ export async function run(targets: Connection[], selected = 0, localPackage?: st
   const abort = new AbortController();
   // Alternate screen: no scrollback while the TUI runs; leaving restores the shell screen. App turns the mouse on;
   // leaving turns it off on exit and before a handoff too, so the shell never receives mouse reports.
+  // Leaving it crashes Windows' own conhost, so only Windows Terminal gets it there. Spec: docs/specs/cli-windows.md#local-in-the-tui
+  const plain = process.platform === "win32" && (!process.env.WT_SESSION || process.env.TERM_PROGRAM === "vscode");
+  // Scrolls the shell's or a handoff's output into scrollback first, where the alternate screen would leave it.
+  const scroll = () => "\n".repeat(process.stdout.rows ?? 24), clear = "\u001b[H\u001b[J";
   let alternate = false;
-  const enterScreen = () => { if (!alternate) process.stdout.write("\u001b[?1049h\u001b[H"); alternate = true; };
-  const leaveScreen = () => { if (alternate) process.stdout.write(`${process.stdout.isTTY ? trackingOff : ""}\u001b[?1049l`); alternate = false; };
+  const enterScreen = () => { if (!alternate) process.stdout.write(plain ? scroll() + clear : "\u001b[?1049h\u001b[H"); alternate = true; };
+  const leaveScreen = () => { if (alternate) process.stdout.write(`${process.stdout.isTTY ? trackingOff : ""}${plain ? clear : "\u001b[?1049l"}`); alternate = false; };
   const browser = new Browser(targets, selected, operation => new Promise((resolve, reject) => {
     handoff = { operation, resolve, reject };
     instance.unmount();
@@ -48,6 +52,10 @@ export async function run(targets: Connection[], selected = 0, localPackage?: st
     browser.dispose(); instance.unmount(); instance.cleanup();
     leaveScreen(); process.off("exit", leaveScreen);
     if (browser.environmentBusy) process.stderr.write("Finishing the environment operation before exit…\n");
+    if (browser.starting) {
+      process.stderr.write("Finishing the service start…\n");
+      void browser.starting.then(line => { if (line) console.error(line); });
+    }
     process.off("SIGINT", interrupt);
     for (const signal of ["SIGTERM", "SIGHUP"] as const) process.off(signal, stop);
   }

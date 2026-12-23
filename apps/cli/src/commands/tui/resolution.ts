@@ -8,7 +8,7 @@ import { ServiceLogs } from "../service/logs.js";
 import { startService } from "../service/command.js";
 import { addLocalProject, isProjectEnvironment } from "../project/launcher.js";
 import type { LogEntry } from "../service/validators.js";
-import { ServiceClient } from "../service/client.js";
+import { localEndpoint, ServiceClient } from "../service/client.js";
 import { servicePaths } from "../service/paths.js";
 import { bridge, docker, helperArgs } from "../environment/docker.js";
 import { prepareEnvironment, environmentMaintenance, provisionEnvironment, EnvironmentController } from "../environment/workflow.js";
@@ -31,6 +31,14 @@ function runCli(args: string[], signal?: AbortSignal) {
     child.once("error", reject);
     child.once("close", code => code === 0 ? resolve() : reject(new Error(`convoy ${args.join(" ")} exited with status ${code ?? "unknown"}.`)));
   });
+}
+
+/** Starts this machine's service; its warnings come back as text, or join the error, since Ink holds the console. */
+async function startLocal(): Promise<string> {
+  const warnings: string[] = [];
+  try { await startService(true, true, line => warnings.push(line)); }
+  catch (error) { throw new Error([error instanceof Error ? error.message : "Service start failed.", ...warnings].join(" ")); }
+  return warnings.join(" ");
 }
 
 export interface Connection {
@@ -56,7 +64,8 @@ export interface Connection {
   /** Read-only `project check` on this target. */
   account?: (profile: string, identity: string) => Promise<ProjectAccounts>;
   check?: (profile: string) => Promise<ProjectCheck>;
-  start?: () => Promise<void>;
+  /** Resolves to a warning to show, if any. */
+  start?: () => Promise<string | void>;
   startUnavailable?: string;
   /** Runs `convoy environment enroll` for this target in the terminal; this machine or a managed Docker target. */
   enroll?: (signal?: AbortSignal) => Promise<void>;
@@ -77,13 +86,15 @@ export function connections(selected?: string, home = homedir()): { targets: Con
   // Shared mode registers and starts projects without the launcher. Spec: docs/specs/cli-shared-environments.md
   const isolated = mode === "isolated" && isProjectEnvironment();
   const runnable = mode === "shared" || isolated;
+  const windows = process.platform === "win32";
   const targets: Connection[] = [{
-    id: "local", name: "Local", transport: "unix", endpoint: join(home, ".convoy/service/control.sock"),
+    // Windows: a named pipe, renamed at each start; its private record is the stable name. Spec: docs/specs/cli-windows.md#local-in-the-tui
+    id: "local", name: "Local", transport: windows ? "pipe" : "unix", endpoint: join(home, ".convoy/service", windows ? "control.json" : "control.sock"),
     addProject: runnable ? addLocalProject : undefined,
     // An isolated project's folder is private to its account; its worker reports the repos.
     repos: mode === "shared" ? projectRepos : undefined,
     // Not as root on POSIX; Windows has no getuid.
-    start: runnable && process.getuid?.() !== 0 ? () => startService(true, true) : undefined,
+    start: runnable && process.getuid?.() !== 0 ? startLocal : undefined,
     ...(runnable ? { enroll: (signal?: AbortSignal) => runCli(["environment", "enroll"], signal), enrollCommand: enrollCommand(),
       unenroll: (url: string, signal?: AbortSignal) => runCli(["environment", "unenroll", "--url", url], signal) } : {}),
     mode,
@@ -101,11 +112,12 @@ export function connections(selected?: string, home = homedir()): { targets: Con
     check: runnable ? checkProject : undefined,
     startUnavailable: mode === "isolated" ? "Start requires the control account in a configured Linux project environment." : "Start the service as your own account, not root.",
     savedLogs: async (after, profile) => new ServiceLogs(servicePaths(home, false).directory, undefined, "reader").read(after, profile),
-    open: signal => ServiceClient.open(servicePaths(home, false).socket, signal),
+    open: async signal => ServiceClient.open(localEndpoint(home), signal),
   }];
   const directory = join(home, ".convoy/environments");
   let names: string[] = [];
-  try { names = readdirSync(directory); }
+  // Windows can't run managed Docker, so records copied there stay hidden.
+  try { if (!windows) names = readdirSync(directory); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") warnings.push("Cannot list managed environments. Check directory permissions."); }
   for (const name of names.sort()) {
     if (!environmentName.safeParse(name).success || !existsSync(join(directory, name, "environment.json"))) continue;

@@ -3,7 +3,8 @@
 OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
 (OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0), 05 (OS-2781, CLI
 0.241.0), 06 (OS-2985, CLI 0.242.0), 07 (OS-2986), 08
-(OS-2782), 09 (OS-2783) and 10 (OS-2784), all four in CLI 0.260.0. Their
+(OS-2782), 09 (OS-2783) and 10 (OS-2784), all four in CLI 0.260.0, and 11
+(OS-2785, CLI 0.265.0). Their
 verification records name the packed builds tested before release.
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
@@ -23,7 +24,8 @@ that. Later slices extend it.
   [Start at login on Windows](cli-shared-environments.md#start-at-login-on-windows).
   From slice 10 the owner adds, assigns, rotates and removes managed provider
   keys (`convoy keys`) and applies them with `service reload`; see
-  [Managed keys](#managed-keys).
+  [Managed keys](#managed-keys). From slice 11 `convoy tui` manages Local
+  too, apart from start at sign-in; see [Local in the TUI](#local-in-the-tui).
 - Runtimes: Codex installed with npm, on the app-server transport (slice 02)
   and on the exec transport, `convoy connect --codex-exec` (slice 03). Claude
   Code installed with npm or the native installer, on x64 (slice 04).
@@ -77,7 +79,12 @@ A source checkout is a separate path from the package:
   `pnpm install --frozen-lockfile --config.node-linker=hoisted`. It uses the
   same lockfile, needs no edits and no admin rights. Slice 01 verified it on a
   fresh clone, and verified `pnpm cli:build` and the CLI tests on that install.
-  It is verified for the CLI only, not the web or desktop apps. Use
+  It is verified for the CLI only, not the web or desktop apps. That layout
+  gives `react-reconciler` its own copy of React, so every TUI renderer test
+  fails with "Invalid hook call" until only one copy is left: delete
+  `apps\cli\node_modules\react` and `node_modules\react-reconciler\node_modules\react`,
+  with the CLI's React version in `node_modules\react`. The npm package isn't
+  affected. Use
   `pnpm exec tsc`, not `npx tsc`: under the hoisted layout `npx` resolved a
   wrong path.
 
@@ -101,6 +108,7 @@ so the supervisor still gets its `failed` event:
 | A delegated `--env`/`--environment` flag, even an empty one, or `--target` naming a managed environment | `convoy attach --env demo` |
 | The `--isolated` sandbox, root or `connect` | `convoy --isolated connect` |
 | `--mode isolated` outside `remote` | `convoy project add . --mode isolated` |
+| `tui --package`, which only builds managed environments | `convoy tui --package cli.tgz` |
 
 Saved state, checked by `refuseSavedOnWindows` in `runConnect`, so every
 connect path refuses it, including bare `convoy` and setup's auto-connect:
@@ -129,8 +137,9 @@ deletes anything: "Delete <path>, then enroll again." `chooseEnvironmentMode`
 saves nothing, so only an enrollment writes the record, always `shared`. Its
 rules are in [Private records](#private-records).
 
-Later slices add the same rules at their own entry points (enrollment, Local
-TUI). The service's are in [Service](#service).
+The service's rules are in [Service](#service), enrollment's in
+[Enrollment](#enrollment) and the TUI's in
+[Local in the TUI](#local-in-the-tui).
 
 ## Runtime executables
 
@@ -1018,6 +1027,60 @@ checked that no writer runs, removes both, as on POSIX. A rename fails while
 another program holds the store open without delete sharing. The change then
 fails, the previous store stays, and a retry works.
 
+## Local in the TUI
+
+Slice 11. `convoy tui` manages the Local service as on macOS: start it while
+offline, reconnect, stop it, enroll and unenroll, add a project, pause,
+reload, check, remove it, set its concurrency, open its shell, sign in and
+manage keys. Each action runs the code its command runs, so its refusals are
+the ones above.
+
+- Local's row reads `pipe`. Its endpoint is the private record
+  `~\.convoy\service\control.json`: the pipe's name changes at each start.
+- Hidden, because nothing on Windows can run them: Add environment (the
+  sidebar row, `E`, its key hints), which creates managed Docker, and
+  managed Docker records in `~/.convoy/environments`, without a warning. The
+  choice between shared and isolated never opens. An SSH target keeps its own
+  actions: what a target offers follows the target, not the client. Saved
+  remotes are slice 12.
+- A service that isn't running, a stale record and a dropped connection retry
+  every 3 s. A `ServiceEndpointError` (unsafe state, an invalid record, a pipe
+  that failed the handshake) retries every 30 s, and `f` retries at once: each
+  try can run PowerShell, which blocks the screen for about a second. macOS
+  and Linux use the same interval.
+- Start runs `service start -b`. What it warns about, such as a job the
+  service can't leave, joins the action's result. Printed, it would tear the
+  frame. After a detach there is no frame: once the shell's screen is back, it
+  reads "Finishing the service start…", then the warning or failure, if any. The
+  same on macOS and Linux.
+- Project shell, sign-in, enroll and unenroll take over the terminal. Ctrl+C
+  there reaches the program that has it, not the TUI, which redraws when that
+  program ends.
+- The TUI uses the alternate screen only in Windows Terminal (`WT_SESSION` set
+  and `TERM_PROGRAM` not `vscode`, since VS Code started from Windows Terminal
+  inherits the first). Elsewhere, such as an SSH session, Windows' own
+  `conhost.exe` hosts the console. Build 26100.10248 crashed with an access
+  violation on every quit or handoff that left the alternate screen, and took
+  the shell with it. There the TUI draws on the normal screen instead: before it
+  draws it scrolls what is there into scrollback, such as a handoff's output, and
+  it clears its own frame when it leaves. Small Ink apps and plain escape sequences didn't
+  reproduce the crash, so its exact trigger is unknown.
+- The "Update available" prompt before the TUI keeps raw mode on until its
+  reader has stopped. Node's readline does it the other way round, and Windows
+  then can't cancel a later console read: every quit after that prompt waited
+  for Enter. Seen on Node 24.24.0, over SSH and in Windows Terminal.
+- A connection error shows up to five lines, on every platform. A refusal names
+  its interval first, then the path and who has access, so an 80-column screen
+  cuts only the general advice. Credentials and Agent runtimes need the rows, so they show
+  two lines and "[d] Details has the full message". The error and the stale marker stay while you switch
+  between Local's views, until the new connection's first snapshot is in, and `f` replaces an
+  attempt that hangs before that. The snapshot
+  also clears "Service disconnected" from an inspection made while offline.
+- A project's shell reads "Project shell", not "Private project shell", on every
+  shared target: it runs as this account, with its logins.
+- Cursor's sign-in note leaves out the `NO_OPEN_BROWSER=1` prefix, which
+  neither cmd.exe nor PowerShell can run.
+
 ## Test suite
 
 `src/__tests__/setup.ts` gives every test file a disposable profile: `HOME`,
@@ -1078,6 +1141,10 @@ The keys and credential tests keep their stores in the test profile, because a
 Windows store must sit under HOME. Their link cases use junctions and hard
 links, which need no Developer Mode. Their mode-bit cases, the file symlink
 case and isolated direct connects skip on Windows (slice 10).
+The TUI's service fixtures listen on a named pipe on Windows
+(`src/__tests__/test-service.ts`, without a Vitest import, because the renderer
+drivers run under `tsx`). Skipped there: the PTY tests (Linux only), managed
+Docker records, and saved remotes until slice 12 (slice 11).
 
 ## Native CI
 
@@ -1129,7 +1196,11 @@ The Linux `cli` job also runs the packed smoke. Required steps:
    slice 07, `src/commands/service`, from slice 08 `enrollments.test.ts`
    too, and `workflow-shared.test.ts`, which runs shared registrations through
    the service. From slice 10, `src/lib/config/credentials`,
-   `src/commands/keys` and `connect/credentials.test.ts`. `store.test.ts`'s
+   `src/commands/keys` and `connect/credentials.test.ts`. From slice 11,
+   `src/commands/tui`, on an install with one React copy
+   ([Contributor checkouts](#contributor-checkouts)). Until the job is in
+   `ci.yml`, these are planned; the
+   [verification record](#verification-record) has the runs made by hand. `store.test.ts`'s
    `icacls` case is the only test that reads a real ACL on the store.
    `bridge.test.ts` skips on Windows: the bridge is a Linux
    target's end of the SSH transport. On Windows a viewer whose stdout pipe is
@@ -1394,3 +1465,34 @@ agent preview user; project set up from the web at `~/convoy/keys10`. No
 | A real OpenAI key; managed Cursor, OpenCode and Antigravity keys | Not verified: no OpenAI key here (the 401s show the managed key was sent), and those runtimes aren't claimed on Windows |
 
 The task reports on OS-2982 and OS-2780 assign each full-suite failure cause to a slice.
+
+Slice 11, 2026-12-22, same VM and owner account, Windows 11 build 26300.10251,
+Node 24.24.0, Git 2.56.1, Claude Code 2.1.347 (not signed in). Packed CLI
+0.265.0, built from `514c7d14f4` plus this slice after its third review, sha256
+`fe5be9ee672f…`, installed unmodified in a prefix with spaces. Over SSH (the
+built-in conhost, 110×34) and in Windows Terminal in the console session. The
+desktop was locked, so the Terminal checks typed into and read its console from
+a process in that session; nobody has looked at the window. Backend: the shared
+dev deployment, with this branch's web app run locally as the agent preview
+user. No `cli-windows` CI run: the job isn't in `ci.yml`.
+
+| Check | Result |
+|---|---|
+| `src/commands/tui` natively, before the slice | 242 of 364 fail, 147 of them renderers with two React copies |
+| `tui`, `update`, `service/command`, `service/client`, `environment/resolution-windows` after it, `--maxWorkers=2` | 427 of 466 pass, 39 skipped, none fail |
+| The user profile after that run | No file changed outside `AppData\Local` |
+| Terminal: `convoy tui` with the service stopped | Local reads `pipe`; no Add environment row or hint; Start offered |
+| Terminal: Start, then `q` at once | "Finishing the service start…" on the shell's screen; the service runs |
+| Quit after the "Update available" prompt, before its fix | The shell waits for Enter, every time, over SSH and in Terminal |
+| The same after it: quit, quit during Start, text typed at Enroll's prompt | Shell back at once, or about 6 s later once the start is done; nothing typed is lost |
+| Terminal: Enroll with Ctrl+C at the URL prompt, then a full run | "exited with status 1"; then enrolled, Details shows it online |
+| SSH: Add project, a folder with a space, reused | Registered; web Settings shows it connected |
+| Terminal: Pause, Reload | Web shows "Last seen", then "Connected", within seconds of each |
+| Terminal: project shell, `ping -t`, Ctrl+C, `exit`, Check | Ctrl+C ends `ping` only; the TUI returns and Check runs. On quitting later, cmd.exe asks "Terminate batch job (Y/N)?", as it does after Ctrl+C under any `.cmd` launcher |
+| Terminal: service stopped and started from another shell, on a project's Actions | Reconnects by itself; no stale marker left |
+| Terminal: service process killed, then Start | Recovers; the web shows the project connected |
+| Terminal window closed | The service runs on, project still connected |
+| SSH: a Users read grant on `control.json` before launch | Details and Actions show the path, SID and advice in four lines; Credentials shows two and "[d] Details has the full message"; connects on `f` once the grant is removed |
+| SSH: remove the project, unenroll | Both done; the environment is gone from the web, and the idle service stops |
+| Quit or a handoff over SSH with the alternate screen on, before the screen change | `conhost.exe` 10.0.26100.10248 crashes (`c0000005`) and the SSH session ends, every time |
+| How the window looks in Windows Terminal, mouse clicks there; sign-in to an agent from the TUI | Not verified |

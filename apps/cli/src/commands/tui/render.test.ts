@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const { browsers, mounts, events, options } = vi.hoisted(() => ({
   options: [] as unknown[],
-  browsers: [] as { shell: (operation: (signal: AbortSignal) => Promise<void>) => Promise<void> }[],
+  browsers: [] as { starting?: Promise<string>; shell: (operation: (signal: AbortSignal) => Promise<void>) => Promise<void> }[],
   mounts: [] as { unmount(): void }[],
   events: [] as string[],
 }));
@@ -29,39 +29,50 @@ vi.mock("./workflow.js", () => ({
 
 import { run } from "./render.js";
 
-const enter = "\u001b[?1049h", leave = "\u001b[?1049l";
+const enter = "\u001b[?1049h", leave = "\u001b[?1049l", clear = "\u001b[H\u001b[J";
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
-function recordScreen() {
+function recordScreen(platform = "linux", env: Record<string, string | undefined> = {}) {
+  vi.spyOn(process, "platform", "get").mockReturnValue(platform as NodeJS.Platform);
+  for (const name of ["WT_SESSION", "TERM_PROGRAM"]) vi.stubEnv(name, env[name]);
   vi.spyOn(process.stdout, "write").mockImplementation(chunk => {
     if (String(chunk).includes(enter)) events.push("enter");
     if (String(chunk).includes(leave)) events.push("leave");
+    if (String(chunk).includes(clear)) events.push(String(chunk).startsWith("\n".repeat(process.stdout.rows ?? 24)) ? "scroll" : "clear");
     return true;
   });
   Object.defineProperty(process.stdin, "setRawMode", { value: () => process.stdin, configurable: true });
 }
 
-afterEach(() => { vi.restoreAllMocks(); browsers.length = 0; mounts.length = 0; events.length = 0; options.length = 0; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); browsers.length = 0; mounts.length = 0; events.length = 0; options.length = 0; });
 
-it("draws in the alternate screen and restores the shell screen on exit", async () => {
+it("draws in the alternate screen, restores the shell screen on exit then reports a start still open", async () => {
   recordScreen();
+  vi.spyOn(process.stderr, "write").mockImplementation(chunk => { events.push(String(chunk)); return true; });
   const done = run([]);
   await tick();
+  vi.spyOn(console, "error").mockImplementation(line => { events.push(line); });
+  browsers[0]!.starting = Promise.resolve("It stops with the terminal.");
   mounts[0]!.unmount();
-  await done;
-  expect(events).toEqual(["enter", "mount", "leave"]);
+  await done; await tick();
+  expect(events).toEqual(["enter", "mount", "leave", "Finishing the service start…\n", "It stops with the terminal."]);
 });
 
-it("hands the shell screen to an operation and returns to the alternate screen", async () => {
-  recordScreen();
+// Leaving the alternate screen crashes Windows' own conhost; the fallback scrolls a handoff's output away instead of erasing it. Spec: docs/specs/cli-windows.md#local-in-the-tui
+it.each([
+  ["Linux", "linux", {}, ["enter", "mount", "leave", "operation", "enter", "mount", "leave"]],
+  ["Windows Terminal", "win32", { WT_SESSION: "id" }, ["enter", "mount", "leave", "operation", "enter", "mount", "leave"]],
+  ["conhost", "win32", {}, ["scroll", "mount", "clear", "operation", "scroll", "mount", "clear"]],
+  ["VS Code opened from Windows Terminal", "win32", { WT_SESSION: "id", TERM_PROGRAM: "vscode" }, ["scroll", "mount", "clear", "operation", "scroll", "mount", "clear"]],
+])("hands the shell screen to an operation and returns, in the alternate screen where leaving it is safe: %s", async (_name, platform, env, expected) => {
+  recordScreen(platform, env);
   const done = run([]);
   await tick();
-  const operation = browsers[0]!.shell(async () => { events.push("operation"); });
-  await operation;
+  await browsers[0]!.shell(async () => { events.push("operation"); });
   await tick();
   mounts[1]!.unmount();
   await done;
-  expect(events).toEqual(["enter", "mount", "leave", "operation", "enter", "mount", "leave"]);
+  expect(events).toEqual(expected);
 });
 
 // A spinner frame then rewrites one line, not the whole screen. Spec: docs/specs/cli-tui.md#tui-ux-review-cli-01700-os-2547

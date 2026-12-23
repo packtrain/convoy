@@ -2,7 +2,7 @@ import type { OnboardingSession } from "./onboarding/index.js";
 import type { EnvironmentProposal, EnvironmentForm, EnvironmentProgress } from "../environment/validators.js";
 import { ActionWorkflow } from "./actions/index.js";
 import type { Action } from "./actions/validators.js";
-import { ServiceCompatibilityError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
+import { ServiceCompatibilityError, ServiceEndpointError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
 import { codexAwsHost } from "../../agent/runtimes/codex/auth.js";
 import type { CredentialMutation } from "../../lib/config/credentials/validators.js";
 import type { LoginRuntime } from "../project/validators.js";
@@ -19,6 +19,8 @@ export class Browser {
   onboardingSession?: OnboardingSession;
   /** The result of a handed-off operation, for the view that remounts after it. */
   notice?: string;
+  /** Add environment creates managed Docker, which Windows doesn't run. */
+  canAddEnvironment = process.platform !== "win32";
   private state: BrowseState;
   private actions: ActionWorkflow;
   private listeners = new Set<() => void>();
@@ -77,7 +79,9 @@ export class Browser {
     if (changed) this.observe({ health: "unknown" });
     this.revision++;
     this.previous = []; this.position = undefined;
-    this.set({ scope, actions: this.state.actions && (scope.details || Boolean(scope.profile)), credentials: scope.details && !scope.addProject ? this.state.credentials : undefined, runtimes: undefined, action: undefined, rows: [], history: undefined, detail: undefined, next: undefined, error: undefined, stale: false, pageNumber: 1, updatedAt: undefined });
+    // Until its new snapshot is in, the views of one environment share its connection error.
+    const { error, stale } = changed || this.connected ? { error: undefined, stale: false } : this.state;
+    this.set({ scope, actions: this.state.actions && (scope.details || Boolean(scope.profile)), credentials: scope.details && !scope.addProject ? this.state.credentials : undefined, runtimes: undefined, action: undefined, rows: [], history: undefined, detail: undefined, next: undefined, error, stale, pageNumber: 1, updatedAt: undefined });
     if (changed) void this.connect();
     else this.schedule(0);
   }
@@ -94,8 +98,10 @@ export class Browser {
     clearTimeout(this.refresh);
     if (!row) this.schedule(0);
   }
+  get starting() { return this.actions.starting; }
   get locked() { return Boolean(this.state.environment) || Boolean(this.state.onboarding) || this.state.credentials === "editing" || this.state.runtimes === "editing" || this.actions.locked; }
   openEnvironment(mode: NonNullable<BrowseState["environment"]>) {
+    if (mode === "create" && !this.canAddEnvironment) return;
     if (this.state.environment || this.actions.locked || (this.state.onboarding && mode !== "update" && mode !== "start")) return;
     if (mode !== "create" && !this.targets[this.state.scope.connection].maintenance) {
       this.set({ error: "Environment maintenance unavailable on this transport. Use its service controls." }); return;
@@ -295,7 +301,7 @@ export class Browser {
     this.position = undefined; this.previous = []; this.revision++;
     this.set({ rows: [], next: undefined, pageNumber: 1 }); this.schedule(0);
   }
-  retryNow() { if (!this.client) void this.connect(); else this.schedule(0); }
+  retryNow() { if (!this.connected) void this.connect(); else this.schedule(0); }
   dispose() {
     this.disposed = true; this.generation++; this.revision++;
     clearTimeout(this.retry); clearTimeout(this.refresh);
@@ -304,6 +310,7 @@ export class Browser {
     this.state = { ...this.state, action: undefined, rows: [], detail: undefined, history: undefined };
     this.listeners.clear();
   }
+  private get connected() { return Boolean(this.client) && this.state.observations[this.state.scope.connection].health === "connected"; }
   private async connect() {
     const generation = ++this.generation;
     clearTimeout(this.retry); clearTimeout(this.refresh);
@@ -343,9 +350,13 @@ export class Browser {
         }
       }
       if (generation !== this.generation || this.disposed) return;
-      this.observe({ health: "connected" });
+      // Without maintenance, an inspection error is about the connection this one replaces.
+      this.observe({ health: "connected", ...(this.targets[this.state.scope.connection].maintenance ? {} : { environmentError: undefined }) });
       this.reconcileSelection();
-      this.set({ loading: false, stale: !this.state.scope.details, error: undefined });
+      // Only a visible run page is read again; rows under another view are dropped, not kept stale.
+      const { scope, actions, credentials, runtimes, rows } = this.state;
+      const browsing = !scope.details && !actions && !credentials && !runtimes;
+      this.set({ loading: false, stale: browsing, rows: browsing ? rows : [], error: undefined });
       this.schedule(0);
     } catch (error) {
       if (this.disposed || generation !== this.generation) return;
@@ -368,9 +379,13 @@ export class Browser {
         return;
       }
       this.observe({ health: "reconnecting" });
-      this.set({ loading: false, stale: true, error: `Cannot attach: ${error instanceof Error ? error.message.replace(/\.$/, "") : "Connection failed"}. Retrying…` });
+      // Only a person can fix a refused endpoint, and on Windows each check blocks the screen on PowerShell.
+      const refused = error instanceof ServiceEndpointError;
+      const reason = error instanceof Error ? error.message.replace(/\.$/, "") : "Connection failed";
+      // The interval comes first: a refusal is long, and the view cuts it.
+      this.set({ loading: false, stale: true, error: refused ? `Cannot attach, retrying every 30 s: ${reason}.` : `Cannot attach: ${reason}. Retrying…` });
       clearTimeout(this.retry);
-      this.retry = setTimeout(() => void this.connect(), 3000);
+      this.retry = setTimeout(() => void this.connect(), refused ? 30_000 : 3000);
     }
   }
   private event(event: ServiceResponse) {
@@ -380,7 +395,7 @@ export class Browser {
   }
   private schedule(delay = 5000) {
     clearTimeout(this.refresh);
-    if (!this.disposed && this.client) this.refresh = setTimeout(() => void this.read(), delay);
+    if (!this.disposed && this.connected) this.refresh = setTimeout(() => void this.read(), delay);
   }
   private async read() {
     if (this.reading) { this.schedule(100); return; }

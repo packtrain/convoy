@@ -80,7 +80,8 @@ thread and history lists. Unicode joiners are preserved. Below 45 columns or
 terminal input/cursor state. Since CLI 0.124.1 the UI draws in the terminal's
 alternate screen, so it has no scrollback and leaves no frame behind after exit.
 Shell handoffs return to the normal screen, so their output stays in scrollback,
-and the UI switches back when it remounts. Both stdin and stdout must be TTYs; otherwise the
+and the UI switches back when it remounts. On Windows outside Windows Terminal it
+clears the normal screen instead ([why](cli-windows.md#local-in-the-tui)). Both stdin and stdout must be TTYs; otherwise the
 command exits 1 with a plain diagnostic and one-shot command alternatives, before
 loading Ink or opening a connection.
 
@@ -406,7 +407,7 @@ controls, so background failures do not repeatedly interrupt browsing. Standalon
 one-shot command prompts retain their existing terminal behavior and flags.
 These presentation changes add no service or database requests.
 
-CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell and
+CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" on a shared target since 0.265.0) and
 v Remove project from environment to Actions. These controls require one selected
 registered project and a live service with host-cli-v1. All projects and connection
 scope report why a project control is unavailable. Opening Actions or returning
@@ -1795,7 +1796,9 @@ from the end of the view's list, never from that tail. Views: sidebar (Enter ope
 ←/→ expand on an environment row, E, f, ↑/↓), Details (↑/↓ rows, s, f, Esc),
 Actions, Credentials, Agent runtimes, Runs (Enter open, n/p page, Esc, ↑/↓) and
 execution history (Enter logs, c cancel on an active run, Esc, n/p, ↑/↓). Forms
-and workflows keep their own footer.
+and workflows keep their own footer. While Credentials or Agent runtimes is open,
+the footer and the key list leave out `f` as a connection retry; in Credentials
+it refreshes the list.
 
 **Key reference.** `?` opens a read-only inline list in the panel: the focused
 view's keys, then the global ones. It scrolls like Warning details and Esc or
@@ -1970,3 +1973,26 @@ with the same path doesn't scan again. No Convex requests.
 `__tests__/onboarding-review.tsx reuse-repos` checks the listed repos and the
 `reuse` flag sent on Register; `reuse-many-repos` checks that 20 repos at 24 rows
 still leave Register reachable.
+
+## Local on Windows, CLI 0.265.0, OS-2785
+
+On native Windows the TUI manages Local over its named pipe and hides what
+needs managed Docker. Rules and reasons:
+[Local in the TUI](cli-windows.md#local-in-the-tui). On every platform, a
+refused service endpoint now retries every 30 s instead of every 3 s, and a
+Local start's warnings show in the action's result. A connection error shows up
+to five lines, not two, and stays while you switch between that environment's
+views. A shared project's shell is labelled "Project shell".
+
+### Request cost
+
+No Convex requests. A refused endpoint makes a tenth of the attempts it made.
+
+### Verification
+
+`tui/resolution.test.ts` covers the pipe label, the hidden records, start
+warnings and the endpoint error; `tui/workflow.test.ts` the 30 s retry and the
+Add environment guard; `navigation.tsx no-add-environment` the sidebar, `E`, `↑`
+and the key list, and `navigation.tsx error` a real refusal at 80 columns;
+`tui/render.test.ts` the screen used on Windows; `tui/details/workflow.test.ts`
+the Cursor note. Native runs are in the [verification record](cli-windows.md#verification-record).

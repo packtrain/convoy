@@ -10,14 +10,15 @@ import { Browser } from "../workflow.js";
 import { plain } from "../formatters.js";
 import { inputBound, settle } from "./test-helpers.js";
 import { serviceServer } from "../../service/server.js";
+import { listenTestService, testServiceKey } from "../../../__tests__/test-service.js";
 import { ServiceClient } from "../../service/client.js";
 import type { ServiceRequest } from "../../service/validators.js";
 
 const directory = await mkdtemp(join(tmpdir(), "tui-actions-"));
-const socket = join(directory, "s");
 const requests: ServiceRequest[] = [];
 let status = "streaming";
 const snapshot = () => ({ pid: process.pid, stopping: false, profiles: [{ profile: "project", status: "online" as const, attempts: 1, activeRuns: status === "streaming" ? 1 : 0 }] });
+const serviceKey = testServiceKey();
 const control = serviceServer(snapshot, async request => {
   requests.push(request);
   if (request.op === "inspect") return { result: { nodeVersion: process.version, profiles: [] } };
@@ -30,8 +31,8 @@ const control = serviceServer(snapshot, async request => {
   if (request.op === "runs.history") return { result: { page: [{ threadId: "ms7fhe8f3s99h133293hj0ycyh8gec37", messageId: "message", runId: "12345678-1234-4234-8234-123456789012", status, createdAt: 1, updatedAt: 1 }], isDone: true, continueCursor: "" } };
   if (request.op === "stop") return {};
   return { result: { page: [{ threadId: "ms7fhe8f3s99h133293hj0ycyh8gec37", title: "Work", status, lastActivityAt: 1 }], isDone: true, continueCursor: "" } };
-}, () => {});
-await new Promise<void>(resolve => control.server.listen(socket, resolve));
+}, () => {}, serviceKey);
+const socket = await listenTestService(control.server, directory, serviceKey);
 const connection = { id: "fixture", name: "Fixture", transport: "unix", endpoint: socket, open: (signal: AbortSignal) => ServiceClient.open(socket, signal),
   start: async () => {}, savedLogs: async () => ({ entries: [{ seq: 1, ts: 1, profile: "project", message: "SERVICE_STOPPED_PROOF" }], cursor: 1, gap: false }) };
 const browser = new Browser([connection]);

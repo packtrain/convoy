@@ -27,6 +27,8 @@ interface Host {
 // Pending/busy locks navigation. Revision/disposal invalidate results; reconnects invalidate confirmations.
 export class ActionWorkflow {
   private actionClient?: ServiceClient;
+  /** A start in progress; resolves to its warning or failure. Kept through a detach, for the shell to print. */
+  starting?: Promise<string>;
   constructor(private host: Host) {}
   get locked() { return Boolean(this.host.state().action?.pending || this.host.state().action?.busy); }
   dispose() { this.actionClient = undefined; }
@@ -171,7 +173,7 @@ export class ActionWorkflow {
             ? { op: "project.remove", profile: action.profile, interrupt: true }
             : kind === "concurrency" ? { op: "project.configure", profile: action.profile, concurrency: action.concurrency ?? null, interrupt: Boolean(action.interrupt) }
               : { op: "reconcile", profile: action.profile, interrupt: true, ...(kind === "pause" ? { pause: true } : {}) });
-          message = kind === "pause" ? "Project paused for all clients. Private shell is available. Reload resumes the connection; service restart also resumes it."
+          message = kind === "pause" ? `Project paused for all clients. ${shared ? "Project" : "Private"} shell is available. Reload resumes the connection; service restart also resumes it.`
             : kind === "remove" ? "Local registration removed. Private files retained; remote project unchanged."
               : kind === "concurrency" ? action.interrupt ? "Concurrency saved. The project reloaded with it; its connection resumes for all clients."
                 : response.applied ? "Concurrency saved and applied." : "Concurrency saved. Active runs keep the old limit; the project shows pending config until [u] Reload project."
@@ -191,8 +193,10 @@ export class ActionWorkflow {
         await this.host.shell(signal => target.unenroll!(action.url!, signal));
         message = `Unenrolled from ${new URL(action.url!).host}: the environment is deleted there. Other backends are unchanged.`;
       } else if (kind === "start") {
-        await target.start!();
-        message = "Service start completed. Reconnecting.";
+        const started = target.start!();
+        this.starting = started.then(line => line || "", (error: unknown) => error instanceof Error ? error.message : "Service start failed.");
+        const warning = await started;
+        message = `Service start completed. Reconnecting.${warning ? ` ${warning}` : ""}`;
       } else if (kind === "logs") {
         const profile = this.host.state().scope.details ? undefined : this.host.state().scope.profile;
         const response = client && !client.isClosed
@@ -230,6 +234,7 @@ export class ActionWorkflow {
       }
       this.host.set({ action: { ...action, pending: false, busy: false, message } });
     } finally {
+      if (!this.host.disposed()) this.starting = undefined;
       this.host.reconcileSelection();
     }
   }

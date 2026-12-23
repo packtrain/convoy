@@ -60,6 +60,24 @@ describe("canPromptForUpdate", () => {
 });
 
 describe("offerUpdate", () => {
+  // Otherwise Windows can't cancel a later console read, and quitting the TUI waits for Enter (OS-2785).
+  it("leaves raw mode only after the prompt's reader has stopped", async () => {
+    const calls: string[] = [];
+    const setRawMode = vi.fn((mode: boolean) => { calls.push(`raw ${mode}`); return process.stdin; });
+    const original = process.stdin.setRawMode;
+    process.stdin.setRawMode = setRawMode;
+    // As readline does on close: raw mode goes off at once, the reader stops on the next tick.
+    mockSelect.mockImplementation(async () => {
+      process.stdin.setRawMode(true); process.nextTick(() => calls.push("reader stopped")); process.stdin.setRawMode(false);
+      return "skip";
+    });
+
+    await expect(offerUpdate("999.0.0")).resolves.toBe(false);
+    expect(calls).toEqual(["raw true", "reader stopped", "raw false"]);
+    expect(process.stdin.setRawMode).toBe(setRawMode);
+    process.stdin.setRawMode = original;
+  });
+
   it("runs the update and reports success", async () => {
     mockSelect.mockResolvedValue("update");
     mockRunUpdate.mockReturnValue(0);

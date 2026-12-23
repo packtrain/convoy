@@ -10,13 +10,13 @@ import { Browser } from "../workflow.js";
 import { plain } from "../formatters.js";
 import { gateInput, settle } from "./test-helpers.js";
 import { serviceServer } from "../../service/server.js";
+import { listenTestService, testServiceKey } from "../../../__tests__/test-service.js";
 import { ServiceClient } from "../../service/client.js";
 import type { Binding, CredentialMutation, ManagedCredentialStatus } from "../../../lib/config/credentials/validators.js";
 
 const scenario = process.argv[2];
 const SECRET = "sk-FIXTURE-SECRET-0123456789";
 const directory = await mkdtemp(join(tmpdir(), "tui-credentials-"));
-const socket = join(directory, "s");
 const requests: CredentialMutation[] = [];
 const allowed: string[] = [];
 const reconciles: unknown[] = [];
@@ -50,6 +50,7 @@ const status = async (): Promise<ManagedCredentialStatus> => {
 const snapshot = () => ({ pid: process.pid, stopping: false, profiles: ["a", "b"].map(profile => ({ profile, identity: profile.repeat(64), status: "online" as const, attempts: 1, activeRuns: 0,
   // Runtime rows in Details (OS-2502).
   ...(scenario.startsWith("details") ? { versions: { codex: "0.142.3", "claude-code": "2.1.4" }, logins: { codex: "signed-in" as const, "claude-code": "signed-out" as const }, desiredAuth: auth(bindings, profile) } : {}) })) });
+const serviceKey = testServiceKey();
 const control = serviceServer(snapshot, async request => {
   if (request.op === "status") return snapshot();
   if (request.op === "inspect") return { result: { nodeVersion: process.version, profiles: [] } };
@@ -66,8 +67,8 @@ const control = serviceServer(snapshot, async request => {
   if (change.action === "disable") entries[change.name].enabled = false;
   if (change.action === "remove") delete entries[change.name];
   return { registered: true, applied: false };
-}, () => {});
-await new Promise<void>(resolve => control.server.listen(socket, resolve));
+}, () => {}, serviceKey);
+const socket = await listenTestService(control.server, directory, serviceKey);
 const connection = { id: "fixture", name: "Fixture", transport: "docker", endpoint: socket, ...(scenario.startsWith("shared") || scenario === "details-shared" ? { mode: "shared" as const } : {}), open: (signal: AbortSignal) => ServiceClient.open(socket, signal), shell: async () => {},
   ...(scenario === "unsupported" ? {} : { credentials: { status, ...(scenario === "add-iam" ? {} : { allowDomain: async (host: string) => { allowed.push(host); } }) } }) };
 if (scenario === "pty") {
@@ -137,7 +138,15 @@ try {
     assert(!frame.includes("Log in to Codex"), "A shared project's Actions leave Sign in to Details");
   } else {
     await key("c");
-    if (scenario === "status-error") { await until("✗ Cannot read credential status: Permission denied reading credentials-v1.json"); await key("f"); }
+    if (scenario === "status-error") { await until("✗ Cannot read credential status: Permission denied reading credentials-v1.json");
+      // A long refusal must leave the panel the rows it needs at 80×24.
+      const snapshot = browser.getSnapshot();
+      snapshot.error = `Cannot attach, retrying every 30 s: Unsafe service state: C:\\Users\\someone\\control.json. ${"Only your account may open it. ".repeat(6)}`;
+      snapshot.stale = true; snapshot.observations[0].health = "reconnecting";
+      stdout.columns = 80; stdout.rows = 24; stdout.emit("resize"); await settle(80);
+      assert(frame.includes("retrying every 30 s") && frame.includes("[d] Details has the full message") && !frame.includes("Resize to"), screen);
+      await key("f");
+    }
     await until("work-openai · enabled · 1 assigned · rev 2");
     const reads = statusReads;
     if (scenario === "status-error") { assert.equal(statusReads, 2); assert.equal(retries, 0, "f rereads status only"); }
@@ -414,6 +423,7 @@ try {
     } else if (scenario === "shared") {
       // A shared account's native login is already its own, so restoring it offers a reload, not a login (OS-2248).
       await key(ESC, DOWN, DOWN, "a"); await until("Assign or unassign credentials");
+      assert(frame.includes("[h] Project shell") && !frame.includes("Private"), "A shared project's shell is this account's: " + frame);
       await key("c"); await until("Credentials · a");
       await key(ENTER, UP); await until("Native login (this account)");
       assert(!frame.includes("private shell"), frame);
