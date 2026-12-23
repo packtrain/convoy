@@ -1119,11 +1119,6 @@ describe("ThreadMessageList embedded fork prefix (OS-1397)", () => {
     rerender(<ThreadMessageList {...props} showOlderMessagesCut={false} />);
     expect(screen.getByTestId("fork-history")).toBe(mounted);
     expect(mounted.parentElement?.className).toBe("contents");
-
-    // The fork prefix carries the earlier history, so the start marker gives way to it.
-    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesLabel="Start of thread" isOlderMessagesCutActionable={false} />);
-    expect(mounted.parentElement?.className).toBe("contents");
-    expect(screen.queryByText("Start of thread")).toBeNull();
   });
 });
 
@@ -1166,14 +1161,14 @@ describe("ThreadMessageList history cut (OS-3176)", () => {
     expect(screen.getByText("1 earlier message shown")).toBeTruthy();
   });
 
-  test("focus moves to the end marker when the last page leaves nothing to load", () => {
+  test("focus moves to the first row when a reveal of loaded rows leaves no cut", () => {
     const { props, rerender } = renderList({ showOlderMessagesCut: true });
     const cut = screen.getByRole("button", { name: "Show earlier messages" });
     cut.focus();
     fireEvent.click(cut);
 
-    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesLabel="Start of thread" isOlderMessagesCutActionable={false} />);
-    expect(document.activeElement).toBe(screen.getByText("Start of thread").parentElement);
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut={false} />);
+    expect(document.activeElement).toBe(document.querySelector("[data-thread-message-row]"));
   });
 
   test("focus moves to the first row when the last page leaves no cut", () => {

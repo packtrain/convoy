@@ -35,8 +35,8 @@ Envelopes come from two sources, merged into one list keyed by message id
     (`listWindowByThread` with `before`), then envelope pages down from the
     oldest loaded envelope (`listEnvelopesByThread` with `upTo`, 50 each)
     until every loaded row has its envelope. Once no older chunks remain, it
-    reads the envelopes left too, so the start marker never hides a chunkless
-    message. At most 4 envelope pages per request; the next click continues.
+    reads the envelopes left too, so a transcript with no cut never hides a
+    chunkless message. At most 4 envelope pages per request; the next click continues.
   - The two axes don't end together: the newest 50 envelopes and the newest
     chunk window can cover different messages (chunkless ones shift them).
     So envelopes continue from the oldest loaded envelope, not from the chunk
@@ -145,8 +145,8 @@ Envelopes come from two sources, merged into one list keyed by message id
 - The top cut is shown when either:
   - already loaded rows are hidden by the live window (below), or
   - more history is fetchable (`hasOlderChunks`).
-- Once a cut was shown and history reaches message 1, the cut becomes the
-  start marker (Show More).
+- Once history reaches message 1 and every loaded row is shown, the cut goes
+  away. Nothing marks the start of the thread.
 
 ## Live End
 
@@ -451,17 +451,11 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   - `Show earlier messages` when loaded rows are hidden by the live window, or
     older chunk pages are available. Reveal and fetch share the label: to the
     reader it is one control. The fork prefix's cut uses it too.
-  - `Start of thread` once the thread's first message is loaded and shown,
-    where a cut stood before. A **static marker, not a button**; the hook
-    reports `isOlderMessagesCutActionable: false`. A thread short enough to
-    load whole never showed a cut and shows no marker. A fork's prefix
-    (cli-thread-fork.md) carries the earlier history, so the marker gives way
-    to it.
-  - The old `Beginning of loaded history` marker said that history above the
-    newest 50 envelopes could not be reached. Paging now reaches message 1.
+  - No label once the thread's first message is loaded and shown: the cut is
+    always a button, and it goes away when there is nothing left to show.
 - Focus follows the cut: a focused button that turns into the skeleton moves
   focus to it (`role="status"`, "Loading earlier messages"), and back to the
-  button or to the end marker when the page lands, without scrolling. When
+  button when the page lands, without scrolling. When
   the last page leaves no cut, the first row of the cut's own list takes focus
   (`tabIndex=-1` until it loses it), so a fork prefix keeps it too. The count
   is the rows now above the row that was first when the click came, so a turn

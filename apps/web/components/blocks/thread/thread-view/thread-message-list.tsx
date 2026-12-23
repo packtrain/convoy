@@ -316,8 +316,8 @@ interface HistoryCutFocus {
 }
 
 /**
- * The history cut swaps between button, skeleton and end marker: focus that was on
- * one moves to the next, and the rows a click showed are announced.
+ * The history cut swaps between button and skeleton: focus that was on one moves
+ * to the other, and the rows a click showed are announced.
  */
 function useHistoryCutFocus(ownRowIds: readonly string[], loading: boolean, showCut: boolean): HistoryCutFocus {
   const held = useRef(false);
@@ -540,8 +540,6 @@ interface ThreadMessageListProps {
   /** The page being loaded has not answered for a while: Retry replaces the skeleton (OS-3187). */
   showOlderMessagesStalled?: boolean;
   showOlderMessagesLabel?: string;
-  /** False renders the cut as a static marker instead of a button (OS-1600). */
-  isOlderMessagesCutActionable?: boolean;
   /** First load of the thread's messages — placeholders fill the stream. */
   isLoadingMessages?: boolean;
   visibleMessages: ThreadDetailMessage[];
@@ -664,7 +662,6 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   showOlderMessagesPlaceholder = false,
   showOlderMessagesStalled = false,
   showOlderMessagesLabel,
-  isOlderMessagesCutActionable = true,
   isLoadingMessages = false,
   visibleMessages,
   farRowHeights,
@@ -738,13 +735,10 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     () => visibleMessages.filter((message) => rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)).map((message) => message._id),
     [visibleMessages, isThreadStreaming, isQueueHeld]
   );
-  // The start marker gives way to a fork prefix, which carries the earlier history.
-  const showCut =
-    showOlderMessagesCut && (showOlderMessagesPlaceholder || isOlderMessagesCutActionable || !transcriptHeader);
   const { focusRef: cutFocusRef, onBlur: onCutBlur, onActivate: onCutActivate, announcement: cutAnnouncement } = useHistoryCutFocus(
     ownRowIds,
     Boolean(showOlderMessagesPlaceholder),
-    showCut
+    showOlderMessagesCut
   );
   // Printing renders the far rows too (cli-thread-print.md).
   const [printing, setPrinting] = useState(false);
@@ -783,7 +777,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     <>
       {transcriptHeader ? (
         // Hidden while this list has a top cut, so the cut is never mid-transcript; stays mounted to keep its pages.
-        <div className={showCut ? "hidden" : "contents"}>{transcriptHeader}</div>
+        <div className={showOlderMessagesCut ? "hidden" : "contents"}>{transcriptHeader}</div>
       ) : null}
       {isLoadingMessages && visibleMessages.length === 0 ? (
         <LoadingMessagesPlaceholder />
@@ -791,10 +785,10 @@ export const ThreadMessageList = memo(function ThreadMessageList({
       <span className="sr-only" aria-live="polite">
         {showOlderMessagesStalled ? "Earlier messages are taking too long to load" : cutAnnouncement}
       </span>
-      {showCut &&
+      {showOlderMessagesCut &&
         (showOlderMessagesPlaceholder && !showOlderMessagesStalled ? (
           <OlderMessagesSkeletonRow focusRef={cutFocusRef} onBlur={onCutBlur} />
-        ) : isOlderMessagesCutActionable || showOlderMessagesStalled ? (
+        ) : (
           <button
             ref={cutFocusRef}
             type="button"
@@ -816,17 +810,6 @@ export const ThreadMessageList = memo(function ThreadMessageList({
             )}
             <span className="h-px flex-1 bg-border" />
           </button>
-        ) : (
-          <div
-            ref={cutFocusRef}
-            tabIndex={-1}
-            onBlur={onCutBlur}
-            className="flex w-full items-center gap-3 py-3 text-sm text-muted-foreground"
-          >
-            <span className="h-px flex-1 bg-border" />
-            <span>{showOlderMessagesLabel}</span>
-            <span className="h-px flex-1 bg-border" />
-          </div>
         ))}
       {visibleMessages.map((message, index) => {
         // Steered messages render inline in the assistant stream at their injection position.

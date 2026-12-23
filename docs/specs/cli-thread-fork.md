@@ -218,8 +218,7 @@ The ancestors' messages (1) show only once the fork's own list has no top cut
 of its own (`cli-thread-message-pagination.md`). While the fork's own rows are
 hidden by the live window, still loading, or not read yet, the
 history is hidden so the cut stays at the top of the transcript and never
-between two stretches of messages. The fork's `Start of thread` marker
-gives way to it. It stays mounted, so its loaded pages
+between two stretches of messages. It stays mounted, so its loaded pages
 survive a cut that appears mid-session.
 
 There is no card, accordion, or toggle. The title links to the parent and

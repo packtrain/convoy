@@ -12,8 +12,6 @@ const LIVE_MAX_ROWS = 30;
 const SHOW_MORE_ROWS = 10;
 /** One label for revealing loaded rows and fetching a page: the reader can't tell them apart. */
 const SHOW_EARLIER = "Show earlier messages";
-/** A static marker where a cut stood once the thread's first message is loaded. */
-const THREAD_START = "Start of thread";
 /** A row never measured counts as a short one (84–92 px in OS-3174). */
 const UNMEASURED_ROW_PX = 84;
 const NO_FAR_ROWS: ReadonlyMap<string, number> = new Map();
@@ -132,8 +130,6 @@ type WindowState = {
   olderRequestLoading: boolean;
   /** Shown rows rendered empty at this height while the reader is away. */
   far: ReadonlyMap<string, number>;
-  /** A cut was shown: when history runs out it becomes the start marker. */
-  cutSeen: boolean;
 };
 
 function initialWindow(threadId: string, newestId: string | null, liveRows = LIVE_MIN_ROWS): WindowState {
@@ -145,7 +141,6 @@ function initialWindow(threadId: string, newestId: string | null, liveRows = LIV
     olderRequestStartCount: null,
     olderRequestLoading: false,
     far: NO_FAR_ROWS,
-    cutSeen: false,
   };
 }
 
@@ -367,9 +362,6 @@ export function useThreadDetailMessageVisibility<
       liveWindow = { ...liveWindow, olderRequestStartCount: null, olderRequestLoading: false };
     }
   }
-  if (!liveWindow.cutSeen && (hasOlderChunks || ownRows.length > liveWindow.liveRows + liveWindow.pinnedRows)) {
-    liveWindow = { ...liveWindow, cutSeen: true };
-  }
   if (liveWindow !== storedWindow) {
     setWindow(liveWindow);
   }
@@ -512,34 +504,23 @@ export function useThreadDetailMessageVisibility<
   // Rows a slide hid need no request, so a stalled one gives way to them.
   const showOlderMessagesPlaceholder =
     (liveWindow.olderRequestStartCount !== null || isLoadingOlderChunks) && !(olderHistoryStalled && hiddenCount > 0);
-  /**
-   * Label and clickability are one decision, derived once: a cut is actionable
-   * exactly when clicking it can reveal or fetch something. Splitting them into
-   * two expressions over the same conditions let a new label become an inert
-   * button (or a clickable static marker) by omission (OS-1600).
-   */
-  const olderMessagesCut =
+  /** Set exactly when clicking the cut can reveal or fetch something (OS-1600). */
+  const olderMessagesLabel =
     hiddenCount > 0
-      ? { label: SHOW_EARLIER, actionable: true }
+      ? SHOW_EARLIER
       : hasOlderChunks
-        ? {
-            label: olderHistoryPaused
-              ? "More history remains. Continue loading"
-              : SHOW_EARLIER,
-            actionable: true,
-          }
-        : liveWindow.cutSeen
-          ? { label: THREAD_START, actionable: false }
-          : null;
+        ? olderHistoryPaused
+          ? "More history remains. Continue loading"
+          : SHOW_EARLIER
+        : undefined;
 
   return {
     visibleMessages,
     farRowHeights: liveWindow.far,
-    showOlderMessagesCut: showOlderMessagesPlaceholder || olderMessagesCut !== null,
-    showOlderMessagesLabel: olderMessagesCut?.label,
+    showOlderMessagesCut: showOlderMessagesPlaceholder || olderMessagesLabel !== undefined,
+    showOlderMessagesLabel: olderMessagesLabel,
     showOlderMessagesPlaceholder,
     showOlderMessagesStalled: showOlderMessagesPlaceholder && olderHistoryStalled,
-    isOlderMessagesCutActionable: olderMessagesCut?.actionable ?? false,
     handleShowOlderMessages,
   };
 }

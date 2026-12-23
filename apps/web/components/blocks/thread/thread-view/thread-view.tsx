@@ -505,7 +505,6 @@ export function ThreadView({
     showOlderMessagesLabel,
     showOlderMessagesPlaceholder,
     showOlderMessagesStalled,
-    isOlderMessagesCutActionable,
     handleShowOlderMessages,
   } = useThreadDetailMessageVisibility({
     threadId,
@@ -1068,7 +1067,6 @@ export function ThreadView({
         showOlderMessagesPlaceholder={showOlderMessagesPlaceholder}
         showOlderMessagesStalled={showOlderMessagesStalled}
         showOlderMessagesLabel={showOlderMessagesLabel}
-        isOlderMessagesCutActionable={isOlderMessagesCutActionable}
         isLoadingMessages={isLoadingMessages}
         visibleMessages={visibleMessages}
         farRowHeights={farRowHeights}

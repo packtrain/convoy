@@ -586,18 +586,17 @@ describe("useThreadDetailMessageVisibility", () => {
     expect(result.current.showOlderMessagesPlaceholder).toBe(false);
   });
 
-  test("turns the cut into a static start-of-thread marker once history reaches message 1", () => {
+  test("removes the cut once history reaches message 1", () => {
     const { result, rerender } = renderVisibility({ messages: createMessages(1), hasOlderChunks: true });
     expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
 
     rerender({ messages: createMessages(2), hasOlderChunks: false });
 
-    expect(result.current.showOlderMessagesCut).toBe(true);
-    expect(result.current.showOlderMessagesLabel).toBe("Start of thread");
-    expect(result.current.isOlderMessagesCutActionable).toBe(false);
+    expect(result.current.showOlderMessagesCut).toBe(false);
+    expect(result.current.showOlderMessagesLabel).toBeUndefined();
   });
 
-  test("keeps the cut actionable while chunk pages remain", () => {
+  test("keeps the cut while chunk pages remain", () => {
     const { result } = renderHook(() =>
       useThreadDetailMessageVisibility({
         threadId: "thread_1",
@@ -610,7 +609,6 @@ describe("useThreadDetailMessageVisibility", () => {
     );
 
     expect(result.current.showOlderMessagesLabel).toBe("Show earlier messages");
-    expect(result.current.isOlderMessagesCutActionable).toBe(true);
   });
 
   test("shows no cut for a fully loaded short thread", () => {
@@ -637,7 +635,6 @@ describe("useThreadDetailMessageVisibility", () => {
     }));
     expect(result.current.showOlderMessagesLabel).toBe("More history remains. Continue loading");
     expect(result.current.showOlderMessagesPlaceholder).toBe(false);
-    expect(result.current.isOlderMessagesCutActionable).toBe(true);
   });
 
 });

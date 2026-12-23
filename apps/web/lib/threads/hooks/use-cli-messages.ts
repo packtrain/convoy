@@ -821,7 +821,7 @@ export function useCliMessages(
       const added: MessageEnvelope[] = [];
       let upTo = (state.history.at(-1) ?? state.liveEnvelopes?.at(-1))?.createdAt;
       let hasOlderEnvelopes = state.hasOlderEnvelopes;
-      // Once chunks run out, read the rest too, so the start marker never hides a chunkless message.
+      // Once chunks run out, read the rest too, so a transcript with no cut never hides a chunkless message.
       for (let reads = 0; hasOlderEnvelopes && reads < MAX_ENVELOPE_PAGES_PER_REQUEST && (missing.size > 0 || !window.hasMore); reads += 1) {
         const page = await client.query(api.cli.messages.listEnvelopesByThread, { threadId, upTo });
         const fresh = page.envelopes.filter((envelope) => !known.has(envelope._id));
