@@ -42,8 +42,8 @@ export function patchThreadQueries(
   patch: ThreadItemPatch
 ): void {
   const { doneAt, ...rest } = patch;
-  // Done ends the Pull request watch on the server, so its checks no longer show the thread as working.
-  const ended = patch.isDone === true ? { pullRequestChecksRunning: false } : {};
+  // Done ends the Pull request watch on the server, so the thread no longer shows as watched or waiting on its checks.
+  const ended = patch.isDone === true ? { pullRequestChecksRunning: false, pullRequestWatched: false } : {};
   const detailPatch = { ...rest, ...ended };
   const detail = localStore.getQuery(api.cli.threads.core.get, { threadId: target.threadId });
   // The cache is keyed by the same id, so this only guards a mismatched

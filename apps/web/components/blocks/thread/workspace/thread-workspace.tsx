@@ -1531,7 +1531,7 @@ function ThreadWorkspaceBody({
   // through `hasUnreadThreadActivity`, and a client-side `readAt < lastActivityAt` would be a
   // second copy of that rule.
   const tabStatusByThreadId = useMemo(() => {
-    const byThreadId = new Map<string, ThreadDisplayStatusInput & { hasUnread: boolean }>();
+    const byThreadId = new Map<string, ThreadDisplayStatusInput & { hasUnread: boolean; pullRequestWatched: boolean }>();
     for (const child of group?.children ?? []) {
       byThreadId.set(child._id, child);
     }
@@ -1577,6 +1577,7 @@ function ThreadWorkspaceBody({
           // On a settled tab this is the only thing left to show, so a finished
           // run the user hasn't opened still reads as new (OS-1618).
           isUnread={statusInput.hasUnread}
+          isWatching={statusInput.pullRequestWatched}
           resting="blank"
           className="flex size-3.5 items-center justify-center"
         />

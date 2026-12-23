@@ -22,7 +22,7 @@ const base: Chat = {
   lastActivityAt: now - 60_000,
 };
 
-// Today a settled thread with running checks renders exactly like a live run.
+// Before the eye, a settled thread with running checks rendered exactly like a live run.
 const ROWS: { label: string; today: Chat; next: Chat }[] = [
   {
     label: "Agent idle, watched PR's CI running",
@@ -40,7 +40,17 @@ const ROWS: { label: string; today: Chat; next: Chat }[] = [
     next: { ...base, status: "streaming", pullRequestChecksRunning: true },
   },
   {
-    label: "Checks finished (unchanged)",
+    label: "Still watching, no check running",
+    today: base,
+    next: { ...base, pullRequestWatched: true },
+  },
+  {
+    label: "Still watching, with unread activity",
+    today: { ...base, hasUnread: true },
+    next: { ...base, pullRequestWatched: true, hasUnread: true },
+  },
+  {
+    label: "Not watching (unchanged)",
     today: base,
     next: base,
   },
@@ -64,7 +74,7 @@ function Row({ chat, compact }: { chat: Chat; compact: boolean }) {
 function Tab({ chat }: { chat: Chat }) {
   return (
     <div className="inline-flex items-center gap-2 border-b-2 border-foreground px-3 py-2 text-sm">
-      <ThreadStatusIndicator status={getThreadDisplayStatus(chat)} isUnread={chat.hasUnread} resting="blank" className="flex size-3.5 items-center justify-center" />
+      <ThreadStatusIndicator status={getThreadDisplayStatus(chat)} isUnread={chat.hasUnread} isWatching={chat.pullRequestWatched} resting="blank" className="flex size-3.5 items-center justify-center" />
       <span className="truncate">#13 {chat.title}</span>
     </div>
   );
@@ -108,8 +118,8 @@ export default function ChecksRunningPlayground() {
       <header className="space-y-1">
         <h1 className="text-xl font-semibold">Checks running</h1>
         <p className="text-sm text-muted-foreground">
-          A watched thread whose agent is idle while its PR&apos;s CI runs. Today it shows the Working spinner; with the change it shows an eye and
-          &quot;Checks running&quot;. The group row in the sidebar keeps Working (not covered).
+          A watched thread whose agent is idle. While its PR&apos;s CI runs it shows a blue eye and &quot;Checks running&quot;. Otherwise it keeps a gray eye
+          for as long as it watches the PR.
         </p>
       </header>
       {SURFACES.map((surface) => (
@@ -119,8 +129,8 @@ export default function ChecksRunningPlayground() {
             <div key={row.label} className="space-y-2">
               <div className="text-xs text-muted-foreground">{row.label}</div>
               <div className="flex gap-6">
-                <Column title="Today (prod)">{surface.render(row.today)}</Column>
-                <Column title="With the change">{surface.render(row.next)}</Column>
+                <Column title="Before">{surface.render(row.today)}</Column>
+                <Column title="Now">{surface.render(row.next)}</Column>
               </div>
             </div>
           ))}

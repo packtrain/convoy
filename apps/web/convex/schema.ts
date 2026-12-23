@@ -1498,6 +1498,8 @@ export default defineSchema({
     // The watched pull request's checks still run (docs/specs/pull-request-watch.md#watch-status-slice-4).
     // Written only when it flips; a Watch Tower bucket input.
     pullRequestChecksRunning: v.optional(v.literal(true)),
+    // The thread watches its pull request; on a group, one of its threads does. For the eye in thread lists.
+    pullRequestWatched: v.optional(v.literal(true)),
     createdAt: v.number(),
     lastActivityAt: v.number(),
     isDeleted: v.boolean(),
@@ -2183,6 +2185,8 @@ export default defineSchema({
     headSha: v.string(),
     failedChecks: v.array(v.string()),
     passedReported: v.optional(v.literal(true)),
+    // How many checks that pass covered: more on the same head make the next one news. Absent on older rows.
+    passedChecks: v.optional(v.number()),
     // A failure came while checks still ran: "Checks finished" is owed when they end.
     finishOwed: v.optional(v.literal(true)),
     // Not head-bound: a push that leaves the conflict in place is no news.

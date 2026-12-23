@@ -86,6 +86,7 @@ const THREAD_FIELD_CHECKS: ThreadFieldChecks = {
   status: field("status"),
   hasPendingInteraction: field("hasPendingInteraction"),
   pullRequestChecksRunning: field("pullRequestChecksRunning"),
+  pullRequestWatched: field("pullRequestWatched"),
   queueHeldAt: field("queueHeldAt"),
   cliType: field("cliType"),
   agent: field("agent", areFlatValuesEqual),

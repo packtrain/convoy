@@ -118,6 +118,32 @@ describe("ThreadListItem", () => {
     expect(screen.queryByText("Working")).toBeNull();
   });
 
+  // The case above with no check running: the eye alone says the thread is subscribed.
+  test.each([false, true])("a settled thread that watches its PR shows the eye (compact: %s)", (compactLayout) => {
+    render(
+      <ThreadListItem
+        chat={{
+          _id: "thread_1" as Id<"cliThreads">,
+          title: "Watching a PR",
+          status: "completed",
+          cliType: "codex",
+          hasUnread: false,
+          requiresAttention: false,
+          pullRequestChecksRunning: false,
+          pullRequestWatched: true,
+          lastActivityAt: Date.now(),
+        }}
+        isActive={false}
+        compactLayout={compactLayout}
+        organizationSlug="contoso"
+        projectAlias="OS"
+        showActions={false}
+      />
+    );
+
+    expect(screen.getByTitle("Watching pull request")).toBeDefined();
+  });
+
   test.each([
     {
       name: "unread",

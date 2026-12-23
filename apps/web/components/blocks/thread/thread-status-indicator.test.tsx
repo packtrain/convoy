@@ -65,6 +65,20 @@ describe("ThreadStatusIndicator", () => {
     expect(done?.getAttribute("title")).toBe("Done");
   });
 
+  test("a watched thread keeps its eye while settled, with a dot when unread (OS-3255)", () => {
+    const render1 = (props: Partial<Parameters<typeof ThreadStatusIndicator>[0]>) => {
+      cleanup();
+      return render(<ThreadStatusIndicator status="completed" isWatching resting="blank" {...props} />).container.firstElementChild;
+    };
+    expect(render1({})?.getAttribute("title")).toBe("Watching pull request");
+    expect(render1({})?.querySelectorAll("svg")).toHaveLength(1);
+    expect(render1({ isUnread: true })?.getAttribute("title")).toBe("Unread, watching pull request");
+    expect(render1({ isUnread: true })?.querySelectorAll("svg")).toHaveLength(2);
+    // Live and blocked states say more than the watch does.
+    expect(render1({ status: "streaming" })?.getAttribute("title")).toBe("Streaming response");
+    expect(render1({ status: "failed" })?.getAttribute("title")).toBe("Error");
+  });
+
   test("done renders no checkmark without showDoneCheck — the tab strip's case (OS-1594)", () => {
     const { container } = render(
       <ThreadStatusIndicator status="completed" isDone resting="blank" />

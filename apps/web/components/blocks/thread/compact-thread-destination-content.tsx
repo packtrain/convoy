@@ -12,6 +12,7 @@ type CompactThreadDestination = Pick<
   | "hasPendingInteraction"
   | "requiresAttention"
   | "pullRequestChecksRunning"
+  | "pullRequestWatched"
   | "cliType"
   | "lastActivityAt"
   | "hasUnread"
@@ -33,6 +34,7 @@ export function CompactThreadDestinationContent({
       cliType={thread.cliType}
       lastActivityAt={thread.lastActivityAt}
       isUnread={thread.hasUnread}
+      isWatching={thread.pullRequestWatched}
       forceStatusIndicator
       agent={thread.agent}
       titlePrefix={

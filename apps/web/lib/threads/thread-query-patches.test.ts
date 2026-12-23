@@ -23,6 +23,7 @@ function makeLocalStore(values: {
     title: string;
     hasUnread: boolean;
     pullRequestChecksRunning?: boolean;
+    pullRequestWatched?: boolean;
     parentThreadId?: Id<"cliThreads">;
     containerChildCount?: number;
   };
@@ -33,6 +34,7 @@ function makeLocalStore(values: {
       lastActivityAt: number;
       hasUnread?: boolean;
       pullRequestChecksRunning?: boolean;
+      pullRequestWatched?: boolean;
     }>;
     totalRowCount: number;
   };
@@ -68,17 +70,19 @@ const group = {
 };
 
 describe("patchThreadQueries", () => {
-  test("Done clears running checks on both queries: it ends the watch", () => {
+  test("Done clears the watch and its running checks on both queries", () => {
     const { localStore, writes } = makeLocalStore({
-      detail: { ...detail, pullRequestChecksRunning: true },
-      group: { ...group, children: [{ ...group.children[0], pullRequestChecksRunning: true }, group.children[1]] },
+      detail: { ...detail, pullRequestChecksRunning: true, pullRequestWatched: true },
+      group: { ...group, children: [{ ...group.children[0], pullRequestChecksRunning: true, pullRequestWatched: true }, group.children[1]] },
     });
 
     patchThreadQueries(localStore, target, { isDone: true, doneAt: 42 });
 
     const [detailWrite, groupWrite] = writes();
     expect(detailWrite.value).toHaveProperty("pullRequestChecksRunning", false);
+    expect(detailWrite.value).toHaveProperty("pullRequestWatched", false);
     expect((groupWrite.value as typeof group).children[0]).toHaveProperty("pullRequestChecksRunning", false);
+    expect((groupWrite.value as typeof group).children[0]).toHaveProperty("pullRequestWatched", false);
   });
 
   test("patches the detail query and the matching group child", () => {
@@ -124,14 +128,14 @@ describe("patchThreadQueries", () => {
         name: "cli/threads/core:get",
         args: { threadId: "thread-1" },
         // `doneAt` is group-only — the detail item derives `isDone` server-side.
-        value: { ...detail, isDone: true, pullRequestChecksRunning: false },
+        value: { ...detail, isDone: true, pullRequestChecksRunning: false, pullRequestWatched: false },
       },
       {
         name: "cli/threads/groups:getGroup",
         args: { containerId },
         value: {
           ...group,
-          children: [{ ...group.children[0], isDone: true, doneAt: 42, pullRequestChecksRunning: false }, group.children[1]],
+          children: [{ ...group.children[0], isDone: true, doneAt: 42, pullRequestChecksRunning: false, pullRequestWatched: false }, group.children[1]],
         },
       },
     ]);

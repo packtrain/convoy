@@ -107,6 +107,8 @@ export interface ThreadListItemData {
   requiresAttention: boolean;
   /** The watched PR's checks still run, so a settled row shows as working (docs/specs/pull-request-watch.md). */
   pullRequestChecksRunning: boolean;
+  /** It watches its PR, or a group's thread does: the eye on a settled row. */
+  pullRequestWatched?: boolean;
   /** Explicitly marked done after the latest activity (OS-1382); absent on surfaces without the enriched field. */
   isDone?: boolean;
   lastActivityAt: number;
@@ -971,6 +973,7 @@ function ThreadListItemComponent({
           lastActivityAt={chat.lastActivityAt}
           isUnread={chat.hasUnread}
           isDone={showDoneState && chat.isDone}
+          isWatching={chat.pullRequestWatched}
           forceStatusIndicator={showStatusIndicator}
           agent={chat.agent}
           userName={chat.ownerName}
@@ -1145,7 +1148,9 @@ function ThreadListItemComponent({
                   showDoneQuickAction && "group-hover:hidden group-has-[[data-state=open]]:hidden"
                 )}
               >
-                {chat.hasUnread && <ThreadStatusIndicator status="completed" isUnread />}
+                {(chat.hasUnread || chat.pullRequestWatched) && (
+                  <ThreadStatusIndicator status="completed" isUnread={chat.hasUnread} isWatching={chat.pullRequestWatched} />
+                )}
                 {formatRelativeTime(chat.lastActivityAt)}
               </span>
               {showDoneQuickAction ? (

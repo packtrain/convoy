@@ -499,6 +499,41 @@ describe("passed checks, finished checks, and conflicts", () => {
     expect(await watchMessages()).toEqual([]);
   });
 
+  test("a CI job GitHub creates after the start makes the next full pass news, once (OS-3255)", async () => {
+    const { watch, watchMessages, github, t } = await setupWatch();
+    // Only the fast preview check exists when the agent subscribes.
+    pull(github, 1).checkRuns = [passing(1, "preview")];
+    await watch("acme/repo-1#1");
+    // The job's `created` event came before the watch, so its first read finds it finished.
+    pull(github, 1).checkRuns!.push(passing(2, "test"));
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toEqual([expect.stringContaining("- Every check passed on head-1.")]);
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toHaveLength(1);
+    // Seen running first, the same.
+    pull(github, 1).checkRuns!.push({ id: 3, name: "e2e", status: "in_progress", conclusion: null });
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toHaveLength(1);
+    pull(github, 1).checkRuns![2] = passing(3, "e2e");
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toHaveLength(2);
+  });
+
+  test("once every required check passed, a new optional check is not news", async () => {
+    const { watch, watchMessages, github, t } = await setupWatch();
+    github.state.requiredChecks.protection = ["test"];
+    pull(github, 1).checkRuns = [passing(1, "test")];
+    await watch("acme/repo-1#1");
+    pull(github, 1).checkRuns!.push(passing(2, "docs"));
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watchMessages()).toEqual([]);
+  });
+
   test("checks finishing after a failure, with some still failing, are reported once", async () => {
     const { watch, watchMessages, github, t } = await setupWatch();
     // At the start `lint` fails and `test` runs.
@@ -1048,6 +1083,28 @@ describe("watch status (slice 4)", () => {
     return { ...setup, settled: thread._id, read };
   }
 
+  test("a watched thread says so with no check running, until the watch ends (OS-3255)", async () => {
+    const { github, t, asUser, settled, read, watch } = await watchingFinished();
+    const watched = async () => (await read())?.pullRequestWatched;
+    expect(await watched()).toBe(true);
+    await asUser.mutation(api.integrations.github.pullRequestWatches.unwatch, { threadId: settled });
+    expect(await watched()).toBeUndefined();
+    await watch("acme/repo-1#1", settled);
+    await asUser.mutation(api.cli.threads.core.markDone, { threadId: settled });
+    expect(await watched()).toBeUndefined();
+    await asUser.mutation(api.cli.threads.core.markNotDone, { threadId: settled });
+    await watch("acme/repo-1#1", settled);
+    // A watch from before the field gets it at its next evaluation.
+    await t.run((run) => run.db.patch("cliThreads", settled, { pullRequestWatched: undefined }));
+    await checkRunCompleted(t, "head-1");
+    await drain(t);
+    expect(await watched()).toBe(true);
+    Object.assign(pull(github, 1), { state: "closed", merged: true, mergedBy: { id: fakeUserId("octocat"), login: "octocat" } });
+    await signedWebhook(t, "pull_request", { installation: { id: 77 }, repository: { id: 1 }, pull_request: { number: 1 } });
+    await drain(t);
+    expect(await watched()).toBeUndefined();
+  });
+
   test("a check that starts after the watch did, as on a rerun, puts the thread in Running", async () => {
     const { github, t, read } = await watchingFinished();
     expect((await read())?.statusProjection?.watchTowerStatus).toBe("needs_review");
@@ -1091,12 +1148,16 @@ describe("watch status (slice 4)", () => {
     await asUser.mutation(api.cli.threads.core.remove, { threadId: added });
     const groupBucket = async () => (await t.run((run) => run.db.get("cliThreads", containerId)))?.statusProjection?.watchTowerStatus;
     expect(await groupBucket()).toBe("needs_review");
+    const groupWatched = async () => (await t.run((run) => run.db.get("cliThreads", containerId)))?.pullRequestWatched;
     await watch("acme/repo-1#1", source._id);
     expect(await groupBucket()).toBe("running");
+    expect(await groupWatched()).toBe(true);
     const group = await asUser.query(api.cli.threads.groups.getGroup, { containerId });
     expect(group?.children.find((child) => child._id === source._id)?.pullRequestChecksRunning).toBe(true);
+    expect(group?.children.map((child) => child.pullRequestWatched)).toEqual([true]);
     await asUser.mutation(api.integrations.github.pullRequestWatches.unwatch, { threadId: source._id });
     expect(await groupBucket()).toBe("needs_review");
+    expect(await groupWatched()).toBeUndefined();
   });
 
   test("unwatch clears a flag left without a watch", async () => {

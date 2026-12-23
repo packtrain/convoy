@@ -10,7 +10,7 @@ import { listLinksForPullRequest } from "./integrationIssuePullRequestsRepo";
 import { isSameLinkedPullRequest, toLinkedPullRequest, type IssueState, type LinkedPullRequest, type NormalizedIssue, type NormalizedPullRequest } from "../../../lib/contracts/github";
 import { deleteTrackedIssue, getTrackedIssue, insertTrackedIssue, listTrackedIssuesForTask } from "./integrationTrackedIssuesRepo";
 import { deactivateRepositoryLink, getActiveRepositoryLinkForRepository } from "./integrationRepositoryLinksRepo";
-import { getThreadById, setThreadPullRequestChecksRunning } from "../../../cli/threads/lib/cliThreadsRepo";
+import { getThreadById, setThreadPullRequestWatch } from "../../../cli/threads/lib/cliThreadsRepo";
 import { deleteWatch, listWatchesForProjectRepository, patchWatch } from "./integrationPullRequestWatchesRepo";
 
 /** A reconciliation pass reads PRs updated since this far before its start time, for clock skew between GitHub and Convoy. */
@@ -144,18 +144,18 @@ export async function disconnectLink(ctx: MutationCtx, link: Doc<"integrationRep
   }
 }
 
-/** Ends a watch; its thread no longer counts as Running for the PR's checks. */
+/** Ends a watch; its thread no longer shows as watched, or counts as Running for the PR's checks. */
 export async function endWatch(ctx: MutationCtx, watch: Doc<"integrationPullRequestWatches">): Promise<void> {
   await deleteWatch(ctx, watch._id);
   const thread = await getThreadById(ctx, watch.threadId);
-  if (thread) await setThreadPullRequestChecksRunning(ctx, thread, false);
+  if (thread) await setThreadPullRequestWatch(ctx, thread, null);
 }
 
 /** A push: the new head's checks are about to run, so the threads count as Running until an evaluation reads them. */
 export async function markWatchesPushed(ctx: MutationCtx, watches: Doc<"integrationPullRequestWatches">[]): Promise<void> {
   for (const watch of watches) {
     const thread = await getThreadById(ctx, watch.threadId);
-    if (thread) await setThreadPullRequestChecksRunning(ctx, thread, true);
+    if (thread) await setThreadPullRequestWatch(ctx, thread, { checksRunning: true });
   }
 }
 

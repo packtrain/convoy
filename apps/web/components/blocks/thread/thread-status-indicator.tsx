@@ -20,6 +20,7 @@ export function ThreadStatusIndicator({
   status,
   isUnread = false,
   isDone = false,
+  isWatching = false,
   resting = "placeholder",
   showDoneCheck = false,
   className,
@@ -28,6 +29,8 @@ export function ThreadStatusIndicator({
   isUnread?: boolean;
   /** Explicitly marked done (OS-1382); only rendered with `showDoneCheck`. */
   isDone?: boolean;
+  /** It watches its pull request: a settled thread shows an eye (docs/specs/pull-request-watch.md). */
+  isWatching?: boolean;
   /**
    * What a read, finished thread leaves behind. `placeholder` keeps a
    * transparent dot so a column of rows doesn't reflow as threads settle;
@@ -74,6 +77,17 @@ export function ThreadStatusIndicator({
     return (
       <span title="Done" className={cn("text-muted-foreground", className)}>
         <Check className="size-3.5" />
+      </span>
+    );
+  }
+
+  if (isWatching) {
+    return (
+      <span title={isUnread ? "Unread, watching pull request" : "Watching pull request"} className={cn("text-muted-foreground", className)}>
+        <span className="relative">
+          <Eye className="size-3" />
+          {isUnread ? <Circle className="absolute -right-1 -top-1 size-1.5 fill-info text-info" /> : null}
+        </span>
       </span>
     );
   }

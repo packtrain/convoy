@@ -109,7 +109,7 @@ one is reported again.
 | Change | Reported when | Slice |
 |---|---|---|
 | Checks failed | A check on the current head failed or was cancelled, and it was not already reported for this head. Convoy's own Pull request checks are left out: they come from the agent's reports | 1 |
-| Checks passed | Every required check passed on the current head (every check, when none is required). A required check that hasn't reported yet holds it, and so does any check of that name that hasn't passed: GitHub requires every one, such as a run and a status with one name. Checks that already passed when the watch started are not reported | 2 |
+| Checks passed | Every required check passed on the current head (every check, when none is required). A required check that hasn't reported yet holds it, and so does any check of that name that hasn't passed: GitHub requires every one, such as a run and a status with one name. Checks that already passed when the watch started are not reported. When none is required, a head with more checks than the reported pass covered is reported again once all of them pass: an agent often subscribes before GitHub creates the CI jobs, when only fast checks exist (OS-3255) | 2 |
 | Checks finished | Every check has finished on this head, some still fail, and a failure was seen while checks still ran (at the start or in an evaluation). A rerun keeps it owed, and `rerun-checks` makes it owed. Its list carries every failing check, so the same message has no "Checks failed" section. When none fails any more and "Checks passed" isn't sent in its place, it reads "and none fail" (slice 6) | 2 |
 | Conflicts | The branch starts to conflict with its base. Not tied to the head: a push that leaves the conflict is no news, and a conflict that was resolved and comes back is reported again. While GitHub still computes mergeability, the last answer stands | 2 |
 | Auto-merge off | GitHub's auto-merge was on at the last read and is off now, while the PR is still open. Someone canceled it, or GitHub turned it off after a push from an account without write access; REST doesn't say which, so the message names both and tells the agent to ask the user before turning it on again. Auto-merge turned on after the watch started is no news. Turned on and off again within one 45-second debounce, it is missed: the watch reads state, not the `auto_merge_disabled` payload. News like a check's: it resets the comment-only count (OS-3151) | — |
@@ -161,8 +161,8 @@ Look into each item and act on it as your task requires. The watch stays on, so 
   counts as required by name. When either read fails (except for a rate
   limit), the evaluation goes on without "Checks passed". Convoy's own checks count toward
   "Checks passed", since a pending one holds the merge. The two reads
-  happen only while "Checks passed" is still owed for the head and some
-  check passed.
+  happen only while "Checks passed" is still owed for the head, or the head
+  has more checks than the reported pass covered, and some check passed.
 - A comment line has the author, the file for a review comment, the
   first 200 characters on one line, quoted as JSON so a quote in the body
   can't end it, and the link, for example
@@ -368,7 +368,9 @@ every thread list subscribes to.
   of checks already reported), and from slice 2 `passedReported` and
   `finishOwed`. `conflicts` is the last known conflict state, kept across
   heads. All three, like `mergeableRecheck`, are `true` or absent, so rows
-  from slice 1 need no migration.
+  from slice 1 need no migration. `passedChecks` (OS-3255) is how many
+  checks the reported pass covered, without Convoy's own. A row without it
+  keeps its report for the head.
 - Comments (slice 3): `seenThrough` and `seenIds`, the comments cursor
   (What wakes the agent), and `commentOnlyWakes`, the messages in a row
   that had only comments. All are absent until set, so older rows need no
@@ -392,6 +394,19 @@ Ending a watch deletes its row. Starting a watch reads the PR once and saves
 that as the starting state without sending a message.
 
 ## Watch status (slice 4)
+
+A settled thread that watches its PR shows an eye in thread lists, group
+tabs, and Watch Tower cards for as long as the watch lasts, so no eye means
+not subscribed (OS-3255). The eye is gray and its tooltip reads "Watching
+pull request". Unread activity adds the blue dot to its corner. A live run, a
+failure, a question, and "Checks running" show their own glyph instead.
+
+- `cliThreads.pullRequestWatched` (`true` or absent) holds it. Watch start
+  sets it, every way a watch ends clears it, and an evaluation sets it on a
+  thread whose watch is older than the field. A group holds it while any of
+  its threads does.
+- It does not move the thread to another Watch Tower bucket, and the Watch
+  Tower table keeps its bucket word.
 
 A watched thread whose PR still has checks running counts as Running on
 Watch Tower ([Watch Tower](watch-tower.md)), so it does not look finished

@@ -119,6 +119,7 @@ const cliGroupChildValidator = v.object({
   hasPendingInteraction: v.boolean(),
   requiresAttention: v.boolean(),
   pullRequestChecksRunning: v.boolean(),
+  pullRequestWatched: v.boolean(),
   // Derived here, not from `readAt` on the client, so that rule lives in one place.
   // For a settled tab it is the only thing the indicator can show.
   hasUnread: v.boolean(),
@@ -152,6 +153,7 @@ function toGroupChild(child: Doc<"cliThreads">): CliGroupChild {
     hasPendingInteraction: child.hasPendingInteraction ?? false,
     requiresAttention: requiresThreadAttention(child),
     pullRequestChecksRunning: child.pullRequestChecksRunning === true,
+    pullRequestWatched: child.pullRequestWatched === true,
     hasUnread: hasUnreadThreadActivity(child),
     attachedPullRequest: child.attachedPullRequest,
   };

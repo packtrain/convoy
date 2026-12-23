@@ -508,6 +508,8 @@ type ChildContribution = {
   needsAttention: boolean;
   /** Running on a live turn, as opposed to only on its watched PR's checks. */
   liveRun: boolean;
+  /** It watches its pull request. */
+  watched: boolean;
   lastActivityAt: number;
 };
 
@@ -518,6 +520,7 @@ function childContribution(thread: Doc<"cliThreads">): ChildContribution {
     isUnread: hasUnreadThreadActivity(thread),
     needsAttention: requiresThreadAttention(thread),
     liveRun: bucket === "running" && isLiveRun(thread),
+    watched: thread.pullRequestWatched === true,
     lastActivityAt: thread.lastActivityAt,
   };
 }
@@ -569,6 +572,7 @@ function classifyContainerImpact(
     (before.isUnread && !after.isUnread) ||
     (before.needsAttention && !after.needsAttention) ||
     (before.liveRun && !after.liveRun) ||
+    (before.watched && !after.watched) ||
     WATCH_STATUS_RANK[after.bucket] < WATCH_STATUS_RANK[before.bucket]
   ) {
     return { tier: "recompute" };
@@ -594,6 +598,9 @@ function classifyContainerImpact(
   }
   if (after.needsAttention && container.hasAttentionChildren !== true) {
     patch.hasAttentionChildren = true;
+  }
+  if (after.watched && container.pullRequestWatched !== true) {
+    patch.pullRequestWatched = true;
   }
   if (after.liveRun && container.pullRequestChecksRunning === true) {
     patch.pullRequestChecksRunning = undefined;
@@ -723,6 +730,7 @@ async function syncContainerDenorms(ctx: MutationCtx, parentThreadId: Id<"cliThr
     next.childWatchStatus === container.childWatchStatus &&
     next.aggregateStatus === container.aggregateStatus &&
     next.pullRequestChecksRunning === container.pullRequestChecksRunning &&
+    next.pullRequestWatched === container.pullRequestWatched &&
     next.hasUnreadChildren === container.hasUnreadChildren &&
     next.hasAttentionChildren === container.hasAttentionChildren &&
     next.originBranch === container.originBranch &&
@@ -894,7 +902,7 @@ async function foldInsertedChildIntoContainer(
     return;
   }
   // A contribution that holds nothing, so classify can only escalate or no-op.
-  const nothing: ChildContribution = { bucket: "done", isUnread: false, needsAttention: false, liveRun: false, lastActivityAt: 0 };
+  const nothing: ChildContribution = { bucket: "done", isUnread: false, needsAttention: false, liveRun: false, watched: false, lastActivityAt: 0 };
   const impact = classifyContainerImpact(container, nothing, childContribution(child), false);
   if (impact.tier === "recompute") {
     await syncContainerDenorms(ctx, parentThreadId);
@@ -911,6 +919,7 @@ function containerChildFields(container: Doc<"cliThreads">, children: Doc<"cliTh
     childCount: children.length,
     hasUnreadChildren: children.some(hasUnreadThreadActivity),
     hasAttentionChildren: children.some(requiresThreadAttention),
+    pullRequestWatched: children.some((child) => child.pullRequestWatched) ? (true as const) : undefined,
     // Keep activity monotonic when the newest child is deleted.
     lastActivityAt: Math.max(container.lastActivityAt, ...children.map((child) => child.lastActivityAt)),
   };
@@ -1423,10 +1432,11 @@ export async function setThreadAttachedIssue(ctx: MutationCtx, threadId: Id<"cli
   await syncAgentThreadWorkById(ctx, threadId);
 }
 
-/** Whether the watched PR's checks still run; writes only a flip, since every thread list reads this row. */
-export async function setThreadPullRequestChecksRunning(ctx: MutationCtx, thread: Doc<"cliThreads">, running: boolean): Promise<void> {
-  if ((thread.pullRequestChecksRunning === true) === running) return;
-  await patchThreadWithStatusProjection(ctx, thread._id, { pullRequestChecksRunning: running ? true : undefined });
+/** The thread's Pull request watch, null once it has none; writes only a flip, since every thread list reads this row. */
+export async function setThreadPullRequestWatch(ctx: MutationCtx, thread: Doc<"cliThreads">, watch: { checksRunning: boolean } | null): Promise<void> {
+  const next = { pullRequestWatched: watch ? (true as const) : undefined, pullRequestChecksRunning: watch?.checksRunning ? (true as const) : undefined };
+  if (thread.pullRequestWatched === next.pullRequestWatched && thread.pullRequestChecksRunning === next.pullRequestChecksRunning) return;
+  await patchThreadWithStatusProjection(ctx, thread._id, next);
 }
 
 /** Set or clear a task-less thread's own Checklist (OS-2293). */
@@ -1617,6 +1627,7 @@ async function patchThreadDone(
       readAt: patch.now,
       // Done ends the watch below, so its checks no longer hold the thread in Running.
       pullRequestChecksRunning: undefined,
+      pullRequestWatched: undefined,
       ...(patch.acknowledgeAttention ? { attentionAcknowledgedAt: patch.now } : {}),
     },
     opts

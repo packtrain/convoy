@@ -131,6 +131,7 @@ export function WatchTowerThreadCard({
               status="completed"
               isUnread={thread.hasUnread}
               isDone={thread.isDone}
+              isWatching={thread.pullRequestWatched}
               showDoneCheck
               resting="blank"
               className="flex size-4 shrink-0 items-center justify-center"

@@ -17,6 +17,7 @@ export function CompactThreadRowContent({
   lastActivityAt,
   isUnread = false,
   isDone = false,
+  isWatching = false,
   forceStatusIndicator = false,
   showStatusLabel = false,
   userName,
@@ -32,6 +33,7 @@ export function CompactThreadRowContent({
   lastActivityAt: number;
   isUnread?: boolean;
   isDone?: boolean;
+  isWatching?: boolean;
   forceStatusIndicator?: boolean;
   /**
    * Word the status next to the glyph. Off by default: in a dense thread list
@@ -48,7 +50,7 @@ export function CompactThreadRowContent({
   className?: string;
 }) {
   const threadLabel = slashCommandDisplayText(title || "New thread");
-  const renderIndicator = forceStatusIndicator || status !== "completed" || isUnread || isDone;
+  const renderIndicator = forceStatusIndicator || status !== "completed" || isUnread || isDone || isWatching;
 
   return (
     <div
@@ -71,6 +73,7 @@ export function CompactThreadRowContent({
           status={status}
           isUnread={isUnread}
           isDone={isDone}
+          isWatching={isWatching}
           showDoneCheck
           resting="blank"
           className="flex size-4 items-center justify-center"
