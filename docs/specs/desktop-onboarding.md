@@ -1,5 +1,7 @@
 # Desktop Onboarding (OS-1238)
 
+Follow the [Desktop UX guidelines](../../apps/desktop/UX-GUIDELINES.md#onboarding) for step layout, copy and interactions.
+
 ## Playground proposal
 
 `/playground/desktop-onboarding` previews Convoy Connect. The preview toolbar

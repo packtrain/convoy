@@ -256,6 +256,7 @@ Read the file for the area you are touching.
 | Repo layout | [docs/architecture/project-structure.md](docs/architecture/project-structure.md) |
 | Data model concepts (task refs, LexoRank, soft delete) | [docs/architecture/data-model.md](docs/architecture/data-model.md) |
 | CLI agent bridge architecture | [docs/architecture/cli-bridge.md](docs/architecture/cli-bridge.md) |
+| Desktop UX (read before changing native UI or desktop playground screens) | [apps/desktop/UX-GUIDELINES.md](apps/desktop/UX-GUIDELINES.md) |
 | CLI TUI interaction guidelines, read before UI changes | [apps/cli/TUI-UX-GUIDELINES.md](apps/cli/TUI-UX-GUIDELINES.md) |
 | Product vocabulary | [CONTEXT.md](CONTEXT.md) |
 | Building a connector | [Connector recipe](docs/agents/connectors.md) |

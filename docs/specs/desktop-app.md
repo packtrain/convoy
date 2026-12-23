@@ -3,6 +3,8 @@
 Status: native menu bar app, no persistent webview (OS-3158). Parent: OS-3152.
 OS-3154 replaces onboarding with Environment enrollment.
 
+Read the [Desktop UX guidelines](../../apps/desktop/UX-GUIDELINES.md) before changing the menu, onboarding or Settings.
+
 ## What it is
 
 A menu bar app (Tauri 2) that keeps `convoy connect` running so nobody needs a
@@ -365,3 +367,18 @@ in `apps/landing/app/icon.svg`. Generate the desktop formats with
 tile on a transparent 1024 px canvas before generating. Keep `tray.png`
 separate, with the five-by-six grid of the C centered on a transparent
 36 px canvas. This visual change adds no CLI action.
+
+## Settings playground proposal
+
+`/playground/desktop-settings` previews a separate Settings window. It uses
+sample data and makes no changes to Desktop, so it needs no CLI command.
+The cable car moves while a task runs and stops when idle or paused.
+Overview shows the computer, active work and any folder that needs attention.
+Users can rename the computer, pause or resume, inspect a thread and stop a run.
+
+Projects pairs each project with its local folder. Connect an existing project,
+change or locate a folder, or disconnect without removing files. Changing the
+default location affects future connections only. Agents previews installation,
+sign-in, detection and the preferred agent for new work. Preferences covers
+launch, notifications, sleep, appearance, updates, diagnostics and account
+actions. Preview controls simulate connectivity and reset the sample data.

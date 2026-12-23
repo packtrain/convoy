@@ -1,0 +1,45 @@
+.art,
+.art canvas,
+.art svg,
+.art::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.art canvas {
+  image-rendering: pixelated;
+}
+.art::after {
+  content: "";
+  background: linear-gradient(90deg, #041f3355, transparent 54%), linear-gradient(transparent 38%, #051c2b99);
+}
+.car {
+  transform: translate(266px, 37.4px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .car {
+    animation: travel 36s ease-in-out infinite alternate;
+    animation-delay: -18s;
+  }
+  @keyframes travel {
+    from {
+      transform: translate(211px, 42.9px);
+    }
+    to {
+      transform: translate(363px, 27.7px);
+    }
+  }
+}
+@media (max-width: 640px) {
+  .art canvas,
+  .art svg {
+    width: 720px;
+    left: 50%;
+    transform: translateX(-58%);
+  }
+  .art::after {
+    background: linear-gradient(transparent 22%, #031e2bcb);
+  }
+}
