@@ -77,6 +77,70 @@ test("the popup opens from the card, and closing it leaves the card", async () =
   expect(upsert).not.toHaveBeenCalled();
 });
 
+// The card test closes the guide directly. Each walkthrough has its own playback and focus cycle.
+test.each([
+  ["Task sections", "sections", /grouped by status/],
+  ["Board view", "board", /back in List view/],
+  ["Recurring tasks", "repeat", /Make recurring/],
+])("%s shows the result, replays and returns focus to Organize", async (title, topic, result) => {
+  render(<GettingStartedCard {...ids} />);
+  fireEvent.click(card()!);
+  fireEvent.click(screen.getByRole("button", { name: "Organize" }));
+  const row = screen.getByRole("button", { name: new RegExp(title) });
+  fireEvent.click(row);
+  const dialog = screen.getByRole("dialog", { name: title });
+  const video = dialog.querySelector("video");
+  expect(video?.getAttribute("src")).toBe(`/walkthroughs/${topic}-light.mp4`);
+  if (!video) throw new Error("Missing walkthrough recording");
+  Object.defineProperty(video, "duration", { value: 30 });
+  fireEvent.loadedMetadata(video);
+  const play = vi.spyOn(video, "play").mockResolvedValue();
+  const pause = vi.spyOn(video, "pause").mockImplementation(() => {});
+  fireEvent.play(video);
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  expect(pause).toHaveBeenCalled();
+  fireEvent.pause(video);
+  expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+  if (topic === "sections") {
+    fireEvent.click(screen.getByRole("button", { name: /Step 3/ }));
+    expect(video.currentTime).toBeGreaterThan(5.3);
+    expect(screen.getByText(/Type the section name/)).toBeTruthy();
+  }
+  if (topic === "board") {
+    fireEvent.click(screen.getByRole("button", { name: /Step .*Rows by/ }));
+    expect(screen.getByText(/Rows by/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Step .*swap/i })).toBeTruthy();
+  }
+  if (topic === "repeat") {
+    fireEvent.click(screen.getByRole("button", { name: /Step .*Start a thread for every occurrence/ }));
+    expect(screen.getByText(/Start a thread for every occurrence/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Step .*working directory/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Step .*Codex.*GPT-6\.3 Astra/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Step .*prompt/i })).toBeTruthy();
+  }
+  expect(video.autoplay).toBe(false);
+  const next = screen.getByRole("button", { name: "Next step" });
+  for (let i = 0; i < 10 && !next.hasAttribute("disabled"); i++) fireEvent.click(next);
+  expect(video.currentTime).toBeGreaterThan(0);
+  expect(screen.getByText(result)).toBeTruthy();
+  const position = video.currentTime;
+  expect(position).toBeLessThan(video.duration);
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  expect(play).toHaveBeenCalledOnce();
+  expect(video.currentTime).toBe(position);
+  fireEvent.play(video);
+  video.currentTime = video.duration;
+  fireEvent.timeUpdate(video);
+  fireEvent.ended(video);
+  fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+  expect(video.currentTime).toBe(0);
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("button", { name: "Previous step" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await vi.waitFor(() => expect(document.activeElement).toBe(row));
+  expect(upsert).not.toHaveBeenCalled();
+});
+
 test("the X stores the dismissal on the account without opening the popup", () => {
   render(<GettingStartedCard {...ids} />);
   fireEvent.click(screen.getByRole("button", { name: "Dismiss Getting started" }));

@@ -3,26 +3,26 @@ import { href } from "@/lib/navigation";
 import { buildSetupGroups, resolveGithubSetup, type ProjectSetup } from "./actions";
 import type { ProjectRole } from "@/lib/authz/roles";
 
-function destinations(role: ProjectRole, setup: ProjectSetup, listRef: string | null = null) {
-  const groups = buildSetupGroups({ organizationSlug: "acme", projectAlias: "WEB", role, listRef, setup });
+function destinations(role: ProjectRole, setup: ProjectSetup) {
+  const groups = buildSetupGroups({ organizationSlug: "acme", projectAlias: "WEB", role, setup });
   return Object.fromEntries(
     groups.flatMap(({ actions }) =>
-      actions.map(({ title, target }) => [title, target === "environments" ? target : href(target)])
+      actions.map(({ title, target }) => [title, typeof target === "string" ? target : href(target)])
     )
   );
 }
 
 describe("buildSetupGroups", () => {
-  test("sends an admin of a new project to the page that completes each action", () => {
+  test("offers setup links and Organize walkthroughs to a project admin", () => {
     expect(destinations("project-admin", { hasMachine: false, github: "connect" })).toEqual({
       "Invite teammates": "/o/acme/WEB/settings/members",
       "Connect your machine": "/o/acme/WEB/threads",
       "Connect GitHub": "/o/acme/WEB/settings/integrations/github",
       "Project agents": "/o/acme/WEB/settings/agents",
       Automations: "/o/acme/WEB/settings/automations",
-      "Task sections": "/o/acme/WEB?listGroupBy=section",
-      "Board view": "/o/acme/WEB/kanban",
-      "Recurring tasks": "/o/acme/WEB",
+      "Task sections": "sections",
+      "Board view": "board",
+      "Recurring tasks": "repeat",
     });
   });
 
@@ -37,24 +37,16 @@ describe("buildSetupGroups", () => {
   });
 
   test("leaves a viewer only what they can do, with no empty group", () => {
-    expect(destinations("viewer", { hasMachine: false, github: null })).toEqual({ "Board view": "/o/acme/WEB/kanban" });
+    expect(destinations("viewer", { hasMachine: false, github: null })).toEqual({ "Board view": "board" });
     const groups = buildSetupGroups({
       organizationSlug: "acme",
       projectAlias: "WEB",
       role: "viewer",
-      listRef: null,
       setup: { hasMachine: false, github: null },
     });
     expect(groups.map(({ title }) => title)).toEqual(["Organize"]);
   });
 
-  test("keeps the List on screen in the task view actions", () => {
-    expect(destinations("member", { hasMachine: false, github: null }, "NOW")).toMatchObject({
-      "Task sections": "/o/acme/WEB?list=NOW&listGroupBy=section",
-      "Board view": "/o/acme/WEB/kanban?list=NOW",
-      "Recurring tasks": "/o/acme/WEB?list=NOW",
-    });
-  });
 });
 
 describe("resolveGithubSetup", () => {
