@@ -362,21 +362,25 @@ export function WorkingDirectorySelector({
                 key={profile._id}
                 className="overflow-visible"
                 heading={
-                  <span className="group/profile-heading inline-flex w-full items-center gap-1.5">
+                  <span className="flex w-full items-center gap-1.5 whitespace-nowrap">
                     <ProfileHoverCard
                       key={`${profile._id}-${optionsMenu ? "blocked" : "active"}`}
                       profile={toProfileDetails(profile, profile._id === profileId ? pathId : undefined)}
                       disabled={optionsMenu !== null}
+                      // Leave room for the options button and the menu padding.
+                      sideOffset={disabled ? 24 : 56}
                     >
                       <StatusDot isOnline={isOnline} />
                       <span className="sr-only">{isOnline ? "online" : "offline"}</span>
                       {/* An environment's profile is headed by the environment, so renaming it renames the heading. */}
-                      <span>{displayName(profile)}</span>
-                      {environment && (
-                        <span className="rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.scope === "team" ? "Team" : environment.mode}</span>
-                      )}
+                      <span className="truncate text-sm text-foreground">{displayName(profile)}</span>
                       {profile.profileKey && (
-                        <span className="rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
+                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                          {profile.profileKey.length > 8 ? profile.profileKey.slice(-5) : profile.profileKey}
+                        </span>
+                      )}
+                      {environment && (
+                        <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.scope === "team" ? "Team" : environment.mode}</span>
                       )}
                     </ProfileHoverCard>
                     {!disabled && (
@@ -387,7 +391,7 @@ export function WorkingDirectorySelector({
                         aria-haspopup="menu"
                         aria-expanded={optionsMenu?.profile._id === profile._id}
                         aria-controls={`profile-options-menu-${profile._id}`}
-                        className="ml-auto inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="ml-auto inline-flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
                         onMouseDown={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
@@ -405,7 +409,7 @@ export function WorkingDirectorySelector({
                           openOptionsMenu(profile, event.currentTarget, optionsMenu?.profile._id !== profile._id);
                         }}
                       >
-                        <MoreHorizontal className="size-3" />
+                        <MoreHorizontal className="size-4" />
                       </button>
                     )}
                   </span>
@@ -430,6 +434,7 @@ export function WorkingDirectorySelector({
             })}
             <NotSetUpGroup
               setup={setup}
+              profileNames={profiles.map(displayName)}
               onSetUp={(environment) => {
                 setOpen(false);
                 setSearch("");

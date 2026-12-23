@@ -71,7 +71,12 @@ screen. The trigger is the same; it announces `aria-haspopup="dialog"`.
   profiles, machines, paths, and runtime metadata are not returned by the
   project profile query and never appear in composer selectors.
 - Paths are grouped by profile.
-- Group heading shows profile status dot, profile name, and profile key badge (when available).
+- Keep the status dot, name, key, environment badge and actions on one line.
+  Truncate the name first. Reserve space for the options or setup button.
+  Show keys up to eight characters in full and longer keys by their last five
+  characters. The details card shows the full key. When a setup row shares
+  a name with another row, show the last five characters of its environment ID.
+  This display change adds no CLI action.
 - Group heading includes a hover/focus options trigger (`...`) when selector is enabled.
 - Hovering or focusing the profile heading for 500ms opens a read-only profile
   details card. The card shows connection status/timing, hostname/profile key,

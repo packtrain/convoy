@@ -478,7 +478,7 @@ describe("WorkingDirectorySelector", () => {
   });
 
   test("shows profile key in the group heading", () => {
-    render(
+    const view = render(
       <WorkingDirectorySelector
         profiles={singleOptionProfiles}
         profileId="profile_1"
@@ -488,6 +488,16 @@ describe("WorkingDirectorySelector", () => {
     );
 
     expect(screen.getByText("os-local")).toBeDefined();
+    const profileKey = "desktop-d4224319189e56f87d6a01a422fd";
+    view.rerender(
+      <WorkingDirectorySelector
+        profiles={[{ ...singleOptionProfiles[0], profileKey }]}
+        profileId="profile_1"
+        pathId="path_1"
+        onChange={vi.fn()}
+      />
+    );
+    expect(screen.getByText("422fd")).toBeDefined();
     const statusText = screen.getByText("online");
     expect(statusText.classList.contains("sr-only")).toBe(true);
     expect(screen.queryByText("offline")).toBeNull();

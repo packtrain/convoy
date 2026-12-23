@@ -14,10 +14,12 @@ afterEach(cleanup);
 
 test("a row keeps no check-icon slot, so its action sits at the right edge (OS-2298)", () => {
   const environment = { _id: "e1", name: "Box", mode: "shared", scope: "user", isOnline: true, request: null } as unknown as OfferedEnvironment;
-  const setup = { projectName: "Alpha", environments: [environment], discard: vi.fn() } as unknown as EnvironmentSetup;
+  const setup = { projectName: "Alpha", environments: [{ ...environment, _id: "machine93a6b" }, { ...environment, _id: "machine79b4e" }], discard: vi.fn() } as unknown as EnvironmentSetup;
   const { container } = render(<Command><CommandList><NotSetUpGroup setup={setup} onSetUp={vi.fn()} /></CommandList></Command>);
   expect(container.querySelector("[data-slot=command-item]")?.textContent).toContain("Set up");
   expect(container.querySelector("[data-slot=command-item-check]")).toBeNull();
+  expect(screen.getByText("93a6b")).toBeDefined();
+  expect(screen.getByText("79b4e")).toBeDefined();
 });
 
 test("a failed team row opens its error, Retry and Discard in a popover", () => {

@@ -10,11 +10,13 @@ export function ProfileHoverCard({
   profile,
   disabled = false,
   triggerAsChild = false,
+  sideOffset = 8,
   children,
 }: {
   profile: ProfileDetailsData;
   disabled?: boolean;
   triggerAsChild?: boolean;
+  sideOffset?: number;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -40,7 +42,7 @@ export function ProfileHoverCard({
             tabIndex={0}
             aria-label={`Details for ${profile.name}`}
             className={cn(
-              "inline-flex min-w-0 items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
               !disabled && "cursor-default"
             )}
           >
@@ -48,7 +50,7 @@ export function ProfileHoverCard({
           </span>
         )}
       </HoverCardTrigger>
-      <HoverCardContent side={isMobile ? "bottom" : "right"} align="start" sideOffset={8} collisionPadding={8} className="z-[70] w-80 max-w-[calc(100vw-16px)] p-3">
+      <HoverCardContent side={isMobile ? "bottom" : "right"} align="start" sideOffset={isMobile ? 8 : sideOffset} collisionPadding={8} className="z-[70] w-80 max-w-[calc(100vw-16px)] p-3">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate font-semibold text-foreground">{profile.name}</p>

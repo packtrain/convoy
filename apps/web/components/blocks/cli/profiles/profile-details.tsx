@@ -98,12 +98,12 @@ export function formatRuntimeDetail(runtime: CliRuntimeSummary) {
   ].filter(Boolean).join(" · ");
 }
 
-function DetailLine({ icon: Icon, label, value }: { icon: typeof Monitor; label: string; value: string }) {
+function DetailLine({ icon: Icon, label, value, wrap }: { wrap?: boolean; icon: typeof Monitor; label: string; value: string }) {
   return (
     <div className="grid grid-cols-[14px_82px_minmax(0,1fr)] items-start gap-2 text-xs">
       <Icon className="mt-0.5 size-3.5 text-muted-foreground" />
       <span className="text-muted-foreground">{label}</span>
-      <span className="min-w-0 truncate text-right text-foreground" title={value}>{value}</span>
+      <span className={cn("min-w-0 text-right text-foreground", wrap ? "break-all" : "truncate")} title={value}>{value}</span>
     </div>
   );
 }
@@ -155,7 +155,7 @@ export function ProfileDetails({ profile, className }: { profile: ProfileDetails
       <div className="space-y-1.5">
         {profile.environmentName && <DetailLine icon={HardDrive} label="Environment" value={profile.environmentName} />}
         <DetailLine icon={Monitor} label="Machine" value={profile.hostname ?? "Unknown"} />
-        <DetailLine icon={KeyRound} label="Profile key" value={profile.profileKey ?? "Default"} />
+        <DetailLine wrap icon={KeyRound} label="Profile key" value={profile.profileKey ?? "Default"} />
         {profile.appVersion ? (
           <DetailLine icon={SquareTerminal} label="CLI version" value={`v${profile.appVersion}`} />
         ) : null}
