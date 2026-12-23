@@ -2,6 +2,12 @@
 
 Read [the spec](../specs/connectors.md) and [the ownership decision](../adr/0023-portable-connectors.md).
 
+Before adding a service, check for another route to it. Follow
+[ADR 0024](../adr/0024-connection-routes.md). Reuse the catalog entry, not the
+other connection's permissions. Test two named accounts, ambiguous selection,
+saved runs after rename and denial after revocation. Assert that an unavailable
+route makes zero calls through alternatives. Run native fixtures without gateway keys.
+
 ## Run the reference connector
 
 Use a disposable development or test Convex deployment. Set `NEXT_PUBLIC_APP_ENV=dev`

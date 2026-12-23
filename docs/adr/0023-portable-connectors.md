@@ -7,6 +7,8 @@ audit and delivery. A host can run fixtures without Convex or a gateway.
 The cost is an explicit adapter for each operation's public input and result.
 We accept that cost to avoid exposing provider payloads or arbitrary HTTP calls.
 
+[ADR 0024](0024-connection-routes.md) covers services available through multiple routes.
+
 ## One account, independent permissions (OS-3183)
 
 Activepieces `action/action.ts` defines a runner. `trigger/trigger.ts` defines
@@ -20,10 +22,18 @@ resource ceiling. A missing permission means off, even for older test accounts.
 Admins must opt back in once. This prevents a new provider capability from
 silently granting access and avoids copying secrets or synchronizing two grants.
 
-## Project ownership and settings (V3)
+## Service connections and gateway accounts
 
-Projects own named connections. The future organization overview is read-only.
-Personal identities stay private. An installation grants no other project access.
+Projects own named service connections, their resources and their permissions.
+The organization overview of those connections stays read-only. Personal
+identities stay private.
+
+Organizations own gateway accounts. Organization admins manage credentials,
+project access and spending caps in separate gateway settings. This lets
+projects use one billing account while each project authorizes its own
+services. Convoy enforces [gateway access and spending](0024-connection-routes.md#gateway-access-and-spending)
+outside the portable package.
+
 Convoy owns one directory, account switcher and detail shell. Providers supply
 their own content in Convoy. Neither UI nor transport policy belongs in the
 portable package. Agents use Convoy CLI/MCP regardless of upstream transport.
@@ -48,9 +58,12 @@ state. Never share polling cursors across accounts. No code, assets, runtime
 or license dependency came from either project.
 
 GitHub setup derives its AES-GCM key from the GitHub client secret. Rotating
-that secret must not disable unrelated accounts. New connections use dedicated
-versioned keys and authenticate the provider, project and connection ID with
-the ciphertext. GitHub keeps its current format and refresh lease. The local
-connector needs no lease because it refreshes without I/O in one transaction.
+that secret must not disable unrelated accounts. Use dedicated versioned keys
+for new credentials. Bind service connection ciphertext to the provider,
+project and connection ID. Bind gateway credential ciphertext to the provider,
+organization and gateway account ID.
+
+GitHub keeps its current format and refresh lease. The local connector needs
+no lease because it refreshes without I/O in one transaction.
 Real OAuth providers need a lease and conditional commit around the external
 call. Evaluate oauth4webapi for the first real authorization code exchange.
