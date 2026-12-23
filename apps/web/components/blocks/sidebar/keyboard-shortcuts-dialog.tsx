@@ -168,6 +168,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: "Artifacts",
     shortcuts: [
+      { label: "Open block menu while editing", write: true, hotkeys: ["/"] },
       { label: "Comment on selected text", write: true, hotkeys: [ARTIFACT_COMMENT_SELECTION_SHORTCUT] },
       { label: "Back to the current version (viewing an older one)", hotkeys: ["Escape"] },
     ],

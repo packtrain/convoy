@@ -393,6 +393,100 @@ describe("ArtifactDocEditor", () => {
   });
 
   // Not the read-copy test: this one needs a joined live doc kept across the permission change.
+  test("slash commands convert in place, leave literal slashes alone and act on the current block", async () => {
+    mocks.sync = { content: artifactContentCodec().parse("Hello world"), extensions: [] };
+    const onEditor = vi.fn();
+    render(
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"artifacts">}
+        projectId={"project_1" as Id<"projects">}
+        content="Hello world"
+        title="Plan"
+        readOnly={false}
+        fullWidth={false}
+        scrollContainerRef={{ current: null }}
+        markdownRef={{ current: null }}
+        onEditor={onEditor}
+      />
+    );
+    const box = await screen.findByRole("textbox", { name: "Artifact editor" });
+    const live = onEditor.mock.calls.map(([e]) => e).find(Boolean) as Editor;
+    const type = (text: string) => act(() => {
+      live.view.dispatch(live.state.tr.insertText(text));
+    });
+    const key = (key: string) => fireEvent.keyDown(box, { key });
+    const markdown = () => artifactContentCodec().serialize(live.getJSON());
+    act(() => {
+      box.focus();
+      live.commands.setTextSelection("Hello world".length + 1);
+    });
+    act(() => { live.view.dispatch(live.state.tr.insertText(" /remote").setMeta("addToHistory", false)); });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    act(() => { live.commands.deleteRange({ from: 12, to: 20 }); });
+    type(" /h2");
+    expect(await screen.findByRole("option", { name: "Heading 2" })).toBeDefined();
+    expect(screen.queryByText("Suggested")).toBeNull();
+    key("Enter");
+    expect(markdown()).toBe("## Hello world");
+    type("/path");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    type(" /");
+    await screen.findByRole("listbox");
+    key("Escape");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(live.state.doc.firstChild?.textContent).toBe("Hello world/path /");
+
+    act(() => { live.commands.setContent("<p></p>"); });
+    type("/");
+    const menu = await screen.findByRole("listbox");
+    expect(within(menu).getByText("Suggested")).toBeDefined();
+    expect(within(menu).getByText("Basic blocks")).toBeDefined();
+    expect(within(menu).getByText("####")).toBeDefined();
+    expect(within(menu).getAllByRole("option", { name: "Heading 1" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(live.getText()).toBe("/");
+    act(() => { live.commands.clearContent(); });
+    type("/");
+    await screen.findByRole("listbox");
+    key("ArrowDown");
+    key("Enter");
+    expect(live.isActive("heading", { level: 1 })).toBe(true);
+    type("Title /duplicate");
+    fireEvent.click(await screen.findByRole("option", { name: "Duplicate" }));
+    expect(markdown()).toBe("# Title\n\n# Title");
+    type(" /delete");
+    await screen.findByRole("option", { name: "Delete" });
+    key("Enter");
+    expect(markdown()).toBe("# Title");
+    act(() => { live.commands.setTextSelection(6); });
+    type(" /mermaid");
+    await screen.findByRole("option", { name: "Mermaid diagram" });
+    key("Enter");
+    expect(live.isActive("codeBlock", { language: "mermaid" })).toBe(true);
+    type(" /h1");
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    act(() => { live.commands.setContent("<p></p>"); });
+    act(() => { live.commands.setCode(); });
+    type("/h1");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    act(() => { live.commands.setContent("<p></p>"); });
+    type("/bold");
+    key("Enter");
+    expect(live.isActive("bold")).toBe(true);
+    type("Docs /clear");
+    key("Enter");
+    expect(live.isActive("bold")).toBe(false);
+    type("/table");
+    key("Enter");
+    expect(live.isActive("table")).toBe(true);
+    type("/");
+    await screen.findByRole("option", { name: "Link" });
+    expect(screen.queryByRole("option", { name: "Table" })).toBeNull();
+    key("Escape");
+  });
+
   test("a joined live doc follows the edit permission both ways without remounting", async () => {
     mocks.sync = { content: artifactContentCodec().parse("Text\n\n```ts\nconst a = 1;\n```\n\n- [ ] Review"), extensions: [] };
     const onEditor = vi.fn();
@@ -427,10 +521,17 @@ describe("ArtifactDocEditor", () => {
     expect(screen.getByRole("checkbox", { checked: true })).toBe(checkbox);
     fireEvent.click(checkbox);
     expect(artifactContentCodec().serialize(live.getJSON())).toContain("[ ] Review");
+    act(() => {
+      editor.focus();
+      live.commands.setTextSelection(5);
+      live.view.dispatch(live.state.tr.insertText(" /h1"));
+    });
+    await screen.findByRole("option", { name: "Heading 1" });
     // The task was archived while open: back to read-only.
     rerender(renderEditor(true));
     await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("false"));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Bold" })).toBeNull());
+    expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.click(checkbox, { detail: 1 });
     expect(artifactContentCodec().serialize(live.getJSON())).toContain("[ ] Review");
 

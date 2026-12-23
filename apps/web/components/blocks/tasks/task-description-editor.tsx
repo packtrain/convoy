@@ -604,12 +604,13 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
                   <MarkButton type="highlight" />
                 </>
               )}
-              <LinkPopover />
+              <LinkPopover data-editor-link="" />
               <Button
                 type="button"
                 data-style="ghost"
                 role="button"
                 tabIndex={-1}
+                data-editor-image=""
                 aria-label="Insert image"
                 tooltip="Image"
                 disabled={disabled}

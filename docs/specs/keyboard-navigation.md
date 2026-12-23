@@ -1241,3 +1241,9 @@ For completeness, here are the click behaviors that interact with keyboard navig
 - **Mac:** Use Cmd key for move operations
 - **Windows/Linux:** Use Ctrl key for move operations
 - The implementation uses `e.metaKey || e.ctrlKey` to support both platforms
+
+### Artifact block menu
+
+In a Markdown artifact, type `/` at a block boundary or after whitespace to
+[choose an editor command](task-artifacts.md#slash-menu). Up and Down move
+through results, Enter applies the selection and Escape dismisses the menu.
