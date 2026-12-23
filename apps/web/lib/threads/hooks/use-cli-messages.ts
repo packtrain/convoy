@@ -42,7 +42,9 @@ import type {
 } from "@/lib/cli-stream-ui";
 
 const WINDOW_LIMIT = 50;
-const LIVE_LIMIT = 200;
+// Five new rows plus one overlap with the consumed stream (OS-3196).
+const LIVE_TAIL_LIMIT = 6;
+const CATCH_UP_LIMIT = 200;
 const MAX_OLDER_PAGES_PER_REQUEST = 5;
 /** Finished messages the live end may hold before it moves past them. */
 const REANCHOR_AFTER = 10;
@@ -165,6 +167,7 @@ type StreamState = {
   orderedLoadedMessageIds: Array<Id<"cliMessages">>;
   latestContextWindow: ContextWindowSnapshot | null;
   latestUsageLimits: UsageLimitUsage[];
+  largestLiveBatch: number;
   bootstrapLoaded: boolean;
   /** Incremented on `resetRequired` to trigger a fresh one-time bootstrap read. */
   bootstrapGeneration: number;
@@ -226,6 +229,7 @@ const INITIAL_STREAM_STATE: StreamState = {
   orderedLoadedMessageIds: [],
   latestContextWindow: null,
   latestUsageLimits: [],
+  largestLiveBatch: 0,
   bootstrapLoaded: false,
   bootstrapGeneration: 0,
   nextOlderCursor: null,
@@ -358,6 +362,7 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
         olderPagesLoaded: 0,
         olderHistoryPaused: false,
         pendingRebootstrap: false,
+        largestLiveBatch: 0,
         anchor,
         liveEnvelopes,
         history,
@@ -595,6 +600,7 @@ function streamReducer(state: StreamState, action: StreamAction): StreamState {
         ...state,
         eventStore,
         composer: applyRowsToComposer(state.composer, appliedRows),
+        largestLiveBatch: Math.max(state.largestLiveBatch, appliedRows.length),
         orderedLoadedMessageIds,
         latestContextWindow:
           deriveLatestContextWindow(appliedRows, state.latestContextWindow?.maxTokens) ??
@@ -872,29 +878,48 @@ export function useCliMessages(
     });
   }, [backfillThreadMutation, canWrite, newestFirstEnvelopes, threadId]);
 
-  // Live chunks subscribe directly after bootstrap; `after: null` handles empty/chunkless threads (OS-3193).
   const liveCursor = stream.eventStore.cursor as ChunkCursor | null;
-  const liveResult = useQuery(
+  // Size once from the first batch, then only grow so mixed flush sizes cannot cause churn.
+  const tailLimit = stream.largestLiveBatch
+    ? Math.min(stream.largestLiveBatch + 1, LIVE_TAIL_LIMIT)
+    : LIVE_TAIL_LIMIT;
+  const tail = useQuery(
     api.cli.messageChunks.listLiveByThread,
     threadId && stream.bootstrapLoaded
-      ? { threadId, after: liveCursor, limit: LIVE_LIMIT }
+      ? { threadId, after: null, limit: tailLimit }
       : "skip"
   );
 
+  // Only an exact overlap proves that no intervening message or chunk was skipped.
+  const overlap = liveCursor && tail
+    ? tail.page.findIndex((row) => compareChunkOrder(row, liveCursor) === 0)
+    : -1;
+  const chunkGap = tail && liveCursor && overlap < 0;
+  const catchUp = useQuery(
+    api.cli.messageChunks.listLiveByThread,
+    threadId && chunkGap
+      ? { threadId, after: liveCursor, limit: CATCH_UP_LIMIT }
+      : "skip"
+  );
+  const liveResult = chunkGap ? catchUp : tail;
+  const start = chunkGap ? 0 : overlap + 1;
+  // An initially empty thread can receive more than a full tail before the first notification.
+  const overflow = !liveCursor && tail?.page.length === tailLimit;
   useEffect(() => {
     if (!liveResult || liveResult === lastLiveRef.current?.deref()) {
       return;
     }
-
     lastLiveRef.current = new WeakRef(liveResult);
+    const resetRequired = overflow || liveResult.resetRequired;
+    if (!resetRequired && start === liveResult.page.length) return;
 
     dispatch({
       type: "live",
-      page: toChunkRows(liveResult.page),
+      page: toChunkRows(liveResult.page.slice(start)),
       nextCursor: toChunkCursor(liveResult.nextCursor),
-      resetRequired: liveResult.resetRequired,
+      resetRequired,
     });
-  }, [liveResult]);
+  }, [liveResult, overflow, start]);
 
   const envelopes = useMemo(
     () => (newestFirstEnvelopes ? [...newestFirstEnvelopes].reverse() : []),
