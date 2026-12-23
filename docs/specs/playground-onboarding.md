@@ -89,3 +89,12 @@ separately at `/playground/getting-started-setup`. Feature invitations for
 new projects and machine setup for invited developers. Group the other
 actions by purpose. Each action closes the panel and opens its simulated
 destination. Keep the sidebar card visible until the user dismisses it.
+
+### Help & resources
+
+In Gallery and Guide, place Help & resources above the sidebar profile.
+On mobile, open the menu upward from the same row in the navigation drawer.
+Keep the task header free of help controls. Getting started
+reopens the active design even after dismissal. Closing it leaves the card
+dismissed for the current preview scenario. Keep Keyboard shortcuts in
+the menu alongside links to documentation, feedback and the changelog.

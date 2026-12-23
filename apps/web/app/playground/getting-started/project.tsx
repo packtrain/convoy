@@ -6,9 +6,16 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   ArrowUpRight,
+  BookOpen,
   Bot,
+  CircleHelp,
+  Compass,
+  Megaphone,
+  MessageSquare,
   Check,
   ChevronRight,
+  ChevronUp,
+  Menu,
   Circle,
   CircleDashed,
   CircleCheck,
@@ -23,9 +30,68 @@ import {
   Zap,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { DOCS_BASE_URL } from "@/lib/navigation/routes";
 import { Guide, GuideHeader } from "./guide";
 import { Harbor } from "./harbor";
 import { PaperFilters, Preview } from "./previews";
+
+function HelpMenu({ onStart, onKeys, mobile = false }: { onStart: () => void; onKeys: () => void; mobile?: boolean }) {
+  const Chevron = mobile ? ChevronUp : ChevronRight;
+  const item = "gap-2.5 px-2.5 py-2 max-sm:min-h-11";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          aria-label="Help & resources"
+          className="flex w-full items-center gap-2 rounded-md p-2 text-sm font-normal hover:bg-accent data-[state=open]:bg-accent max-sm:min-h-11"
+        >
+          <CircleHelp size={16} />
+          Help &amp; resources
+          <Chevron size={14} className="ml-auto text-muted-foreground" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side={mobile ? "top" : "right"}
+        align={mobile ? "start" : "end"}
+        sideOffset={8}
+        className="w-60 p-1.5 shadow-lg max-sm:w-(--radix-dropdown-menu-trigger-width)"
+      >
+        <DropdownMenuItem className={item} onSelect={onStart}>
+          <Compass />
+          Getting started
+        </DropdownMenuItem>
+        <DropdownMenuItem className={item} onSelect={onKeys}>
+          <Keyboard />
+          Keyboard shortcuts
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {(
+          [
+            ["Documentation", BookOpen, DOCS_BASE_URL],
+            ["Send feedback", MessageSquare, "https://github.com/packtrain/convoy/issues/new/choose"],
+            ["What's new", Megaphone, "https://convoy.build/changelog"],
+          ] as const
+        ).map(([label, Icon, url]) => (
+          <DropdownMenuItem key={label} asChild className={item}>
+            <a href={url} target="_blank" rel="noopener noreferrer">
+              <Icon />
+              {label}
+              <ArrowUpRight className="ml-auto size-3.5 text-muted-foreground" />
+            </a>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 const templates = {
   Agents: [
@@ -99,6 +165,7 @@ function Project({ scenario, guide, Launcher }: Design & { scenario: string; gui
   const [connected, connect] = useState(scenario === "Machine connected");
   const [repo, link] = useState(invited);
   const [screen, navigate] = useState<Screen>("Inbox");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [open, show] = useState(false);
   const [detail, select] = useState("");
@@ -194,45 +261,64 @@ function Project({ scenario, guide, Launcher }: Design & { scenario: string; gui
     save({ ...done, [id]: value, ...(detail === "repeat" ? { frequency: String(data.get("frequency")) } : {}) });
     show(false);
   }
-  return (
-    <div className="relative flex min-h-0 flex-1">
-      <PaperFilters />
-      <aside className="hidden w-60 flex-col border-r bg-sidebar p-3 sm:flex">
-        <div className="mb-6 flex items-center gap-2 p-2 font-semibold">
-          <span className="grid size-6 place-items-center rounded-md bg-violet-500 text-white">A</span>Alpine
-        </div>
-        <div className="mb-2 px-2 text-xs text-muted-foreground">Project</div>
-        {(
-          [
-            ["Inbox", Inbox],
-            ["Agents", Bot],
-            ["Automations", Zap],
-          ] as const
-        ).map(([name, Icon]) => (
-          <button
-            key={name}
-            onClick={() => {
-              select("");
-              navigate(name);
-              edit(undefined);
-            }}
-            className={`flex items-center gap-2 rounded-md p-2 ${screen === name && (!detail || detail === "sections") ? "bg-sidebar-accent" : "hover:bg-muted"}`}
-          >
-            <Icon size={16} />
-            {name}
-          </button>
-        ))}
-        <div className="mt-auto" />
-        <div className="mt-3 flex items-center gap-2 border-t px-2 pt-3">
-          <span className="grid size-7 place-items-center rounded-full bg-muted text-xs">AM</span>Alex Morgan
+  const navigation = (mobile: boolean) => (
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3">
+      <div className="mb-6 flex items-center gap-2 p-2 font-semibold">
+        <span className="grid size-6 place-items-center rounded-md bg-violet-500 text-white">A</span>Alpine
+      </div>
+      <div className="mb-2 px-2 text-xs text-muted-foreground">Project</div>
+      {(
+        [
+          ["Inbox", Inbox],
+          ["Agents", Bot],
+          ["Automations", Zap],
+        ] as const
+      ).map(([name, Icon]) => (
+        <button
+          key={name}
+          onClick={() => {
+            select("");
+            navigate(name);
+            setDrawerOpen(false);
+            edit(undefined);
+          }}
+          className={`flex items-center gap-2 rounded-md p-2 ${screen === name && (!detail || detail === "sections") ? "bg-sidebar-accent" : "hover:bg-muted"}`}
+        >
+          <Icon size={16} />
+          {name}
+        </button>
+      ))}
+      <div className="mt-auto" />
+      {!Launcher && (
+        <HelpMenu
+          mobile={mobile}
+          onStart={() => {
+            setDrawerOpen(false);
+            show(true);
+          }}
+          onKeys={() => {
+            setDrawerOpen(false);
+            launch("keys");
+          }}
+        />
+      )}
+      <div className="mt-3 flex items-center gap-2 border-t px-2 pt-3">
+        <span className="grid size-7 place-items-center rounded-full bg-muted text-xs">AM</span>Alex Morgan
+        {Launcher && (
           <button className="ml-auto" aria-label="Shortcuts" onClick={() => launch("keys")}>
             <Keyboard size={16} />
           </button>
-        </div>
-      </aside>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <PaperFilters />
+      <aside className="hidden w-60 flex-col border-r bg-sidebar sm:flex">{navigation(false)}</aside>
       {!dismissed && Launcher && <Launcher cards={cards} launch={launch} dismiss={() => setDismissed(true)} />}
       {!dismissed && !Launcher && (
-        <div className="absolute bottom-3 left-3 z-10 w-[216px] sm:bottom-17">
+        <div className="absolute bottom-3 left-3 z-10 w-[216px] sm:bottom-28">
           <button
             onClick={() => show(true)}
             aria-haspopup="dialog"
@@ -266,24 +352,44 @@ function Project({ scenario, guide, Launcher }: Design & { scenario: string; gui
       )}
       <main className={`min-w-0 flex-1 overflow-auto ${dismissed ? "pb-8" : "pb-48 sm:pb-8"}`}>
         <div className="flex items-center gap-2 border-b px-5 py-4 font-medium">
-          Alpine <ChevronRight size={14} />
+          {Launcher ? (
+            "Alpine"
+          ) : (
+            <>
+              <span className="hidden sm:inline">Alpine</span>
+              <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+                <SheetTrigger asChild>
+                  <button className="-my-2 -ml-2 grid size-10 place-items-center sm:hidden" aria-label="Open sidebar">
+                    <Menu size={19} />
+                  </button>
+                </SheetTrigger>
+                <SheetContent side="left" aria-describedby={undefined} className="max-w-80 bg-sidebar p-0">
+                  <SheetTitle className="sr-only">Project navigation</SheetTitle>
+                  {navigation(true)}
+                </SheetContent>
+              </Sheet>
+            </>
+          )}
+          <ChevronRight className={Launcher ? "" : "hidden sm:block"} size={14} />
           {detail ? pages[key] : screen}
         </div>
-        <div className="flex gap-2 p-3 sm:hidden">
-          {(["Inbox", "Agents", "Automations"] as const).map((s) => (
-            <button
-              key={s}
-              className={action}
-              onClick={() => {
-                select("");
-                navigate(s);
-                edit(undefined);
-              }}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
+        {Launcher && (
+          <div className="flex gap-2 p-3 sm:hidden">
+            {(["Inbox", "Agents", "Automations"] as const).map((s) => (
+              <button
+                key={s}
+                className={action}
+                onClick={() => {
+                  select("");
+                  navigate(s);
+                  edit(undefined);
+                }}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
         {detail && detail !== "sections" ? (
           <form
             key={detail}
