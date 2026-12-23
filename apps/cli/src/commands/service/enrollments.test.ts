@@ -408,6 +408,60 @@ it("offers no current key to mint from on a team enrollment", async () => {
   expect(monitor.released()(URL_A, "id-t", true)).toBe(false);
 });
 
+// Closest is the team enrollment test above; it checks which keys run, not what the heartbeat answers.
+it("reports the machine's team default keys to a team environment's backend only when its copy differs, never to an older backend (OS-2690)", async () => {
+  const home = mkdtempSync(join(tmpdir(), "cv-enrollments-")); homes.push(home);
+  updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-t", apiKey: "key-t", scope: "team" }));
+  let backend: { teamKeyRuntimes?: string[] | null } = { teamKeyRuntimes: null };
+  let local: ("claude-code" | "codex")[] | undefined = ["claude-code"];
+  const report = vi.fn(async (_url: string, _key: string, runtimes: string[]) => { backend = { teamKeyRuntimes: runtimes }; });
+  const monitor = new EnrollmentMonitor(home, async () => ({ status: "ok" as const, environmentId: "env-t", name: "Box", apiKeyId: "id-t", ...backend }),
+    instancesFile(home), { runtimes: () => local, report });
+  await monitor.beat();
+  expect(report).toHaveBeenCalledWith(URL_A, "key-t", ["claude-code"]);
+  await monitor.beat();
+  expect(report).toHaveBeenCalledTimes(1);
+  local = ["claude-code", "codex"];
+  await monitor.beat();
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", ["claude-code", "codex"]);
+  // An unreadable store reports nothing; a failed report retries at the next heartbeat.
+  local = undefined;
+  await monitor.beat();
+  local = [];
+  report.mockRejectedValueOnce(new Error("offline"));
+  await monitor.beat();
+  await monitor.beat();
+  expect(report.mock.calls.map((call) => call[2])).toEqual([["claude-code"], ["claude-code", "codex"], [], []]);
+  // A refusal logs once per backend whatever its request ID; another reason logs, and a success resets it (CR round 2 #3).
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    report.mockClear();
+    local = ["codex"];
+    for (const id of ["a1", "b2"]) report.mockRejectedValueOnce(new Error(`[Request ID: ${id}] Server Error ArgumentValidationError: bad runtime`));
+    await monitor.beat();
+    await monitor.beat();
+    report.mockRejectedValueOnce(new Error("offline"));
+    await monitor.beat();
+    await monitor.beat();
+    local = ["claude-code"];
+    report.mockRejectedValueOnce(new Error("offline"));
+    await monitor.beat();
+    expect(logged.mock.calls.map((call) => String(call[0]))).toEqual([
+      expect.stringContaining("[Request ID: a1] Server Error ArgumentValidationError: bad runtime"),
+      expect.stringContaining("offline"),
+      expect.stringContaining("offline"),
+    ]);
+  } finally {
+    logged.mockRestore();
+  }
+  report.mockClear();
+  // A backend that predates the report sends no field and is never asked.
+  backend = {};
+  local = ["codex"];
+  await monitor.beat();
+  expect(report).not.toHaveBeenCalled();
+});
+
 // The user-environment setups above take the environment key to project add; a team one mints the member's own first.
 it("a team setup runs project add on the member's worker key, after copying the team's keys onto the member's identity (OS-2685)", async () => {
   const add = vi.fn(async (..._args: unknown[]) => {});

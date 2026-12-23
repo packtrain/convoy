@@ -20,6 +20,9 @@ describe("project identities and credentials", () => {
     const service = { kind: "project" as const, projectId: "a", userId: "alice" };
     expect(projectIdentity("https://example.com", "org", "a", service)).not.toBe(projectIdentity("https://example.com", "org", "a", member("alice")));
     expect(projectIdentity("https://example.com", "org", "a", service)).not.toBe(identity);
+    // Several projects on one machine: the same member, and each project's service account, differ per project (OS-2690).
+    expect(projectIdentity("https://example.com", "org", "a", member("alice"))).not.toBe(projectIdentity("https://example.com", "org", "b", member("alice")));
+    expect(projectIdentity("https://example.com", "org", "a", service)).not.toBe(projectIdentity("https://example.com", "org", "b", { ...service, projectId: "b" }));
   });
   it("parses a member or project execution identity and refuses any other kind", () => {
     expect(executionIdentitySchema.parse({ kind: "project", projectId: "a", userId: "svc" })).toEqual({ kind: "project", projectId: "a", userId: "svc" });

@@ -46,7 +46,8 @@ back to the admin, the machine, or the service account.
 ```
 environments   scope: "user"  userId, availability          (unchanged)
                scope: "team"  organizationId, projectIds, createdBy,
-                              connectedProjectIds (optional; OS-2685)
+                              connectedProjectIds (optional; OS-2685),
+                              teamKeyRuntimes (optional; OS-2690)
                both: name, hostname, mode, apiKeyId (team: absent until enrolled),
                      isOnline, lastSeenAt, serviceInstanceId, createdAt, soft delete
                index by_organizationId_and_isDeleted
@@ -60,10 +61,18 @@ setupRequests  index by_environmentId_and_projectId gains userId: one request
                repositories (OS-2687)
 ```
 
-`projectIds` lists the projects allowed to use the environment. The form picks
-exactly one until slice 7 (OS-2690) allows several, and slice 8 (OS-2691)
-changes them after creation. Allowing a project makes the environment
-connectable there, and nothing else.
+`projectIds` lists the projects allowed to use the environment. Empty allows
+every project of the organization, including ones added later: the same
+convention as an API key's project scope (OS-2690). Slice 8 (OS-2691) changes
+them after creation, and must never empty a selection by removing its last
+project, since that would allow all. Allowing a project makes the environment
+connectable there, and nothing else. `allowsProject` compares the project's
+organization itself, so an empty list never reaches another organization's
+project.
+
+`teamKeyRuntimes` lists the runtimes the machine has a team default key for
+([model credential](#model-credential)). It is absent until the machine
+reports.
 
 A team environment's `mode` is always `isolated`. An organization has at most
 100 live team environments; Add refuses the 101st with "An organization can
@@ -87,7 +96,15 @@ the search field. With no environments, the Connections-style **No environments*
 panel replaces the toolbar and list and offers Add to the same roles.
 
 Each row shows the name, the hostname when it differs, Online or "Last seen
-…", the allowed project, and who added it. A row whose machine has not
+…", and who added it. A second line shows each allowed project's connection
+state, apart from any member's setup, by name and alias, since names can
+repeat: "1 of 2 connected · Web (WEB) connected · API (API) not connected", or
+for all projects "All projects · 1 connected · Web (WEB)". The count comes
+first so a cut-off line still says how many; the full line is the row's
+tooltip. A third line, once the machine has reported, shows its team default
+keys and wraps: "Team default key for Claude Code, Codex", or "No team default
+key. On the machine, run convoy keys use &lt;name&gt; --team". It names the
+defaults only: a workspace's own `--profile` assignment can differ. A row whose machine has not
 connected yet (no heartbeat accepted) reads "Waiting for the machine" and
 offers **New command** in its menu. Rename and **Deregister** are in the menu for every
 row and reuse the user environment dialogs. The title and button say Deregister.
@@ -108,7 +125,18 @@ machine's next heartbeat reports the environment deleted. Files stay.
 **Add environment** opens a form:
 
 - Name, required, up to 100 characters.
-- Project: one active (not archived) project of the organization.
+- Projects: **All projects, including ones added later**, or a selection of
+  the organization's active (not archived) projects, at most 100, each shown
+  with its alias. The form counts the selection and, past 100, says "Pick at
+  most 100 projects, or allow all projects." and disables Add. With one active project it is ticked by default and can be
+  unticked; opened from Project settings, that project is. With all projects
+  ticked the form needs no active project yet. The dialog scrolls when the
+  list is longer than the screen. `createTeam` takes `projects: "all" | Id[]` and refuses an empty
+  selection, a project of another organization, an archived or deleted one
+  ("Pick active projects in this organization."), and more than 100 ("Pick at
+  most 100 projects, or allow all projects."). Duplicates count once. Each
+  project's admin connects it on their own; nothing runs on the machine until
+  a member uses it.
 - What the admin should know before enrolling a machine:
   - Root on the machine can read every workspace on its disk.
   - The network is not isolated: runs can reach services on the machine's
@@ -247,7 +275,7 @@ with no enrollment.
 ## Connecting a project
 
 OS-2685. Project settings → Environments lists the organization's team
-environments that allow this project. Each row shows the name, Online or "Last seen …" or
+environments that allow this project, by name or as all projects. Each row shows the name, Online or "Last seen …" or
 "Waiting for the machine", and Connect or Connected. Only a role with
 `ProjectPermission.ENVIRONMENTS_MANAGE` (project admins) sees the section;
 `listForProject` and `connectProject` refuse anyone else with "Only project
@@ -261,7 +289,8 @@ request, folder, profile or worker exists until a member's first use. It
 refuses an environment of another organization (not found) and one that does
 not allow the project: "This environment isn't allowed in this project. An
 organization admin allows projects in Organization settings → Environments."
-Connecting twice changes nothing. An environment whose machine has not
+Connecting twice changes nothing. Below the list, a line says each project on
+a machine gets its own workspaces but network access isn't isolated. An environment whose machine has not
 enrolled can be connected; members see it once it has a key. Disconnecting is
 slice 8 (OS-2691), and only org admins rename or delete the environment.
 
@@ -289,7 +318,13 @@ member's id, like `os-1a2b3c4d`. It is the same on every setup of that member
 and project, so a setup after the environment is deleted and added again on
 the same machine reuses that member's old folder and registration, and it is
 never another member's. A key already taken on the environment falls back to
-the org slug in front, then a number. Concurrent first uses by one member, and Retry, land
+the org slug in front, then a number. Taken includes any removed Space of
+another member or project on the environment, however old, since the machine
+keeps its registration: a project that takes another's old alias gets a
+fallback key, and the removed Space's own member and project get the key back
+(OS-2690). Each candidate key is checked by index
+(`by_environment_profileKey_isDeleted_project_and_user`), so the removal
+history is never read whole. Concurrent first uses by one member, and Retry, land
 on the same request: Convex serializes the transactions, and `createTeam`
 returns the existing request (a failed one goes back to pending). The row
 stays on one line.
@@ -389,7 +424,7 @@ not found".
 
 The dialog goes straight from its title to one bordered list with dividers.
 Each row shows the member's name above their email and, in Organization
-settings, the project. The status and trash button sit beside them. Confirming
+settings, the project with its alias, since names can repeat ("Web (WEB)"). The status and trash button sit beside them. Confirming
 expands the full name and email if either was cut short. Screen readers announce
 the email and, in Organization settings, the project for both the row and the
 confirmation button. A member with no account
@@ -776,6 +811,18 @@ refuses `--profile`, `--extra`, an empty name and a shared environment.
 service does. OpenCode has no team default: its keys are per provider
 slot. `keys status` doesn't list the default yet.
 
+The default is machine-wide, so it covers every project's Spaces on the
+machine. Organization settings shows which runtimes have one (OS-2690): a team
+environment's heartbeat answer carries `teamKeyRuntimes`, what the machine last
+reported or null, and when the machine's own list differs the service sends it
+with `cli/environments.reportTeamKeysByKey`. A runtime counts only while the
+key its default names is enabled, so `keys disable` reports it gone and a
+rotate brings it back. Only runtime names leave the
+machine, never key names or secrets. The backend stores them sorted and writes
+only on a change. A failed report retries at the next heartbeat; the service logs a refusal
+once per backend, ignoring its request ID, and again after a success; an unreadable credential store reports nothing. A backend from before OS-2690 answers no
+field and is never asked, so a newer CLI keeps heartbeating against it.
+
 One machine runs at most 128 workspaces, one per member and project, which is
 the service's identity limit. The 129th setup fails with "This environment
 runs at most 128 workspaces, and it is full. An organization admin frees one,
@@ -1065,6 +1112,15 @@ project's connected environments once. The Automation page subscribes to
 reads, re-run on a setup or register. A Space's register schedules one pass
 over the project's queued runs (by index).
 
+Slice 7: Add reads each selected project once (at most 100). A Space's first
+setup also makes four indexed point lookups per candidate key it considers
+(usually one or two keys) for another member's or project's removed profile. Settings →
+Environments reads the connected projects of an all-projects environment as
+well as the allowed ones, one point read per distinct project. A Workspaces
+check by a project admin reads the project once. A heartbeat reads nothing new;
+the machine's key report writes the environment row only when its runtimes
+change, which re-runs Settings → Environments.
+
 ## Delivery
 
 Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
@@ -1078,5 +1134,7 @@ thread's next message. Slice 4.5 (OS-2921, OS-2922): automatic Guides run as
 the project's service account in its own Space, under per-Automation grants.
 Slice 5 (OS-2688): a member's run pushes as the App's bot. Slice 6 (OS-2689):
 the agent opens a PR as the member, and Environments shows without a
-developer setting. The rest follows the list in the
+developer setting. Slice 7 (OS-2690): one machine serves several projects, or
+all of them, each connected on its own, and Settings shows each project's
+connection and the machine's organization keys. The rest follows the list in the
 OS-2648 plan.

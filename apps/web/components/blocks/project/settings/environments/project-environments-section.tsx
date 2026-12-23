@@ -90,6 +90,11 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
           />
         )}
       </EnvironmentList>
+      {!!environments?.length && (
+        <p className="pt-2 text-xs text-muted-foreground">
+          Each project on a machine gets its own workspaces, but network access isn&apos;t isolated: runs can reach services on the machine&apos;s network.
+        </p>
+      )}
       {spaces && projectId && <SpacesDialog key={spaces._id} environment={spaces} projectId={projectId} onClose={() => setSpacesId(null)} />}
     </section>
   );

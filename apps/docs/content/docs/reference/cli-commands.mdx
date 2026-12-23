@@ -123,7 +123,7 @@ a separate private store. They are not legacy `config.toml` tokens:
 | `keys unassign --runtime codex\|claude-code\|cursor\|antigravity\|opencode --profile <key>` | Disable managed use for that runtime (for OpenCode, both keys); add `--native-login` to explicitly restore private native login |
 | `keys use <name> --extra --profile <key>` | Offer one more managed key for Claude Code per message, beside the project's own; at most 16 |
 | `keys unassign <name> --extra --profile <key>` | Withdraw that extra key |
-| `keys use <name> --team [--runtime <runtime>]` | On a team environment's machine, the key every member's workspace runs on (default Claude Code). A workspace without one refuses runs |
+| `keys use <name> --team [--runtime <runtime>]` | On a team environment's machine, the default key member workspaces run on, in every project (default Claude Code). A workspace's own `--profile` assignment takes precedence, and a workspace without any key refuses runs. Organization settings → Environments shows which runtimes have a default |
 | `keys unassign --team [--runtime <runtime>]` | Remove that default from the machine and its member workspaces |
 | `keys status` | Desired/applied revisions and observed request results; `--json` for structured output |
 | `keys rotate <name>` | Replace and enable the key; masked prompt or `--from-env` / `--stdin` |

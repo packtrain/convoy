@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Empty } from "@/components/custom/empty-state";
 import { DeleteEnvironmentDialog, RenameEnvironmentDialog, WorktreeCleanupDialog } from "@/components/blocks/user/settings/environments";
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
+import { CLI_TYPE_MAP } from "@/lib/cli-runtime-ui/registry";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { EnvironmentList } from "./environment-list";
@@ -26,6 +27,23 @@ function presence({ enrolled, isOnline, lastSeenAt }: TeamEnvironment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
+/** Which projects may use it, and which of them connected it: separate from any member's setup (OS-2690). */
+function projectStates({ allProjects, projects }: TeamEnvironment) {
+  const label = (project: TeamEnvironment["projects"][number]) => `${project.name} (${project.alias})`;
+  const connected = projects.filter((project) => project.connected).map(label);
+  if (allProjects) return ["All projects", `${connected.length} connected`, ...connected].join(" · ");
+  if (!projects.length) return "No project";
+  // The count first, so a cut-off line still says how many.
+  return [`${connected.length} of ${projects.length} connected`, ...projects.map((project) => `${label(project)} ${project.connected ? "connected" : "not connected"}`)].join(" · ");
+}
+
+/** The machine's team default keys; nothing until it reports them. */
+function keyState({ teamKeyRuntimes }: TeamEnvironment) {
+  if (teamKeyRuntimes === undefined) return null;
+  if (!teamKeyRuntimes.length) return "No team default key. On the machine, run convoy keys use <name> --team";
+  return `Team default key for ${teamKeyRuntimes.map((runtime) => CLI_TYPE_MAP[runtime as keyof typeof CLI_TYPE_MAP] ?? runtime).join(", ")}`;
+}
+
 function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, onRename, onCleanup, onDelete }: {
   environment: TeamEnvironment;
   menuButton: (element: HTMLButtonElement | null) => void;
@@ -36,7 +54,8 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
   onDelete: () => void;
 }) {
   const { online, label } = presence(environment);
-  const projects = environment.projects.map((project) => project.name).join(", ") || "No project";
+  const keys = keyState(environment);
+  const states = projectStates(environment);
   return (
     <div className="flex min-w-0 items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
@@ -48,9 +67,10 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
           {label}
           {environment.hostname && environment.hostname !== environment.name && ` · ${environment.hostname}`}
-          {` · ${projects}`}
           {environment.createdByName && ` · Added by ${environment.createdByName}`}
         </span>
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={states}>{states}</span>
+        {keys && <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">{keys}</span>}
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

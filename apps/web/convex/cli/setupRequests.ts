@@ -30,6 +30,7 @@ import {
   listActiveEnvironmentsByOrganization,
   listActiveEnvironmentsByUser,
   listActiveProfilesByEnvironment,
+  hasOthersRemovedProfileKey,
   type UserEnvironment,
 } from "./lib/environmentsRepo";
 import {
@@ -195,12 +196,16 @@ async function chooseProfileKey(ctx: QueryCtx, environment: Doc<"environments">,
   // Profile paths are absolute and the default is `~/`-relative, so compare the tail.
   const taken = (candidate: string) => !PROFILE_KEY_PATTERN.test(candidate) || keys.has(candidate) ||
     (!isolated && folders.some((folder) => folder === `~/convoy/${candidate}` || folder.endsWith(`/convoy/${candidate}`)));
-  if (previous && !taken(previous)) return previous;
-  if (!taken(key)) return key;
+  // Another member's or project's removed Space on this machine keeps its key, even once its alias moves to another project.
+  const free = async (candidate: string) => !taken(candidate) &&
+    !(environment.scope === "team" && await hasOthersRemovedProfileKey(ctx, environment._id, candidate, userId, project._id));
+  if (previous && await free(previous)) return previous;
+  if (await free(key)) return key;
   const organization = await getActiveOrganizationById(ctx, project.organizationId);
-  // Bounded: each taken key or folder blocks at most one suffix.
+  // Bounded: each taken key or folder blocks at most one suffix. ponytail: removed keys can block more; past the bound, the alias key.
   const candidates = [`${organization?.slug.toLowerCase()}-${key}`, ...Array.from({ length: keys.size + folders.length + 1 }, (_, index) => `${key}-${index + 2}`)];
-  return candidates.find((candidate) => !taken(candidate)) ?? key;
+  for (const candidate of candidates) if (await free(candidate)) return candidate;
+  return key;
 }
 
 /**

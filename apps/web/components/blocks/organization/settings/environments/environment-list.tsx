@@ -73,6 +73,8 @@ export function EnvironmentList<Row extends { name: string }>({ environments, or
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <Skeleton className="h-4 w-40 max-w-full" />
                       <Skeleton className="h-3 w-72 max-w-full" />
+                      {/* Organization rows add the projects' connection states. */}
+                      {!projectId && <Skeleton className="h-3 w-56 max-w-full" />}
                     </div>
                     <Skeleton className={projectId ? "h-7 w-20" : "size-7"} />
                   </div>

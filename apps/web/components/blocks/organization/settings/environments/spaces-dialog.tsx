@@ -51,9 +51,11 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
   const id = space.userId.slice(-6);
   const who = email ?? (name ? `${name} (${id})` : `Former member ${id}`);
   const member = space.isProjectAccount ? "Project automations" : name && email ? name : who;
-  const identity = [!space.isProjectAccount && name && email, showProject && space.projectName].filter(Boolean).join(" · ");
+  // Names can repeat across projects; aliases can't, and a gone project's id ends differently.
+  const project = `${space.projectName} (${space.projectAlias ?? space.projectId.slice(-6)})`;
+  const identity = [!space.isProjectAccount && name && email, showProject && project].filter(Boolean).join(" · ");
   const owner = space.isProjectAccount ? "the project's automation workspace" : `${who}'s workspace`;
-  const label = `${owner}${showProject ? ` in ${space.projectName}` : ""}`;
+  const label = `${owner}${showProject ? ` in ${project}` : ""}`;
   const status = stateLabel(space, target.environment.isOnline);
   const skipped = space.oversizedWorktrees;
   const remove = async () => {

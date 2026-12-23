@@ -12,7 +12,7 @@ const createToken = vi.hoisted(() => vi.fn(async () => ({ token: "chal.ver", exp
 const createTeam = vi.hoisted(() => vi.fn());
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
-const projects = vi.hoisted(() => ({ list: [{ _id: "p1", name: "Web", isArchived: false }] }));
+const projects = vi.hoisted(() => ({ list: [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }] as { _id: string; name: string; alias?: string; isArchived: boolean }[] }));
 vi.mock("convex/react", () => ({
   useQuery: (name: string, args: unknown) => args === "skip" ? undefined : name === "getMyRole" ? queries.role : name === "listTeam" ? queries.environments
     : name === "listAllForOrganization" ? projects.list : name === "listSpaces" ? queries.spaces : [],
@@ -31,8 +31,8 @@ vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect()
 Element.prototype.scrollIntoView = () => {};
 Element.prototype.hasPointerCapture = () => false;
 const organizationId = "org1" as Id<"organizations">;
-const row = { _id: "e1", name: "Build box", isOnline: false, enrolled: false, connected: false, projects: [{ _id: "p1", name: "Web" }], createdByName: "Ana", createdAt: 0 };
-afterEach(() => { cleanup(); queries.role = "admin"; queries.environments = []; queries.spaces = []; projects.list = [{ _id: "p1", name: "Web", isArchived: false }]; vi.clearAllMocks(); });
+const row = { _id: "e1", name: "Build box", isOnline: false, enrolled: false, connected: false, allProjects: false, projects: [{ _id: "p1", name: "Web", alias: "WEB", connected: false }], createdByName: "Ana", createdAt: 0 };
+afterEach(() => { cleanup(); queries.role = "admin"; queries.environments = []; queries.spaces = []; projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }]; vi.clearAllMocks(); });
 const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name: `Environment options for ${name}` }), { button: 0, ctrlKey: false });
 
 test("a member who is not an admin sees the notice and no list", () => {
@@ -46,9 +46,10 @@ test("a member who is not an admin sees the notice and no list", () => {
 test("a row waiting for its machine shows the project and creator, and New command shows a fresh enroll command", async () => {
   queries.environments = [row, { ...row, _id: "e2", name: "Old box", hostname: "old", enrolled: true, connected: true, isOnline: true }];
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
-  expect(screen.getByText("Waiting for the machine · Web · Added by Ana")).toBeTruthy();
+  expect(screen.getByText("Waiting for the machine · Added by Ana")).toBeTruthy();
   // State first, so a narrow row cuts the hostname, not the state (UXR round 1).
-  expect(screen.getByText("Online · old · Web · Added by Ana")).toBeTruthy();
+  expect(screen.getByText("Online · old · Added by Ana")).toBeTruthy();
+  expect(screen.getAllByText("0 of 1 connected · Web (WEB) not connected")).toHaveLength(2);
   const search = screen.getByLabelText("Search environments");
   fireEvent.change(search, { target: { value: " OLD " } });
   expect(screen.queryByText("Build box")).toBeNull();
@@ -105,11 +106,58 @@ test("an open Deregister follows the live row: it drops the command when the row
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-test("the Add form explains that an active project is needed when there is none (CR round 2 #11)", () => {
+test("the Add form explains that an active project is needed when there is none (CR round 2 #11)", async () => {
   projects.list = [{ _id: "p1", name: "Old", isArchived: true }];
+  createTeam.mockResolvedValue({ environmentId: "e9", enrollment: { token: "new.token", expiresAt: 0 } });
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
-  expect(screen.getByText("This organization has no active project. Create one, or unarchive one, first.")).toBeTruthy();
+  const hint = "This organization has no active project. Create one, or unarchive one, first.";
+  expect(screen.getByText(hint)).toBeTruthy();
+  // All projects needs none yet: the hint goes and Add works (CR OS-2690 round 1 #8).
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "All projects, including ones added later" }));
+  expect(screen.queryByText(hint)).toBeNull();
+  fireEvent.click(screen.getAllByRole("button", { name: "Add environment" }).find((button) => button.getAttribute("type") !== "button")!);
+  await waitFor(() => expect(createTeam).toHaveBeenCalledWith({ organizationId, name: "Box", projects: "all" }));
+});
+
+test("the only project's checkbox unticks, and Add then waits for a pick (CR OS-2690 round 1 #2)", () => {
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
+  const web = screen.getByRole("checkbox", { name: "Web WEB" });
+  expect(web.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(web);
+  expect(web.getAttribute("aria-checked")).toBe("false");
+  const submit = screen.getAllByRole("button", { name: "Add environment" }).find((button) => button.getAttribute("type") !== "button") as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+});
+
+// 101 checkboxes re-render on each click: slow under a full suite's load.
+test("the picker counts the selection and refuses more than 100, leaving All projects (CR OS-2690 round 2 #5)", { timeout: 20_000 }, () => {
+  projects.list = Array.from({ length: 101 }, (_, index) => ({ _id: `p${index}`, name: `P${index}`, alias: `P${index}`, isArchived: false }));
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
+  const submit = () => screen.getAllByRole("button", { name: "Add environment" }).find((button) => button.getAttribute("type") !== "button") as HTMLButtonElement;
+  // Queried once: the first box is All projects.
+  const boxes = screen.getAllByRole("checkbox").slice(1);
+  for (const box of boxes.slice(0, 100)) fireEvent.click(box);
+  expect(screen.getByText("100 selected")).toBeTruthy();
+  expect(submit().disabled).toBe(false);
+  fireEvent.click(boxes[100]);
+  expect(screen.getByText("101 selected. Pick at most 100 projects, or allow all projects.")).toBeTruthy();
+  expect(submit().disabled).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: "All projects, including ones added later" }));
+  expect(submit().disabled).toBe(false);
+});
+
+test("two projects with one name are told apart by alias in the picker (CR OS-2690 round 1 #3)", () => {
+  projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }, { _id: "p2", name: "Web", alias: "WEB2", isArchived: false }];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  expect(screen.getByRole("checkbox", { name: "Web WEB" })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Web WEB2" })).toBeTruthy();
 });
 
 test("a create that finishes after Cancel never shows its command in the next Add (CR round 1 #6)", async () => {
@@ -166,17 +214,81 @@ test("a Deregister closed because its row went leaves no typed confirmation for 
 });
 
 test("a picked project archived meanwhile clears the choice instead of falling back to the other one (CR round 3 #4)", () => {
-  projects.list = [{ _id: "p1", name: "Web", isArchived: false }, { _id: "p2", name: "API", isArchived: false }];
+  projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }, { _id: "p2", name: "API", alias: "API", isArchived: false }];
   const { rerender } = render(<TeamEnvironmentsSection organizationId={organizationId} />);
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
-  fireEvent.click(screen.getByRole("combobox"));
-  fireEvent.click(screen.getByRole("option", { name: "Web" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
 
-  projects.list = [{ _id: "p1", name: "Web", isArchived: true }, { _id: "p2", name: "API", isArchived: false }];
+  projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: true }, { _id: "p2", name: "API", alias: "API", isArchived: false }];
   rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
   const submit = screen.getAllByRole("button", { name: "Add environment" }).find((button) => button.getAttribute("type") !== "button") as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
+});
+
+test("Add allows several projects, or all of them (OS-2690)", async () => {
+  projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }, { _id: "p2", name: "API", alias: "API", isArchived: false }];
+  createTeam.mockResolvedValue({ environmentId: "e9", enrollment: { token: "new.token", expiresAt: 0 } });
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
+  const submit = () => screen.getAllByRole("button", { name: "Add environment" }).find((button) => button.getAttribute("type") !== "button") as HTMLButtonElement;
+  expect(submit().disabled).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "API API" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  fireEvent.click(submit());
+  await waitFor(() => expect(createTeam).toHaveBeenLastCalledWith({ organizationId, name: "Box", projects: ["p1", "p2"] }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "All projects, including ones added later" }));
+  expect(screen.queryByRole("checkbox", { name: "Web WEB" })).toBeNull();
+  fireEvent.click(submit());
+  await waitFor(() => expect(createTeam).toHaveBeenLastCalledWith({ organizationId, name: "Box", projects: "all" }));
+});
+
+test("a row shows each project's connection and the machine's organization keys, apart from member setups (OS-2690)", () => {
+  queries.environments = [
+    { ...row, enrolled: true, connected: true, projects: [{ _id: "p1", name: "Web", alias: "WEB", connected: true }, { _id: "p2", name: "API", alias: "API", connected: false }], teamKeyRuntimes: ["claude-code", "codex"] },
+    { ...row, _id: "e2", name: "All box", allProjects: true, projects: [{ _id: "p1", name: "Web", alias: "WEB", connected: true }], teamKeyRuntimes: [] },
+    { ...row, _id: "e3", name: "New box", allProjects: true, projects: [] },
+  ];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  // A count first, so a cut-off line still says how many; the full list is its title (CR OS-2690 round 1 #4).
+  const states = screen.getByText("1 of 2 connected · Web (WEB) connected · API (API) not connected");
+  expect(states.getAttribute("title")).toBe(states.textContent);
+  // It says team default: a workspace's own assignment can differ (CR round 2 #6).
+  expect(screen.getByText("Team default key for Claude Code, Codex")).toBeTruthy();
+  // All projects counts too (CR round 2 #7).
+  expect(screen.getByText("All projects · 1 connected · Web (WEB)")).toBeTruthy();
+  expect(screen.getByText("No team default key. On the machine, run convoy keys use <name> --team")).toBeTruthy();
+  expect(screen.getByText("All projects · 0 connected")).toBeTruthy();
+  // Not reported yet: no keys line.
+  expect(screen.getAllByText(/team default key/i)).toHaveLength(2);
+});
+
+// Closest is the Workspaces test below; its Spaces are all in one project, so no alias is needed to tell them apart.
+test("one member's Spaces in two same-name projects are told apart by alias, and Remove sends the right project (CR OS-2690 round 2 #2)", async () => {
+  queries.environments = [{ ...row, enrolled: true, connected: true, isOnline: true }];
+  queries.spaces = [
+    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p1", projectName: "Web", projectAlias: "WEB", state: "ready", isOnline: true },
+    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p2", projectName: "Web", projectAlias: "WEB2", state: "ready", isOnline: true },
+    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p3xxxxdel111", projectName: "Deleted project", state: "ready", isOnline: false },
+    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p4xxxxdel222", projectName: "Deleted project", state: "ready", isOnline: false },
+  ];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  openMenu("Build box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Workspaces" }));
+  expect(await screen.findByText("alice@x.dev · Web (WEB2)")).toBeTruthy();
+  // Gone projects have no alias: the end of the id tells them apart (CR round 3 #3).
+  expect(screen.getByRole("group", { name: "alice@x.dev's workspace in Deleted project (del111)" })).toBeTruthy();
+  expect(screen.getByRole("group", { name: "alice@x.dev's workspace in Deleted project (del222)" })).toBeTruthy();
+  fireEvent.click(within(screen.getByRole("group", { name: "alice@x.dev's workspace in Web (WEB2)" })).getByRole("button", { name: "Remove workspace" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm removing alice@x.dev's workspace in Web (WEB2)" })); });
+  expect(removeSpace).toHaveBeenCalledWith({ environmentId: "e1", projectId: "p2", userId: "u1" });
 });
 
 test("Workspaces lists each member's Space with its setup state, tells same-named members apart, and Remove asks once", async () => {
@@ -184,15 +296,15 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   queries.environments = [row, online];
   const error = "Launcher refused: ".concat("x".repeat(300));
   queries.spaces = [
-    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p1", projectName: "Web", state: "ready", isOnline: true, oversizedWorktrees: { count: 1, bytes: 6291456 } },
-    { userId: "u3", userName: "Alice", userEmail: "alice@y.dev", projectId: "p1", projectName: "Web", state: "pending", isOnline: false },
-    { userId: "u2", userEmail: "bob@x.dev", projectId: "p1", projectName: "Web", state: "failed", error, isOnline: false },
-    { userId: "xxu4abcd", projectId: "p1", projectName: "Web", state: "ready", isOnline: false },
+    { userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p1", projectName: "Web", projectAlias: "WEB", state: "ready", isOnline: true, oversizedWorktrees: { count: 1, bytes: 6291456 } },
+    { userId: "u3", userName: "Alice", userEmail: "alice@y.dev", projectId: "p1", projectName: "Web", projectAlias: "WEB", state: "pending", isOnline: false },
+    { userId: "u2", userEmail: "bob@x.dev", projectId: "p1", projectName: "Web", projectAlias: "WEB", state: "failed", error, isOnline: false },
+    { userId: "xxu4abcd", projectId: "p1", projectName: "Web", projectAlias: "WEB", state: "ready", isOnline: false },
     // Stored empty fields count as missing (CR round 3 #3).
-    { userId: "xxu5abcd", userName: "Carol", userEmail: "", projectId: "p1", projectName: "Web", state: "ready", isOnline: false },
-    { userId: "xxu6abcd", userName: " ", userEmail: "dan@x.dev", projectId: "p1", projectName: "Web", state: "ready", isOnline: false },
+    { userId: "xxu5abcd", userName: "Carol", userEmail: "", projectId: "p1", projectName: "Web", projectAlias: "WEB", state: "ready", isOnline: false },
+    { userId: "xxu6abcd", userName: " ", userEmail: "dan@x.dev", projectId: "p1", projectName: "Web", projectAlias: "WEB", state: "ready", isOnline: false },
     // The project's own Space for its automations reads as such, never as a nameless member (UXR round 1).
-    { userId: "svc1abcd", userName: "Project", userEmail: "", isProjectAccount: true, projectId: "p1", projectName: "Web", state: "ready", isOnline: false },
+    { userId: "svc1abcd", userName: "Project", userEmail: "", isProjectAccount: true, projectId: "p1", projectName: "Web", projectAlias: "WEB", state: "ready", isOnline: false },
   ];
   const view = render(<TeamEnvironmentsSection organizationId={organizationId} />);
   // A machine that never enrolled has no workspaces.
@@ -208,16 +320,16 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   fireEvent.click(screen.getByText("1 skipped"));
   expect(screen.getByText(/6 MB/)).toBeTruthy();
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(screen.getByText("alice@x.dev · Web")).toBeTruthy();
+  expect(screen.getByText("alice@x.dev · Web (WEB)")).toBeTruthy();
   expect(screen.getByText("Online")).toBeTruthy();
   expect(screen.getByText("Setting up")).toBeTruthy();
   expect(screen.getByText("Setup failed")).toBeTruthy();
   const removeButton = (label: string) => within(screen.getByRole("group", { name: label })).getByRole<HTMLButtonElement>("button", { name: "Remove workspace" });
   // A missing account keeps a stable, distinct label.
-  expect(removeButton("Former member u4abcd's workspace in Web")).toBeTruthy();
-  expect(removeButton("Carol (u5abcd)'s workspace in Web")).toBeTruthy();
+  expect(removeButton("Former member u4abcd's workspace in Web (WEB)")).toBeTruthy();
+  expect(removeButton("Carol (u5abcd)'s workspace in Web (WEB)")).toBeTruthy();
   expect(screen.getByText("Carol (u5abcd)")).toBeTruthy();
-  expect(removeButton("dan@x.dev's workspace in Web")).toBeTruthy();
+  expect(removeButton("dan@x.dev's workspace in Web (WEB)")).toBeTruthy();
   expect(screen.getByText("dan@x.dev")).toBeTruthy();
   expect(screen.queryByText(error)).toBeNull();
   fireEvent.click(screen.getByText("Setup failed"));
@@ -226,12 +338,12 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
 
   expect(screen.getByText("Project automations")).toBeTruthy();
   expect(screen.queryByText(/Project \(/)).toBeNull();
-  const automationRemove = removeButton("the project's automation workspace in Web");
+  const automationRemove = removeButton("the project's automation workspace in Web (WEB)");
   expect(automationRemove.querySelector("svg")).toBeTruthy();
   fireEvent.click(automationRemove);
   expect(automationRemove.isConnected).toBe(true);
   expect(automationRemove.disabled).toBe(true);
-  expect(screen.getByRole("button", { name: "Confirm removing the project's automation workspace in Web" }).querySelector("svg")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Confirm removing the project's automation workspace in Web (WEB)" }).querySelector("svg")).toBeTruthy();
   expect(screen.getByText(/skips automations until you set it up again/)).toBeTruthy();
   // Cancel gives focus back to the row's Remove (UXR round 1).
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -239,22 +351,22 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   expect(document.activeElement).toBe(automationRemove);
 
   // Escape backs out of the confirmation, not the whole dialog (UXR round 2).
-  fireEvent.click(removeButton("alice@y.dev's workspace in Web"));
+  fireEvent.click(removeButton("alice@y.dev's workspace in Web (WEB)"));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.getByText("Workspaces on Old box")).toBeTruthy();
-  expect(document.activeElement).toBe(removeButton("alice@y.dev's workspace in Web"));
+  expect(document.activeElement).toBe(removeButton("alice@y.dev's workspace in Web (WEB)"));
 
   // Focus goes back once: reopening it, then confirming the other Alice instead, focuses her Cancel, not the earlier Remove (CR UX fixes #2).
-  fireEvent.click(removeButton("alice@y.dev's workspace in Web"));
-  fireEvent.click(removeButton("alice@x.dev's workspace in Web"));
-  expect(document.activeElement?.nextElementSibling).toBe(screen.getByRole("button", { name: "Confirm removing alice@x.dev's workspace in Web" }));
+  fireEvent.click(removeButton("alice@y.dev's workspace in Web (WEB)"));
+  fireEvent.click(removeButton("alice@x.dev's workspace in Web (WEB)"));
+  expect(document.activeElement?.nextElementSibling).toBe(screen.getByRole("button", { name: "Confirm removing alice@x.dev's workspace in Web (WEB)" }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-  fireEvent.click(removeButton("alice@y.dev's workspace in Web"));
+  fireEvent.click(removeButton("alice@y.dev's workspace in Web (WEB)"));
   expect(removeSpace).not.toHaveBeenCalled();
   expect(document.activeElement?.textContent).toBe("Cancel");
   expect(screen.getByText("Removing this workspace cancels setup and leaves any files on the machine.")).toBeTruthy();
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm removing alice@y.dev's workspace in Web" })); });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm removing alice@y.dev's workspace in Web (WEB)" })); });
   expect(removeSpace).toHaveBeenCalledWith({ environmentId: "e2", projectId: "p1", userId: "u3" });
   expect(toastSuccess).toHaveBeenCalledWith("Alice's workspace removed");
 
@@ -264,8 +376,8 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
   queries.spaces = listed;
   view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
-  expect(removeButton("alice@y.dev's workspace in Web")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Confirm removing alice@y.dev's workspace in Web" })).toBeNull();
+  expect(removeButton("alice@y.dev's workspace in Web (WEB)")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Confirm removing alice@y.dev's workspace in Web (WEB)" })).toBeNull();
 
   // Closing it gives focus back to the environment's menu button it came from (UXR round 2).
   fireEvent.keyDown(screen.getByRole("button", { name: "Done" }), { key: "Escape" });

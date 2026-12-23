@@ -10,7 +10,7 @@ vi.mock("../toml.js", () => ({
   withConfigLock: (fn: (c: ConfigFile) => unknown) => fn(fixture.config),
 }));
 import { CredentialStore } from "./store.js";
-import { mutateCredentials, authDescriptor, applyTeamBindings, dropTeamBindings } from "./resolution.js";
+import { mutateCredentials, authDescriptor, applyTeamBindings, dropTeamBindings, teamDefaultRuntimes } from "./resolution.js";
 // On Windows each write runs two PowerShell checks, about 1.5 s (cli-windows.md#managed-keys); these tests write dozens.
 if (process.platform === "win32") vi.setConfig({ testTimeout: 180_000 });
 import type { Binding } from "./validators.js";
@@ -153,10 +153,20 @@ describe("team environment keys (OS-2685)", () => {
     mutateCredentials({ action: "bind", profile: "a", runtime: "claude-code", binding: { mode: "managed", name: "own" } }, claudeEnvironment, store);
     mutateCredentials({ action: "team-bind", runtime: "claude-code", name: "team" }, claudeEnvironment, store);
     expect(store.read().teamBindings).toEqual({ "claude-code": { mode: "managed", name: "team" } });
+    // What the service reports to Organization settings: a disabled default is no key (CR OS-2690 round 1 #1).
+    expect(teamDefaultRuntimes(store.read())).toEqual(["claude-code"]);
+    mutateCredentials({ action: "disable", name: "team" }, claudeEnvironment, store);
+    expect(teamDefaultRuntimes(store.read())).toEqual([]);
+    mutateCredentials({ action: "rotate", name: "team", secret: "second" }, claudeEnvironment, store);
+    expect(teamDefaultRuntimes(store.read())).toEqual(["claude-code"]);
     expect(store.read().claudeBindings).toEqual({ [identity]: { mode: "managed", name: "own" }, [member("alice")]: { mode: "managed", name: "team" } });
     // Bob's setup copies the default before his workspace registers.
     applyTeamBindings(member("bob"), store);
     expect(authDescriptor(store.read(), member("bob"))?.claude).toMatchObject({ mode: "managed", name: "team" });
+    // The default is machine-wide: Alice's Space in another project gets it too (OS-2690).
+    const aliceElsewhere = projectIdentity("https://example.convex.cloud", "org", "project-b", { kind: "member", userId: "alice" });
+    applyTeamBindings(aliceElsewhere, store);
+    expect(authDescriptor(store.read(), aliceElsewhere)?.claude).toMatchObject({ mode: "managed", name: "team" });
     expect(() => mutateCredentials({ action: "remove", name: "team" }, claudeEnvironment, store)).toThrow("assigned to a project");
 
     // Unassigning clears it from Bob's unregistered workspace too, so a retry has nothing withdrawn to run on (CR round 1 #6).

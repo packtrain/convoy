@@ -8,10 +8,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ActionButton } from "@/components/custom/action-button";
 import { CommandBlock } from "@/components/blocks/thread/no-profiles-state";
 import { showConvexErrorToast } from "@/lib/errors";
+
+const MAX_SELECTED_PROJECTS = 100;
 
 /** A machine to enroll with its one-time token. */
 export type Enrollment = { name: string; token: string };
@@ -37,7 +39,7 @@ function EnrollCommand({ enrollment }: { enrollment: Enrollment }) {
   );
 }
 
-/** Add environment: name, allowed project and the risks, then the enroll command. */
+/** Add environment: name, allowed projects (or all) and the risks, then the enroll command. */
 export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, open, onOpenChange }: {
   organizationId: Id<"organizations">;
   initialProjectId?: Id<"projects">;
@@ -47,28 +49,37 @@ export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, ope
   const projects = useQuery(api.projects.core.listAllForOrganization, open ? { organizationId } : "skip");
   const createTeam = useMutation(api.cli.environments.createTeam);
   const [name, setName] = useState("");
-  const [projectId, setProjectId] = useState<string>(initialProjectId ?? "");
+  const [allProjects, setAllProjects] = useState(false);
+  // Null until the admin picks, so the sole project is a default they can still untick.
+  const [picked, setPicked] = useState<Id<"projects">[] | null>(initialProjectId ? [initialProjectId] : null);
   const [saving, setSaving] = useState(false);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const active = projects?.filter((project) => !project.isArchived);
-  // A pick archived meanwhile clears, never falling back to another project; the sole project is only a default.
-  const selected = projectId
-    ? (active?.some((project) => project._id === projectId) ? projectId : "")
-    : active?.length === 1 ? active[0]._id : "";
+  // A pick archived meanwhile drops out, never falling back to another project; the sole project is only a default.
+  const selected = picked
+    ? active?.filter((project) => picked.includes(project._id)).map((project) => project._id) ?? []
+    : active?.length === 1 ? [active[0]._id] : [];
+  // The server's limit on a selection; more means allowing all.
+  const overLimit = !allProjects && selected.length > MAX_SELECTED_PROJECTS;
+  const ready = allProjects || (selected.length > 0 && !overLimit);
 
   const close = () => {
     setName("");
-    setProjectId("");
+    setAllProjects(false);
+    setPicked(null);
     setEnrollment(null);
     onOpenChange(false);
   };
 
+  const toggle = (projectId: Id<"projects">, checked: boolean) =>
+    setPicked(checked ? [...selected, projectId] : selected.filter((id) => id !== projectId));
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected || saving) return;
+    if (!ready || saving) return;
     setSaving(true);
     try {
-      const created = await createTeam({ organizationId, name, projectId: selected as Id<"projects"> });
+      const created = await createTeam({ organizationId, name, projects: allProjects ? "all" : selected });
       setEnrollment({ name: name.trim(), token: created.enrollment.token });
     } catch (error) {
       showConvexErrorToast(error, "Failed to add environment");
@@ -79,7 +90,8 @@ export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, ope
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
-      <DialogContent>
+      {/* Fits the viewport, clear of the mobile nav, and scrolls when the project list is long. */}
+      <DialogContent className="max-h-[calc(100dvh-2*var(--mobile-nav-clearance))] overflow-y-auto md:max-h-[calc(100dvh-2rem)]">
         {enrollment ? (
           <>
             <DialogHeader>
@@ -95,26 +107,42 @@ export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, ope
           <form onSubmit={submit} className="min-w-0 space-y-4">
             <DialogHeader>
               <DialogTitle>Add environment</DialogTitle>
-              <DialogDescription>A machine the organization owns. The project you pick can run its agents on it.</DialogDescription>
+              <DialogDescription>A machine the organization owns. The projects you allow can connect it and run their agents on it.</DialogDescription>
             </DialogHeader>
             <div className="space-y-2">
               <Label htmlFor="team-environment-name">Name</Label>
               <Input id="team-environment-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="Build box" autoFocus />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="team-environment-project">Project</Label>
-              <Select value={selected} onValueChange={(next) => { if (next) setProjectId(next); }} disabled={!active?.length}>
-                <SelectTrigger id="team-environment-project" className="w-full">
-                  <SelectValue placeholder={active === undefined ? "Loading projects…" : "Pick a project"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {active?.map((project) => <SelectItem key={project._id} value={project._id}>{project.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              {active?.length === 0 && (
+            <fieldset className="min-w-0 space-y-2">
+              <legend className="text-sm font-medium">Projects</legend>
+              <Label className="font-normal">
+                <Checkbox checked={allProjects} onCheckedChange={(checked) => setAllProjects(checked === true)} />
+                All projects, including ones added later
+              </Label>
+              {allProjects ? null : active === undefined ? (
+                <p className="text-xs text-muted-foreground">Loading projects…</p>
+              ) : active.length === 0 ? (
                 <p className="text-xs text-muted-foreground">This organization has no active project. Create one, or unarchive one, first.</p>
+              ) : (
+                <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border border-border px-3 py-2">
+                  {active.map((project) => (
+                    <Label key={project._id} className="font-normal">
+                      <Checkbox checked={selected.includes(project._id)} onCheckedChange={(checked) => toggle(project._id, checked === true)} />
+                      <span className="min-w-0 truncate">{project.name}</span>
+                      {" "}
+                      {/* Names can repeat; aliases can't. */}
+                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{project.alias}</span>
+                    </Label>
+                  ))}
+                </div>
               )}
-            </div>
+              {!allProjects && !!active?.length && (
+                <p className={overLimit ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                  {selected.length} selected{overLimit && ". Pick at most 100 projects, or allow all projects."}
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">Each project&apos;s admin connects it in Project settings. Nothing runs on the machine until a member uses it.</p>
+            </fieldset>
             <div className="rounded-md border border-border bg-muted/40 px-3 py-2.5 text-sm">
               <p className="font-medium text-foreground">Before you enroll a machine</p>
               <ul className="mt-1.5 list-disc space-y-1 pl-4 text-muted-foreground">
@@ -123,7 +151,7 @@ export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, ope
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={close}>Cancel</Button>
-              <ActionButton busy={saving} disabled={!name.trim() || !selected}>Add environment</ActionButton>
+              <ActionButton busy={saving} disabled={!name.trim() || !ready}>Add environment</ActionButton>
             </DialogFooter>
           </form>
         )}

@@ -12,6 +12,7 @@ import { generateEnrollmentToken } from "./lib/login/codes";
 import { CLI_LOGIN_CLEANUP_GRACE_MS, TEAM_ENROLLMENT_TOKEN_TTL_MS } from "./lib/login/constants";
 import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnrollmentRequests } from "./lib/login/requestsRepo";
 import { getOrgMembership } from "../lib/accessRepo";
+import { cliTypeValidator } from "./lib/runtimes/validators";
 import { environmentModeValidator, environmentWorktreeCleanupValidator, setupRequestStatusValidator, toWorktreeCleanup } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
@@ -24,6 +25,7 @@ import { removeMemberSpaces as removeMemberSpacesInProject, removeSpace as remov
 import { softDeleteCliProfile } from "./lib/cliProfilesRepo";
 import { disconnectSession } from "./lib/disconnectSession";
 import {
+  allowsProject,
   findEnvironmentByApiKeyId,
   getEnvironmentById,
   getEnvironmentHeartbeat,
@@ -35,11 +37,14 @@ import {
   patchEnvironment,
   softDeleteEnvironment,
   touchEnvironmentHeartbeat,
+  type TeamEnvironment,
 } from "./lib/environmentsRepo";
 
 const MAX_NAME_LENGTH = 100;
 /** Team environments per organization; the settings list reads them all. */
 export const MAX_TEAM_ENVIRONMENTS = 100;
+/** Projects one environment's selection names; more means allowing all of them. */
+const MAX_TEAM_ENVIRONMENT_PROJECTS = 100;
 const MAX_INSTANCE_ID_LENGTH = 100;
 
 // Worktrees cleanup left because their changes are too large to save: a count and size, never paths.
@@ -205,7 +210,11 @@ export const listTeam = query({
       enrolled: v.boolean(),
       // New command works until the first heartbeat.
       connected: v.boolean(),
-      projects: v.array(v.object({ _id: v.id("projects"), name: v.string() })),
+      // Every project of the organization, including ones added later; `projects` then lists the connected ones (OS-2690).
+      allProjects: v.boolean(),
+      projects: v.array(v.object({ _id: v.id("projects"), name: v.string(), alias: v.string(), connected: v.boolean() })),
+      // Runtimes the machine has a team default key for; absent until it reports.
+      teamKeyRuntimes: v.optional(v.array(cliTypeValidator)),
       createdByName: v.optional(v.string()),
       worktreeCleanup: environmentWorktreeCleanupValidator,
       createdAt: v.number(),
@@ -215,12 +224,14 @@ export const listTeam = query({
     const user = await getAuthenticatedUser(ctx);
     await requireEnvironmentsManage(ctx, user._id, args.organizationId);
     const environments = await listActiveEnvironmentsByOrganization(ctx, args.organizationId);
-    const projectIds = [...new Set(environments.flatMap((environment) => environment.projectIds))];
+    const projectIds = [...new Set(environments.flatMap((environment) => [...environment.projectIds, ...environment.connectedProjectIds ?? []]))];
     const creatorIds = [...new Set(environments.map((environment) => environment.createdBy))];
-    const projects = new Map((await getProjectsByIds(ctx, projectIds)).flatMap((project) => (project && !project.isDeleted ? [[project._id, project.name] as const] : [])));
+    const projects = new Map((await getProjectsByIds(ctx, projectIds)).flatMap((project) => (project && !project.isDeleted ? [[project._id, project] as const] : [])));
     const creators = new Map((await getUsersByIds(ctx, creatorIds)).filter((creator) => creator !== null).map((creator) => [creator._id, creator]));
     return environments
-      .map((environment) => ({
+      .map((environment) => {
+        const connected = new Set(environment.connectedProjectIds);
+        return {
         _id: environment._id,
         name: environment.name,
         hostname: environment.hostname,
@@ -228,14 +239,17 @@ export const listTeam = query({
         lastSeenAt: environment.lastSeenAt,
         enrolled: environment.apiKeyId !== undefined,
         connected: hasConnected(environment),
-        projects: environment.projectIds.flatMap((id) => {
-          const name = projects.get(id);
-          return name === undefined ? [] : [{ _id: id, name }];
+        allProjects: environment.projectIds.length === 0,
+        projects: (environment.projectIds.length === 0 ? [...connected] : environment.projectIds).flatMap((id) => {
+          const project = projects.get(id);
+          return project === undefined ? [] : [{ _id: id, name: project.name, alias: project.alias, connected: connected.has(id) }];
         }),
+        teamKeyRuntimes: environment.teamKeyRuntimes,
         createdByName: creators.get(environment.createdBy)?.name,
         worktreeCleanup: toWorktreeCleanup(environment),
         createdAt: environment.createdAt,
-      }))
+        };
+      })
       .sort((a, b) => a.name.localeCompare(b.name));
   },
 });
@@ -258,7 +272,7 @@ export const listForProject = query({
     const { project } = await requireProjectEnvironmentsManage(ctx, user._id, args.projectId);
     const environments = await listActiveEnvironmentsByOrganization(ctx, project.organizationId);
     return environments
-      .filter((environment) => environment.projectIds.includes(project._id))
+      .filter((environment) => allowsProject(environment, project))
       .map((environment) => ({
         _id: environment._id,
         name: environment.name,
@@ -281,7 +295,7 @@ export const connectProject = mutation({
     const environment = await ensure(getEnvironmentById(ctx, args.environmentId)).notDeleted(errors.ENVIRONMENT_NOT_FOUND);
     // Another organization's environment reads as missing.
     if (environment.scope !== "team" || environment.organizationId !== project.organizationId) throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
-    ensure(environment.projectIds.includes(project._id)).isTrue(errors.TEAM_ENVIRONMENT_NOT_ALLOWED);
+    ensure(allowsProject(environment, project)).isTrue(errors.TEAM_ENVIRONMENT_NOT_ALLOWED);
     const connected = environment.connectedProjectIds ?? [];
     if (!connected.includes(project._id)) await patchEnvironment(ctx, environment._id, { connectedProjectIds: [...connected, project._id] });
     return null;
@@ -290,6 +304,12 @@ export const connectProject = mutation({
 
 function requireProjectEnvironmentsManage(ctx: QueryCtx | MutationCtx, userId: Id<"users">, projectId: Id<"projects">) {
   return requireAuthorizedProject(ctx, userId, projectId, ProjectPermission.ENVIRONMENTS_MANAGE, { convexErrorMessage: errors.PROJECT_ENVIRONMENTS_MANAGE_REQUIRED });
+}
+
+/** A project admin of a project the environment allows; the project is read once. */
+async function allowsProjectAdmin(ctx: QueryCtx | MutationCtx, userId: Id<"users">, environment: TeamEnvironment, projectId: Id<"projects">) {
+  const project = await getProjectById(ctx, projectId);
+  return project !== null && allowsProject(environment, project) && hasProjectAccess(ctx, userId, project, ProjectPermission.ENVIRONMENTS_MANAGE);
 }
 
 /**
@@ -303,7 +323,7 @@ async function requireSpacesManage(ctx: QueryCtx | MutationCtx, userId: Id<"user
     throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
   }
   const allowed = await hasOrgPermission(ctx, userId, environment.organizationId, OrgPermission.ENVIRONMENTS_MANAGE) ||
-    (projectId !== undefined && environment.projectIds.includes(projectId) && await hasProjectAccess(ctx, userId, projectId, ProjectPermission.ENVIRONMENTS_MANAGE));
+    (projectId !== undefined && await allowsProjectAdmin(ctx, userId, environment, projectId));
   ensure(allowed).isTrue(errors.SPACES_MANAGE_REQUIRED);
   return environment;
 }
@@ -317,6 +337,8 @@ export const listSpaces = query({
     userEmail: v.optional(v.string()),
     projectId: v.id("projects"),
     projectName: v.string(),
+    // Absent once the project is gone.
+    projectAlias: v.optional(v.string()),
     // `ready` once registered, else the setup request's status.
     state: v.union(v.literal("ready"), setupRequestStatusValidator),
     // The machine's setup error, written before the member's agent ever runs there.
@@ -344,11 +366,13 @@ export const listSpaces = query({
       ...requests.map((request) => ({ userId: request.userId, projectId: request.projectId, state: request.status, error: request.error, isOnline: false, lastConnectedAt: undefined, oversizedWorktrees: undefined })),
     ];
     const users = new Map((await getUsersByIds(ctx, [...new Set(spaces.map((space) => space.userId))])).filter((member) => member !== null).map((member) => [member._id, member]));
-    const projects = new Map((await getProjectsByIds(ctx, [...new Set(spaces.map((space) => space.projectId))])).filter((project) => project !== null && !project.isDeleted).map((project) => [project!._id, project!.name]));
+    const projects = new Map((await getProjectsByIds(ctx, [...new Set(spaces.map((space) => space.projectId))])).filter((project) => project !== null && !project.isDeleted).map((project) => [project!._id, project!]));
     return spaces
       .map((space) => {
         const member = users.get(space.userId);
-        return { ...space, userName: member?.name, userEmail: member?.email, projectName: projects.get(space.projectId) ?? "Deleted project", ...(member?.serviceProjectId ? { isProjectAccount: true as const } : {}) };
+        const project = projects.get(space.projectId);
+        return { ...space, userName: member?.name, userEmail: member?.email, projectName: project?.name ?? "Deleted project", projectAlias: project?.alias,
+          ...(member?.serviceProjectId ? { isProjectAccount: true as const } : {}) };
       })
       .sort((a, b) => a.projectName.localeCompare(b.projectName) || (a.userName ?? a.userEmail ?? "").localeCompare(b.userName ?? b.userEmail ?? ""));
   },
@@ -402,17 +426,25 @@ async function issueEnrollmentToken(ctx: MutationCtx, environmentId: Id<"environ
 
 /** Add environment: the row exists from here, so a lost token costs a new command, not a new environment. */
 export const createTeam = mutation({
-  args: { organizationId: v.id("organizations"), name: v.string(), projectId: v.id("projects") },
+  // "all" allows every project of the organization, including ones added later (OS-2690).
+  args: { organizationId: v.id("organizations"), name: v.string(), projects: v.union(v.literal("all"), v.array(v.id("projects"))) },
   returns: v.object({ environmentId: v.id("environments"), enrollment: enrollmentTokenValidator }),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
     await requireEnvironmentsManage(ctx, user._id, args.organizationId);
     const name = normalizeName(args.name);
-    const project = await getProjectById(ctx, args.projectId);
-    ensure(project !== null && !project.isDeleted && !project.isArchived && project.organizationId === args.organizationId).isTrue(errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+    const projectIds = args.projects === "all" ? [] : [...new Set(args.projects)];
+    if (args.projects !== "all") {
+      ensure(projectIds.length).gt(0, errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+      ensure(projectIds.length).lte(MAX_TEAM_ENVIRONMENT_PROJECTS, errors.TEAM_ENVIRONMENT_PROJECTS_LIMIT);
+      for (const project of await getProjectsByIds(ctx, projectIds)) {
+        ensure(project !== null && !project.isDeleted && !project.isArchived && project.organizationId === args.organizationId).isTrue(errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+      }
+    }
     const existing = await listActiveEnvironmentsByOrganization(ctx, args.organizationId);
     ensure(existing.length).lt(MAX_TEAM_ENVIRONMENTS, errors.TEAM_ENVIRONMENTS_LIMIT);
-    const environmentId = await insertTeamEnvironment(ctx, { organizationId: args.organizationId, projectIds: [args.projectId], createdBy: user._id, name });
+    // Stored empty: the same "every project" convention as an API key's scope.
+    const environmentId = await insertTeamEnvironment(ctx, { organizationId: args.organizationId, projectIds, createdBy: user._id, name });
     return { environmentId, enrollment: await issueEnrollmentToken(ctx, environmentId, user._id) };
   },
 });
@@ -455,7 +487,9 @@ export const heartbeatByKey = mutation({
   },
   returns: v.union(
     // `apiKeyId`: the environment key now, so the service can tell which worker keys a re-enroll replaced (OS-2669).
-    v.object({ status: v.literal("ok"), environmentId: v.id("environments"), name: v.string(), apiKeyId: v.id("apiKeys") }),
+    // `teamKeyRuntimes` on a team environment: what the machine last reported, null before it has; it reports a change (OS-2690).
+    v.object({ status: v.literal("ok"), environmentId: v.id("environments"), name: v.string(), apiKeyId: v.id("apiKeys"),
+      teamKeyRuntimes: v.optional(v.union(v.null(), v.array(cliTypeValidator))) }),
     v.object({ status: v.literal("conflict"), hostname: v.optional(v.string()) }),
     v.object({ status: v.literal("not_found") }),
     v.object({ status: v.literal("unauthorized") })
@@ -476,6 +510,21 @@ export const heartbeatByKey = mutation({
 
     await touchEnvironmentHeartbeat(ctx, environment, heartbeat, args.instanceId);
     await touchLastUsedAtIfStale(ctx, key, API_KEY_USAGE_MIN_INTERVAL_MS);
-    return { status: "ok" as const, environmentId: environment._id, name: environment.name, apiKeyId: key._id };
+    return { status: "ok" as const, environmentId: environment._id, name: environment.name, apiKeyId: key._id,
+      ...(environment.scope === "team" ? { teamKeyRuntimes: environment.teamKeyRuntimes ?? null } : {}) };
+  },
+});
+
+/** The machine's team default keys, by runtime, for Organization settings. Sent only when they differ from the heartbeat's (OS-2690). */
+export const reportTeamKeysByKey = mutation({
+  args: { apiKey: v.string(), runtimes: v.array(cliTypeValidator) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const key = await findValidAgentKey(ctx, args.apiKey);
+    const environment = key ? await findEnvironmentByApiKeyId(ctx, key._id) : null;
+    if (environment?.scope !== "team") throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
+    const runtimes = [...new Set(args.runtimes)].sort();
+    if (JSON.stringify(runtimes) !== JSON.stringify(environment.teamKeyRuntimes)) await patchEnvironment(ctx, environment._id, { teamKeyRuntimes: runtimes });
+    return null;
   },
 });

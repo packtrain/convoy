@@ -20,7 +20,9 @@ import type { EnvironmentMode } from "../environment/validators.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
 import { inspectProjectEnvironmentAsync } from "../project/launcher.js";
 import { executionIdentityOf, executionIdentitySchema, projectIdentity, sameExecutionIdentity } from "../project/validators.js";
-import { applyTeamBindings, dropTeamBindings } from "../../lib/config/credentials/resolution.js";
+import { applyTeamBindings, dropTeamBindings, teamDefaultRuntimes } from "../../lib/config/credentials/resolution.js";
+import { CredentialStore } from "../../lib/config/credentials/store.js";
+import type { ManagedRuntime } from "../../lib/config/credentials/validators.js";
 import { toUserFacingError } from "../../lib/convex-error.js";
 
 const HEARTBEAT_MS = 30_000;
@@ -30,6 +32,16 @@ export type HeartbeatSend = (url: string, apiKey: string, args: { instanceId: st
 /** One mutation call per heartbeat (OS-2551); the HTTP client times out after 15 s. */
 const sendHeartbeat: HeartbeatSend = (url, apiKey, args) =>
   createConvexHttpClient({ url, apiKey }).mutation(api.cli.environments.heartbeatByKey, args);
+
+/** The machine's team default keys (`convoy keys use --team`), reported to a team environment's backend when they differ (OS-2690). */
+export type TeamKeys = { runtimes: () => ManagedRuntime[] | undefined; report: (url: string, apiKey: string, runtimes: ManagedRuntime[]) => Promise<unknown> };
+const machineTeamKeys: TeamKeys = {
+  // Undefined when the store can't be read: nothing is reported, rather than "no key".
+  runtimes: () => {
+    try { return teamDefaultRuntimes(new CredentialStore().read()); } catch { return undefined; }
+  },
+  report: (url, apiKey, runtimes) => createConvexHttpClient({ url, apiKey }).mutation(api.cli.environments.reportTeamKeysByKey, { runtimes }),
+};
 
 /** Backend URL → the service instance it last accepted; only the service writes it. */
 function readInstances(file: string): Record<string, string> {
@@ -52,7 +64,7 @@ export class EnrollmentMonitor {
   onBeat?: () => void;
 
   constructor(private home = homedir(), private send: HeartbeatSend = sendHeartbeat,
-    private instancesFile = join(home, ".convoy", "service", "environment-instances.json")) {}
+    private instancesFile = join(home, ".convoy", "service", "environment-instances.json"), private teamKeys: TeamKeys = machineTeamKeys) {}
 
   /** Why the last read failed; heartbeats then send nothing. */
   private unreadable?: Error;
@@ -136,11 +148,31 @@ export class EnrollmentMonitor {
       this.states.set(enrollment.apiKey, { state: "online", name: result.name.slice(0, 100) });
       if (result.apiKeyId) this.keyIds.set(enrollment.apiKey, result.apiKeyId);
       if (previousInstanceId !== this.instanceId) this.saveInstance(enrollment.url);
+      // An older backend sends no `teamKeyRuntimes`, and is never asked.
+      if (enrollment.scope === "team" && result.teamKeyRuntimes !== undefined) await this.reportKeys(enrollment, result.teamKeyRuntimes);
     } else if (result.status === "unauthorized") {
       this.states.set(enrollment.apiKey, { state: "deleted", name });
     } else if (result.status === "conflict") {
       const hostname = result.hostname?.slice(0, 100);
       this.states.set(enrollment.apiKey, { state: "conflict", name, ...(hostname ? { hostname } : {}) });
+    }
+  }
+
+  /** By backend: the last report failure logged, without its request ID, so a backend that keeps refusing logs once. */
+  private reportErrors = new Map<string, string>();
+
+  /** Sends the team default keys when the backend's copy differs; a failure retries at the next heartbeat. */
+  private async reportKeys(enrollment: Enrollment, reported: string[] | null) {
+    const runtimes = this.teamKeys.runtimes();
+    if (!runtimes || JSON.stringify(runtimes) === JSON.stringify(reported)) return;
+    const url = normalizeConvexUrl(enrollment.url);
+    try {
+      await this.teamKeys.report(url, enrollment.apiKey, runtimes);
+      this.reportErrors.delete(url);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const reason = message.replace(/\[Request ID: [^\]]*\]\s*/g, "");
+      if (this.reportErrors.get(url) !== reason) { this.reportErrors.set(url, reason); console.error(`Team keys not reported to ${url}: ${message}`); }
     }
   }
 

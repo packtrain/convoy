@@ -1137,7 +1137,7 @@ export default defineSchema({
       v.object({
         scope: v.literal("team"),
         organizationId: v.id("organizations"),
-        // Projects allowed to use it; exactly one until OS-2690.
+        // Projects allowed to use it; empty allows every project of the organization (OS-2690).
         projectIds: v.array(v.id("projects")),
         // Allowed projects a project admin connected; members see it there (OS-2685).
         connectedProjectIds: v.optional(v.array(v.id("projects"))),
@@ -1145,6 +1145,8 @@ export default defineSchema({
         createdBy: v.id("users"),
         // Absent until the machine enrolls with its token.
         apiKeyId: v.optional(v.id("apiKeys")),
+        // Runtimes the machine has a team default key for (`convoy keys use --team`); absent until it reports (OS-2690).
+        teamKeyRuntimes: v.optional(v.array(cliTypeValidator)),
         ...environmentFields,
       })
     )
@@ -1225,6 +1227,8 @@ export default defineSchema({
     deletedBy: v.optional(v.id("users")),
   })
     .index("by_environmentId_and_isDeleted", ["environmentId", "isDeleted"])
+    // A removed Space's key stays taken on its machine, which keeps the registration (OS-2690).
+    .index("by_environment_profileKey_isDeleted_project_and_user", ["environmentId", "profileKey", "isDeleted", "projectId", "userId"])
     .index("by_user_project_profileKey_and_isDeleted", ["userId", "projectId", "profileKey", "isDeleted"])
     .index("by_user_project_and_isDeleted_and_createdAt", ["userId", "projectId", "isDeleted", "createdAt"])
     .index("by_user_and_isDeleted_and_createdAt", ["userId", "isDeleted", "createdAt"]),
