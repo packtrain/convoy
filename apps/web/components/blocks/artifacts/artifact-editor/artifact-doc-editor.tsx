@@ -22,6 +22,7 @@ import { errors } from "@/convex/artifacts/errors";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { ARTIFACT_EDITOR_EXTENSIONS } from "./code-block-view";
+import { ArtifactSlashMenu } from "./slash-menu";
 import { ArtifactSourceEditor } from "./artifact-source-editor";
 import { InlineTableOfContents } from "./inline-table-of-contents";
 import { MobileTableOfContents } from "./mobile-table-of-contents";
@@ -65,7 +66,7 @@ const RefuseDataImages = Extension.create({
     }),
   ],
 });
-const EDITOR_EXTENSIONS = [...ARTIFACT_EDITOR_EXTENSIONS, RefuseDataImages];
+const EDITOR_EXTENSIONS = [...ARTIFACT_EDITOR_EXTENSIONS, RefuseDataImages, ArtifactSlashMenu];
 
 // The MDXEditor-era key, so a pin set there still applies.
 const TOC_PINNED_STORAGE_KEY = "convoy.mdx-editor.toc-pinned";
