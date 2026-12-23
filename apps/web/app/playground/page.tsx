@@ -29,6 +29,7 @@ interface Demo {
 }
 
 const demos: Demo[] = [
+  { topic: "threads", slug: "inline-forks-path", title: "Inline forks · Follow a fork", ref: "OS-3069" },
   { topic: "projects", slug: "getting-started-setup", title: "Getting started · Setup panel", ref: "OS-3228" },
   { topic: "projects", slug: "getting-started", title: "Getting started · After onboarding", ref: "OS-3228" },
   { topic: "threads", slug: "antigravity-compaction-meter", title: "Antigravity context meter after compaction" },
