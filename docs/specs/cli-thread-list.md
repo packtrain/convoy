@@ -461,6 +461,10 @@ freshness** below for the rule that guarantees it.
   no longer opens the composer, which the working-directory selector covers.
   Rows use `bg-accent` on hover (`bg-muted` is invisible on `bg-card` in
   dark theme).
+- Online and offline rows use the working-directory picker's format for profile
+  keys. Keys up to eight characters appear in full. Longer keys show their last
+  five characters. Hovering the badge reveals the full key, and copied connect
+  commands always use the full key.
 - Hovering a row opens the shared CLI profile hover card (same card as the
   working-directory selector). It includes a "CLI version" line with the
   connected `@useconvoy/cli` version (`v{appVersion}`, reported at

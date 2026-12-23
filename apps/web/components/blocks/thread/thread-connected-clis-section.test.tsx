@@ -178,13 +178,15 @@ describe("ThreadConnectedClisSection", () => {
     useQueryMock.mockImplementation(sessionsOr([session({ isOnline: false })]));
     useCliProfilesMock.mockReturnValue({
       profiles: [
-        profile({ _id: "p_mac", name: "MacBook Pro", profileKey: "mac" }),
+        profile({ _id: "p_mac", name: "MacBook Pro", profileKey: "macbook-pro" }),
         profile({ _id: "p_dev", name: "devbox", profileKey: "dev" }),
       ],
     });
 
     renderSection();
     const rows = [screen.getByText("devbox"), screen.getByText("MacBook Pro")];
+    expect(screen.getByText("k-pro").title).toBe("macbook-pro");
+    expect(screen.getByText("dev")).toBeTruthy();
     expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByText("Offline")).toHaveLength(2);
     expect(screen.queryByText(/No connected CLIs/)).toBeNull();
@@ -192,7 +194,7 @@ describe("ThreadConnectedClisSection", () => {
     openActions("MacBook Pro");
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy connect command" }));
 
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("npx @useconvoy/cli connect --profile mac"));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("npx @useconvoy/cli connect --profile macbook-pro"));
     expect(toastSuccessMock).toHaveBeenCalledWith("Connect command copied to clipboard");
   });
 

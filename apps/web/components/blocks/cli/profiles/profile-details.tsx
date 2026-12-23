@@ -5,6 +5,14 @@ import { CLI_SIGNED_OUT_LABEL, isCliSignedOut, isCliType } from "@/lib/cli-runti
 import { CLI_TYPE_MAP, type AvailableCliInfo } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
 
+export function ProfileKeyBadge({ profileKey, className }: { profileKey: string; className?: string }) {
+  return (
+    <span title={profileKey} className={cn("shrink-0 font-mono text-muted-foreground", className ?? "rounded bg-muted px-1 py-0.5 text-[10px]")}>
+      {profileKey.length > 8 ? profileKey.slice(-5) : profileKey}
+    </span>
+  );
+}
+
 export type ProfileDetailsData = {
   name: string;
   profileKey?: string;

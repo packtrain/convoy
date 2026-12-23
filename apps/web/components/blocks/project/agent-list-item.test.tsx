@@ -18,6 +18,7 @@ test("the path summary counts configured paths only", () => {
         profileId: "profile_1" as Id<"cliProfiles">,
         instanceId: "instance_1",
         name: "acme",
+        profileKey: "desktop-d4224319189e56f87d6a01a422fdaf6b",
         userName: "Agent",
         isOnline: true,
         paths: [
@@ -29,6 +30,7 @@ test("the path summary counts configured paths only", () => {
       }}
     />
   );
+  expect(screen.getByText("daf6b").title).toBe("desktop-d4224319189e56f87d6a01a422fdaf6b");
   expect(screen.getByText("/tmp/acme")).toBeTruthy();
   expect(screen.queryByText(/more/)).toBeNull();
 });

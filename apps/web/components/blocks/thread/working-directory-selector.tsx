@@ -24,7 +24,7 @@ import { RenameProfileDialog } from "@/components/blocks/thread/rename-profile-d
 import { DeleteProfileDialog } from "@/components/blocks/cli/profiles/delete-profile-dialog";
 import { RenameEnvironmentDialog } from "@/components/blocks/user/settings/environments";
 import { ProfileHoverCard } from "@/components/blocks/cli/profiles/profile-hover-card";
-import { toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
+import { ProfileKeyBadge, toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AvailableCliInfo } from "@/lib/threads/types";
@@ -374,11 +374,7 @@ export function WorkingDirectorySelector({
                       <span className="sr-only">{isOnline ? "online" : "offline"}</span>
                       {/* An environment's profile is headed by the environment, so renaming it renames the heading. */}
                       <span className="truncate text-sm text-foreground">{displayName(profile)}</span>
-                      {profile.profileKey && (
-                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                          {profile.profileKey.length > 8 ? profile.profileKey.slice(-5) : profile.profileKey}
-                        </span>
-                      )}
+                      {profile.profileKey && <ProfileKeyBadge profileKey={profile.profileKey} className="text-[11px]" />}
                       {environment && (
                         <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.scope === "team" ? "Team" : environment.mode}</span>
                       )}

@@ -23,7 +23,7 @@ import {
 } from "@/lib/threads/section-collapsed";
 import { cn } from "@/lib/utils";
 import { DeleteProfileDialog } from "@/components/blocks/cli/profiles/delete-profile-dialog";
-import { toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
+import { ProfileKeyBadge, toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
 import { AgentAvatar, AgentListItem } from "@/components/blocks/project/agent-list-item";
 import { WorktreeList } from "@/components/blocks/worktrees";
 import { ThreadCollapsibleSection } from "./thread-list-sections";
@@ -176,9 +176,7 @@ function OfflineProfileRows({ profiles, compactLayout }: { profiles: CliProfile[
             <div className="flex min-w-0 flex-1 flex-col">
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className={ROW_TITLE_CLASS}>{name}</span>
-                {profile.profileKey && (
-                  <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">{profile.profileKey}</span>
-                )}
+                {profile.profileKey && <ProfileKeyBadge profileKey={profile.profileKey} />}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button type="button" aria-label={`Actions for ${name}`} className={ROW_ICON_BUTTON_CLASS}>

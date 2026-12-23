@@ -9,7 +9,7 @@ import {
   type AvailableCliInfo,
 } from "@/lib/cli-runtime-ui/registry";
 import { ProfileHoverCard } from "@/components/blocks/cli/profiles/profile-hover-card";
-import type { ProfileDetailsData } from "@/components/blocks/cli/profiles/profile-details";
+import { ProfileKeyBadge, type ProfileDetailsData } from "@/components/blocks/cli/profiles/profile-details";
 
 interface AgentPath {
   id: string;
@@ -127,11 +127,7 @@ export function AgentListItem({ agent, onClick, profileDetails, hideAvatar = fal
             <span className="truncate text-sm font-medium leading-tight">
               {profileDetails?.environmentName ?? agent.name}
             </span>
-            {agent.profileKey && (
-              <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-mono text-muted-foreground">
-                {agent.profileKey}
-              </span>
-            )}
+            {agent.profileKey && <ProfileKeyBadge profileKey={agent.profileKey} />}
           </div>
           {agent.availableClis && agent.availableClis.length > 0 && (
             <div className="flex shrink-0 items-center gap-0.5">
