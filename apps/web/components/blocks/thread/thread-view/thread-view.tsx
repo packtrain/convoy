@@ -31,14 +31,15 @@ import {
   resolveChatDetailMode,
   resolveChatDetailModel,
 } from "@/lib/threads/draft-flow";
-import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages";
-import type { useCliThread } from "@/lib/threads/hooks/use-cli-thread";
+import { useCliMessages, type UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages";
+import { useCliThread } from "@/lib/threads/hooks/use-cli-thread";
+import { threadCanWrite, threadIsReadOnly } from "@/lib/threads/sharing";
 import type { ThreadWorkspaceTaskTarget } from "@/lib/threads/hooks/use-open-thread-workspace-task";
 import { threadChangesRepos } from "@/lib/threads/run-diff-repos";
 import { useThreadMessageAttachmentUpload } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
 import { ImageAnnotationsProvider } from "@/components/blocks/thread/image-annotations";
 import { buildHandleThreadComposerAttachmentsChange } from "@/lib/threads/message-attachments";
-import { deriveUserMessageResponseMap, findLatestRowMessage, findLatestRowUserMessage, forkDividerAnchor } from "@/lib/threads/message-rows";
+import { deriveUserMessageResponseMap, findLatestRowMessage, findLatestRowUserMessage, forkDividerAnchor, rendersAsOwnRow } from "@/lib/threads/message-rows";
 import { hasParkedExitPlanMode } from "@/lib/threads/plan-decision";
 import { isParkedAskUserQuestion } from "@/lib/ai-tools/ask-user-question";
 import { CLI_TYPE_MAP } from "@/lib/threads/types";
@@ -61,8 +62,10 @@ import {
 import type { WorkingDirectorySelectorProfile } from "@/components/blocks/thread/working-directory-selector";
 import { ThreadCliOfflineBanner } from "./thread-cli-offline-banner";
 import { ThreadDestructiveConfirmDialog } from "./thread-destructive-confirm-dialog";
+import { InlineForksProvider } from "../inline-forks";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ThreadForkDivider, ThreadForkHistory } from "./thread-fork-history";
-import { ThreadMessageList } from "./thread-message-list";
+import { LoadingMessagesPlaceholder, ThreadMessageList } from "./thread-message-list";
 import { useThreadDetailMessageActions } from "./use-thread-detail-message-actions";
 import { measureTranscriptRows, useThreadDetailMessageVisibility } from "./use-thread-detail-message-visibility";
 import { TranscriptReadCacheProvider } from "@/components/blocks/thread/transcript-read-cache-context";
@@ -105,6 +108,8 @@ export interface ThreadViewProps {
   onAttachedTaskChange?: (taskRefId: string | null) => void;
   /** Wraps the send handler (e.g. to append run-review feedback). */
   wrapSubmit?: (submit: ThreadViewSubmitHandler) => ThreadViewSubmitHandler;
+  /** A composer that is gone still has a send in flight; this one is locked until it settles. */
+  isSendPending?: boolean;
   extraAttachmentPills?: ReactNode;
   /** Shared composer controller (e.g. for "mention in reply" from a host sidebar). */
   composerControllerRef?: RefObject<ThreadComposerControllerApi | null>;
@@ -129,7 +134,15 @@ export interface ThreadViewProps {
   composerContentClassName?: string;
   /** Focus the composer once it is editable (a just-created thread, docs/specs/cli-thread-drafts.md). */
   autoFocusComposer?: boolean;
+  /**
+   * Renders an Inline fork inside its parent's transcript: the fork's own messages without the copied
+   * run, and its composer, with no scroller of its own. Spec: docs/specs/cli-thread-fork.md#inline-forks.
+   */
+  inline?: boolean;
 }
+
+/** Messages an Inline fork opens on: the latest question and its answer. */
+const INLINE_START_ROWS = 2;
 
 /**
  * Embeddable thread conversation (OS-1130): message stream, queued-messages strip,
@@ -151,6 +164,7 @@ export function ThreadView({
   openedTask = null,
   onAttachedTaskChange,
   wrapSubmit,
+  isSendPending = false,
   extraAttachmentPills,
   composerControllerRef,
   onOpenDiffFile,
@@ -163,6 +177,7 @@ export function ThreadView({
   composerContainerClassName,
   composerContentClassName,
   autoFocusComposer = false,
+  inline = false,
 }: ThreadViewProps) {
   const threadId = chat._id;
   const {
@@ -219,10 +234,12 @@ export function ThreadView({
     readOnly ? "skip" : { threadId }
   );
 
+  // An Inline fork sits under the run it copied, so it never shows the copy.
+  const hiddenRunId = inline ? chat.forkedFrom?.runId : undefined;
   const messages = useMemo(() => {
     const loaded = visibleMessageIds.flatMap((messageId) => {
       const envelope = envelopesById.get(messageId);
-      return envelope ? [envelope] : [];
+      return envelope && (hiddenRunId === undefined || envelope.runId !== hiddenRunId) ? [envelope] : [];
     });
 
     // Steered messages join a run whose assistant message was created
@@ -245,7 +262,11 @@ export function ThreadView({
       return message.createdAt;
     };
     return loaded.slice().sort((a, b) => sortKey(a) - sortKey(b));
-  }, [envelopesById, visibleMessageIds]);
+  }, [envelopesById, hiddenRunId, visibleMessageIds]);
+  // Chunks page newest first, so once the copied run has some, every message of the fork is loaded.
+  const hasOlderToShow =
+    hasOlderChunks &&
+    (hiddenRunId === undefined || !envelopes.some((envelope) => envelope.runId === hiddenRunId && renderStateByMessageId.has(envelope._id)));
 
   // Denormalized on the thread, not derived from chunks: the message list is
   // paginated, so the plan's source chunks may not be loaded (OS-1442).
@@ -376,7 +397,7 @@ export function ThreadView({
     continuingFailedMessageId,
     isRetrying,
     isStopping,
-    isSubmitting,
+    isSubmitting: isSubmittingHere,
     retryConfirmMessageId,
     handleContinueFailedSession,
     handlePlanDecision,
@@ -411,6 +432,7 @@ export function ThreadView({
     onMessageSent: scrollToLatest,
     focusComposer,
   });
+  const isSubmitting = isSubmittingHere || isSendPending;
   // One-shot: later sends use the composer's own refocus rule.
   const [hasSentHere, setHasSentHere] = useState(false);
   if (isSubmitting && !hasSentHere) {
@@ -425,6 +447,8 @@ export function ThreadView({
 
   // The copied reply lands in batches; sending before it finishes would leave the live cursor past them.
   const isForkCopying = (chat.forkedFrom?.copiesInFlight ?? 0) > 0;
+  // An Inline fork never shows the copy, so its composer needs no wait.
+  const isComposerCopying = isForkCopying && !inline;
 
   const askUserQuestionResponses = useAskUserQuestionResponses(envelopes, userTextById);
   const userMessageResponseMap = useMemo(
@@ -486,16 +510,22 @@ export function ThreadView({
     messages,
     queueInStrip: isThreadStreaming || isQueueHeld,
     loadedChunkCount,
-    hasOlderChunks,
+    hasOlderChunks: hasOlderToShow,
     isLoadingOlderChunks,
     olderHistoryPaused,
     loadOlderChunks,
+    fixedStartRows: inline ? INLINE_START_ROWS : undefined,
     measure: measureTranscript,
     isFollowing: transcriptFollowing,
     scrollElement: transcriptScroller,
     onViewportShrink: scrollToLatest,
     onSlideToLive: releaseHistory,
   });
+  // A long answer can fill the first page on its own: read on until the question above it is there.
+  const needsMoreRows = inline && !isLoadingMessages && messages.filter((message) => rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)).length < INLINE_START_ROWS && hasOlderToShow && !olderHistoryPaused;
+  useEffect(() => {
+    if (needsMoreRows && !isLoadingOlderChunks) loadOlderChunks();
+  }, [isLoadingOlderChunks, loadOlderChunks, needsMoreRows]);
   const runtimeSupportsSteering = cliTypeSupportsSteering(chat.cliType);
   // Subscribed from claim time (not stream time) so the capability is
   // already loaded when streaming starts and the Steer button shows with
@@ -834,9 +864,9 @@ export function ThreadView({
         pullRequests: threadPullRequests({ pullRequest: chat.pullRequest, repoPullRequests: chat.repoPullRequests }),
         planProgress,
         // Undefined keeps the composer's default placeholder.
-        textareaPlaceholder: isForkCopying ? "Copying the original response…" : undefined,
-        textareaDisabled: isSubmitting || isForkCopying,
-        submitDisabled: isSubmitting || isForkCopying,
+        textareaPlaceholder: inline ? "Reply in this fork…" : isComposerCopying ? "Copying the original response…" : undefined,
+        textareaDisabled: isSubmitting || isComposerCopying,
+        submitDisabled: isSubmitting || isComposerCopying,
         containerClassName: composerContainerClassName,
         contentClassName: composerContentClassName,
         autoFocus: composerAutoFocus,
@@ -878,7 +908,8 @@ export function ThreadView({
       openedTask,
       isStopping,
       isSubmitting,
-      isForkCopying,
+      isComposerCopying,
+      inline,
       isThreadProcessing,
       contextWindowUsage,
       usageLimits,
@@ -922,7 +953,7 @@ export function ThreadView({
   // Stable elements, or the memoized list re-renders on every fork render (OS-1397).
   const forkHistory = useMemo(
     () =>
-      chat.forkedFrom ? (
+      chat.forkedFrom && !inline ? (
         <ThreadForkHistory
           forkedFrom={chat.forkedFrom}
           organizationSlug={organizationSlug}
@@ -937,18 +968,18 @@ export function ThreadView({
           onOpenTaskRef={onOpenTaskRef}
         />
       ) : undefined,
-    [canBranch, canBranchIntoTab, chat.forkedFrom, handleBranchFromHere, handleBranchIntoTab, onOpenArtifact, onOpenDiffFile, onOpenTask, onOpenTaskRef, organizationSlug, projectAlias, chat.projectId, resolvedTaskLinkHref]
+    [canBranch, canBranchIntoTab, inline, chat.forkedFrom, handleBranchFromHere, handleBranchIntoTab, onOpenArtifact, onOpenDiffFile, onOpenTask, onOpenTaskRef, organizationSlug, projectAlias, chat.projectId, resolvedTaskLinkHref]
   );
   const forkDividerAnchorId = chat.forkedFrom ? forkDividerAnchor(visibleMessages, chat.forkedFrom.runId) : null;
   const forkDivider = useMemo(
     () =>
-      chat.forkedFrom
+      chat.forkedFrom && !inline
         ? {
             afterMessageId: forkDividerAnchorId,
             node: <ThreadForkDivider forkedFrom={chat.forkedFrom} organizationSlug={organizationSlug} projectAlias={projectAlias} />,
           }
         : undefined,
-    [chat.forkedFrom, forkDividerAnchorId, organizationSlug, projectAlias]
+    [chat.forkedFrom, forkDividerAnchorId, inline, organizationSlug, projectAlias]
   );
 
   // Every transcript handler that writes, in one place. Spreading one bundle — rather than
@@ -990,10 +1021,36 @@ export function ThreadView({
       ? chat.metadata?.backgroundTasks : undefined;
   const pendingAssistantLabel = CLI_TYPE_MAP[chat.cliType] ?? "CLI";
 
-  return (
-    <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
-      <TranscriptReadCacheProvider>
+  const renderInlineFork = useCallback(
+    (forkId: Id<"cliThreads">, wrapForkSubmit: NonNullable<ThreadViewProps["wrapSubmit"]>, isForkSending: boolean) => (
+      <InlineForkThread
+        key={forkId}
+        forkId={forkId}
+        hostPathId={chatPathId}
+        wrapSubmit={wrapForkSubmit}
+        isSendPending={isForkSending}
+        readOnly={readOnly}
+        organizationSlug={organizationSlug}
+        projectAlias={projectAlias}
+        organizationId={organizationId}
+        taskLinkHref={taskLinkHref}
+        onOpenTask={onOpenTask}
+        onOpenArtifact={onOpenArtifact}
+        onOpenTaskRef={onOpenTaskRef}
+        onOpenDiffFile={onOpenDiffFile}
+        onRevertRun={onRevertRun}
+        onRevertFile={onRevertFile}
+        onBranchedIntoTab={onBranchedIntoTab}
+      />
+    ),
+    [chatPathId, onBranchedIntoTab, onOpenArtifact, onOpenDiffFile, onOpenTask, onOpenTaskRef, onRevertFile, onRevertRun, organizationId, organizationSlug, projectAlias, readOnly, taskLinkHref]
+  );
+  // Beside the composer in a page, inside the card in a fork.
+  const stripClassName = inline ? "w-full min-w-0" : "mx-auto w-full max-w-3xl min-w-0 px-4 pb-2";
+
+  const transcript = (
       <ThreadMessageList
+        embedded={inline}
         backgroundTasks={backgroundTasks}
         stopConfirmation={chat.metadata?.stopConfirmation}
         threadId={chat._id}
@@ -1003,7 +1060,8 @@ export function ThreadView({
         taskId={chat.associatedTask?._id}
         projectId={chat.projectId}
         editComposerProps={conversationComposerProps ?? undefined}
-        showOlderMessagesCut={showOlderMessagesCut}
+        // A fork's start is its marker, so only a cut that can show more is worth a line.
+        showOlderMessagesCut={showOlderMessagesCut && (!inline || showOlderMessagesPlaceholder || isOlderMessagesCutActionable)}
         showOlderMessagesPlaceholder={showOlderMessagesPlaceholder}
         showOlderMessagesLabel={showOlderMessagesLabel}
         isOlderMessagesCutActionable={isOlderMessagesCutActionable}
@@ -1051,6 +1109,16 @@ export function ThreadView({
         onOpenTaskRef={onOpenTaskRef}
         conversationRef={conversationRef}
       />
+  );
+
+  return (
+    <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
+      <TranscriptReadCacheProvider>
+        {inline ? transcript : (
+          <InlineForksProvider threadId={threadId} canCreate={canBranch && !chat.inlineForkOf} renderFork={renderInlineFork}>
+            {transcript}
+          </InlineForksProvider>
+        )}
       </TranscriptReadCacheProvider>
       {/* The strips are pure write surfaces (send/delete a scheduled message;
           steer/edit/delete a queued one; answer an interaction request), so a
@@ -1067,7 +1135,7 @@ export function ThreadView({
             onDelete={handleDeleteQueued}
             editDisabledReason={composerBusyReason}
             onSendNow={isQueueHeld ? handleSendHeldQueue : undefined}
-            className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2"
+            className={stripClassName}
           />
           {/* `min-w-0`: these rows sit outside the conversation scroller, so
               without it their min-content width clips the trailing edge inside
@@ -1076,24 +1144,25 @@ export function ThreadView({
             questionHost={questionHost}
             threadId={threadId}
             runtimeLabel={CLI_TYPE_MAP[chat.cliType]}
-            className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2"
+            className={stripClassName}
           />
           {chat.workflowRunId !== undefined ? (
             <WorkflowWaitCard
               runId={chat.workflowRunId}
               threadId={threadId}
               threadStatus={chat.status}
-              className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2"
+              className={stripClassName}
             />
           ) : null}
         </>
       )}
-      {conversationComposerProps ? (
+      {conversationComposerProps && inline ? (
+        <div className="min-w-0 rounded-xl bg-background print:hidden">
+          <ThreadViewComposer {...conversationComposerProps} />
+        </div>
+      ) : conversationComposerProps ? (
         <>
-          <ThreadCliOfflineBanner
-            isOnline={activeProfile?.isOnline}
-            className="mx-auto w-full max-w-3xl min-w-0 px-4 pb-2"
-          />
+          <ThreadCliOfflineBanner isOnline={activeProfile?.isOnline} className={stripClassName} />
           <ThreadViewComposer {...conversationComposerProps} />
         </>
       ) : null}
@@ -1107,5 +1176,89 @@ export function ThreadView({
         onConfirm={() => void handleRetryConfirm()}
       />
     </ImageAnnotationsProvider>
+  );
+}
+
+/** The card's composer while its thread loads: workspace strip, input and controls. */
+function InlineComposerSkeleton() {
+  return (
+    // The same 200ms hold as the messages above it.
+    <div className="rounded-xl border border-border/50 bg-muted/50 animate-in fade-in delay-200 fill-mode-backwards">
+      <div className="flex h-9 items-center gap-4 px-4">
+        <Skeleton className="h-4 w-44" />
+        <Skeleton className="h-4 w-20" />
+        <Skeleton className="ml-auto h-4 w-16" />
+      </div>
+      <div className="flex h-28 flex-col justify-between rounded-xl border-t border-border/50 bg-thread-composer-input p-2.5 pl-4">
+        <Skeleton className="mt-2 h-4 w-32" />
+        <div className="flex items-center gap-4">
+          <Skeleton className="size-4" />
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-4 w-12" />
+          <Skeleton className="ml-auto size-8 rounded-lg" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** An expanded Inline fork: loads the thread and shows it in its parent's transcript. */
+function InlineForkThread({
+  forkId,
+  hostPathId,
+  readOnly,
+  wrapSubmit,
+  isSendPending,
+  onOpenDiffFile,
+  onRevertRun,
+  onRevertFile,
+  ...host
+}: Omit<ThreadViewProps, "chat" | "cliMessages" | "inline"> & { forkId: Id<"cliThreads">; hostPathId: string }) {
+  const { thread, isLoading } = useCliThread(forkId);
+  const cliMessages = useCliMessages(forkId, { canWrite: threadCanWrite(thread) });
+  // The first send swaps the draft's composer for this one and takes its focus along. Read once it can take it: a marker
+  // click keeps its own focus, and so does an editor the user moved to meanwhile.
+  const [takesFocus, setTakesFocus] = useState<boolean>();
+  if (thread && !isSendPending && takesFocus === undefined) setTakesFocus(document.activeElement === document.body);
+  const wrapForkSubmit = useCallback(
+    (submit: ThreadViewSubmitHandler) => {
+      const send = wrapSubmit ? wrapSubmit(submit) : submit;
+      return (message: ThreadComposerSubmitMessage) => {
+        setTakesFocus(false);
+        return send(message);
+      };
+    },
+    [wrapSubmit]
+  );
+  if (!thread) {
+    return isLoading ? (
+      <>
+        <LoadingMessagesPlaceholder />
+        {readOnly ? null : <InlineComposerSkeleton />}
+      </>
+    ) : (
+      <p className="px-1.5 text-sm text-muted-foreground">This fork is no longer available.</p>
+    );
+  }
+  // The host's Changes pane and Revert act on its own checkout.
+  const sharesCheckout = thread.pathId === hostPathId;
+  return (
+    <ThreadView
+      // Its editor and attachments read the draft on mount, so they mount again once the send has settled it.
+      key={isSendPending ? "locked" : "ready"}
+      {...host}
+      inline
+      isSendPending={isSendPending}
+      chat={thread}
+      cliMessages={cliMessages}
+      readOnly={threadIsReadOnly(thread)}
+      wrapSubmit={wrapForkSubmit}
+      onOpenDiffFile={sharesCheckout ? onOpenDiffFile : undefined}
+      onRevertRun={sharesCheckout ? onRevertRun : undefined}
+      onRevertFile={sharesCheckout ? onRevertFile : undefined}
+      composerContainerClassName="p-0"
+      composerContentClassName="max-w-none"
+      autoFocusComposer={takesFocus}
+    />
   );
 }

@@ -136,6 +136,11 @@ export const errors = {
   FORK_COPY_IN_PROGRESS: "This thread is still being copied; try again in a moment",
   FORK_GROUP_CROSS_PROJECT: "A branch can only open as a tab beside a thread in the same project",
   FORK_GROUP_TARGET_IS_CONTAINER: "Branch into a tab from a thread, not a thread group",
+  FORK_INLINE_NESTED: "A reply inside an inline fork can only be forked into a new thread or tab",
+  FORK_INLINE_EXISTS: "This reply already has an inline fork",
+  FORK_INLINE_LIMIT: "This thread has too many inline forks. Use Fork from here instead.",
+  PIN_INLINE_FORK: "Inline forks cannot be pinned",
+  SHARE_INLINE_FORK: "Share the thread an inline fork belongs to instead",
   // thread groups (OS-1474)
   ADD_TO_GROUP_SOURCE_IS_CONTAINER: "Use a member thread when adding to a plain group",
   // docs/specs/thread-subscriptions.md

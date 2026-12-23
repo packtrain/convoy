@@ -90,6 +90,8 @@ export const notificationSnapshotValidator = v.object({
   threadTitle: v.optional(v.string()),
   threadCliType: v.optional(cliTypeValidator),
   threadMessage: v.optional(v.string()),
+  /** The thread is an Inline fork: the row opens the thread it shows in (docs/specs/cli-thread-fork.md#inline-forks). */
+  inlineForkOf: v.optional(v.id("cliThreads")),
   actorName: v.optional(v.string()),
   newStatus: v.optional(statusValidator),
   /** `thread.failed` from an agent's stop (OS-2875): rendered as a stop, not a failure. */

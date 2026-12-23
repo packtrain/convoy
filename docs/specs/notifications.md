@@ -221,7 +221,9 @@ caller's own rows, so it can only narrow their own feed. `markRead` /
   toggle). Unauthenticated callers get an empty page. Rows are returned as
   **feed items**: the row plus `orgSlug` + `projectAlias` (for the task deep
   link, the task page `/o/{orgSlug}/{projectAlias}/tasks/{taskRef}`) and the actor's live
-  `actorAvatarUrl` (the snapshot stays frozen; the avatar is live).
+  `actorAvatarUrl` (the snapshot stays frozen; the avatar is live). A thread row
+  about an Inline fork links to its parent, from `snapshot.inlineForkOf`
+  ([cli-thread-fork.md](cli-thread-fork.md#inline-forks)).
 - **No rows are hidden.** Accessibility is resolved per subject kind, matching
   what the link's destination enforces: task rows require `TASK_VIEW`, thread
   rows require `CLI_THREAD`, automation rows `PROJECT_VIEW`, artifact rows

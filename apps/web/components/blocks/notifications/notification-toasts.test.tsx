@@ -222,6 +222,8 @@ describe("NotificationToasts sound (OS-1754)", () => {
   test("stays silent while that thread's page is open", () => {
     pathname = "/o/acme/web/threads/t1";
     deliver(feedRow({}));
+    // An inline fork is on screen with its parent.
+    deliver(feedRow({ _id: "n2", subject: { kind: "thread", id: "fork1" }, snapshot: { threadTitle: "Why?", inlineForkOf: "t1" } }));
     pathname = "/o/acme/web";
     expect(toastMock).not.toHaveBeenCalled();
     expect(playSoundMock).not.toHaveBeenCalled();

@@ -240,6 +240,7 @@ async function fanOutThreadEvent(ctx: MutationCtx, event: ThreadEvent): Promise<
       threadCliType: thread.cliType,
       actorName: await getThreadActorLabel(ctx, thread),
       ...(threadMessage !== undefined ? { threadMessage } : {}),
+      ...(thread.inlineForkOf ? { inlineForkOf: thread.inlineForkOf } : {}),
       ...(event.payload.stoppedByAgent ? { threadStoppedByAgent: true as const } : {}),
     },
   });

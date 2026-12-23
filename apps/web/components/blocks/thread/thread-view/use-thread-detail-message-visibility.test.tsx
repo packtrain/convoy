@@ -74,6 +74,17 @@ describe("useThreadDetailMessageVisibility", () => {
     vi.unstubAllGlobals();
   });
 
+  test("a fixed start opens on that many rows, keeps new ones, and shows the rest on request", () => {
+    const { result, rerender } = renderVisibility({ messages: createMessages(6), fixedStartRows: 2, measure: measureAll(createMessages(8), 10, 1000) });
+    expect(ids(result.current.visibleMessages)).toEqual(range(5, 6));
+
+    rerender({ messages: createMessages(8) });
+    expect(ids(result.current.visibleMessages)).toEqual(range(5, 8));
+
+    act(() => result.current.handleShowOlderMessages());
+    expect(ids(result.current.visibleMessages)).toEqual(range(1, 8));
+  });
+
   test("shows the newest ten rows before anything is measured", () => {
     const { result } = renderVisibility({ messages: createMessages(101) });
 

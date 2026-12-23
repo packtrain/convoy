@@ -42,7 +42,7 @@ export type CliThreadBackground = Infer<typeof cliThreadBackgroundValidator>;
 
 /** Derived, not stored. Guide is the fallback because a Retry clears `pullRequestGuide` (OS-2513). */
 function toThreadBackground(chat: Doc<"cliThreads">): CliThreadBackground | undefined {
-  if (!chat.isBackground) return undefined;
+  if (chat.isBackground !== true) return undefined;
   if (chat.automationId) return "automation";
   if (chat.recurrenceId) return "recurrence";
   return chat.pullRequestChecks ? "checks" : "guide";
@@ -93,6 +93,8 @@ export const cliThreadItemValidator = v.object({
   // Set on group children; the detail route uses it to resolve
   // the container for the tabs view and sidebar highlight (OS-1477).
   parentThreadId: v.optional(v.id("cliThreads")),
+  // Set on an Inline fork: the thread it shows in (OS-3069).
+  inlineForkOf: v.optional(v.id("cliThreads")),
   // Set on a Workflow run's container and its lane threads (OS-1366): gates
   // group-only actions (share, move out) and resolves the Run view.
   workflowRunId: v.optional(v.id("workflowRuns")),
@@ -252,6 +254,7 @@ export function toThreadItem(
     background: toThreadBackground(chat),
     kind: chat.kind,
     parentThreadId: chat.parentThreadId,
+    inlineForkOf: chat.inlineForkOf,
     workflowRunId: chat.workflowRunId,
     childCount: chat.childCount,
     aggregateStatus: chat.aggregateStatus,

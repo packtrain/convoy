@@ -488,7 +488,7 @@ How it's built:
 
 - `cliThreads.attachedIssue` and `cliMessages.issue` hold `owner`, `name`,
   `number` and the lowercased `ref`, the same shape as an Attached pull
-  request. `by_project_attachedIssueRef_deleted_lastActivity` finds a
+  request. `by_project_attachedIssueRef_deleted_inline_lastActivity` finds a
   project's threads for one Issue.
 - `cliThreads.create` and `cliMessages.send` take `issueUrl`;
   `cli.threads.core.attachIssue` takes `issue`. Each accepts a github.com

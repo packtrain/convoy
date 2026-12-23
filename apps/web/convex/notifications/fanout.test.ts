@@ -518,6 +518,7 @@ describe("notifications fan-out", () => {
     await drain(t);
 
     const failedChat = await streamingThread("Fix tests");
+    await t.run((runCtx) => runCtx.db.patch("cliThreads", failedChat._id, { inlineForkOf: completedChat._id }));
     const failedMessage = await ctx.cliMessage(failedChat._id, profile._id, {
       role: "assistant",
       status: "streaming",
@@ -554,7 +555,8 @@ describe("notifications fan-out", () => {
       const failed = rows.find((row) => row.type === "thread.failed");
       expect(failed).toMatchObject({
         subject: { kind: "thread", id: failedChat._id },
-        snapshot: { threadTitle: "Fix tests" },
+        // An inline fork's row opens the thread it shows in.
+        snapshot: { threadTitle: "Fix tests", inlineForkOf: completedChat._id },
       });
     });
   });

@@ -42,6 +42,8 @@ import {
   clearThreadPullRequestGuide,
   insertCliThread,
   insertGroupContainer,
+  INLINE_FORKS_MAX,
+  listInlineForksOf,
   setThreadParent,
   unpinThread,
   unshareThread,
@@ -487,6 +489,10 @@ export async function resolveGroupContainer(
   userId: Id<"users">,
   source: Doc<"cliThreads">
 ): Promise<Id<"cliThreads">> {
+  // An Inline fork is never a tab: its sibling opens beside the thread it shows in.
+  if (source.inlineForkOf) {
+    return resolveGroupContainer(ctx, userId, await ensure(getThreadById(ctx, source.inlineForkOf)).notDeleted(errors.THREAD_NOT_FOUND));
+  }
   if (source.kind === "group" || source.parentThreadId) {
     const container = source.kind === "group"
       ? source
@@ -551,14 +557,15 @@ function toForkedMessageInsert(message: Doc<"cliMessages">, threadId: Id<"cliThr
 /**
  * Branch a thread at the run containing `messageId` (OS-1397): a new idle
  * thread owning a copy of that run, seeded with the parent's previous turn.
- * `groupWithThreadId` births it as that thread's Group child (a new tab).
+ * `groupWithThreadId` births it as that thread's Group child (a new tab);
+ * `inlineTitle` births it as an Inline fork under the reply.
  * Rules and the copied shape: docs/specs/cli-thread-fork.md.
  */
 export async function forkThreadCore(
   ctx: MutationCtx,
   access: { user: Doc<"users">; principal: AuthenticatedAccess },
   messageId: Id<"cliMessages">,
-  groupWithThreadId?: Id<"cliThreads">
+  { groupWithThreadId, inlineTitle }: { groupWithThreadId?: Id<"cliThreads">; inlineTitle?: string } = {}
 ): Promise<{ threadId: Id<"cliThreads">; containerId?: Id<"cliThreads"> }> {
   const picked = await ensure(getMessageById(ctx, messageId)).notNull(errors.MESSAGE_NOT_FOUND);
   const source = await requireThreadOwnership(ctx, access.user._id, picked.threadId);
@@ -577,6 +584,12 @@ export async function forkThreadCore(
   ensure(users.some((message) => message.scriptRequest)).eq(false, errors.FORK_RUN_IS_SCRIPT);
   // A fork's copy lands in batches after the mutation returns; copying a copy mid-flight would truncate it.
   ensure((source.forkedFrom?.copiesInFlight ?? 0) > 0).eq(false, errors.FORK_COPY_IN_PROGRESS);
+  if (inlineTitle !== undefined) {
+    ensure(source.inlineForkOf).isNull(errors.FORK_INLINE_NESTED);
+    const siblings = await listInlineForksOf(ctx, source._id);
+    ensure(siblings.some((fork) => fork.forkedFrom?.reply.messageId === reply._id)).eq(false, errors.FORK_INLINE_EXISTS);
+    ensure(siblings.length < INLINE_FORKS_MAX).isTrue(errors.FORK_INLINE_LIMIT);
+  }
   // Not always the source: a history row forks an ancestor, but the tab opens beside the viewed thread.
   const groupWith = groupWithThreadId ? await requireThreadOwnership(ctx, access.user._id, groupWithThreadId) : undefined;
   if (groupWith) {
@@ -607,7 +620,8 @@ export async function forkThreadCore(
     : (continuationId ?? source.forkedFrom?.continuationId);
 
   const parentThreadId = groupWith ? await resolveGroupContainer(ctx, access.user._id, groupWith) : undefined;
-  const now = Date.now();
+  // The clock stands still in a mutation: an Inline fork's question lands in this one, so its copy sits just before it.
+  const now = Date.now() - (inlineTitle === undefined ? 0 : run.length);
   const forkId = await insertCliThread(
     ctx,
     {
@@ -619,7 +633,8 @@ export async function forkThreadCore(
       agentPromptSnapshot: source.agentPromptSnapshot,
       agentFilesSnapshot: (await getThreadAgentFiles(ctx, source._id)) ?? undefined,
       // Two tabs with one label would be indistinguishable (OS-1559).
-      title: groupWith ? deriveForkTabTitle(source.title) : source.title,
+      title: inlineTitle ?? (groupWith ? deriveForkTabTitle(source.title) : source.inlineForkOf ? deriveTitleFromSeed(source.title) : source.title),
+      inlineForkOf: inlineTitle === undefined ? undefined : source._id,
       awaitsFirstMessage: true,
       forkedFrom: {
         threadId: source._id,

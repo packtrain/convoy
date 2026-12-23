@@ -66,6 +66,10 @@ test("service list includes grouped execution threads and rejects an expired key
   const args = { projectId: project._id, apiKey: key.key, paginationOpts: { numItems: 10, cursor: null } };
   const result = await t.query(api.cli.threads.summaries.listServiceSummaries, args);
   expect(result.page.map(row => row.threadId)).toContain(child._id);
+  // An Inline fork has no row of its own, and takes no place on a page.
+  await ctx.cliThread(user._id, project._id, profile._id, { inlineForkOf: thread._id, lastActivityAt: Date.now() + 1000 });
+  const page = await t.query(api.cli.threads.summaries.listServiceSummaries, { ...args, paginationOpts: { numItems: 2, cursor: null } });
+  expect(new Set(page.page.map(row => row.threadId))).toEqual(new Set([thread._id, child._id]));
   await t.run(c => c.db.patch("apiKeys", key.id, { expiresAt: Date.now() - 1 }));
   await expect(t.query(api.cli.threads.summaries.listServiceSummaries, args)).rejects.toThrow();
 });

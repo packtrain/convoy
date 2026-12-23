@@ -23,6 +23,9 @@ This document defines the footer actions rendered under assistant messages in th
 - A forkable reply shows a `Fork from here` icon button after `Copy response`.
   It does what the menu's `In a new thread` does, under the same gate (Branch
   Behavior), and is hidden when that gate is closed.
+- `Fork inline` follows it under the same gate, until the reply has an Inline fork
+  ([cli-thread-fork.md](cli-thread-fork.md#inline-forks)). Replies inside an
+  Inline fork never show it.
 
 ## Overflow Trigger
 

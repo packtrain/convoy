@@ -335,6 +335,10 @@ export function ThreadWorkspace({
     setLastContainer(chat);
   }
 
+  if (chat?.inlineForkOf) {
+    return <InlineForkRedirect parentThreadId={chat.inlineForkOf} params={params} />;
+  }
+
   // A group container has no transcript of its own — its URL resolves to a
   // child tab (OS-1477). A workflow run's container starts with no children
   // (lane threads are created lazily, OS-1366), so it renders the Run view
@@ -398,6 +402,19 @@ export function ThreadWorkspace({
       autoFocusComposer={autoFocusComposer}
     />
   );
+}
+
+/** An Inline fork is read inside its parent, whatever linked to it. Spec: docs/specs/cli-thread-fork.md#inline-forks. */
+function InlineForkRedirect({ parentThreadId, params }: { parentThreadId: Id<"cliThreads">; params: ThreadDetailRouteParams }) {
+  const navigation = useNavigation();
+  useEffect(() => {
+    navigation.replace({
+      ...appRoute.projectThreadDetail(params.organizationSlug, params.projectAlias, parentThreadId),
+      query: new URLSearchParams(navigation.location.search),
+      hash: navigation.location.hash || null,
+    });
+  }, [navigation, parentThreadId, params.organizationSlug, params.projectAlias]);
+  return <ThreadDetailSkeleton />;
 }
 
 /** Resolve container entry to a child. All-done groups open the latest completion;

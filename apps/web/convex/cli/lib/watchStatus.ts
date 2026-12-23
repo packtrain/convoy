@@ -24,6 +24,7 @@ type WatchStatusInputs = Pick<
   | "childCount"
   | "childWatchStatus"
   | "pullRequestChecksRunning"
+  | "inlineForkOf"
 >;
 
 /** Absent `kind` = plain chat thread; set = group/workflowRun container (OS-1364). */
@@ -142,9 +143,11 @@ export function deriveThreadWatchStatus(thread: WatchStatusInputs): CliThreadWat
  * The whole derived projection (OS-1451). `isDone` is stored separately from
  * the bucket because a running thread can also be "not done": the bucket
  * collapses done-ness with attention state, the thread list's Done section
- * needs it on its own, indexed.
+ * needs it on its own, indexed. An Inline fork has none, which keeps it out of
+ * Watch Tower and the attention feeds; its marker shows its state instead.
  */
-export function deriveThreadStatusProjection(thread: WatchStatusInputs): NonNullable<Doc<"cliThreads">["statusProjection"]> {
+export function deriveThreadStatusProjection(thread: WatchStatusInputs): Doc<"cliThreads">["statusProjection"] {
+  if (thread.inlineForkOf) return undefined;
   return {
     watchTowerStatus: deriveThreadWatchStatus(thread),
     isDone: isThreadDone(thread),

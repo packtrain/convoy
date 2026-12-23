@@ -713,8 +713,8 @@ A fork copies it, as it copies `attachedPullRequest` and `attachedIssue`. The
 field is optional and nothing is backfilled: threads from before it simply
 don't list. Widening change, no upgrade stop.
 
-The index is `by_project_attachedArtifactId_deleted_lastActivity`
-(`[projectId, attachedArtifactId, isDeleted, lastActivityAt]`), project-led
+The index is `by_project_attachedArtifactId_deleted_inline_lastActivity`
+(`[projectId, attachedArtifactId, isDeleted, inlineForkOf, lastActivityAt]`), project-led
 like the PR and Issue ones, so it finds every member's threads. A message
 can only reference an artifact of the thread's own project, so `projectId`
 is always the artifact's project.

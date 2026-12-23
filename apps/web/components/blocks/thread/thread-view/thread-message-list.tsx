@@ -19,6 +19,7 @@ import {
 } from "react";
 import { BackgroundTasksStatus } from "@/components/blocks/background-tasks";
 import { EditLastMessage } from "../edit-last-message";
+import { InlineForkSlot } from "../inline-forks";
 import { resolveRunModel } from "../run-model";
 import type { ThreadComposer } from "../thread-composer";
 import type { EditCliMessageOptions } from "@/lib/threads/hooks/use-cli-messages";
@@ -236,7 +237,7 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>, setPrinti
       const clone = document.createElement("div");
       clone.dataset.printClone = "";
       clone.append(source.cloneNode(true));
-      clone.querySelector("[data-question-host]")?.remove();
+      clone.querySelectorAll("[data-question-host]").forEach((host) => host.remove());
       document.body.append(clone);
       cloneRef.current = clone;
       document.documentElement.dataset.printing = "thread";
@@ -506,7 +507,7 @@ function readerAnchor(scroller: HTMLElement): ReaderAnchor | null {
 }
 
 /** Stand-in stream while a thread's first message page loads (OS-1434). */
-function LoadingMessagesPlaceholder() {
+export function LoadingMessagesPlaceholder() {
   return (
     // Same 200ms hold as the thread skeleton: a fast load shows nothing.
     <div
@@ -640,7 +641,7 @@ interface ThreadMessageListProps {
   /** A line after one row (fork divider); nothing when its row is gone. */
   transcriptDivider?: { afterMessageId: Id<"cliMessages"> | null; node: ReactNode };
   taskLinkHref: (task: ThreadDetailTaskLink) => string;
-  /** Render the rows only, inside a host transcript's scroll container; the fork prefix (OS-1397). */
+  /** Render the rows only, inside a host transcript's scroll container; the fork prefix (OS-1397) and an Inline fork (OS-3069). */
   embedded?: boolean;
   /** Opens the task in a host surface; when omitted, task pills navigate normally. */
   onOpenTaskInSidebar?: (task: ThreadDetailTaskLink) => void;
@@ -1200,6 +1201,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                 </Message>
             )}
               </div>
+              {message.role === "assistant" ? <InlineForkSlot threadId={threadId} replyId={message._id} composerProps={editComposerProps} /> : null}
               {transcriptDivider?.afterMessageId === message._id ? transcriptDivider.node : null}
               </Fragment>
             );
@@ -1224,7 +1226,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
 
   if (embedded) {
     // `contents`: rows stay flex children of the host transcript and keep its gap.
-    return <div data-testid="thread-fork-prefix" data-thread-fork-prefix className="contents">{body}</div>;
+    return (
+      <div ref={layoutBodyRef} data-testid="thread-fork-prefix" data-thread-fork-prefix className="contents">
+        {body}
+        {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
+        {onQuoteSelection ? <QuoteSelectionButton rootRef={layoutBodyRef} onQuote={onQuoteSelection} /> : null}
+      </div>
+    );
   }
 
   return (

@@ -212,7 +212,7 @@ order wins because the composer is at the bottom.
 |---|---|---|
 | activity | `tasks.timeline.listByTask` (new) | `taskActivityLogs.by_task_and_createdAt` |
 | comments | `tasks.timeline.listByTask` (new) | `taskComments.by_task_and_createdAt` |
-| own threads | `cli.threads.lists.listByAssociatedTask` (existing) | `by_user_project_task_deleted_lastActivity` |
+| own threads | `cli.threads.lists.listByAssociatedTask` (existing) | `by_user_project_task_deleted_inline_lastActivity` |
 | others' threads | `task.agentThreadWork` (the task's `agentThreadWork` rows, merged into the loaded task, OS-2579) | in-memory |
 
 Row payloads are **byte-identical to the single-source queries'**, because both

@@ -35,7 +35,8 @@ its twin on the thread's access row for queries that need no hot field
 ([cli-bridge.md](../architecture/cli-bridge.md#thread-access-row)):
 
 > The **owner**, or a **project teammate with `CLI_THREAD`** when the thread
-> has `sharedAt` set — or, for a group child, when its **container** does.
+> has `sharedAt` set — or, for a group child, when its **container** does. An
+> [Inline fork](cli-thread-fork.md#inline-forks) follows its parent thread.
 
 It returns `{ thread, isOwner }` or `null`, and its ordering is deliberate:
 

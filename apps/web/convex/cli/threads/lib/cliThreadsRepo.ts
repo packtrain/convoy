@@ -32,6 +32,7 @@ import {
   deriveContainerWatchStatus,
   WATCH_STATUS_RANK,
   deriveThreadStatusProjection,
+  deriveThreadWatchStatus,
   hasUnreadThreadActivity,
   isContainerThread,
   isLiveRun,
@@ -74,7 +75,7 @@ type ThreadAccessField = Exclude<keyof ThreadAccessRow, "threadId">;
 /** The `cliThreads` fields mirrored on `cliThreadAccess`; a Record so a new column can't be missed. */
 const THREAD_ACCESS_FIELDS = Object.keys({
   userId: true, projectId: true, profileId: true, pathId: true, cliType: true, isDeleted: true,
-  sharedAt: true, kind: true, parentThreadId: true, workflowRunId: true,
+  sharedAt: true, kind: true, parentThreadId: true, inlineForkOf: true, workflowRunId: true,
   associatedTaskId: true, attachedPullRequest: true, pullRequestChecks: true, checklistId: true,
 } satisfies Record<ThreadAccessField, true>) as ThreadAccessField[];
 
@@ -216,6 +217,28 @@ export async function paginateProjectThreadsByWatchStatus(
   return query.order("desc").paginate(args.paginationOpts);
 }
 
+/** Most live Inline forks one thread may have; creation enforces it, so one read reaches them all. */
+export const INLINE_FORKS_MAX = 100;
+
+/** A thread's live Inline forks, or the one under `replyId` (docs/specs/cli-thread-fork.md#inline-forks). */
+export async function listInlineForksOf(ctx: Ctx, threadId: Id<"cliThreads">, replyId?: Id<"cliMessages">): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_inlineForkOf_deleted_reply", (q) => {
+      const live = q.eq("inlineForkOf", threadId).eq("isDeleted", false);
+      return replyId ? live.eq("forkedFrom.reply.messageId", replyId) : live;
+    })
+    .take(INLINE_FORKS_MAX);
+}
+
+export async function hasInlineForks(ctx: Ctx, threadId: Id<"cliThreads">): Promise<boolean> {
+  const fork = await ctx.db
+    .query("cliThreads")
+    .withIndex("by_inlineForkOf_deleted_reply", (q) => q.eq("inlineForkOf", threadId).eq("isDeleted", false))
+    .first();
+  return fork !== null;
+}
+
 /**
  * A user's non-deleted threads associated with a task, newest activity first.
  * Bounded by `TASK_THREADS_MAX`: no caller paginates and nothing caps threads per
@@ -227,8 +250,8 @@ export async function listThreadsByAssociatedTask(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_user_project_task_deleted_lastActivity", (q) =>
-      q.eq("userId", args.userId).eq("projectId", args.projectId).eq("associatedTaskId", args.taskId).eq("isDeleted", false)
+    .withIndex("by_user_project_task_deleted_inline_lastActivity", (q) =>
+      q.eq("userId", args.userId).eq("projectId", args.projectId).eq("associatedTaskId", args.taskId).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -241,8 +264,8 @@ export async function listThreadsByAttachedPullRequest(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_project_attachedPullRequestRef_deleted_lastActivity", (q) =>
-      q.eq("projectId", args.projectId).eq("attachedPullRequest.ref", args.ref).eq("isDeleted", false)
+    .withIndex("by_project_attachedPullRequestRef_deleted_inline_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedPullRequest.ref", args.ref).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -255,8 +278,8 @@ export async function listThreadsByAttachedIssue(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_project_attachedIssueRef_deleted_lastActivity", (q) =>
-      q.eq("projectId", args.projectId).eq("attachedIssue.ref", args.ref).eq("isDeleted", false)
+    .withIndex("by_project_attachedIssueRef_deleted_inline_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedIssue.ref", args.ref).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -269,8 +292,8 @@ export async function listThreadsByAttachedArtifact(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_project_attachedArtifactId_deleted_lastActivity", (q) =>
-      q.eq("projectId", args.projectId).eq("attachedArtifactId", args.artifactId).eq("isDeleted", false)
+    .withIndex("by_project_attachedArtifactId_deleted_inline_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedArtifactId", args.artifactId).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -302,8 +325,8 @@ export async function listUserThreadsByProcessingState(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_user_processing_deleted_lastActivity", (q) =>
-      q.eq("userId", args.userId).eq("processingState", args.processingState).eq("isDeleted", false)
+    .withIndex("by_user_processing_deleted_inline_lastActivity", (q) =>
+      q.eq("userId", args.userId).eq("processingState", args.processingState).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(args.limit);
@@ -320,8 +343,8 @@ export async function listUserThreadsWithPendingMessages(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_user_pending_deleted_lastActivity", (q) =>
-      q.eq("userId", args.userId).eq("hasPendingUserMessages", true).eq("isDeleted", false)
+    .withIndex("by_user_pending_deleted_inline_lastActivity", (q) =>
+      q.eq("userId", args.userId).eq("hasPendingUserMessages", true).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(args.limit);
@@ -489,7 +512,7 @@ type ChildContribution = {
 };
 
 function childContribution(thread: Doc<"cliThreads">): ChildContribution {
-  const bucket = deriveThreadStatusProjection(thread).watchTowerStatus;
+  const bucket = deriveThreadWatchStatus(thread);
   return {
     bucket,
     isUnread: hasUnreadThreadActivity(thread),
@@ -760,6 +783,8 @@ export type ThreadInsert = {
   lastUsedCliSelection?: CliMessageSelection;
   /** Container this thread is born into as a group child (OS-1474). */
   parentThreadId?: Id<"cliThreads">;
+  /** The thread whose reply this Inline fork shows under (OS-3069). Set only here at creation. */
+  inlineForkOf?: Id<"cliThreads">;
   /** Born before its first message (OS-1920): opens `completed`, nothing for the CLI to claim yet. */
   awaitsFirstMessage?: true;
   /**
@@ -803,9 +828,11 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
       readAt: now,
       attentionAcknowledgedAt: undefined,
       lastActivityAt: now,
+      inlineForkOf: thread.inlineForkOf,
     }),
     hasPendingUserMessages: !thread.awaitsFirstMessage,
     parentThreadId: thread.parentThreadId,
+    inlineForkOf: thread.inlineForkOf,
     spawnedByThreadId: thread.spawnedByThreadId,
     subscribers: thread.subscribers,
     forkedFrom: thread.forkedFrom,
@@ -819,7 +846,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     pullRequestChecks: thread.pullRequestChecks,
     pullRequestGuide: thread.pullRequestGuide,
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
-    isBackground: thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
+    isBackground: thread.inlineForkOf ? "inlineFork" : thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
     automationId: thread.automationId,
     automationRounds: thread.automationRounds,
     recurrenceId: thread.recurrenceId,
@@ -1601,13 +1628,15 @@ async function patchThreadDone(
 /**
  * Explicitly mark a thread done (OS-1382). Done implies reviewed, so it also
  * stamps `readAt`. On a container, children are only marked read; their done
- * marks stay their own (docs/specs/thread-groups.md).
+ * marks stay their own (docs/specs/thread-groups.md). An Inline fork has no
+ * Done, and the read stamp would hide an answer its owner hasn't opened.
  */
 export async function markThreadDone(
   ctx: MutationCtx,
   threadId: Id<"cliThreads">,
   patch: { now: number; acknowledgeAttention: boolean }
 ): Promise<void> {
+  if ((await getThreadById(ctx, threadId))?.inlineForkOf) return;
   const isContainer = await cascadeToChildren(ctx, threadId, async (child) => {
     const acknowledgeAttention = patch.acknowledgeAttention && requiresThreadAttention(child);
     if (threadNeedsReadPatch(child, acknowledgeAttention)) {
@@ -1781,6 +1810,6 @@ export async function unshareThread(ctx: MutationCtx, threadId: Id<"cliThreads">
 /** Execution threads include group children, but never the container itself. */
 export async function paginateServiceThreads(ctx: Ctx, userId: Id<"users">, projectId: Id<"projects">, opts: { cursor: string | null; numItems: number }) {
   return ctx.db.query("cliThreads")
-    .withIndex("by_userId_projectId_isDeleted_kind_lastActivityAt", q => q.eq("userId", userId).eq("projectId", projectId).eq("isDeleted", false).eq("kind", undefined))
+    .withIndex("by_userId_projectId_isDeleted_kind_inline_lastActivityAt", q => q.eq("userId", userId).eq("projectId", projectId).eq("isDeleted", false).eq("kind", undefined).eq("inlineForkOf", undefined))
     .order("desc").paginate(opts);
 }

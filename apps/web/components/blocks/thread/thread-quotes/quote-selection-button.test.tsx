@@ -31,6 +31,9 @@ function Host({ onQuote }: { onQuote: (markdown: string) => void }) {
         <div contentEditable suppressContentEditableWarning>
           Editable field
         </div>
+        <section data-inline-fork>
+          <p>Inside an inline fork</p>
+        </section>
       </div>
       <p>Outside</p>
       <QuoteSelectionButton rootRef={rootRef} onQuote={onQuote} />
@@ -76,7 +79,7 @@ describe("QuoteSelectionButton", () => {
     expect(notPrevented).toBe(false);
   });
 
-  test.each(["Outside", "Editable field"])("leaves Mod+L and the button alone for a selection in %j", (text) => {
+  test.each(["Outside", "Editable field", "Inside an inline fork"])("leaves Mod+L and the button alone for a selection in %j", (text) => {
     const onQuote = vi.fn();
     render(<Host onQuote={onQuote} />);
 

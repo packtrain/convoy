@@ -56,6 +56,7 @@ import { renderCliUiMessagePart } from "./message-parts/lib/part-renderer-regist
 import { RawJsonDialog } from "./message-parts/components/raw-json-dialog";
 import { RunStats } from "./message-parts/components/run-stats";
 import { ToolGroupPart } from "./message-parts/tool-group-part";
+import { InlineForkButton } from "./inline-forks";
 import { RunChangesCard } from "./run-changes-card";
 import { ReplyChecks } from "@/components/blocks/checks";
 
@@ -484,7 +485,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
           onRevertFile={onRevertFile ? (file) => onRevertFile(file, diffSummary) : undefined}
         />
       )}
-      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+      <div className="@container flex w-full items-center gap-1 text-xs text-muted-foreground">
         <RunStats
           metadata={renderMessage.metadata}
           cliType={cliType}
@@ -520,6 +521,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
             <GitBranch className="size-3.5" />
           </Button>
         ) : null}
+        {canBranch ? <InlineForkButton threadId={threadId} replyId={messageId} /> : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
