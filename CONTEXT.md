@@ -462,6 +462,10 @@ _Avoid_: Repo, project folder
 A CLI thread branched from one Thread run of another thread: it owns a copy of that run, resumes the same agent session, and shows the parent's earlier messages by reference.
 _Avoid_: Branch (unqualified, which means a git branch), sub-thread, cloned thread
 
+**Inline fork**:
+A Forked thread shown under the reply it was forked from, inside the parent's transcript. It has no row in any thread list.
+_Avoid_: Side thread, nested thread, reply thread
+
 **Thread handoff**:
 A new CLI thread started from a Markdown transcript of another thread's conversation through one Thread run. It runs a fresh agent session, so the CLI runtime may differ from the source's. The source is never modified.
 _Avoid_: Delegate (that is task delegation to an agent), fork, transfer

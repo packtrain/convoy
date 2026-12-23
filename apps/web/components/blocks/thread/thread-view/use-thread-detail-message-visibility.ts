@@ -136,10 +136,10 @@ type WindowState = {
   cutSeen: boolean;
 };
 
-function initialWindow(threadId: string, newestId: string | null): WindowState {
+function initialWindow(threadId: string, newestId: string | null, liveRows = LIVE_MIN_ROWS): WindowState {
   return {
     threadId,
-    liveRows: LIVE_MIN_ROWS,
+    liveRows,
     pinnedRows: 0,
     newestId,
     olderRequestStartCount: null,
@@ -309,6 +309,8 @@ interface UseThreadDetailMessageVisibilityArgs<T extends ThreadDetailMessageLike
   onViewportShrink?: () => void;
   /** The window slid back to its live size at the live end; the id is its oldest row. */
   onSlideToLive?: (oldestShownId: string | undefined) => void;
+  /** Open on this many rows and only ever grow: an Inline fork, which has no scroller to size a window by. */
+  fixedStartRows?: number;
 }
 
 /**
@@ -331,8 +333,9 @@ export function useThreadDetailMessageVisibility<
   scrollElement,
   onViewportShrink,
   onSlideToLive,
+  fixedStartRows,
 }: UseThreadDetailMessageVisibilityArgs<T>) {
-  const [storedWindow, setWindow] = useState(() => initialWindow(threadId, null));
+  const [storedWindow, setWindow] = useState(() => initialWindow(threadId, null, fixedStartRows));
   const sizingRef = useRef(initialSizing(threadId));
 
   const ownRows = useMemo(
@@ -343,7 +346,7 @@ export function useThreadDetailMessageVisibility<
 
   // Adjusted while rendering, so new rows never unmount the top for a frame:
   // they count as pinned until the sizing pass decides whether to slide.
-  let liveWindow = storedWindow.threadId === threadId ? storedWindow : initialWindow(threadId, newestId);
+  let liveWindow = storedWindow.threadId === threadId ? storedWindow : initialWindow(threadId, newestId, fixedStartRows);
   if (liveWindow.newestId !== newestId) {
     const addedRows = rowsAfter(ownRows, liveWindow.newestId);
     liveWindow = { ...liveWindow, pinnedRows: liveWindow.pinnedRows + addedRows, newestId };
@@ -381,7 +384,7 @@ export function useThreadDetailMessageVisibility<
   const readerFrameRef = useRef({ scheduled: false, handle: 0 });
   const scheduleSizing = useCallback(() => {
     const frame = frameRef.current;
-    if (frame.scheduled || !needsSizing(sizingRef.current, committedRef.current)) return;
+    if (fixedStartRows !== undefined || frame.scheduled || !needsSizing(sizingRef.current, committedRef.current)) return;
     // Two frames on, `content-visibility` has decided which rows render, so heights
     // are laid out, not 240 px placeholders. Rows sized late sit above the viewport.
     // Scheduled once per trigger, so streamed renders between frames can't postpone it.
@@ -395,7 +398,7 @@ export function useThreadDetailMessageVisibility<
         if (next) setWindow(next);
       });
     });
-  }, []);
+  }, [fixedStartRows]);
   const scheduleReader = useCallback(() => {
     const frame = readerFrameRef.current;
     if (frame.scheduled) return;

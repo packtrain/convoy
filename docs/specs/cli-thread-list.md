@@ -178,7 +178,8 @@ feature, from the pull request page. Their output lands on that page (the Guide
 tab, the Checks card), so in the thread list they are noise. They are
 **background threads** and leave the project list for a view of their own.
 
-- `cliThreads.isBackground` (`true` or unset) marks one. `insertCliThread` sets
+- `cliThreads.isBackground: true` marks one. (`"inlineFork"` keeps an Inline fork
+  out of both lists: [cli-thread-fork.md](cli-thread-fork.md#inline-forks).) `insertCliThread` sets
   it when the thread is created with `pullRequestGuide` or `pullRequestChecks`,
   and nothing changes it afterwards: not a Retry (which clears the old thread's
   `pullRequestGuide`), not a message the user sends it. A future feature that

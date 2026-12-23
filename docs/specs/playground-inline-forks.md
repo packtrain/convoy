@@ -1,7 +1,8 @@
 # Inline forks playground
 
 OS-3069 uses **Inline forks · Follow a fork** at
-`/playground/inline-forks-path` as its design reference.
+`/playground/inline-forks-path` as its design reference. The shipped behavior is
+in [cli-thread-fork.md](cli-thread-fork.md#inline-forks).
 
 Select **Fork inline** under an assistant reply to open a draft. The first
 send creates a marker. The chevron and first question stay

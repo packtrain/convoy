@@ -26,6 +26,8 @@ type Hop = {
   forkedFrom: CliThreadForkedFrom;
   /** The ancestor's title, for the divider of the hop below it. */
   title: string;
+  /** Read inside its own parent; the divider below it names that thread instead. */
+  isInlineFork: boolean;
   /** The ancestor's own origin, when it is a fork too: the next hop up. */
   parentForkedFrom?: CliThreadForkedFrom;
   /** Oldest first. */
@@ -48,6 +50,7 @@ type LoadedPrefix = {
 export interface ForkPrefixSegment {
   forkedFrom: CliThreadForkedFrom;
   title: string;
+  isInlineFork: boolean;
   parentForkedFrom?: CliThreadForkedFrom;
   /** Oldest first; only messages whose chunks are loaded (or chunkless user rows). */
   messages: MessageEnvelope[];
@@ -95,6 +98,7 @@ async function readHop(convex: ConvexReactClient, forkedFrom: CliThreadForkedFro
   return {
     forkedFrom,
     title: thread.title,
+    isInlineFork: thread.inlineForkOf !== undefined,
     parentForkedFrom: thread.forkedFrom,
     envelopes: mergeOlderEnvelopes([], envelopeWindow.envelopes),
     hasOlderEnvelopes: envelopeWindow.hasOlderEnvelopes,
@@ -227,6 +231,7 @@ export function useForkPrefix(args: { forkedFrom: CliThreadForkedFrom }): ForkPr
     return hops.map((hop) => ({
       forkedFrom: hop.forkedFrom,
       title: hop.title,
+      isInlineFork: hop.isInlineFork,
       parentForkedFrom: hop.parentForkedFrom,
       messages: hop.envelopes.filter(
         (envelope) => loadedIds.has(envelope._id) || rendersFromEnvelope(envelope)

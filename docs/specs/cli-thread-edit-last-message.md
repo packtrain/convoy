@@ -39,7 +39,8 @@ behind), `cli-steering.md` (queued-message Edit/Delete in the strip),
   - a thread with a response in flight is rejected
     (`EDIT_LAST_THREAD_PROCESSING`) — Stop first,
   - if the edited message's turn already ran, that response is discarded
-    (deleted) and the next run forks from the previous turn's continuation,
+    (deleted) and the next run forks from the previous turn's continuation.
+    An [Inline fork](cli-thread-fork.md#inline-forks) under it is deleted too,
   - the edited message rejoins the queue at its original position; other
     queued messages stay and rerun with it in original order (a held queue
     is released — resend is a "go" signal),

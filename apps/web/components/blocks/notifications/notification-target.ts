@@ -12,7 +12,7 @@ export function notificationTarget(item: TargetItem) {
     case "task":
       return item.snapshot.taskRef !== undefined ? appRoute.projectTaskPage(orgSlug, projectAlias, item.snapshot.taskRef) : null;
     case "thread":
-      return appRoute.projectThreadDetail(orgSlug, projectAlias, subject.id);
+      return appRoute.projectThreadDetail(orgSlug, projectAlias, item.snapshot.inlineForkOf ?? subject.id);
     case "automation":
       return appRoute.projectAutomationDetail(orgSlug, projectAlias, subject.id);
     case "artifact":

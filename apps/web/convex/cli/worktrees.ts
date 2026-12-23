@@ -313,7 +313,8 @@ async function readWorktreeState(ctx: MutationCtx, profile: Doc<"cliProfiles">, 
     busy: threads.some((thread) => thread.claimedBySessionId !== undefined || thread.hasPendingUserMessages),
     spec: toExecutionWorkspace(latest, profile).worktree,
     lastActivityAt: latest.lastActivityAt,
-    doneAt: threads.every(isThreadDone) ? Math.max(...threads.map((thread) => thread.doneAt ?? thread.lastActivityAt)) : undefined,
+    // An Inline fork is never marked done; it holds the checkout for a while after its last activity.
+    doneAt: threads.every((thread) => thread.inlineForkOf !== undefined || isThreadDone(thread)) ? Math.max(...threads.map((thread) => thread.doneAt ?? thread.lastActivityAt)) : undefined,
   };
 }
 

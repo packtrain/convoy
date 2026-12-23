@@ -76,6 +76,8 @@ export async function syncAgentThreadWork(
   thread: Doc<"cliThreads">,
   opts?: { source?: AgentThreadWorkSource }
 ): Promise<void> {
+  // An Inline fork is part of its parent, whose row already stands for the work.
+  if (thread.inlineForkOf) return;
   await syncIssueThread(ctx, thread);
   if (!thread.associatedTaskId) {
     return;

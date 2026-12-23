@@ -1307,6 +1307,7 @@ export default defineSchema({
     sharedAt: v.optional(v.number()),
     kind: v.optional(cliThreadKindValidator),
     parentThreadId: v.optional(v.id("cliThreads")),
+    inlineForkOf: v.optional(v.id("cliThreads")),
     workflowRunId: v.optional(v.id("workflowRuns")),
     associatedTaskId: v.optional(v.id("tasks")),
     attachedPullRequest: v.optional(attachedPullRequestValidator),
@@ -1424,7 +1425,10 @@ export default defineSchema({
     // Marks a Guide run (OS-2412), set at creation; its `integrationPullRequestGuides` row is found by thread. The head is the one requested.
     pullRequestGuide: v.optional(v.object({ headSha: v.string() })),
     // A thread Convoy starts for a feature, kept out of the thread list (OS-2513). Set at creation, never changed. Spec: cli-thread-list.md.
-    isBackground: v.optional(v.literal(true)),
+    // "inlineFork" keeps an Inline fork out of both lists (docs/specs/cli-thread-fork.md#inline-forks).
+    isBackground: v.optional(v.union(v.literal(true), v.literal("inlineFork"))),
+    // An Inline fork's parent: the thread whose reply it shows under. Set at creation (docs/specs/cli-thread-fork.md#inline-forks).
+    inlineForkOf: v.optional(v.id("cliThreads")),
     // The Automation that started the thread (docs/specs/automations.md#the-thread). Set at creation.
     automationId: v.optional(v.id("automations")),
     // The Automations behind the thread and how often each ran on the way to it, at most 20; set at creation (docs/specs/automations.md#the-round-limit).
@@ -1500,13 +1504,15 @@ export default defineSchema({
     // list can order by "most recently shared".
     sharedAt: v.optional(v.number()),
   })
-    .index("by_userId_projectId_isDeleted_kind_lastActivityAt", ["userId", "projectId", "isDeleted", "kind", "lastActivityAt"])
+    // `inline` in an index name is `inlineForkOf`: the lists match only rows with it unset (docs/specs/cli-thread-fork.md#inline-forks).
+    .index("by_userId_projectId_isDeleted_kind_inline_lastActivityAt", ["userId", "projectId", "isDeleted", "kind", "inlineForkOf", "lastActivityAt"])
     // Flat thread list (OS-1364): the sort × done index family all
     // discriminate on `parentThreadId` so container children (field set) drop
     // out; `eq(..., undefined)` matches legacy rows with the field unset.
     // `isBackground` splits off the Background threads view (OS-2513); `eq(..., undefined)` is the normal list.
     .index("by_user_project_deleted_parent_background_lastActivity", ["userId", "projectId", "isDeleted", "parentThreadId", "isBackground", "lastActivityAt"])
     .index("by_parentThreadId", ["parentThreadId"])
+    .index("by_inlineForkOf_deleted_reply", ["inlineForkOf", "isDeleted", "forkedFrom.reply.messageId"])
     .index("by_workflowRunId", ["workflowRunId"])
     // Top-level Watch Tower sections. Spec: watch-tower.md.
     .index("by_user_project_deleted_parent_watchTowerStatus_lastActivity", [
@@ -1531,12 +1537,12 @@ export default defineSchema({
       "lastActivityAt",
     ])
     // Desktop popover (OS-1237): active threads across all projects.
-    .index("by_user_processing_deleted_lastActivity", ["userId", "processingState", "isDeleted", "lastActivityAt"])
-    .index("by_user_pending_deleted_lastActivity", ["userId", "hasPendingUserMessages", "isDeleted", "lastActivityAt"])
-    .index("by_user_project_task_deleted_lastActivity", ["userId", "projectId", "associatedTaskId", "isDeleted", "lastActivityAt"])
-    .index("by_project_attachedPullRequestRef_deleted_lastActivity", ["projectId", "attachedPullRequest.ref", "isDeleted", "lastActivityAt"])
-    .index("by_project_attachedIssueRef_deleted_lastActivity", ["projectId", "attachedIssue.ref", "isDeleted", "lastActivityAt"])
-    .index("by_project_attachedArtifactId_deleted_lastActivity", ["projectId", "attachedArtifactId", "isDeleted", "lastActivityAt"])
+    .index("by_user_processing_deleted_inline_lastActivity", ["userId", "processingState", "isDeleted", "inlineForkOf", "lastActivityAt"])
+    .index("by_user_pending_deleted_inline_lastActivity", ["userId", "hasPendingUserMessages", "isDeleted", "inlineForkOf", "lastActivityAt"])
+    .index("by_user_project_task_deleted_inline_lastActivity", ["userId", "projectId", "associatedTaskId", "isDeleted", "inlineForkOf", "lastActivityAt"])
+    .index("by_project_attachedPullRequestRef_deleted_inline_lastActivity", ["projectId", "attachedPullRequest.ref", "isDeleted", "inlineForkOf", "lastActivityAt"])
+    .index("by_project_attachedIssueRef_deleted_inline_lastActivity", ["projectId", "attachedIssue.ref", "isDeleted", "inlineForkOf", "lastActivityAt"])
+    .index("by_project_attachedArtifactId_deleted_inline_lastActivity", ["projectId", "attachedArtifactId", "isDeleted", "inlineForkOf", "lastActivityAt"])
     // A pull request event's thread: the newest working on its branch (docs/specs/automations.md#the-round-limit).
     .index("by_project_executionBranch_deleted", ["projectId", "git.executionBranch", "isDeleted"])
     .index("by_profile_pending_deleted_lastActivityAt", ["profileId", "hasPendingUserMessages", "isDeleted", "lastActivityAt"])

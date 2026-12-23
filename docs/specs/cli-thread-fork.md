@@ -2,7 +2,8 @@
 
 Branching a conversation mid-thread (OS-1397): `Fork from here` on a run
 creates a new thread that owns a copy of that one run and continues from the
-same agent session. The parent is never modified.
+same agent session. The parent is never modified. A fork can also show under the
+reply it copied ([Inline forks](#inline-forks)).
 
 Related specs: `cli-thread-assistant-message-actions.md` (the menu entry),
 `cli-thread-edit-last-message.md` (editing the copied run),
@@ -286,9 +287,156 @@ at that run, so the new thread is a sibling of the current one.
 - Neither appears for read-only viewers of a shared thread: the handler rides
   in the transcript's write-handler bundle.
 
+## Inline forks
+
+OS-3069. An **Inline fork** is a fork shown under the reply it copied, so a side
+question stays out of the main conversation. It is a normal thread with one
+extra field, `inlineForkOf`, and everything above applies: the copied run, the
+continuation, runtime gating, chunk batches. This section covers what differs.
+The approved design is `/playground/inline-forks-path`.
+
+### Creating one
+
+**Fork inline** (`CornerDownRight`) sits after the branch icon in the reply's
+footer, under the same `canBranchFromReply` gate. On a phone-width footer only
+its icon shows. It opens an empty composer under the reply and writes nothing.
+Collapsing it leaves nothing behind either, unless there is text or an
+attachment: then the button reads **Resume draft**.
+
+The first send calls `cli.threads.core.forkInline`, which forks and sends the
+question in one transaction. A rejected send leaves no fork, and the draft stays
+in the composer. The fork takes the machine, checkout and agent of the main
+composer; the model, mode and effort can be changed before sending. The copied
+rows are stamped just before the question, so the question sorts last.
+
+Collapsing the card or switching to another tab unmounts its composer while a
+send may still be in flight. A card reopened before the send settles shows the
+fork as usual, with its composer locked on the text being sent. That keeps the
+same text from being sent twice and a new draft from being cleared. The composer
+unlocks when the send settles: empty after a success, with the text after a
+failure. It takes the focus only if no other editor has it.
+
+The server allows one Inline fork per reply (`FORK_INLINE_EXISTS`) and none
+inside an Inline fork (`FORK_INLINE_NESTED`). A thread holds up to 100
+(`FORK_INLINE_LIMIT`), so one read lists them all and one transaction can delete
+them. `Fork from here` still works on the same reply. When two tabs draft on one
+reply, the first send wins and the other tab's text moves into the new fork's
+composer.
+
+The title is the first line of the first question, and follows an edit of that
+question. It keeps up to 1,000 characters where other threads keep 120, because
+the marker's tooltip shows it whole. A tab or thread forked from inside gets the
+normal 120.
+
+### The marker and the card
+
+The marker sits right below the footer: a chevron and the first question on one
+line, cut with an ellipsis, with the title in its tooltip. It shows no message
+count. Collapsed, it also shows:
+
+- a spinner while the agent works,
+- a dot for an unread answer, or for a run that failed or waits on the owner,
+- **Draft** when the fork's composer holds unsent text.
+
+`cli.threads.lists.listInlineForks` feeds the markers with one subscription per
+open thread. A fork's messages load only when its card opens. Opening it marks
+the answer read, the way opening a thread does.
+
+One card is open at a time, and clicking its heading collapses it. Nothing
+remembers which one was open, so a refresh shows markers only.
+
+The card is `ThreadView` in its `inline` mode. It uses the normal message
+components and its own composer ("Reply in this fork…"), without a scroller of
+its own. It differs from a thread page in these ways:
+
+- The copied run is never shown, since the reply above is that run. There is no
+  earlier history and no "Forked from" divider.
+- It opens on the latest two messages. **Show earlier messages** pages the
+  fork's own messages and stops where the copied run starts.
+- The composer works while the copy is still landing. The branch actions still
+  wait for it.
+- Handoff actions and review comment pills are left out. The offline banner is
+  the main composer's.
+- Changed files open the main thread's Changes pane only when both threads use
+  the same checkout.
+
+From 32rem of transcript width the card is inset and rounded, with a short
+connector. Below that it spans the thread, with borders above and below.
+
+While the card is open the transcript stops following its live end, and keeps
+the card's composer on screen as an answer streams in. Scrolling away stops
+that.
+
+Each composer has its own draft: the main one keys on the thread, the card on
+the fork, and an unsent fork on its reply. Text selected inside the card is
+quoted into the card's composer.
+
+### Forking from inside
+
+A reply inside the card offers `Fork from here` only. A new tab opens beside the
+main thread: `resolveGroupContainer` groups with the parent when it is handed an
+Inline fork. The "Forked from" divider also names and links the parent, because
+that is where the Inline fork is read.
+
+### Where it doesn't show
+
+An Inline fork has no row of its own anywhere. It stays out of the thread list,
+the Background view, tabs, search, a task's threads and runs, pull request,
+issue and artifact thread lists, the desktop menubar, the CLI's Runs list and
+Watch Tower.
+
+- `isBackground: "inlineFork"` takes it out of the two list indexes, which match
+  only unset or `true`.
+- It has no `statusProjection`, which the attention feeds and Watch Tower index.
+- It writes no `agentThreadWork` row.
+- The remaining lists have `inlineForkOf` in their index, before
+  `lastActivityAt`, and match only rows with it unset. A fork takes no place
+  under their cap, isn't read for them, and doesn't re-run them. `inline` in an
+  index name stands for that field.
+
+A notification about its run links to the parent thread
+([notifications.md](notifications.md)), and no toast shows while that thread is
+open.
+
+The fork's own URL redirects to the parent thread, so a link that names the fork
+(an agent's "sent by" badge, for one) lands where it can be read.
+
+### Sharing, pinning and deletion
+
+It can't be pinned or shared on its own (`PIN_INLINE_FORK`,
+`SHARE_INLINE_FORK`). Whoever can read the parent can read it, and a read-only
+viewer can open the cards but has no composer.
+
+It is deleted with its parent, and with the reply it sits under: Edit-last and
+Retry delete that reply, and the fork would have nowhere to show. A fork that
+was running is stopped, as when a thread is deleted. Deleting a thread schedules
+`removeInlineForks`, one transaction per thread, because a group of ten members
+with 100 forks each goes past what one transaction may read.
+
+It has no Done. An agent may ask to mark its own thread done, and
+`markThreadDone` does nothing for an Inline fork: Done also marks a thread read,
+which would hide an answer its owner hasn't opened. Once every other thread in a
+worktree is done, the 24 hours before cleanup also count from the fork's last
+activity ([cli-worktrees.md](cli-worktrees.md)).
+
+### Storage
+
+`cliThreads.inlineForkOf` holds the parent's id and is set once, at creation.
+The reply it sits under is `forkedFrom.reply.messageId`, and the index
+`by_inlineForkOf_deleted_reply` serves both the marker list and the
+one-per-reply check. The parent is never written. An id stored on the parent's
+reply would rewrite a message row that every open transcript subscribes to.
+
+### No CLI command
+
+An Inline fork is a way to show a fork in the web transcript. An agent or a
+terminal has no transcript to put it in, so there is no `convoy` command or MCP
+tool.
+
 ## Non-goals
 
 - Forking OpenCode or Cursor threads.
 - Reading the whole chain on open; ancestors load one hop per "Show more".
 - Forking a streaming run, or a finished run that recorded no session.
 - Carrying cost or usage history into the fork.
+- Turning an Inline fork into a full thread. `Fork from here` inside it starts one.

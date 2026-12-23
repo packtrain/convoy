@@ -777,7 +777,7 @@ describe("ThreadWorkspace", () => {
           return undefined;
         }
         const functionName = getFunctionName(query);
-        if (functionName === "cli/interactionRequests:listPendingByThread" || functionName === "cli/scheduledMessages:listPending") {
+        if (functionName === "cli/threads/lists:listInlineForks" || functionName === "cli/interactionRequests:listPendingByThread" || functionName === "cli/scheduledMessages:listPending") {
           return [];
         }
         if (functionName === "cli/threads/groups:getGroup") {
@@ -5767,6 +5767,13 @@ describe("ThreadWorkspace", () => {
       expect(screen.queryByRole("button", { name: "New thread in group" })).toBeNull();
       expect(screen.getByText("Read-only")).toBeDefined();
     });
+  });
+
+  test("an Inline fork's own URL opens the thread it shows in (OS-3069)", () => {
+    const base = useCliThreadMock();
+    useCliThreadMock.mockReturnValue({ ...base, thread: { ...base.thread, inlineForkOf: "thread_parent" } });
+    renderWorkspace();
+    expect(routerReplaceMock).toHaveBeenCalledWith(expect.stringContaining("/o/contoso/OS/threads/thread_parent"), expect.anything());
   });
 
   describe("group container redirect (OS-1477)", () => {

@@ -35,6 +35,8 @@ Tickets: OS-2874, OS-2966 (code lines). Mockup: `/playground/thread-quote`.
 - `Cmd/Ctrl + L` does the same as the button. It is taken only while the
   selection is in this thread's transcript; anywhere else the browser keeps it
   (focus the address bar). Split panes each listen for their own transcript.
+- A selection inside an [Inline fork](cli-thread-fork.md#inline-forks) goes to that
+  fork's composer.
 - Read-only viewers get neither the button nor the shortcut: quoting writes to
   the composer, and a viewer has none.
 

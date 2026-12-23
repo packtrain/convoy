@@ -1,0 +1,119 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { cleanup, render, screen } from "@testing-library/react";
+import { useEffect, type ComponentProps, type ReactNode } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { ThreadComposer } from "../thread-composer";
+import { ThreadDraftProvider } from "../thread-draft-provider";
+import type { ThreadMessageList } from "./thread-message-list";
+import { ThreadView, type ThreadViewProps } from "./thread-view";
+
+const { listProps, composerProps, composerMounts, forksProps, state } = vi.hoisted(() => ({
+  listProps: vi.fn(), composerProps: vi.fn(), composerMounts: vi.fn(), forksProps: vi.fn(), state: { fork: {} as unknown, forkMessages: {} as unknown },
+}));
+vi.mock("@/lib/threads/hooks/use-cli-thread", () => ({ useCliThread: () => state.fork }));
+vi.mock("@/lib/threads/hooks/use-cli-messages", () => ({ useCliMessages: () => state.forkMessages }));
+vi.mock("../inline-forks", () => ({ InlineForksProvider: (props: { children: ReactNode }) => { forksProps(props); return props.children; } }));
+vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => vi.fn(), useConvex: () => ({ query: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/o/org/ABC/threads/fork_1",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("./thread-message-list", () => ({
+  ThreadMessageList: (props: unknown) => { listProps(props); return null; },
+  LoadingMessagesPlaceholder: () => null,
+}));
+vi.mock("../thread-composer", () => ({ ThreadComposer: (props: unknown) => { composerProps(props); useEffect(() => composerMounts(), []); return null; } }));
+vi.mock("./use-thread-profile-clis", () => ({ useThreadProfileClis: () => ({}) }));
+
+const envelope = (id: string, role: "user" | "assistant", runId: string, createdAt: number) => ({ _id: id, role, runId, createdAt, status: "completed", processedAt: createdAt });
+const copied = [envelope("ask", "user", "run-copied", 1), envelope("reply", "assistant", "run-copied", 2)];
+const own = [envelope("q1", "user", "run-1", 3), envelope("a1", "assistant", "run-1", 4), envelope("q2", "user", "run-2", 5), envelope("a2", "assistant", "run-2", 6)];
+
+/** `loaded` are the messages whose chunks have been read. */
+function renderInline(loaded: typeof own, overrides: Record<string, unknown> = {}, inline = true) {
+  const all = [...new Set([...copied, ...own, ...loaded])];
+  const loadOlderChunks = vi.fn();
+  const cliMessages = {
+    envelopes: all, envelopesById: new Map(all.map((row) => [row._id, row])), visibleMessageIds: loaded.map((row) => row._id),
+    renderStateByMessageId: new Map(loaded.map((row) => [row._id, { parts: [] }])), assistantRenderById: new Map(), userTextById: new Map(),
+    loadedChunkCount: loaded.length, isLoading: false, hasOlderChunks: true, hasOlderEnvelopes: false, isLoadingOlderChunks: false,
+    getSteeredUserMessage: vi.fn(), loadOlderChunks, releaseHistory: vi.fn(), latestContextWindow: null, latestUsageLimits: [],
+    ...overrides,
+  };
+  const chat = {
+    _id: "fork_1", projectId: "project_1", profileId: "profile_1", pathId: "repo", cliType: "claude-code", status: "completed", title: "Why?", inlineForkOf: "thread_1",
+    forkedFrom: { threadId: "thread_1", runId: "run-copied", copiesInFlight: 1, runStart: { messageId: "ask", createdAt: 1 }, reply: { messageId: "reply", createdAt: 2 }, continuationId: "s" },
+  };
+  render(
+    <ThreadDraftProvider storageKey="thread-view-test">
+      <ThreadView {...({ inline, chat, cliMessages, organizationSlug: "org", projectAlias: "ABC" } as unknown as ThreadViewProps)} />
+    </ThreadDraftProvider>
+  );
+  return { chat, cliMessages, loadOlderChunks, list: listProps.mock.lastCall![0] as ComponentProps<typeof ThreadMessageList> };
+}
+
+describe("ThreadView inline (docs/specs/cli-thread-fork.md#inline-forks)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  test("opens on the latest question and answer, and its composer never waits for the copy", () => {
+    const { list, loadOlderChunks } = renderInline(own);
+    expect(list.visibleMessages.map((row) => row._id)).toEqual(["q2", "a2"]);
+    expect(list).toMatchObject({ embedded: true, showOlderMessagesCut: true });
+    expect(list.transcriptHeader).toBeUndefined();
+    expect(loadOlderChunks).not.toHaveBeenCalled();
+    expect(composerProps.mock.lastCall![0] as ComponentProps<typeof ThreadComposer>).toMatchObject({ textareaPlaceholder: "Reply in this fork…", textareaDisabled: false });
+  });
+
+  test("never shows the copied run, and stops paging where it starts", () => {
+    const { list, loadOlderChunks } = renderInline([copied[1]!, ...own.slice(0, 2)]);
+    expect(list.visibleMessages.map((row) => row._id)).toEqual(["q1", "a1"]);
+    expect(list.showOlderMessagesCut).toBe(false);
+    expect(loadOlderChunks).not.toHaveBeenCalled();
+  });
+
+  test("reads on when the first page holds only part of the answer", () => {
+    expect(renderInline(own.slice(3)).loadOlderChunks).toHaveBeenCalled();
+    // A steer renders inside its answer, so it is not the question.
+    const steer = { ...envelope("steer", "user", "run-2", 7), steeredAt: 7 };
+    expect(renderInline([own[3]!, steer]).loadOlderChunks).toHaveBeenCalled();
+  });
+
+  test("a fork opened while a message is on its way shows its messages, and unlocks its composer from the draft that is left", () => {
+    const { chat, cliMessages } = renderInline(own, {}, false);
+    const { renderFork } = forksProps.mock.lastCall![0] as { renderFork: (forkId: string, wrapSubmit: undefined, isSending: boolean) => ReactNode };
+    state.fork = { thread: chat, isLoading: false };
+    state.forkMessages = cliMessages;
+    const page = (isSending: boolean) => <ThreadDraftProvider storageKey="thread-view-test">{renderFork("fork_1", undefined, isSending)}</ThreadDraftProvider>;
+    composerMounts.mockClear();
+    const { rerender } = render(page(true));
+    expect((listProps.mock.lastCall![0] as ComponentProps<typeof ThreadMessageList>).visibleMessages.map((row) => row._id)).toEqual(["q2", "a2"]);
+    expect(composerProps.mock.lastCall![0]).toMatchObject({ textareaDisabled: true, submitDisabled: true, isSubmitting: true, autoFocus: false });
+
+    rerender(page(false));
+    expect(composerProps.mock.lastCall![0]).toMatchObject({ textareaDisabled: false, submitDisabled: false, isSubmitting: false });
+    // Its editor and its attachments read the draft on mount only.
+    expect(composerMounts).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([{ typesMeanwhile: false }, { typesMeanwhile: true }])("a new fork takes the focus once loaded, unless another editor has it ($typesMeanwhile)", ({ typesMeanwhile }) => {
+    const { chat, cliMessages } = renderInline(own, {}, false);
+    const { renderFork } = forksProps.mock.lastCall![0] as { renderFork: (forkId: string) => ReactNode };
+    composerProps.mockClear();
+    const page = () => <ThreadDraftProvider storageKey="thread-view-test"><input aria-label="Main composer" />{renderFork("fork_1")}</ThreadDraftProvider>;
+    state.fork = { thread: undefined, isLoading: true };
+    const { rerender } = render(page());
+    expect(composerProps).not.toHaveBeenCalled();
+    if (typesMeanwhile) screen.getByLabelText("Main composer").focus();
+
+    state.fork = { thread: chat, isLoading: false };
+    state.forkMessages = cliMessages;
+    rerender(page());
+    expect((composerProps.mock.lastCall![0] as ComponentProps<typeof ThreadComposer>).autoFocus).toBe(!typesMeanwhile);
+  });
+});

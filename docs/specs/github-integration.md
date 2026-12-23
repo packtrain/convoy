@@ -1766,7 +1766,7 @@ OS-2193 attaches PRs to threads.
   have no row. `attachedPullRequest` (`{ owner, name, number, ref }`) sits
   on `cliThreads` and as `pullRequest` on `cliMessages`. `ref` is
   `owner/name#number` lowercased, and
-  `by_project_attachedPullRequestRef_deleted_lastActivity` finds a project's
+  `by_project_attachedPullRequestRef_deleted_inline_lastActivity` finds a project's
   threads for one PR. A renamed repository's earlier threads stop matching.
 - `cliThreads.create`, `cliMessages.send`, and `editLastResend` take
   `pullRequestUrl`; `cli.threads.core.attachPullRequest` takes `pullRequest`.

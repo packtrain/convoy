@@ -169,9 +169,13 @@ async function resolveViewable<T extends ThreadAccess>(
  *
  * Plain groups only. `share` already rejects run containers (OS-1366), but this
  * is the single seam deciding cross-user reads, so it re-checks rather than
- * leaning on a mutation-side invariant.
+ * leaning on a mutation-side invariant. An Inline fork is covered by its parent's share.
  */
-export async function isSharedForViewer(ctx: Ctx, thread: Pick<ThreadAccess, "sharedAt" | "parentThreadId">): Promise<boolean> {
+export async function isSharedForViewer(ctx: Ctx, thread: Pick<ThreadAccess, "sharedAt" | "parentThreadId" | "inlineForkOf">): Promise<boolean> {
+  if (thread.inlineForkOf) {
+    const parent = await getThreadAccess(ctx, thread.inlineForkOf);
+    return !!parent && !parent.isDeleted && !parent.inlineForkOf && isSharedForViewer(ctx, parent);
+  }
   if (thread.sharedAt !== undefined) {
     return true;
   }

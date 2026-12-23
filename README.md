@@ -74,6 +74,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Thread concurrency limits | Cap simultaneous agent threads per profile. | Available |
 | Quick thread | Click Start thread on a task card, or open its Runs badges and choose Start new. Press Shift+N on any page to start a thread in the background; Cmd/Ctrl+Enter starts it and opens it. | Available |
 | Watch Tower | Track your threads across projects, or view team activity inside a project. | Available |
+| Inline forks | Click Fork inline under a reply to ask a side question without adding to the main conversation. The question stays under that reply; click it to reopen the fork. | Available |
 | Thread sharing | Give project teammates a read-only link to a conversation. | Available |
 | Checks and evidence | Give tasks checklists, inspect agent-reported results and evidence, and request another check run. Try the interactive preview on the landing page. | Available |
 | Attachments and task documents | Share files and keep plans, reviews and notes with tasks. Play MP4 attachments directly in a thread. Type `@` in a thread to attach a task or project artifact by reference. Compare two versions of an artifact from its Version history. | Available |

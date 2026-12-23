@@ -66,7 +66,7 @@ describe("ThreadForkDivider", () => {
   });
 
   test("names the parent with a link, on a separator line", async () => {
-    queryMock.mockResolvedValue({ title: "Fix the bug" });
+    queryMock.mockResolvedValue({ _id: "thread_parent", title: "Fix the bug" });
     render(<ThreadForkDivider forkedFrom={forkedFrom} {...common} />);
 
     const link = await screen.findByRole("link", { name: "Fix the bug" });
@@ -76,7 +76,7 @@ describe("ThreadForkDivider", () => {
   });
 
   test("a divider remounted in the same thread view reads its parent once (OS-3176)", async () => {
-    queryMock.mockResolvedValue({ title: "Fix the bug" });
+    queryMock.mockResolvedValue({ _id: "thread_parent", title: "Fix the bug" });
     const divider = (key: string) => (
       <TranscriptReadCacheProvider>
         <ThreadForkDivider key={key} forkedFrom={forkedFrom} {...common} />
@@ -91,6 +91,16 @@ describe("ThreadForkDivider", () => {
 
     await screen.findByRole("link", { name: "Fix the bug" });
     expect(queryMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("a fork of an Inline fork names and links the thread that one shows in", async () => {
+    queryMock.mockImplementation(async (_query, { threadId }: { threadId: string }) =>
+      threadId === "thread_parent" ? { _id: threadId, title: "Why?", inlineForkOf: "thread_host" } : { _id: threadId, title: "Fix the bug" }
+    );
+    render(<ThreadForkDivider forkedFrom={forkedFrom} {...common} />);
+
+    const link = await screen.findByRole("link", { name: "Fix the bug" });
+    expect(link.getAttribute("href")).toBe("/o/org/ABC/threads/thread_host");
   });
 
   test("names a deleted parent", async () => {
@@ -109,7 +119,7 @@ describe("ThreadForkHistory", () => {
   });
 
   test("loads the parent's earlier messages without a toggle", async () => {
-    queryMock.mockResolvedValue({ title: "Fix the bug" });
+    queryMock.mockResolvedValue({ _id: "thread_parent", title: "Fix the bug" });
     const userMessageResponseMap = new Map();
     useForkPrefixMock.mockReturnValue(
       loadedPrefix({ segments: [{ forkedFrom, messages: [{ _id: "m1" }, { _id: "m2" }] }], userMessageResponseMap, hasOlder: true })

@@ -27,6 +27,7 @@ import { getCliProfileById, getCliProfilesByIds } from "../lib/cliProfilesRepo";
 import {
   listPendingThreadsByProfile,
   listPinnedProjectThreads,
+  listInlineForksOf,
   listThreadsByAssociatedTask,
   listThreadsByAttachedIssue,
   listThreadsByAttachedArtifact,
@@ -42,14 +43,14 @@ import {
 import { getWorkflowById } from "../../workflows/lib/workflowsRepo";
 import { getWorkflowRunById } from "../../workflows/runs/lib/runsRepo";
 import { resolvePathInfo } from "../lib/paths";
-import { isSharedForViewer, isProfileOfKey } from "../lib/permissions";
+import { getViewableThreadAccess, isSharedForViewer, isProfileOfKey } from "../lib/permissions";
 import { getVisibleArtifactById } from "../../artifacts/lib/artifactsRepo";
 import { toAttachedIssue, toAttachedPullRequest } from "../../lib/contracts/github";
 import { toExecutionWorkspace } from "../lib/validators";
 import { resolveCliThreadAgents } from "./lib/threadAgents";
 import { getThreadAgentFiles } from "./lib/cliThreadAgentFilesRepo";
 import { threadAgentFilesValidator } from "../../lib/contracts/agentFiles";
-import { hasUnreadThreadActivity, isContainerThread, isThreadDone, requiresThreadAttention, threadDisplayTaskId } from "../lib/watchStatus";
+import { deriveThreadWatchStatus, hasUnreadThreadActivity, isContainerThread, isThreadDone, requiresThreadAttention, threadDisplayTaskId } from "../lib/watchStatus";
 import { watchTowerThreadItemValidator, toWatchTowerThreadItem, cliThreadItemValidator, toThreadItem, type CliThreadWorkflow } from "./lib/validators";
 
 /**
@@ -434,6 +435,38 @@ export const listByAssociatedTask = query({
     });
 
     return enrichThreadItems(ctx, threads);
+  },
+});
+
+const inlineForkValidator = v.object({
+  threadId: v.id("cliThreads"),
+  /** The reply it shows under. */
+  replyId: v.id("cliMessages"),
+  title: v.string(),
+  isWorking: v.boolean(),
+  /** An unread answer, or a run that failed or waits on the user. Always false for a viewer. */
+  hasUnread: v.boolean(),
+});
+
+/** The markers under a thread's replies (docs/specs/cli-thread-fork.md#inline-forks). */
+export const listInlineForks = query({
+  args: { threadId: v.id("cliThreads") },
+  returns: v.array(inlineForkValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx);
+    const view = auth && (await getViewableThreadAccess(ctx, auth.principal, args.threadId));
+    if (!view) return [];
+    return (await listInlineForksOf(ctx, args.threadId)).flatMap((fork) => {
+      if (!fork.forkedFrom) return [];
+      const watchStatus = deriveThreadWatchStatus(fork);
+      return [{
+        threadId: fork._id,
+        replyId: fork.forkedFrom.reply.messageId,
+        title: fork.title,
+        isWorking: watchStatus === "running",
+        hasUnread: view.isOwner && watchStatus !== "running" && (hasUnreadThreadActivity(fork) || watchStatus === "failed" || watchStatus === "waiting_input"),
+      }];
+    });
   },
 });
 

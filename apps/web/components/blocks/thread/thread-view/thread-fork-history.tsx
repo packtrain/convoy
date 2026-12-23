@@ -25,9 +25,12 @@ interface ForkProps extends Pick<ListProps, "onOpenArtifact" | "onOpenTaskRef" |
   onBranchIntoTab?: (messageId: Id<"cliMessages">) => void;
 }
 
-type ParentSummary = { title: string; forkedFrom?: CliThreadForkedFrom };
+type ParentSummary = { title: string; threadId: Id<"cliThreads"> };
 
-/** One-shot read of the parent: `undefined` while loading, `null` when gone or not viewable. Skipped when the title is known. */
+/**
+ * One-shot read of the parent: `undefined` while loading, `null` when gone or not viewable. Skipped when the title is known.
+ * An Inline fork is read inside its own parent, so a fork of one names and links that thread.
+ */
 function useParentThread(threadId: Id<"cliThreads">, knownTitle?: string): ParentSummary | null | undefined {
   const convex = useConvex();
   // A divider the live window remounts reuses the parent it read (OS-3176).
@@ -41,10 +44,11 @@ function useParentThread(threadId: Id<"cliThreads">, knownTitle?: string): Paren
       return;
     }
     let cancelled = false;
-    const read = () =>
-      convex
-        .query(api.cli.threads.core.get, { threadId })
-        .then((row): ParentSummary | null => (row ? { title: row.title, forkedFrom: row.forkedFrom } : null));
+    const read = async (): Promise<ParentSummary | null> => {
+      const source = await convex.query(api.cli.threads.core.get, { threadId });
+      const row = source?.inlineForkOf ? await convex.query(api.cli.threads.core.get, { threadId: source.inlineForkOf }) : source;
+      return row ? { title: row.title, threadId: row._id } : null;
+    };
     (cache ? cachedRead(cache, cacheKey, read) : read())
       .then((summary) => {
         if (!cancelled) setParent(summary);
@@ -56,7 +60,7 @@ function useParentThread(threadId: Id<"cliThreads">, knownTitle?: string): Paren
       cancelled = true;
     };
   }, [cache, cacheKey, convex, knownTitle, parent, threadId]);
-  return knownTitle !== undefined ? { title: knownTitle } : parent;
+  return knownTitle !== undefined ? { title: knownTitle, threadId } : parent;
 }
 
 /**
@@ -82,7 +86,7 @@ export function ThreadForkDivider({
         ) : (
           <>
             Forked from{" "}
-            <AppLink href={appRoute.projectThreadDetail(organizationSlug, projectAlias, String(forkedFrom.threadId))}>
+            <AppLink href={appRoute.projectThreadDetail(organizationSlug, projectAlias, String(parent?.threadId ?? forkedFrom.threadId))}>
               {parent?.title ?? "…"}
             </AppLink>
           </>
@@ -108,7 +112,7 @@ export function ThreadForkHistory({ forkedFrom, organizationSlug, projectAlias, 
     return null;
   }
   // While loading, one empty list shows the placeholder.
-  const segments: ForkPrefixSegment[] = prefix.segments.length > 0 ? prefix.segments : [{ forkedFrom, title: "", messages: [] }];
+  const segments: ForkPrefixSegment[] = prefix.segments.length > 0 ? prefix.segments : [{ forkedFrom, title: "", isInlineFork: false, messages: [] }];
   return (
     <>
       {segments.map((segment, index) => (
@@ -144,7 +148,7 @@ export function ThreadForkHistory({ forkedFrom, organizationSlug, projectAlias, 
                       forkedFrom={segment.parentForkedFrom}
                       organizationSlug={organizationSlug}
                       projectAlias={projectAlias}
-                      parentTitle={segments[index - 1]?.title}
+                      parentTitle={segments[index - 1]?.isInlineFork ? undefined : segments[index - 1]?.title}
                     />
                   ),
                 }

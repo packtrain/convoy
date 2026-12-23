@@ -1,4 +1,5 @@
 import { toRawRunLogRow } from "./lib/chunks/formatters";
+import { deleteInlineForks, retitleInlineFork } from "./threads/core";
 import { recordSubscriptionOutcome } from "./threads/lib/cliThreadsRepo";
 import { requireAttachedIssue, requireAttachedPullRequest, requireRuntimeCommandRunner } from "./lib/messages/invariants";
 import { attachedIssueValidator, attachedPullRequestValidator } from "../lib/contracts/github";
@@ -1653,6 +1654,7 @@ export const editLastResend = mutation({
         await deleteMessageAttachmentRefs(ctx, assistant._id);
         await deleteAssistantChunkRows(ctx, message.threadId, assistant._id);
         await deleteCliMessage(ctx, assistant._id);
+        await deleteInlineForks(ctx, message.threadId, now, chat.userId, assistant._id);
       }
 
       await unstampRunUserMessages(ctx, message.threadId, runId, now, {
@@ -1704,6 +1706,11 @@ export const editLastResend = mutation({
     );
 
     await setThreadLastUsedCliSelection(ctx, chat, selection);
+    if (chat.inlineForkOf) {
+      // The first question comes right after the copied run.
+      const { messages: [previous] } = await listNewestThreadMessagesDesc(ctx, chat._id, 1, { before: message.createdAt });
+      if (previous?.runId === chat.forkedFrom?.runId) await retitleInlineFork(ctx, chat._id, { content: trimmedContent, attachments });
+    }
 
     // Resend is the "go" signal: claim cleared, hold released, whole queue
     // (edited message first, in original order) reruns as the next run.
@@ -2702,6 +2709,7 @@ async function retryMessageOnThread(ctx: MutationCtx, thread: Doc<"cliThreads">,
     await deleteMessageAttachmentRefs(ctx, message._id);
     await deleteAssistantChunkRows(ctx, message.threadId, message._id);
     await deleteCliMessage(ctx, message._id);
+    await deleteInlineForks(ctx, thread._id, now, thread.userId, message._id);
   } else if (message.role === "user") {
     // User message: un-process it back to a fresh queue entry (claim, run stamp, and steer marks cleared).
     await updateCliMessage(
