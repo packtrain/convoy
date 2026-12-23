@@ -1969,6 +1969,8 @@ export default defineSchema({
     continueAfterUsageLimit: v.optional(v.boolean()),
     // Same, after a transient API error, with backoff (OS-2798).
     continueAfterApiError: v.optional(v.boolean()),
+    // When the user dismissed the Getting started card, for every project (docs/specs/getting-started.md).
+    gettingStartedDismissedAt: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
 

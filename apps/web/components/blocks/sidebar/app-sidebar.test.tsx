@@ -111,8 +111,10 @@ vi.mock("./nav-user", () => ({
   ),
 }));
 
-vi.mock("./keyboard-shortcuts-dialog", () => ({
-  KeyboardShortcutsButton: () => {
+vi.mock("@/components/blocks/getting-started", () => ({ GettingStartedCard: () => <div>Getting started card</div> }));
+
+vi.mock("./help-menu", () => ({
+  HelpMenu: () => {
     const [open, setOpen] = useState(false);
     return <>
       <button type="button" onClick={() => setOpen(true)}>Shortcuts</button>

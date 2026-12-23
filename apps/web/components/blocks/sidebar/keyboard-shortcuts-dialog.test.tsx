@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
@@ -10,7 +10,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { ProjectRole } from "@/lib/authz/roles";
 import { setTestHotkeyPlatform } from "@/test-utils/hotkeys";
 import { withProjectRole } from "@/test-utils/project-role";
-import { KeyboardShortcutsButton } from "./keyboard-shortcuts-dialog";
+import { KeyboardShortcutsDialog } from "./keyboard-shortcuts-dialog";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const routeParams = vi.hoisted(() => ({ current: {} as { projectAlias?: string } }));
@@ -41,17 +41,18 @@ vi.mock("@/components/ui/dialog", () => ({
   DialogTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
-vi.mock("@/components/ui/sidebar", () => ({
-  SidebarMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  SidebarMenuButton: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
-    <button type="button" onClick={onClick}>
-      {children}
-    </button>
-  ),
-  SidebarMenuItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
+/** The dialog is controlled; this stands in for the menu item that opens it. */
+function Shortcuts({ organizationId }: { organizationId?: Id<"organizations"> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Open shortcuts</button>
+      <KeyboardShortcutsDialog open={open} onOpenChange={setOpen} organizationId={organizationId} />
+    </>
+  );
+}
 
-describe("KeyboardShortcutsButton", () => {
+describe("KeyboardShortcutsDialog", () => {
   afterEach(() => {
     routeParams.current = {};
     useQueryMock.mockReset();
@@ -70,8 +71,8 @@ describe("KeyboardShortcutsButton", () => {
     routeParams.current = { projectAlias: "WEB" };
     mockProjectRole(role);
 
-    render(<KeyboardShortcutsButton organizationId={"org_1" as Id<"organizations">} />);
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    render(<Shortcuts organizationId={"org_1" as Id<"organizations">} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     for (const label of [
       "Open new task dialog",
@@ -99,8 +100,8 @@ describe("KeyboardShortcutsButton", () => {
     routeParams.current = { projectAlias: "WEB" };
     mockProjectRole(role);
 
-    render(<KeyboardShortcutsButton organizationId={"org_1" as Id<"organizations">} />);
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    render(<Shortcuts organizationId={"org_1" as Id<"organizations">} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     expect(screen.queryByText("Threads") !== null).toBe(listed);
     expect(screen.queryByText("New thread") !== null).toBe(listed);
@@ -112,9 +113,9 @@ describe("KeyboardShortcutsButton", () => {
       userAgent: "Mozilla/5.0 (X11; Linux x86_64)",
     });
 
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const attachLabel = screen.getByText("Attach files or photos");
     const attachRow = attachLabel.parentElement;
@@ -130,9 +131,9 @@ describe("KeyboardShortcutsButton", () => {
       userAgent: "Mozilla/5.0 (X11; Linux x86_64)",
     });
 
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const archiveLabel = screen.getByText("Archive completed tasks");
     const archiveRow = archiveLabel.parentElement;
@@ -149,9 +150,9 @@ describe("KeyboardShortcutsButton", () => {
       userAgent: "Mozilla/5.0 (X11; Linux x86_64)",
     });
 
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const findTaskLabel = screen.getByText("Find task");
     const findTaskRow = findTaskLabel.parentElement;
@@ -167,9 +168,9 @@ describe("KeyboardShortcutsButton", () => {
       userAgent: "Mozilla/5.0 (X11; Linux x86_64)",
     });
 
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const moveLabel = screen.getByText("Move closed to bottom");
     const moveRow = moveLabel.parentElement;
@@ -181,9 +182,9 @@ describe("KeyboardShortcutsButton", () => {
   });
 
   test("shows the clear selection shortcut in the dialog", () => {
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const clearSelectionLabel = screen.getByText("Clear selection");
     const clearSelectionRow = clearSelectionLabel.parentElement;
@@ -193,9 +194,9 @@ describe("KeyboardShortcutsButton", () => {
   });
 
   test("shows task metadata sequence shortcuts in the dialog", () => {
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const statusLabel = screen.getByText("Set status");
     const statusRow = statusLabel.parentElement;
@@ -219,9 +220,9 @@ describe("KeyboardShortcutsButton", () => {
       userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
     });
 
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const toggleLabel = screen.getByText("Toggle plan mode");
     const toggleRow = toggleLabel.parentElement;
@@ -236,8 +237,8 @@ describe("KeyboardShortcutsButton", () => {
       userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
     });
 
-    render(<KeyboardShortcutsButton />);
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    render(<Shortcuts />);
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const row = screen.getByText("Lower / raise reasoning effort").parentElement as HTMLElement;
     expect(within(row).getByText(",")).toBeTruthy();
@@ -245,7 +246,7 @@ describe("KeyboardShortcutsButton", () => {
   });
 
   test("? opens the sheet, but not while typing", () => {
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
     const input = document.body.appendChild(document.createElement("input"));
 
     fireEvent.keyDown(input, { key: "?", shiftKey: true });
@@ -257,7 +258,7 @@ describe("KeyboardShortcutsButton", () => {
   });
 
   test.each(["dialog", "menu", "listbox"])("? does nothing while a %s has focus", (role) => {
-    render(<KeyboardShortcutsButton />);
+    render(<Shortcuts />);
     const layer = document.body.appendChild(document.createElement("div"));
     layer.setAttribute("role", role);
     const button = layer.appendChild(document.createElement("button"));
@@ -275,8 +276,8 @@ describe("KeyboardShortcutsButton", () => {
   test("lists the single-key, panel, board and go-to shortcuts", () => {
     routeParams.current = { projectAlias: "WEB" };
     mockProjectRole("member");
-    render(<KeyboardShortcutsButton organizationId={"org_1" as Id<"organizations">} />);
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    render(<Shortcuts organizationId={"org_1" as Id<"organizations">} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     expect(within(rowOf("Move up / down")).getByText("J")).toBeTruthy();
     expect(within(rowOf("Move up / down")).getByText("K")).toBeTruthy();
@@ -308,8 +309,8 @@ describe("KeyboardShortcutsButton", () => {
   test("hides the property shortcuts from read-only viewers", () => {
     routeParams.current = { projectAlias: "WEB" };
     mockProjectRole("viewer");
-    render(<KeyboardShortcutsButton organizationId={"org_1" as Id<"organizations">} />);
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    render(<Shortcuts organizationId={"org_1" as Id<"organizations">} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     expect(screen.queryByText("Set priority")).toBeNull();
     expect(screen.queryByText("Pick up card")).toBeNull();
@@ -317,8 +318,8 @@ describe("KeyboardShortcutsButton", () => {
   });
 
   test("group headers are sentence case, not all caps", () => {
-    render(<KeyboardShortcutsButton />);
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    render(<Shortcuts />);
+    fireEvent.click(screen.getByRole("button", { name: "Open shortcuts" }));
 
     const headers = screen.getAllByRole("heading", { level: 3 });
     expect(headers.map((header) => header.textContent)).toContain("Task properties");

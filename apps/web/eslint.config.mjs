@@ -103,6 +103,10 @@ const eslintConfig = defineConfig([
               message: "Import first-run setup through @/components/blocks/onboarding.",
             },
             {
+              group: ["@/components/blocks/getting-started/*"],
+              message: "Import Getting started through @/components/blocks/getting-started.",
+            },
+            {
               group: ["@/components/blocks/backend-version-gate/*"],
               message: "Import the backend version gate through @/components/blocks/backend-version-gate.",
             },

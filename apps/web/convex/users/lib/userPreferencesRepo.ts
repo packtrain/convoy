@@ -16,6 +16,7 @@ export type UserPreferencesPatch = {
   cliFavoriteCombos?: CliFavoriteCombos;
   sectionHeaderStyle?: Doc<"userPreferences">["sectionHeaderStyle"];
   sectionColorStyle?: Doc<"userPreferences">["sectionColorStyle"];
+  gettingStartedDismissedAt?: number;
 };
 
 export async function getPreferencesByUser(ctx: Ctx, userId: Id<"users">): Promise<Doc<"userPreferences"> | null> {
@@ -41,7 +42,8 @@ export async function updatePreferences(
 export async function insertPreferences(
   ctx: MutationCtx,
   userId: Id<"users">,
-  preferences: Required<UserPreferencesPatch>
+  // Every preference is stored on insert except the dismissal, which has no default.
+  preferences: Required<Omit<UserPreferencesPatch, "gettingStartedDismissedAt">> & Pick<UserPreferencesPatch, "gettingStartedDismissedAt">
 ): Promise<Id<"userPreferences">> {
   return ctx.db.insert("userPreferences", {
     userId,

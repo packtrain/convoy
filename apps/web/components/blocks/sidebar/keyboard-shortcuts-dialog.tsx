@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useQuery } from "convex/react";
-import { Keyboard } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
@@ -41,7 +40,6 @@ import {
 } from "@/lib/browser/hotkeys";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { STATUS_SHORTCUT_KEYS, TASK_TYPE_SHORTCUT_KEYS } from "@/lib/tasks/metadata-shortcuts";
 
 interface Shortcut {
@@ -334,7 +332,8 @@ function ShortcutGroups({ organizationId }: { organizationId?: Id<"organizations
   );
 }
 
-function KeyboardShortcutsDialog({
+/** The shortcuts sheet, which also listens for `?` while closed. */
+export function KeyboardShortcutsDialog({
   open,
   onOpenChange,
   organizationId,
@@ -343,6 +342,18 @@ function KeyboardShortcutsDialog({
   onOpenChange: (open: boolean) => void;
   organizationId?: Id<"organizations">;
 }) {
+  // ? is Shift+/ on most layouts, so only Ctrl, Cmd and Alt rule it out.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== SHORTCUTS_SHEET_HOTKEY || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || isEditableHotkeyTarget(event.target) || isOverlayHotkeyTarget(event.target)) return;
+      event.preventDefault();
+      onOpenChange(true);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onOpenChange]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -352,35 +363,5 @@ function KeyboardShortcutsDialog({
         <ShortcutGroups organizationId={organizationId} />
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function KeyboardShortcutsButton({ organizationId }: { organizationId?: Id<"organizations"> }) {
-  const [open, setOpen] = useState(false);
-
-  // ? is Shift+/ on most layouts, so only Ctrl, Cmd and Alt rule it out.
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== SHORTCUTS_SHEET_HOTKEY || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.defaultPrevented || isEditableHotkeyTarget(event.target) || isOverlayHotkeyTarget(event.target)) return;
-      event.preventDefault();
-      setOpen(true);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  return (
-    <>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton onClick={() => setOpen(true)} tooltip="Keyboard shortcuts" className="cursor-pointer" size="sm">
-            <Keyboard className="size-4" />
-            <span>Keyboard shortcuts</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-      <KeyboardShortcutsDialog open={open} onOpenChange={setOpen} organizationId={organizationId} />
-    </>
   );
 }

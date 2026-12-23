@@ -42,7 +42,9 @@ There is no CLI command for this visual mockup.
 
 ## After the wizard
 
-OS-3228. In the Getting started playground, compare developers who skipped
+OS-3228. The Guide design shipped: [getting-started.md](getting-started.md).
+
+In the Getting started playground, compare developers who skipped
 machine setup, connected a machine or joined a project with GitHub configured.
 An illustrated card above the account opens a gallery from the bottom left.
 Offer personal GitHub linking in the invited

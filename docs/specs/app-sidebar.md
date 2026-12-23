@@ -52,6 +52,12 @@
   state is not persisted to local storage, cookies, or backend state.
 - The notice is hidden in icon-collapsed sidebar mode.
 
+## Getting started and Help & resources
+
+The footer shows the Getting started card above Organization settings and a
+Help & resources menu above the profile. Keyboard shortcuts are in that menu.
+See [getting-started.md](getting-started.md).
+
 ## Sub-Sidebar Navigation
 
 - Desktop routes may opt into a split sidebar mode with a temporary icon rail

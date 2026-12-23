@@ -4,6 +4,9 @@ import { routeTarget, type RouteTarget } from "./target";
 export const DOCS_BASE_URL = "https://docs.convoy.build";
 
 export const externalRoutes = {
+  docs: DOCS_BASE_URL,
+  feedback: "https://github.com/packtrain/convoy/issues/new/choose",
+  changelog: "https://convoy.build/changelog",
   docsCliSetupAndConnect: `${DOCS_BASE_URL}/docs/cli/setup-and-connect`,
   docsChecks: `${DOCS_BASE_URL}/docs/using/checks`,
 } as const;
