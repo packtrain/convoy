@@ -16,6 +16,41 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-23",
+    title: "Side chats under replies",
+    summary:
+      "Ask a quick question about a reply without adding it to the main conversation. The side chat stays under that reply.",
+    image: {
+      src: "/images/changelog/2026-12-23-side-chat.png",
+      alt: "A side chat expanded under a finished reply in the Stop duplicate webhook retries thread, with its own question, answer and composer",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Click Side chat under a finished reply to open a composer there. Afterwards the chat folds into one line you can expand again.",
+          "A Getting started card in the sidebar links to each page that finishes your project setup. Help & resources reopens it after you dismiss it.",
+          "Convoy can archive Done and Canceled tasks a set number of days after they close. Turn it on in Project settings → General or with `convoy projects auto-archive`.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "When earlier messages take too long to load, the thread offers Retry instead of a stuck skeleton.",
+          "Code blocks and diffs no longer freeze the page while they highlight.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a pull request watch staying silent when CI passed after the agent started watching.",
+          "Fixed the pull request watch icon disappearing from thread lists next to a thread's status.",
+          "Fixed the image viewer opening with a focus ring on the Select tool.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-22",
     title: "Draw straight lines on images",
     summary:
