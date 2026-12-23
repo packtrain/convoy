@@ -1196,7 +1196,8 @@ a fake install through `GIT_EXEC_PATH`. In Git Bash `$!` is an MSYS PID, so
 tests read the Windows one from `/proc/<pid>/winpid`. Git Bash takes about a
 second to print one, so timeouts that must land after it are 1.5 s there.
 The thread processor's teardown retries a folder a stopped setup's kill
-still holds.
+still holds. The Copilot runner's does too: the tree kill at run end takes about
+2 s, and Copilot's working folder can't be deleted before that.
 The keys and credential tests keep their stores in the test profile, because a
 Windows store must sit under HOME. Their link cases use junctions and hard
 links, which need no Developer Mode. Their mode-bit cases, the file symlink
@@ -1228,6 +1229,7 @@ in the test:
 | Fake `npm`, `gh`, `docker`, devcontainer CLI, slow Git hooks | `/bin/sh` scripts | Nothing on Windows; the code is shared |
 | The bridge (`bridge.test.ts`) and the target's `sh` launcher in `ssh.test.ts` | They run on the Linux target | Nothing to cover |
 | Cursor's sign-in through `/bin/sh`; OpenCode's server start and stop | Refused; no slice claims OpenCode | The refusal in `launcher-shared.test.ts`; `process-group.test.ts` for the tree kill |
+| Copilot: `convoy acp` (`acp/command.test.ts`), its file and terminal requests, process groups and a temp folder linked into the workspace (`acp/runner.test.ts`) | `/bin/sh` fakes, POSIX process groups and symlinks | Nothing: Copilot on Windows is unverified ([cli-acp-runtime.md](cli-acp-runtime.md)). Its other runner tests run there |
 | The devcontainer's firewall script and container setup | Run in a Linux container | Nothing to cover |
 
 Three groups can run on Windows but need a switch, so a plain run skips them:

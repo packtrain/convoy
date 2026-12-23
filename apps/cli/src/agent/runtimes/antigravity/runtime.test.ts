@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -69,7 +69,9 @@ describe("antigravityRuntime", () => {
 
   it("keeps an image it can't read, or a missing one, a path reference instead of failing the run", async () => {
     const unreadable = file("locked.png", "png-bytes", "image/png");
-    chmodSync(unreadable.localPath, 0o000);
+    // Windows has no mode bits; a folder in its place can't be read either.
+    if (process.platform === "win32") { rmSync(unreadable.localPath); mkdirSync(unreadable.localPath); }
+    else chmodSync(unreadable.localPath, 0o000);
     const missing = { ...file("gone.png", "png-bytes", "image/png") };
     rmSync(missing.localPath);
     const prepared = await antigravityRuntime.prepareRunExecution({
