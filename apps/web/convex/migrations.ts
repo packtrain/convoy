@@ -6,6 +6,7 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import schema from "./schema";
 import { mergeThreadStreamMetadata, syncThreadAccess } from "./cli/threads/lib/cliThreadsRepo";
 import { toThreadStreamMetadata } from "./lib/contracts/validators";
+import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { readDerivedArtifactPreview } from "./artifacts/lib/artifactsRepo";
 
 /** Define data migrations here with `migrations.define` and list them in `runAll`. */
@@ -58,11 +59,23 @@ export const backfillArtifactCommentProjects = migrations.define({
   },
 });
 
+/** OS-922: start the auto-archive timer of tasks closed before it existed. No `closedAt` means no known date, so no timer. */
+export const backfillAutoArchiveFrom = migrations.define({
+  table: "tasks",
+  // A task can be close to 1 MiB and is read twice, so 7 fit in the 16 MiB a transaction may read.
+  batchSize: 7,
+  migrateOne: async (_ctx, task) => {
+    if (task.autoArchiveFrom !== undefined || task.closedAt === undefined || !isClosedStatus(task.status)) return undefined;
+    return { autoArchiveFrom: task.closedAt };
+  },
+});
+
 const RUN_ALL = [
   internal.migrations.backfillThreadAccess,
   internal.migrations.moveThreadStreamMetadata,
   internal.migrations.backfillArtifactPreviews,
   internal.migrations.backfillArtifactCommentProjects,
+  internal.migrations.backfillAutoArchiveFrom,
 ];
 
 /** Every deploy calls this (docs/specs/automatic-migrations.md). An empty list throws, so keep one entry. */

@@ -32,4 +32,7 @@ crons.interval("cli offline session sweep", { seconds: 30 }, internal.cli.sessio
 // Recurring task slots (docs/specs/recurring-tasks.md#mechanism); an idle tick is one empty index read.
 crons.interval("recurring task slots", { minutes: 5 }, internal.tasks.recurrences.core.tick, {});
 
+// Archives closed tasks past their project's wait (docs/specs/task-auto-archive.md); projects without the setting cost no read.
+crons.cron("task auto-archive", "7 5 * * *", internal.tasks.autoArchive.core.sweep, {});
+
 export default crons;

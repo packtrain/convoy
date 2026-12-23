@@ -35,6 +35,10 @@ OS-2528. Archiving hides a project from navigation. It does not freeze it.
   tasks do: an archived project is hidden, not frozen. The Archive
   confirmation says so. See [automations.md](automations.md#stopping).
 
+- Auto-archive of closed tasks skips an archived project and resumes after
+  unarchive, with the time in between counted. See
+  [task-auto-archive.md](task-auto-archive.md#which-tasks).
+
 ## Who can archive
 
 `project:archive` (project admins), or org `projects:manage_all` (owners and

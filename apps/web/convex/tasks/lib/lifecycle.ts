@@ -7,14 +7,18 @@ import { logTaskActivity } from "./activity/logger";
 import { emitEvents } from "../../lib/events";
 import type { Attribution } from "../../lib/contracts/attribution";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
-import { getDescendants, getRootTask } from "./tree";
+import { getDescendants, getDescendantsWithinBudget, getRootTask } from "./tree";
 import {
   getTaskById,
   getRootTaskAtRankBoundary,
   insertTask,
+  iterateAutoArchiveDueTasks,
   listChildTasks,
   patchTask,
 } from "./tasksRepo";
+import { AUTO_ARCHIVE_BATCH_SIZE } from "./constants";
+import type { AutoArchivePosition } from "./validators";
+import { ensureProjectServiceAccount } from "../../users/lib/usersRepo";
 import { reserveTaskRefNumbers } from "./taskRefCountersRepo";
 import { getProjectById } from "../../projects/lib/projectsRepo";
 import { buildTaskSearchText } from "./searchText";
@@ -67,6 +71,7 @@ export async function archiveTasksByIds(
 
   for (const task of validRootTasks) {
     await archiveTaskSubtree(ctx, userId, task, {
+      descendants: await getDescendants(ctx, task._id),
       archivedAt: now,
       detachParent: false,
       archivedIds,
@@ -85,6 +90,7 @@ export async function archiveTasksByIds(
       continue;
 
     await archiveTaskSubtree(ctx, userId, task, {
+      descendants: await getDescendants(ctx, task._id),
       archivedAt: now,
       detachParent: true,
       archivedIds,
@@ -109,11 +115,38 @@ export async function archiveTasksByIds(
   return { archivedRootIds };
 }
 
+/**
+ * Archives one batch of the project's due trees as its service account (docs/specs/task-auto-archive.md#the-daily-run).
+ * Checks no permission: the caller is the daily job. Emits no event, so nobody is notified. `oversized` is a tree one transaction cannot archive; pass its position as `after`.
+ */
+export async function archiveDueTasks(
+  ctx: MutationCtx,
+  args: { projectId: Id<"projects">; cutoff: number; after?: AutoArchivePosition }
+): Promise<{ hasMore: boolean; oversized?: Doc<"tasks"> }> {
+  const archivedRootIds: Id<"tasks">[] = [];
+  const archivedIds = new Set<string>();
+  let result: { hasMore: boolean; oversized?: Doc<"tasks"> } = { hasMore: false };
+  let userId: Id<"users"> | undefined;
+  for await (const root of iterateAutoArchiveDueTasks(ctx, args.projectId, args.cutoff, args.after)) {
+    const descendants = archivedRootIds.length < AUTO_ARCHIVE_BATCH_SIZE ? await getDescendantsWithinBudget(ctx, root._id) : null;
+    if (!descendants) {
+      // The first tree had the whole budget, so it never fits; a later one gets it in the next batch.
+      result = { hasMore: true, ...(archivedRootIds.length === 0 && { oversized: root }) };
+      break;
+    }
+    userId ??= (await ensureProjectServiceAccount(ctx, args.projectId))._id;
+    await archiveTaskSubtree(ctx, userId, root, { descendants, archivedAt: Date.now(), detachParent: false, archivedIds, archivedRootIds });
+  }
+  return result;
+}
+
 async function archiveTaskSubtree(
   ctx: MutationCtx,
   userId: Id<"users">,
   task: Doc<"tasks">,
   options: {
+    /** Every live descendant of `task`. */
+    descendants: Doc<"tasks">[];
     archivedAt: number;
     detachParent: boolean;
     archivedIds: Set<string>;
@@ -121,7 +154,7 @@ async function archiveTaskSubtree(
     attribution?: Attribution;
   }
 ): Promise<void> {
-  const { archivedAt, detachParent, archivedIds, archivedRootIds, attribution } = options;
+  const { descendants, archivedAt, detachParent, archivedIds, archivedRootIds, attribution } = options;
   if (archivedIds.has(task._id)) return;
 
   await patchTask(ctx, task._id, {
@@ -133,7 +166,6 @@ async function archiveTaskSubtree(
   archivedIds.add(task._id);
   archivedRootIds.push(task._id);
 
-  const descendants = await getDescendants(ctx, task._id);
   for (const descendant of descendants) {
     if (archivedIds.has(descendant._id)) continue;
     await patchTask(ctx, descendant._id, {

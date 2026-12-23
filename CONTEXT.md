@@ -155,7 +155,7 @@ The user a Recurrence or an Automation acts as when it creates Occurrences, perf
 _Avoid_: Owner, runner, creator; Execution principal until OS-1040 defines it for Recurrences and Automations
 
 **Project service account**:
-The built-in, non-human identity a project's Run as Project Automations run as. It has no login, membership or seat, and acts only through the Project grants of the Automation that started a run, in the project's own Space.
+The built-in, non-human identity a project's Run as Project Automations run as. It has no login, membership or seat, and acts only through the Project grants of the Automation that started a run, in the project's own Space. Convoy's daily auto-archive of Closed tasks also records it as the one who archived them; that needs no grant.
 _Avoid_: Bot, system user, project user
 
 **Project grant**:

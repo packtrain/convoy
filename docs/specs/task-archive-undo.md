@@ -29,6 +29,7 @@ Defines undo behavior for task archiving across the main table, context menu, ta
 - Optimistic restore order should match the backend: restored root tasks appear at the top of active root tasks, with descendants preserved under their restored root.
 - Every ID in `archivedRootIds` restores as a root task, including subtasks that were detached from their parent on archive — the optimistic restore must not re-nest them under their former parent.
 - The active task view must keep restored rows visible until the Convex subscription contains them, without also writing those same restored rows into the active list query cache.
+- Undo, like any unarchive, restarts the auto-archive wait of the closed tasks it restores ([task-auto-archive.md](task-auto-archive.md#the-timer)).
 - Undo does not attempt to restore any other task state changed after the archive operation.
 
 ## Backend Contract

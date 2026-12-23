@@ -365,6 +365,10 @@ pnpm --filter @useconvoy/cli run dev -- tasks get WEB-12 --project WEB   # Next:
 pnpm --filter @useconvoy/cli run dev -- projects unarchive WEB   # second line: Recurring tasks stay paused
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence remove WEB-12 --project WEB
 pnpm --filter @useconvoy/cli run dev -- projects archive WEB && pnpm --filter @useconvoy/cli run dev -- projects unarchive WEB   # no second line
+pnpm --filter @useconvoy/cli run dev -- projects auto-archive WEB   # WEB: closed tasks are never archived automatically
+pnpm --filter @useconvoy/cli run dev -- projects auto-archive WEB --after 45   # matches Custom, 45 in Project Settings
+pnpm --filter @useconvoy/cli run dev -- projects auto-archive WEB --after 0   # fails: whole number of days, or never
+pnpm --filter @useconvoy/cli run dev -- projects auto-archive WEB --after never
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --every 1w
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # ✓ Created WEB-n
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB --json   # { taskId, occurrenceId, refId }

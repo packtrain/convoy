@@ -381,6 +381,8 @@ export default defineSchema({
     serviceEnvironmentId: v.optional(v.id("environments")),
     // When the current setup of its Space was asked for: a queued run from before it is skipped, never replayed.
     serviceSpaceRequestedAt: v.optional(v.number()),
+    // Archive closed tasks after this many days; absent means never (docs/specs/task-auto-archive.md).
+    autoArchiveDays: v.optional(v.number()),
     isArchived: v.boolean(),
     createdBy: v.id("users"),
     createdAt: v.number(),
@@ -390,7 +392,8 @@ export default defineSchema({
     deletedBy: v.optional(v.id("users")),
   })
     .index("by_organization_and_isDeleted_and_isArchived", ["organizationId", "isDeleted", "isArchived"])
-    .index("by_organization_and_alias_and_isDeleted", ["organizationId", "alias", "isDeleted"]),
+    .index("by_organization_and_alias_and_isDeleted", ["organizationId", "alias", "isDeleted"])
+    .index("by_isDeleted_and_isArchived_and_autoArchiveDays", ["isDeleted", "isArchived", "autoArchiveDays"]),
 
   // Project members
   projectMembers: defineTable({
@@ -750,6 +753,8 @@ export default defineSchema({
     archivedBy: v.optional(v.id("users")),
     // When the task entered its current closed status (docs/specs/task-closed-at.md).
     closedAt: v.optional(v.number()),
+    // When its auto-archive wait began: `closedAt`, or a later restore (docs/specs/task-auto-archive.md#the-timer).
+    autoArchiveFrom: v.optional(v.number()),
     // Copy of its taskRecurrences row on a Recurring task (docs/specs/recurring-tasks.md).
     recurrence: v.optional(taskRecurrenceSummaryValidator),
     // On an Occurrence: its Recurring task and slot (docs/specs/recurring-tasks.md#what-an-occurrence-carries).
@@ -767,6 +772,7 @@ export default defineSchema({
     // referencing tasks, including soft-deleted and archived ones.
     .index("by_project_and_labelId", ["projectId", "labelId"])
     .index("by_project_and_isDeleted_and_status_and_closedAt", ["projectId", "isDeleted", "status", "closedAt"])
+    .index("by_project_deleted_archived_parent_autoArchiveFrom", ["projectId", "isDeleted", "isArchived", "parentId", "autoArchiveFrom"])
     .index("by_sectionId_and_rank", ["sectionId", "rank"])
     .searchIndex("search_text", {
       searchField: "searchText",

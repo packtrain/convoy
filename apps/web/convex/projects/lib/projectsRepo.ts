@@ -1,3 +1,4 @@
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { BoardRowGroupBy, ListGroupBy } from "../../lib/contracts/validators";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
@@ -36,6 +37,14 @@ export async function listActiveProjectsByOrganization(ctx: Ctx, organizationId:
       q.eq("organizationId", organizationId).eq("isDeleted", false)
     )
     .collect();
+}
+
+/** Live projects with auto-archive on, a page at a time (docs/specs/task-auto-archive.md#the-daily-run). */
+export async function pageAutoArchiveProjects(ctx: Ctx, paginationOpts: PaginationOptions): Promise<PaginationResult<Doc<"projects">>> {
+  return ctx.db
+    .query("projects")
+    .withIndex("by_isDeleted_and_isArchived_and_autoArchiveDays", (q) => q.eq("isDeleted", false).eq("isArchived", false).gt("autoArchiveDays", 0))
+    .paginate(paginationOpts);
 }
 
 /** Non-deleted, non-archived projects: what navigation shows (docs/specs/project-archive.md). */
@@ -136,6 +145,8 @@ export type ProjectUpdatePatch = {
   publishPullRequestChecks?: boolean;
   // The Issues page and sidebar link; absent means off.
   showIssues?: boolean;
+  // Days a closed task waits before it is archived; absent means never.
+  autoArchiveDays?: number;
   // Sidebar pins for system Lists (Backlog etc.), which have no `taskLists` row.
   pinnedSystemLists?: NonNullable<Doc<"projects">["pinnedSystemLists"]>;
   // The project-wide default List pointer. Use `setProjectDefaultList` for the

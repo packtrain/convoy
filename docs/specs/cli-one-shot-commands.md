@@ -12,6 +12,7 @@ Commands covered:
 - `convoy orgs list`
 - `convoy projects list`
 - `convoy projects archive|unarchive <project>`
+- `convoy projects auto-archive <project>`
 - `convoy task-types list`
 - `convoy project-agents list`
 - `convoy project-agents create ...`
@@ -186,6 +187,14 @@ caller is missing is `--org`.
   `hasPausedRecurringTasks`. When the query fails, as on an older server that
   lacks it, the line is skipped and the key is left out.
 - Rules: [project-archive.md](project-archive.md).
+
+### `projects auto-archive`
+
+- `convoy projects auto-archive <project>` prints how long closed tasks wait
+  before they are archived, from `projects.core.getById`.
+- `--after <days|never>` sets it through `projects.core.update`. The CLI rejects
+  anything but `never` or a whole number of 1 or more before it calls the server.
+- Rules: [task-auto-archive.md](task-auto-archive.md).
 
 ### `task-types list`
 
