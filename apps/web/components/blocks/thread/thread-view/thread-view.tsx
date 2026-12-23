@@ -1062,8 +1062,7 @@ export function ThreadView({
         taskId={chat.associatedTask?._id}
         projectId={chat.projectId}
         editComposerProps={conversationComposerProps ?? undefined}
-        // A fork's start is its marker, so only a cut that can show more is worth a line.
-        showOlderMessagesCut={showOlderMessagesCut && (!inline || showOlderMessagesPlaceholder || isOlderMessagesCutActionable)}
+        showOlderMessagesCut={showOlderMessagesCut}
         showOlderMessagesPlaceholder={showOlderMessagesPlaceholder}
         showOlderMessagesStalled={showOlderMessagesStalled}
         showOlderMessagesLabel={showOlderMessagesLabel}
