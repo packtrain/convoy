@@ -75,6 +75,9 @@ _Avoid_: Regenerated guide, delta guide
 **Task**:
 A unit of project work that can be tracked, assigned, ordered, and moved through workflow states.
 
+**Closed task**:
+A Task whose status is Done or Canceled. A Closed task can still appear in active planning or belong to the Archived List.
+
 **Subtask**:
 A Task that has another Task as its parent.
 _Avoid_: Promoted child task
