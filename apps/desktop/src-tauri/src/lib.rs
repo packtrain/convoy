@@ -2,6 +2,7 @@ mod agents;
 mod config;
 mod connections;
 mod events;
+mod enrollment;
 mod supervisor;
 mod tray;
 
@@ -15,26 +16,31 @@ use tauri_plugin_opener::OpenerExt;
 
 use connections::{Command, Connections};
 
-const CONVOY_WEB_URL: &str = "https://app.convoy.build";
 const FOLDER_ACCESS_URL: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
 
 /// Settings, or onboarding when nothing is connected yet: the webview picks.
 const WINDOW: &str = "main";
 
-#[tauri::command]
-fn load_config() -> config::ConfigInfo {
-    config::load_own(&connections::own_profiles())
+fn onboarding_override(debug: bool, value: Option<&str>) -> bool {
+    debug && value == Some("1")
 }
 
-/// End of onboarding: Desktop runs this profile from now on.
+fn show_onboarding() -> bool {
+    onboarding_override(
+        cfg!(debug_assertions),
+        std::env::var("CONVOY_DESKTOP_ONBOARDING").ok().as_deref(),
+    )
+}
+
 #[tauri::command]
-async fn connect_profile(connections: State<'_, Connections>, profile_key: String) -> Result<(), String> {
-    let (reply, answer) = channel();
-    send(&connections, Command::Connect(profile_key, reply));
-    tauri::async_runtime::spawn_blocking(move || answer.recv())
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?
+fn load_config() -> config::ConfigInfo {
+    let approval = enrollment::approval();
+    if show_onboarding() || approval.is_some() {
+        return config::ConfigInfo { approval, ..Default::default() };
+    }
+    let mut info = config::load_own(&connections::own_profiles());
+    info.computer = enrollment::saved();
+    info
 }
 
 #[tauri::command]
@@ -72,8 +78,8 @@ fn open_window(app: &AppHandle) {
     set_dock_icon(app, true);
     let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::default())
         .title("Convoy")
-        .inner_size(720.0, 560.0)
-        .min_inner_size(640.0, 480.0);
+        .inner_size(900.0, 600.0)
+        .min_inner_size(720.0, 540.0);
     #[cfg(target_os = "macos")]
     let window = window.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
     match window.build() {
@@ -102,9 +108,14 @@ fn set_dock_icon(app: &AppHandle, visible: bool) {
 fn handle_menu_event(app: &AppHandle, id: &str) {
     match id {
         "open-web" => {
-            let _ = app.opener().open_url(CONVOY_WEB_URL, None::<&str>);
+            let computer = enrollment::saved();
+            let url = enrollment::web_url(computer.as_ref().map(|c| c.destination.as_str()));
+            match url {
+                Some(url) if app.opener().open_url(url, None::<&str>).is_ok() => {}
+                _ => open_window(app),
+            }
         }
-        "open-folder" => match config::work_folder(&connections::own_profiles()) {
+        "open-folder" => match enrollment::saved().and_then(|c| c.folder).or_else(|| config::work_folder(&connections::own_profiles())) {
             Some(folder) if app.opener().open_path(&folder, None::<&str>).is_ok() => {}
             // Not set up yet, or the folder is gone: Settings can fix both.
             _ => open_window(app),
@@ -173,10 +184,9 @@ pub fn run() {
         .manage(supervisor::AgentProcesses::default())
         .invoke_handler(tauri::generate_handler![
             load_config,
-            config::save_profile,
+            enrollment::desktop_request,
             agents::detect_agents,
             agents::install_agent,
-            connect_profile,
             set_work_folder,
             sign_out,
         ])
@@ -185,7 +195,12 @@ pub fn run() {
             set_dock_icon(app, false);
             app.set_menu(app_menu(app)?)?;
             app.manage(connections::spawn(app.clone(), tray::Tray::new(app)?));
-            if !config::is_configured() {
+            let computer = enrollment::saved();
+            let open_setup = show_onboarding() || enrollment::approval().is_some() || (computer.is_none() && !config::is_configured());
+            if let Some(computer) = computer {
+                std::thread::spawn(move || computer.resume());
+            }
+            if open_setup {
                 open_window(app);
             }
             Ok(())
@@ -204,9 +219,27 @@ pub fn run() {
             // Opening Convoy again from Finder or Spotlight: the way in when
             // a crowded menu bar hides the icon.
             #[cfg(target_os = "macos")]
+            RunEvent::Opened { urls } if urls.iter().any(|url| url.as_str() == "convoy-desktop://return") => {
+                if let Some(window) = app.get_webview_window(WINDOW) {
+                    let _ = window.set_focus();
+                }
+            }
+            #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => open_window(app),
             // Stop every spawned `convoy connect` so Quit never orphans one.
             RunEvent::Exit => supervisor::kill_agents(&app.state::<supervisor::AgentProcesses>()),
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    // settings_cover_only_the_profiles_desktop_runs doesn't cover the startup override.
+    #[test]
+    fn onboarding_override_requires_an_explicit_debug_launch() {
+        assert!(super::onboarding_override(true, Some("1")));
+        assert!(!super::onboarding_override(true, None));
+        assert!(!super::onboarding_override(true, Some("0")));
+        assert!(!super::onboarding_override(false, Some("1")));
+    }
 }

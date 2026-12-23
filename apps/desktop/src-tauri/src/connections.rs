@@ -27,8 +27,6 @@ pub struct Desired {
 pub enum Command {
     /// Pause or Resume, whichever the menu offers.
     Toggle,
-    /// Adds a profile (end of onboarding) and answers once it has started.
-    Connect(String, Sender<Result<(), String>>),
     /// Applies a config change to a running connection.
     Reconnect(String),
     /// Stops the profiles everywhere on this machine, then forgets them.
@@ -65,6 +63,7 @@ pub struct Snapshot {
     pub paused: bool,
     pub busy: Option<&'static str>,
     pub rows: Vec<Row>,
+    pub computer: Option<Row>,
     /// macOS reports memory pressure, so the CLI holds new runs back.
     pub low_memory: bool,
     /// The system won't let Convoy read a work folder, so runs there fail.
@@ -272,21 +271,6 @@ impl Supervisor {
                 self.retries.clear();
                 self.halted.clear();
             }
-            Command::Connect(key, reply) => {
-                self.discover();
-                if !self.desired.connections.contains(&key) {
-                    self.desired.connections.push(key.clone());
-                }
-                self.desired.paused = false;
-                self.save();
-                self.halted.remove(&key);
-                self.start(&key);
-                let result = match self.retries.get(&key) {
-                    Some(retry) => Err(retry.message.clone()),
-                    None => Ok(()),
-                };
-                let _ = reply.send(result);
-            }
             Command::Reconnect(key) => {
                 let managed = self.poll();
                 if managed.iter().any(|managed| managed.profile_key == key) {
@@ -441,6 +425,7 @@ impl Supervisor {
             rows.insert(managed.profile_key, (state, managed.runs));
         }
         let snapshot = Snapshot {
+            computer: crate::enrollment::saved().map(|computer| computer.status()),
             configured: self.desired.connections.iter().any(|key| self.profiles.contains_key(key)),
             paused: self.desired.paused,
             busy,

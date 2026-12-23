@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-use toml_edit::{value, Array, DocumentMut, Item, Table};
+use serde::Serialize;
+use toml_edit::{DocumentMut, Item};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,28 +17,14 @@ pub struct ProfileInfo {
 
 /// The profiles Desktop can run. Ones registered with the CLI service are left
 /// out: the service owns them.
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigInfo {
     pub profiles: Vec<ProfileInfo>,
+    pub approval: Option<serde_json::Value>,
+    pub computer: Option<crate::enrollment::Computer>,
     /// Whose first folder is the work folder: the default profile, else the first.
     pub primary_profile: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveProfileArgs {
-    pub name: String,
-    pub url: String,
-    pub api_key: String,
-    pub project_id: String,
-    pub paths: Vec<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveProfileResult {
-    pub key: String,
 }
 
 // The Node CLI hardcodes ~/.config/convoy on every platform (no env
@@ -116,6 +102,8 @@ fn config_info(doc: &DocumentMut) -> ConfigInfo {
         .or_else(|| profiles.first())
         .map(|profile| profile.key.clone());
     ConfigInfo {
+        approval: None,
+        computer: None,
         profiles,
         primary_profile: primary,
     }
@@ -225,91 +213,6 @@ pub fn sign_out(keys: &[String]) -> Result<(), String> {
     write_document(&path, &doc)
 }
 
-// Matches the CLI profile key pattern ^[a-z][a-z0-9_-]*$.
-fn slugify(name: &str) -> String {
-    let mut out = String::new();
-    for ch in name.to_lowercase().chars() {
-        if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
-            out.push(ch);
-        } else if !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    let trimmed = out.trim_matches('-');
-    let key = match trimmed.chars().next() {
-        None => return "default".to_string(),
-        Some(c) if !c.is_ascii_lowercase() => format!("p{trimmed}"),
-        Some(_) => trimmed.to_string(),
-    };
-    key
-}
-
-fn existing_project_id(doc: &DocumentMut, key: &str) -> Option<Option<String>> {
-    let table = doc.get("profiles")?.as_table_like()?;
-    let profile = table.get(key)?.as_table_like()?;
-    Some(string_field(profile, "project_id"))
-}
-
-#[tauri::command]
-pub fn save_profile(args: SaveProfileArgs) -> Result<SaveProfileResult, String> {
-    let path = config_path().ok_or("Could not resolve home directory")?;
-    // Read-modify-write: a parse failure must not clobber the user's file.
-    let mut doc = read_document(&path)?;
-
-    let base_key = slugify(&args.name);
-
-    // Same project_id → overwrite (re-onboarding); different → append -2, -3, …
-    let mut key = base_key.clone();
-    let mut suffix = 2;
-    while let Some(project_id) = existing_project_id(&doc, &key) {
-        if project_id.as_deref() == Some(args.project_id.as_str()) {
-            break;
-        }
-        key = format!("{base_key}-{suffix}");
-        suffix += 1;
-    }
-
-    let mut paths = Array::new();
-    for p in &args.paths {
-        paths.push(p.as_str());
-    }
-
-    let profiles = doc.entry("profiles").or_insert(Item::Table({
-        let mut t = Table::new();
-        t.set_implicit(true); // render [profiles.<key>] without a bare [profiles] header
-        t
-    }));
-    let profiles = profiles
-        .as_table_mut()
-        .ok_or("Config `profiles` section is not a table")?;
-
-    // Edit in place when the profile exists: preserves comments and any keys
-    // this app doesn't know about (the CLI owns the schema).
-    if let Some(existing) = profiles.get_mut(&key).and_then(Item::as_table_like_mut) {
-        existing.insert("name", value(&args.name));
-        existing.insert("url", value(&args.url));
-        existing.insert("api_key", value(&args.api_key));
-        existing.insert("project_id", value(&args.project_id));
-        existing.insert("paths", value(paths));
-    } else {
-        let mut profile = Table::new();
-        profile["name"] = value(&args.name);
-        profile["url"] = value(&args.url);
-        profile["api_key"] = value(&args.api_key);
-        profile["project_id"] = value(&args.project_id);
-        profile["paths"] = value(paths);
-        profiles.insert(&key, Item::Table(profile));
-    }
-
-    if default_profile(&doc).is_none() {
-        doc["settings"]["default_profile"] = value(&key);
-    }
-
-    write_document(&path, &doc)?;
-
-    Ok(SaveProfileResult { key })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,7 +249,7 @@ token = "t"
         let config = config_info(&doc);
         assert_eq!(config.profiles.len(), 1);
         assert_eq!(config.primary_profile.as_deref(), Some("work"));
-        doc["settings"]["default_profile"] = value("service");
+        doc["settings"]["default_profile"] = toml_edit::value("service");
         assert_eq!(config_info(&doc).primary_profile.as_deref(), Some("work"));
     }
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -237,4 +237,52 @@ it("unenroll leaves a record that replaced the one it removed, and stops the ser
   try { await unenrollLocal({ url: URL_A, id: "env-a" }, home, send); } finally { log.mockRestore(); }
   expect(readLocalEnvironment(home)?.enrollments).toEqual([{ url: URL_A, environmentId: "env-new", apiKey: "key-new", scope: "team" }]);
   expect(serviceRequest).not.toHaveBeenCalled();
+});
+
+// Unlike unenroll above, Desktop must leave an existing CLI enrollment and unrelated folders untouched.
+it("checks the suggested desktop folder and preserves manual enrollments", async () => {
+  const home = realpathSync(enrolledHome());
+  const { desktopFolder, desktopPreflight } = await import("./desktop.js");
+  expect(() => desktopPreflight(URL_A, home)).toThrow(/already enrolled/);
+  expect(() => desktopFolder("../Secrets", undefined, home)).toThrow();
+  const folder = desktopFolder("Sales", undefined, home);
+  expect(folder).toBe(join(home, "Documents", "Convoy", "Sales"));
+  const { writeFileSync, symlinkSync } = await import("node:fs");
+  writeFileSync(join(folder, "keep"), "data");
+  expect(() => desktopFolder("Sales", undefined, home)).toThrow(/Change/);
+  expect(desktopFolder("Sales", folder, home)).toBe(folder);
+  symlinkSync(folder, join(home, "Documents", "Convoy", "Other"));
+  expect(() => desktopFolder("Other", undefined, home)).toThrow();
+  expect(urls(home)).toEqual([URL_A, URL_B]);
+});
+
+// The folder test above never runs the service. Exercise skip, resume and registration against a live status reply.
+it.skipIf(process.platform === "win32")("uses one service for the desktop heartbeat and the confirmed project", async () => {
+  const { existsSync } = await import("node:fs");
+  const home = realpathSync(enrolledHome());
+  const { desktopRequest, desktopFolder } = await import("./desktop.js");
+  const workflow = await import("../project/workflow.js");
+  const add = vi.spyOn(workflow, "addProject").mockResolvedValue();
+  const enrollment = { url: "https://mac.convex.cloud", environmentId: "mac", apiKey: "secret", name: "Mac" };
+  const status = { enrollments: [{ ...enrollment, state: "online" }] };
+  serviceRequest.mockImplementation(async () => {
+    const profile = add.mock.calls.at(-1)?.[1].profileKey;
+    return { ...status, profiles: profile ? [{ profile, status: "online" }] : [] };
+  });
+  try {
+    await expect(desktopRequest({ op: "connect", enrollment }, home)).resolves.toEqual({});
+    expect(existsSync(join(home, "Documents"))).toBe(false);
+    await desktopRequest({ op: "resume", url: enrollment.url, environmentId: "mac" }, home);
+    expect(add).not.toHaveBeenCalled();
+    const folder = desktopFolder("Sales", undefined, home);
+    const request = { op: "connect", enrollment, project: { id: "sales", folder } };
+    const result = await desktopRequest(request, home);
+    expect(result).toMatchObject({ profileKey: expect.stringMatching(/^desktop-/) });
+    expect(add).toHaveBeenCalledWith(folder, expect.objectContaining({ ...result, project: "sales", mode: "shared" }), expect.anything());
+    expect(urls(home)).toEqual([URL_A, URL_B, enrollment.url]);
+    await expect(desktopRequest({ ...request, enrollment: { ...enrollment, apiKey: "other" } }, home)).rejects.toThrow(/already using/);
+  } finally {
+    add.mockRestore();
+    serviceRequest.mockReset();
+  }
 });

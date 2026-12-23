@@ -81,6 +81,12 @@ describe("buildMcpUrl", () => {
 });
 
 describe("resolveConvexSiteUrl", () => {
+  it("uses the reported HTTP origin even for a custom API domain", async () => {
+    convex.query.mockResolvedValueOnce("https://actions.example.org/");
+    await expect(resolveConvexSiteUrl("https://api.convoy.build/")).resolves.toBe("https://actions.example.org");
+    expect(convex.urls.at(-1)).toBe("https://api.convoy.build");
+  });
+
   it("uses the HTTP actions origin the backend reports, on any port", async () => {
     convex.query.mockResolvedValueOnce("http://127.0.0.1:3213");
     await expect(resolveConvexSiteUrl("http://127.0.0.1:3212/")).resolves.toBe("http://127.0.0.1:3213");

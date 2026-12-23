@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { getFunctionName } from "convex/server";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { ConvexError } from "convex/values";
 import { StrictMode } from "react";
@@ -9,6 +10,7 @@ import { APP_AUTH_READINESS_TIMEOUT_MS } from "@/lib/auth/use-app-auth-readiness
 import AuthCallbackPage from "./page";
 
 const replaceMock = vi.fn();
+const storeMock = vi.fn(async () => "user_1");
 const onboardMock = vi.fn();
 const signOutMock = vi.fn();
 let authState = {
@@ -29,7 +31,7 @@ vi.mock("@/lib/auth/hooks", () => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useMutation: () => onboardMock,
+  useMutation: (ref: Parameters<typeof getFunctionName>[0]) => getFunctionName(ref) === "users/core:store" ? storeMock : onboardMock,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -160,6 +162,19 @@ describe("AuthCallbackPage", () => {
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith("/o/acme/WEB/threads/t1?task=WEB-7", { scroll: false });
     });
+  });
+
+  // Unlike the open setup redirect above, desktop signup must defer workspace creation.
+  test("stores the identity and keeps the desktop approval challenge", async () => {
+    const redirect = "/cli-login?challenge=mac&desktop=1";
+    searchParams = new URLSearchParams({ redirect_url: redirect });
+    window.history.replaceState(null, "", "/auth/callback?" + searchParams);
+    authState = { isLoaded: true, isSignedIn: true, userId: "user_1" };
+    convexAuthState = { isLoading: false, isAuthenticated: true };
+    render(<AuthCallbackPage />);
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith(redirect, { scroll: false }));
+    expect(onboardMock).not.toHaveBeenCalled();
+    expect(storeMock).toHaveBeenCalledOnce();
   });
 
   test.each([null, "/", "/o/"])("opens first-run setup when redirect_url is %s", async (redirectUrl) => {

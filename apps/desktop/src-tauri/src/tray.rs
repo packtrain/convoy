@@ -19,7 +19,7 @@ struct View {
 }
 
 fn view(snapshot: &Snapshot) -> View {
-    let rows = &snapshot.rows;
+    let rows = snapshot.rows.iter().chain(snapshot.computer.iter()).collect::<Vec<_>>();
     let count = |wanted: fn(&State) -> bool| rows.iter().filter(|row| wanted(&row.state)).count();
     let connected = count(|state| matches!(state, State::Online | State::Elsewhere));
     let halted = count(|state| matches!(state, State::Halted(_)));
@@ -28,7 +28,7 @@ fn view(snapshot: &Snapshot) -> View {
         busy.into()
     } else if rows.is_empty() && !snapshot.configured {
         "Not connected".into()
-    } else if snapshot.paused {
+    } else if snapshot.paused && snapshot.computer.is_none() {
         "Paused".into()
     } else if connected == rows.len() {
         "Connected".into()
@@ -202,6 +202,12 @@ mod tests {
 
     #[test]
     fn summarizes_connections_and_names_only_the_ones_that_need_it() {
+        let mut mac = snapshot(vec![]);
+        mac.computer = Some(Row { name: "Mac".into(), state: State::Online, runs: 0 });
+        mac.configured = false;
+        assert_eq!(view(&mac).headline, "Connected");
+        mac.computer.as_mut().unwrap().state = State::Retrying;
+        assert_eq!(view(&mac).headline, "Offline. Reconnecting…");
         let online = view(&snapshot(vec![("A", State::Online, 1), ("B", State::Online, 1)]));
         assert_eq!(online.headline, "Connected");
         assert_eq!(online.activity, "2 active runs");

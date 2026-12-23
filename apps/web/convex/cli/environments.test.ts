@@ -63,6 +63,29 @@ describe("cli/environments", () => {
     });
   });
 
+  // Unlike the isolated enrollment above, desktop starts with no workspace and adds one after approval.
+  test("desktop creates a named workspace once and respects existing memberships", async () => {
+    const ctx = createTestContext();
+    const { t, asUser } = await ctx.setupUser();
+    const { apiKey } = await enroll(t, asUser);
+    expect(await t.query(api.users.core.desktopAccount, { apiKey })).toEqual({ needsProject: true });
+    const project = { organization: "North", name: "Sales", alias: "NS" };
+    await expect(t.mutation(api.users.core.createDesktopProject, { apiKey, ...project, alias: "1" })).rejects.toThrow();
+    await expect(t.mutation(api.users.core.createDesktopProject, { apiKey, ...project, name: "X" })).rejects.toThrow();
+    await expect(t.mutation(api.users.core.createDesktopProject, { apiKey, ...project, organization: "A".repeat(61) })).rejects.toThrow();
+    const id = await t.mutation(api.users.core.createDesktopProject, { apiKey, ...project });
+    expect(await t.query(api.users.core.desktopAccount, { apiKey })).toEqual({ needsProject: false });
+    expect(await t.query(api.projects.core.listAccessible, { apiKey })).toMatchObject([
+      { _id: id, organizationName: "North", name: "Sales", alias: "NS" },
+    ]);
+    expect((await asUser.mutation(api.users.core.onboard, {})).setupPending).toBe(false);
+    await expect(t.mutation(api.users.core.createDesktopProject, { apiKey, ...project })).rejects.toThrow();
+    const member = await ctx.setupOrg();
+    const existing = await enroll(member.t, member.asUser);
+    expect(await member.t.query(api.users.core.desktopAccount, { apiKey: existing.apiKey })).toEqual({ needsProject: false });
+    await expect(member.t.mutation(api.users.core.createDesktopProject, { apiKey: existing.apiKey, ...project })).rejects.toThrow();
+  });
+
   test("environment keys are hidden under API keys", async () => {
     const ctx = createTestContext();
     const { asUser, t } = await ctx.setupUser();
@@ -139,6 +162,9 @@ describe("cli/environments", () => {
       expect(await beat("a")).toMatchObject({ status: "ok", environmentId, name: "devbox" });
       const online = await environmentRow();
       expect(online).toMatchObject({ isOnline: true, serviceInstanceId: "a" });
+      expect(await asUser.query(api.cli.environments.listMine, {})).toMatchObject([
+        { _id: environmentId, isOnline: true, projectCount: 0 },
+      ]);
       vi.advanceTimersByTime(30_000);
       await beat("a");
       // The row Settings subscribes to is untouched by a healthy heartbeat.

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -135,20 +135,21 @@ fn persist_process_registry(managed: &HashMap<String, ManagedProcess>) {
 
 /// Atomic, owner-only write for Desktop's own state files.
 pub fn write_private_json(path: &Path, value: &impl Serialize) {
-    let (Ok(bytes), Some(parent)) = (serde_json::to_vec_pretty(value), path.parent()) else {
-        return;
-    };
-    if fs::create_dir_all(parent).is_err() {
-        return;
+    let _ = try_write_private_json(path, value);
+}
+
+pub fn try_write_private_json(path: &Path, value: &impl Serialize) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(value)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    if fs::write(&temporary, bytes).is_err() {
-        return;
-    }
-    let _ = fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600));
-    if fs::rename(&temporary, path).is_err() {
+    let mut file = File::options().write(true).create_new(true).mode(0o600).open(&temporary)?;
+    let result = file.write_all(&bytes).and_then(|_| fs::rename(&temporary, path));
+    if result.is_err() {
         let _ = fs::remove_file(temporary);
     }
+    result
 }
 
 fn parse_ps_line(line: &str) -> Option<ProcessEntry> {
@@ -615,7 +616,7 @@ pub fn start(state: &AgentProcesses, profile_key: &str) -> Result<Started, Strin
 
 /// The shell text that runs the CLI. Dev builds started with
 /// `CONVOY_DESKTOP_CLI=convoy-dev` run it from this source checkout.
-fn cli_launch() -> Option<String> {
+pub fn cli_launch() -> Option<String> {
     if cfg!(debug_assertions) && std::env::var("CONVOY_DESKTOP_CLI").as_deref() == Ok("convoy-dev") {
         return dev_cli_command();
     }
@@ -627,7 +628,7 @@ fn cli_launch() -> Option<String> {
 /// Dev builds run the CLI straight from the source checkout the app was
 /// compiled in (CARGO_MANIFEST_DIR = apps/desktop/src-tauri → repo root is
 /// three levels up). Paths are single-quoted for the shell string.
-fn dev_cli_command() -> Option<String> {
+pub fn dev_cli_command() -> Option<String> {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest.ancestors().nth(3)?;
     let tsx = root.join("node_modules/.bin/tsx");

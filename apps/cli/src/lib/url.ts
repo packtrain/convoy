@@ -37,7 +37,8 @@ export async function resolveConvexSiteUrl(cloudUrl: string): Promise<string> {
     fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10_000) }),
   });
   try {
-    return (await client.query(api.appVersion.core.siteUrl, {})) ?? toConvexSiteUrl(url);
+    const reported = await client.query(api.appVersion.core.siteUrl, {});
+    return reported ? normalizeConvexUrl(reported) : toConvexSiteUrl(url);
   } catch {
     return toConvexSiteUrl(url);
   }
