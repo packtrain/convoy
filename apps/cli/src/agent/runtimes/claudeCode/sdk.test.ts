@@ -1648,7 +1648,8 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       expect(thrown.message).not.toContain(fragment);
       expect(thrown.diagnostics).not.toContain(fragment);
     }
-  });
+    // The first case takes 1 s idle and passed 5 s beside a full parallel suite.
+  }, ACL_TIMEOUT);
 
   it.each([
     [{ messages: [], stallAfterMessages: true },

@@ -3,10 +3,12 @@ import { App } from "./app.js";
 import type { Connection } from "./resolution.js";
 import { Browser } from "./workflow.js";
 import { trackingOff } from "./mouse.js";
+import { keepRawMode } from "../update/prompts.js";
 
 export async function run(targets: Connection[], selected = 0, localPackage?: string) {
   let handoff: { operation: (signal: AbortSignal) => Promise<void>; resolve(): void; reject(error: unknown): void } | undefined;
   let stopped = false;
+  let leaveRawMode = async () => {};
   const abort = new AbortController();
   // Alternate screen: no scrollback while the TUI runs; leaving restores the shell screen. App turns the mouse on;
   // leaving turns it off on exit and before a handoff too, so the shell never receives mouse reports.
@@ -19,6 +21,8 @@ export async function run(targets: Connection[], selected = 0, localPackage?: st
   const leaveScreen = () => { if (alternate) process.stdout.write(`${process.stdout.isTTY ? trackingOff : ""}${plain ? clear : "\u001b[?1049l"}`); alternate = false; };
   const browser = new Browser(targets, selected, operation => new Promise((resolve, reject) => {
     handoff = { operation, resolve, reject };
+    // Ink leaves raw mode as it unmounts, before its reader stops.
+    leaveRawMode = keepRawMode();
     instance.unmount();
   }));
   browser.localPackage = localPackage;
@@ -41,6 +45,7 @@ export async function run(targets: Connection[], selected = 0, localPackage?: st
       await new Promise<void>(resolve => setImmediate(resolve));
       process.stdin.setRawMode(false);
       process.stdin.pause();
+      await leaveRawMode();
       try { abort.signal.throwIfAborted(); await pending.operation(abort.signal); pending.resolve(); }
       catch (error) { pending.reject(error); }
       finally {
@@ -50,6 +55,7 @@ export async function run(targets: Connection[], selected = 0, localPackage?: st
     }
   } finally {
     browser.dispose(); instance.unmount(); instance.cleanup();
+    await leaveRawMode();
     leaveScreen(); process.off("exit", leaveScreen);
     if (browser.environmentBusy) process.stderr.write("Finishing the environment operation before exit…\n");
     if (browser.starting) {

@@ -1082,7 +1082,9 @@ the ones above.
 - The "Update available" prompt before the TUI keeps raw mode on until its
   reader has stopped. Node's readline does it the other way round, and Windows
   then can't cancel a later console read: every quit after that prompt waited
-  for Enter. Seen on Node 24.24.0, over SSH and in Windows Terminal.
+  for Enter. Seen on Node 24.24.0, over SSH and in Windows Terminal. Ink does the
+  same when the TUI hands the terminal to a project shell or a sign-in, so that
+  handoff keeps raw mode on as well (slice 12, `keepRawMode`).
 - A connection error shows up to five lines, on every platform. A refusal names
   its interval first, then the path and who has access, so an 80-column screen
   cuts only the general advice. Credentials and Agent runtimes need the rows, so they show
@@ -1571,11 +1573,10 @@ user. No `cli-windows` CI run: the job isn't in `ci.yml`.
 
 Slice 12, 2026-12-23, same VM and owner account, Node 24.24.0, Git 2.56.1,
 Windows' OpenSSH 9.5p2, over SSH. Packed CLI 0.272.0, built from `340057a9c4`
-plus this slice after its third review, sha256 `c80b49474df6…`, installed
-unmodified in a prefix with spaces. No Linux host was available. The SSH rows
-ran the real `ssh.exe` against a loopback SSH server on the VM that decodes
-each remote command and answers it. No `cli-windows` CI run yet: the branch
-isn't pushed.
+plus this slice after its third review, installed unmodified in a prefix with
+spaces. These rows ran the real `ssh.exe` against a loopback SSH server on the VM
+that decodes each remote command and answers it. The rows on the merged code are
+in the next table. No `cli-windows` CI run yet: the branch isn't pushed.
 
 | Check | Result |
 |---|---|
@@ -1599,6 +1600,32 @@ isn't pushed.
 | `convoy tui` with a saved remote | Listed; Details connects over ssh and shows the endpoint; `q` returns a working prompt |
 | `init skill --scope project` for Claude Code and Codex | Both folders hold the skill |
 | The CI job's Vitest guard and profile snapshot, with a fake `pnpm` and profile, Windows PowerShell 5.1 | A close timeout, a worker left running and a failed run each fail all three steps; an unreadable folder raises the warning. Not run on PowerShell 7 |
-| `main` at `e0365905da` merged in a scratch tree, runtime tests natively | 908 pass, 63 fail, 70 skipped: 62 in the new Copilot runner's tests, nearly all their folder cleanup, and 1 in `antigravity/runtime.test.ts` |
-| A real Linux target: a web thread, the TUI's status against the CLI's, sign-in handoff and return, isolation there | Not verified: no authorized host |
+
+The same day on the merged code (`main` at `73a02bdb83`), packed CLI 0.273.0. The
+target was a Debian 13 x64 machine, Node 24.22.1, Claude Code 2.1.310, Codex
+0.164.0, on an account without sudo. It was enrolled on the shared dev
+deployment, with this branch's web app run locally. The machine already had
+another account's project launcher, so Convoy took the account for isolated; its
+mode record was written by hand as `shared`. Both machines ran one package, sha256
+`50392f668354…`, installed unmodified.
+
+| Check | Result |
+|---|---|
+| Whole CLI suite natively, 4 workers | 3,224 passed, 0 failed, 359 skipped, in 31 min. The 44 more skips than before the merge are Copilot's, listed above |
+| Whole CLI suite on Linux (arm64, Node 22) | 3,554 passed, 0 failed, 31 skipped |
+| Packed smoke on the VM and on Linux | Passed on both |
+| `remote add linux-vm`, then `remote list` in a new process | Saved and listed; the unrelated target saved before stays |
+| `remote add` with a taken name, or a login the host rejects | Exit 1 with the cause; nothing saved |
+| `remote add --mode shared` on an account Convoy takes for isolated | Exit 1 with "already isolated"; the target stays saved, and the message says so |
+| Any remote command without `ssh.exe` on `PATH` | "Cannot run ssh. Install an OpenSSH client on this host." |
+| `keys add --stdin --remote`, `keys use` for both runtimes, reload | Applied on the target; no key on a command line |
+| Project set up from the web in `~/convoy/it's mfp` | Online in the web, `service status`, `project list` and the TUI, with the path intact |
+| Web threads: Claude Code and Codex | Answer `Linux` and the project folder; the next thread reads the file the first one wrote |
+| The TUI's Details against `service status` | Same PID, project state, versions and keys |
+| TUI: project shell, Ctrl+C in it, exit | Opens in the project folder; Ctrl+C ends only `sleep` (130); the TUI returns. Before the fix, `q` then waited for Enter |
+| TUI: sign in to Codex, Ctrl+C at the code | Codex's own login runs on the target; "Terminal restored"; `q` returns at once |
+| SSH cut during `service reload --interrupt` and `service stop` | Exit 1 with the request ID and epoch, though both were applied; `service outcome` then answers `complete` for the reload |
+| SSH cut while `attach` follows a running Codex thread | The client says so, reconnects and shows the thread's end; the thread isn't affected |
+| `service stop`, then `service start -b` | The project is still registered and comes back online |
+| Isolation on the target | Not verified live: installing it needs root |
 | ARM64 Windows, an Administrator account, PowerShell 7, macOS | Not verified |

@@ -20,6 +20,7 @@ vi.mock("node:child_process", async original => {
   return { ...actual, spawn };
 });
 import { ServiceClient } from "../service/client.js";
+import { ServiceTransportError } from "../service/errors.js";
 import { serviceServer } from "../service/server.js";
 import { servicePaths } from "../service/paths.js";
 import { CAPABILITIES } from "../service/server.js";
@@ -324,10 +325,12 @@ const fakeChild = () => Object.assign(new EventEmitter(), { stdin: new PassThrou
 
 it.each(["stdout", "stderr"] as const)("turns an ssh %s failure into an error instead of crashing", async (output) => {
   const bridge = fakeChild(); mocks.spawn = () => bridge;
-  const stream = sshBridge(remote());
-  const failed = new Promise(resolve => stream.once("error", resolve));
+  // Attach retries anything but a transport error, so the client must see one, with the cause.
+  const opened = ServiceClient.open(sshBridge(remote()));
   bridge[output].emit("error", new Error("read failed"));
-  await expect(failed).resolves.toBeInstanceOf(Error);
+  const failed: Error = await opened.then(() => { throw new Error("opened"); }, (error: Error) => error);
+  expect(failed).toBeInstanceOf(ServiceTransportError);
+  expect(failed.message).toBe("SSH to dev@vm failed: read failed.");
   // A captured command that lost output must not pass on a later exit 0 (OS-2987).
   const captured = fakeChild(); mocks.spawn = () => captured;
   const version = remoteVersion(remote());
@@ -344,6 +347,30 @@ it("keeps a character split across two reads of a captured command (OS-2987)", a
   for (const part of [bytes.subarray(0, -2), bytes.subarray(-2)]) { child.stdout.write(part); await new Promise(setImmediate); }
   child.emit("close", 0);
   await expect(output).resolves.toBe("café");
+});
+
+it("fails a captured command that sends too much, even if it already exited 0 (OS-2987)", async () => {
+  const child = fakeChild(); mocks.spawn = () => child;
+  const output = sshRun(remote(), ["service", "logs"]);
+  child.stdout.write("convoy-bridge-ready-1\n" + "x".repeat(1024 * 1024)); await new Promise(setImmediate);
+  child.emit("close", 0);
+  await expect(output).rejects.toThrow("Remote vm sent more than Convoy reads at once.");
+});
+
+it("fails a relayed command whose ssh output closes before its end, and only then (OS-2987)", async () => {
+  stubPlatform("win32");
+  vi.spyOn(process, "stdin", "get").mockImplementation(() => new PassThrough() as unknown as typeof process.stdin);
+  vi.spyOn(process, "stdout", "get").mockReturnValue(new PassThrough().resume() as unknown as typeof process.stdout);
+  vi.spyOn(process, "stderr", "get").mockReturnValue(new PassThrough().resume() as unknown as typeof process.stderr);
+  try {
+    for (const [close, status] of [["destroy", 1], ["end", 0]] as const) for (const output of ["stdout", "stderr"] as const) {
+      const child = fakeChild(); mocks.spawn = () => child;
+      const forwarded = sshForward(remote(), ["project", "list"]);
+      child[output][close](); await new Promise(resolve => setTimeout(resolve, 10));
+      child.emit("close", 0);
+      await expect(forwarded).resolves.toBe(status);
+    }
+  } finally { vi.restoreAllMocks(); }
 });
 
 it("ends a relayed command whose input can't be written, but not one that stopped reading it (OS-2987)", async () => {

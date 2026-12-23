@@ -790,10 +790,10 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(existsSync(other)).toBe(true);
     });
 
-    /** Ends the descendant the fake left behind. On Windows the tree kill already did. */
+    /** Ends the descendant the fake left behind, unless Windows' tree kill already did. */
     const endHolder = () => {
       const holder = recorded().find((entry) => entry.orphan)?.orphan;
-      try { if (holder) process.kill(holder, "SIGKILL"); } catch (error) { if (process.platform !== "win32") throw error; }
+      try { if (holder) process.kill(holder, "SIGKILL"); } catch (error) { if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
     };
 
     it("a descendant holding Copilot's pipes doesn't stall the inventory", async () => {
@@ -1575,7 +1575,7 @@ describe("createAcpRunner (fake Copilot)", () => {
     });
 
     // The fixture can't overlap two writes on demand or pause one mid-way, so these drive files.ts directly.
-    it.skipIf(process.platform === "win32")("two writes to one file at once, also through two hard links, leave one of them whole, never a mix", async () => {
+    it("two writes to one file at once, also through two hard links, leave one of them whole, never a mix", async () => {
       const target = join(workspace, "raced.txt");
       writeFileSync(target, "");
       linkSync(target, join(workspace, "twin.txt"));

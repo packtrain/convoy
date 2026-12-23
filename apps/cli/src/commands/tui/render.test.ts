@@ -12,7 +12,8 @@ vi.mock("ink", () => ({
     options.push(option);
     let exit!: () => void;
     const exited = new Promise<void>(resolve => { exit = resolve; });
-    const instance = { unmount: () => exit(), clear: () => {}, cleanup: () => {}, waitUntilExit: () => exited };
+    // As Ink does: raw mode goes off while its reader still runs.
+    const instance = { unmount: () => { process.stdin.setRawMode(false); exit(); }, clear: () => {}, cleanup: () => {}, waitUntilExit: () => exited };
     mounts.push(instance);
     return instance;
   },
@@ -41,7 +42,7 @@ function recordScreen(platform = "linux", env: Record<string, string | undefined
     if (String(chunk).includes(clear)) events.push(String(chunk).startsWith("\n".repeat(process.stdout.rows ?? 24)) ? "scroll" : "clear");
     return true;
   });
-  Object.defineProperty(process.stdin, "setRawMode", { value: () => process.stdin, configurable: true });
+  Object.defineProperty(process.stdin, "setRawMode", { value: () => process.stdin, configurable: true, writable: true });
 }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); browsers.length = 0; mounts.length = 0; events.length = 0; options.length = 0; });
@@ -73,6 +74,42 @@ it.each([
   mounts[1]!.unmount();
   await done;
   expect(events).toEqual(expected);
+});
+
+// Otherwise Windows can't cancel a later console read, and quitting after a handoff waits for Enter (OS-2987). The test above ignores raw mode.
+it.each([
+  ["win32", ["reader stopped", "raw false", "operation"]],
+  ["linux", ["raw false", "raw false", "reader stopped", "operation"]],
+])("leaves raw mode before a handoff only after the reader has stopped, on Windows alone: %s", async (platform, expected) => {
+  recordScreen(platform);
+  const done = run([]);
+  await tick();
+  events.length = 0;
+  vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const setRawMode = (mode: boolean) => { events.push(`raw ${mode}`); return process.stdin; };
+  process.stdin.setRawMode = setRawMode;
+  vi.spyOn(process.stdin, "pause").mockImplementation(() => { events.push("reader stopped"); return process.stdin; });
+  await browsers[0]!.shell(async () => { events.push("operation"); });
+  expect(events.slice(0, expected.length)).toEqual(expected);
+  expect(process.stdin.setRawMode).toBe(setRawMode);
+  await tick();
+  mounts[1]!.unmount();
+  await done;
+});
+
+// The test above completes its handoff; a console closed while Ink unmounts never starts it (OS-2987).
+it("puts raw mode back when it is stopped before a handoff starts", async () => {
+  recordScreen("win32");
+  const done = run([]);
+  await tick();
+  const setRawMode = vi.fn(() => process.stdin);
+  process.stdin.setRawMode = setRawMode;
+  void browsers[0]!.shell(async () => { events.push("operation"); });
+  process.emit("SIGHUP");
+  await done;
+  expect(events).not.toContain("operation");
+  expect(process.stdin.setRawMode).toBe(setRawMode);
+  expect(setRawMode).toHaveBeenLastCalledWith(false);
 });
 
 // A spinner frame then rewrites one line, not the whole screen. Spec: docs/specs/cli-tui.md#tui-ux-review-cli-01700-os-2547

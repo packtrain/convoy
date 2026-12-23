@@ -42,6 +42,8 @@ function failure(remote: Remote, code: number | null, stderr: string) {
   return new ServiceTransportError(`Remote ${remote.name}: ${detail || `bridge exited with status ${code ?? "unknown"}.`}`);
 }
 
+const readFailure = (remote: Remote, error: Error) => new ServiceTransportError(`SSH to ${remote.host} failed: ${error.message}.`);
+
 /** Protocol stream to the remote service. Shell startup output before the marker is discarded. */
 export function sshBridge(remote: Remote): Duplex {
   const child = spawn("ssh", sshArgs(remote, ["service", "bridge"], { marker: true }), { stdio: PIPES });
@@ -63,9 +65,8 @@ export function sshBridge(remote: Remote): Duplex {
     if (chunk.length && !stream.push(chunk)) child.stdout.pause();
   });
   child.stdout.on("end", () => stream.push(null));
-  child.stdout.on("error", error => stream.destroy(error));
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
-  child.stderr.on("error", error => stream.destroy(error));
+  for (const output of [child.stdout, child.stderr]) output.on("error", error => stream.destroy(readFailure(remote, error)));
   child.stdin.on("error", () => {});
   child.once("error", () => stream.destroy(new ServiceTransportError("Cannot run ssh. Install an OpenSSH client on this host.")));
   child.once("close", code => { if (!stream.destroyed) stream.destroy(code ? failure(remote, exitStatus(code), stderr) : undefined); });
@@ -78,18 +79,21 @@ export function sshRun(remote: Remote, args: string[], timeout = 30_000, input?:
     const child = spawn("ssh", sshArgs(remote, args, { marker: true }), { stdio: PIPES });
     child.stdin.on("error", () => {});
     child.stdin.end(input);
-    let stdout = "", stderr = "", ended: string | undefined;
-    const end = (reason: string) => { ended ??= reason; child.kill("SIGKILL"); };
-    const timer = setTimeout(() => end(`Remote ${remote.name} did not answer within ${Math.round(timeout / 1000)} seconds.`), timeout);
+    let stdout = "", stderr = "", ended: Error | undefined;
+    const end = (reason: Error) => { ended ??= reason; child.kill("SIGKILL"); };
+    const timer = setTimeout(() => end(new ServiceTransportError(`Remote ${remote.name} did not answer within ${Math.round(timeout / 1000)} seconds.`)), timeout);
     // setEncoding keeps a character split across two reads whole.
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; if (stdout.length > 1024 * 1024) child.kill("SIGKILL"); });
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      if (stdout.length + chunk.length > 1024 * 1024) end(new ServiceTransportError(`Remote ${remote.name} sent more than Convoy reads at once.`));
+      else stdout += chunk;
+    });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
-    for (const output of [child.stdout, child.stderr]) output.on("error", error => end(`SSH to ${remote.host} failed: ${error.message}.`));
+    for (const output of [child.stdout, child.stderr]) output.on("error", error => end(readFailure(remote, error)));
     child.once("error", () => reject(new ServiceTransportError("Cannot run ssh. Install an OpenSSH client on this host.")));
     child.once("close", code => {
       clearTimeout(timer);
       const start = stdout.indexOf(MARKER + "\n");
-      if (ended) reject(new ServiceTransportError(ended));
+      if (ended) reject(ended);
       else if (code === 0 && start >= 0) resolve(stdout.slice(start + MARKER.length + 1).trim());
       else reject(code === 0 ? new ServiceTransportError(`Remote ${remote.name} returned no output.`) : failure(remote, exitStatus(code), stderr));
     });
@@ -130,7 +134,8 @@ export function sshForward(remote: Remote, args: string[], signal?: AbortSignal)
   for (const [from, to] of [[child.stdout, stdout], [child.stderr, stderr]] as const) {
     if (!from) continue;
     from.on("error", stop).pipe(to, { end: false });
-    watches.push(finished(to, { readable: false }, stop));
+    // `from` may also close without an error before its end.
+    watches.push(finished(to, { readable: false }, stop), finished(from, { writable: false }, error => { if (error) stop(); }));
   }
   return new Promise((resolve, reject) => {
     // An input that stays open must not keep the command running.

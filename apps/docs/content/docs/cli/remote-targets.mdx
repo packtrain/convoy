@@ -14,7 +14,7 @@ anything remotely or open a network port.
 Convoy runs your normal `ssh` client with your keys, agent, `~/.ssh/config` and
 `known_hosts`. It never prompts and never forwards your agent, X11 or ports.
 Before adding a target, check that this works without a password or host-key
-question:
+question (for Windows, see [From Windows](#from-windows)):
 
 ```bash
 ssh dev-vm convoy --version
@@ -30,10 +30,11 @@ one that answers. For any other location, such as nvm, note its absolute path fo
 From CLI 0.272.0 a Windows PC can manage a Linux target. Convoy runs the
 `ssh.exe` first on your `PATH`, normally the OpenSSH Client that comes with
 Windows. If it is missing, add it in Settings → System → Optional features. Keys
-and `known_hosts` live in `%USERPROFILE%\.ssh`. Run `ssh dev-vm` once to accept
-the host key, then check the target from PowerShell:
+and `known_hosts` live in `%USERPROFILE%\.ssh`. Accept the host key once, then
+check the target, both from PowerShell:
 
 ```powershell
+ssh -o ControlMaster=no -o ControlPath=none dev-vm
 ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes dev-vm convoy --version
 ```
 
