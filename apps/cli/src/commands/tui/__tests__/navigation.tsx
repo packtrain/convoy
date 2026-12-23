@@ -156,21 +156,62 @@ try {
     assert(plain(frame).includes("› [u] Update CLI"), "Cancel must restore focus to Update CLI");
   } else if (scenario === "local") {
     await key("a");
-    assert(plain(frame).includes("not managed"), plain(frame));
+    assert(!plain(frame).includes("Start or stop the service from"), "Actions doesn't point to itself: " + plain(frame));
     assert(!plain(frame).includes("Update CLI"), plain(frame));
     assert(!plain(frame).includes("Stop environment"), plain(frame));
+    // Actions reads the mode the service reports: an SSH target has none of its own (OS-2981).
+    browser.targets[0].transport = "ssh";
+    Object.assign(browser.getSnapshot().observations[0], { health: "connected", profiles: [{ profile: "one", status: "online", attempts: 1 }], snapshot: { v: 1, id: "s", ok: true, pid: 1, mode: "shared", profiles: [] } });
+    await key("\u001b"); await key("a");
+    assert(!plain(frame).includes("Enroll"), "Enroll never applies to an SSH target: " + plain(frame));
+    browser.select({ connection: 0, profile: "one", details: false }); await settle(80); await key("a");
+    assert(plain(frame).includes("[h] Project shell") && !plain(frame).includes("Private") && !plain(frame).includes("Log in to"), plain(frame));
   } else if (scenario === "error") {
     browser.start(); await settle(80);
     assert(panel().includes("offline"), panel());
-    assert(panel().includes("Retry connection"), panel());
+    assert(panel().includes("[f] Retry"), panel());
     // The connection banner is set off from the panel below it, and its hints only show where they work.
     const rows = panel().split("\n"), at = rows.findIndex(line => line.includes("Cannot attach"));
     assert(at > 0 && rows[at + 1].trim() === "", panel());
-    // At 80 columns a refusal still shows its interval, path and who has access; the toolbar has the retry key.
+    // At 80 columns a refusal shows whole, and so does the toolbar.
     stdout.columns = 80; stdout.rows = 24;
-    browser.getSnapshot().error = "Cannot attach, retrying every 30 s: Unsafe service state: C:\\Users\\someone.WindowsDev\\.convoy\\service\\control.json grants access to S-1-5-32-545. Only your account, SYSTEM and Administrators may change your profile or open C:\\Users\\someone.WindowsDev\\.convoy\\service.";
+    browser.getSnapshot().error = "Cannot attach: Unsafe service state: C:\\Users\\someone.WindowsDev\\.convoy\\service\\control.json grants access to Users (S-1-5-32-545). Allow only your account, SYSTEM and Administrators to open it. Checking every 30 s.";
     stdout.emit("resize"); await settle(80);
-    assert(["retrying every 30 s", "control.json", "S-1-5-32-545", "[f] Retry connection"].every(text => plain(frame).includes(text)), "The refusal shows its interval, path, SID and retry key: " + plain(frame));
+    assert(["control.json", "S-1-5-32-545", "every 30 s.", "[f] Retry", "[+] Add project"].every(text => plain(frame).includes(text)), "The refusal shows its interval, path, SID and retry key: " + plain(frame));
+    // Credentials has room for two lines: the folder's name and who has access.
+    await key("c");
+    assert(plain(frame).includes("…\\control.json") && plain(frame).includes("Users (S-1-5-32-545)") && plain(frame).includes("[d] Details has"), plain(frame));
+    await key("d");
+    // A stopped service names the keys that start it instead of a command to type (OS-2981).
+    browser.targets[0].start = async () => { started++; await new Promise(() => {}); };
+    browser.getSnapshot().observations[0].failure = "stopped"; stdout.emit("resize"); await settle(80);
+    assert(panel().replace(/\s+/g, " ").includes("The service isn't running, so projects can't run. Press [a], then [b] to start it. Retrying…"), panel());
+    const { maintenance } = browser.targets[0]; browser.targets[0].maintenance = undefined;
+    browser.getSnapshot().observations[0].failure = "unreachable"; stdout.columns = 81; stdout.emit("resize"); await settle(80);
+    assert(!panel().includes("from Actions [a]"), "Start can't help an environment that can't be reached: " + panel());
+    browser.targets[0].maintenance = maintenance; browser.getSnapshot().observations[0].failure = "stopped";
+    await key("a");
+    assert(panel().replace(/\s+/g, " ").includes("projects can't run. Press [b] to start it. Retrying…"), panel());
+    assert(/› \[b\] Start service/.test(plain(frame)), "Start leads while the service is stopped: " + plain(frame));
+    // b works only in the panel, so from the sidebar the banner starts with a.
+    await key("\u001b[D"); assert(panel().replace(/\s+/g, " ").includes("Press [a], then [b] to start it."), panel()); await key("\u001b[C");
+    await key("b"); assert(plain(frame).includes("y confirm · n cancel"), plain(frame));
+    await key("y"); await settle(120);
+    assert.equal(started, 1);
+    assert(plain(frame).includes("Starting the service… This can take a minute.") && plain(frame).includes("the start still finishes"), plain(frame));
+    assert(!plain(frame).includes("isn't running") && !plain(frame).includes("Esc back") && !plain(frame).includes("[Enter] choose"), "A running start offers no key that does nothing: " + plain(frame));
+    (browser as unknown as { set(patch: object): void }).set({ action: { kind: "start", message: "Service started." } }); await settle(80);
+    assert(plain(frame).includes("[Enter] back") && !plain(frame).includes("[Enter] choose") && !plain(frame).includes("scroll"), plain(frame));
+    // Start ran from its key, and the selection still moves on to what helps now.
+    browser.getSnapshot().observations[0].health = "connected"; await key("\u001b");
+    assert(/› \[l\] Service logs/.test(plain(frame)), plain(frame));
+    Object.assign(browser.getSnapshot().observations[0], { health: "reconnecting", failure: "unreachable" }); browser.targets[0].transport = "ssh"; await key("j");
+    assert(plain(frame).includes("[f] retry") && !plain(frame).includes("[Enter] choose"), plain(frame));
+    browser.targets[0].transport = "docker"; await key("d");
+    stdout.columns = 140; browser.getSnapshot().observations[0].health = "connected"; await key("\u001b"); stdout.emit("resize"); await settle(80);
+    assert(plain(frame).includes("[↑/↓] select") && !plain(frame).includes("[f] retry"), "Nothing to retry while connected: " + plain(frame));
+    browser.getSnapshot().observations[0].health = "reconnecting";
+    delete browser.getSnapshot().observations[0].failure;
     stdout.columns = 110; stdout.rows = 38;
     browser.getSnapshot().observations[0].environmentError = "Service disconnected.";
     await key("c"); stdout.emit("resize"); await settle(80);
@@ -355,12 +396,12 @@ try {
     };
     await key("a");
     const menu = lines();
-    await click("[b] Start shared service");
+    await click("[b] Start service");
     assert.equal(browser.getSnapshot().action?.kind, "start", "Clicking a menu row runs its control");
     assert(browser.getSnapshot().action?.pending, "Start waits for confirmation");
-    const y = lines().findIndex(line => line.includes("[ Start shared service ]"));
+    const y = lines().findIndex(line => line.includes("[ Start service ]"));
     assert(menu[y]?.includes("[g] Start environment"), "The confirm button covers a menu row:\n" + lines().join("\n"));
-    await click("[ Start shared service ]", y); await settle(80);
+    await click("[ Start service ]", y); await settle(80);
     assert.equal(started, 1, "Clicking the dialog button confirms");
     assert.equal(browser.getSnapshot().environment, undefined, "The menu row under the dialog ignores the click");
     await click("[ Back ]");
@@ -419,7 +460,7 @@ try {
   } else if (scenario === "project") {
     browser.select({ connection: 0, profile: "one", details: false }); await settle(80); await key("a");
     assert(plain(frame).includes("Pause project"), plain(frame));
-    assert(!plain(frame).includes("Stop shared service"), plain(frame));
+    assert(!plain(frame).includes("Stop service"), plain(frame));
     assert(!plain(frame).includes("Update CLI"), plain(frame));
   }
   if (process.env.TUI_CAPTURE) writeFileSync(process.env.TUI_CAPTURE, stripVTControlCharacters(frame));

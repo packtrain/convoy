@@ -2,20 +2,20 @@ import { MANAGED_PROVIDER_LABELS } from "../../../lib/config/provider-keys.js";
 import { MANAGED_RUNTIME_LABELS, type Binding } from "../../../lib/config/credentials/validators.js";
 import { pendingProfiles, sameBinding } from "./workflow.js";
 import type { BindingRow, Entry } from "./validators.js";
+import type { EnvironmentMode } from "../../environment/validators.js";
 
 export const providerLabel = (entry: Pick<Entry, "provider" | "region">) =>
   `${MANAGED_PROVIDER_LABELS[entry.provider] ?? entry.provider}${entry.region ? ` ${entry.region}` : ""}`;
 export const assignmentNames = (rows: BindingRow[]) => rows.map(row => `${row.profile} (${MANAGED_RUNTIME_LABELS[row.runtime]})`).join(", ") || "none";
 
 export function entryLine(entry: Entry, assigned: number) {
-  const head = `${entry.name} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned`;
-  // A keyless entry has one revision; its auth leads so truncation cuts the Region first.
-  if (entry.auth === "iam") return `${head} · instance role · ${providerLabel(entry)}`;
-  return `${head} · rev ${entry.revision} · ${providerLabel(entry)}${entry.provider === "cursor" ? "" : " · API key"}`;
+  const iam = entry.auth === "iam";
+  // The provider leads and the revision ends the row, so a narrow panel cuts the revision. A keyless entry has only one.
+  return `${entry.name} · ${providerLabel(entry)}${iam ? " instance role" : entry.provider === "cursor" ? "" : " key"} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned${iam ? "" : ` · rev ${entry.revision}`}`;
 }
 
-export function bindingLabel(binding: Binding, entries: Entry[], shared = false) {
-  if (binding.mode === "native") return shared ? "Native login (this account)" : "Native login (private shell)";
+export function bindingLabel(binding: Binding, entries: Entry[], mode?: EnvironmentMode) {
+  if (binding.mode === "native") return `Native login${mode === "shared" ? " (this account)" : mode === "isolated" ? " (private shell)" : ""}`;
   if (binding.mode === "disabled") return "Unassigned · runtime disabled";
   const entry = entries.find(value => value.name === binding.name);
   return `${binding.name}${entry?.auth === "iam" ? " · instance role" : ""}${entry?.enabled === false ? " (disabled)" : ""}`;

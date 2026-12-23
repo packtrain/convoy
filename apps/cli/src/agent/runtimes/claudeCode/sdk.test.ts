@@ -813,7 +813,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
       const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: { AWS_BEARER_TOKEN_BEDROCK: "secret" } });
       await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })))
-        .rejects.toThrow(/Convoy can't keep Claude Code's settings private: .*(writable by other accounts|grants access to S-1-5-32-545)/);
+        .rejects.toThrow(/Convoy can't keep Claude Code's settings private: .*(writable by other accounts|grants access to Users \(S-1-5-32-545\))/);
       expect(createQuery).not.toHaveBeenCalled();
       expect(readdirSync(shared)).toEqual([]);
     } finally {

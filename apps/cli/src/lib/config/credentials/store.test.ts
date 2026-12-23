@@ -90,7 +90,7 @@ describe("managed credential store", () => {
   it.runIf(windows)("refuses a store folder that grants another account access before writing anything", () => {
     const { dir, store } = fixture();
     expect(spawnSync("icacls", [dir, "/grant", "*S-1-5-32-545:(OI)(CI)(R)"]).status).toBe(0);
-    expect(() => store.mutate(() => {})).toThrow(`${dir} grants access to S-1-5-32-545`);
+    expect(() => store.mutate(() => {})).toThrow(`${dir} grants access to Users (S-1-5-32-545)`);
     expect(readdirSync(dir)).toEqual([]);
   });
   // OS-2784: real processes, so the lock is what keeps each update.

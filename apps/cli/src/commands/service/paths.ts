@@ -11,7 +11,7 @@ const STATE_ERROR = "Service state requires canonical, private control-account d
 
 type Rule = "ancestor" | "home" | "folder" | "file";
 /** Throws unless each target passes its rule; one PowerShell call reads every descriptor. */
-function verifyWindows(home: string, targets: Array<[string, Rule]>, directory: string): void {
+function verifyWindows(home: string, targets: Array<[string, Rule]>): void {
   const { user, paths: security } = readWindowsSecuritySync(targets.map(([target]) => target), home);
   targets.forEach(([target, rule], index) => {
     const descriptor = security[index];
@@ -20,7 +20,7 @@ function verifyWindows(home: string, targets: Array<[string, Rule]>, directory: 
     const problem = !descriptor ? "could not be read"
       : rule === "ancestor" || rule === "home" ? windowsWriteProblem(descriptor, user, rule === "home")
       : windowsAccessProblem(descriptor, user, rule === "folder");
-    if (problem) throw new Error(`Unsafe service state: ${target} ${problem}. Only your account, SYSTEM and Administrators may change your profile or open ${directory}.`);
+    if (problem) throw new Error(`Unsafe service state: ${target} ${problem}. Allow only your account, SYSTEM and Administrators to ${rule === "ancestor" || rule === "home" ? "change" : "open"} it. Help: https://docs.convoy.build/docs/cli/project-service#windows`);
   });
 }
 
@@ -65,7 +65,7 @@ function windowsServicePaths(home: string, create: boolean) {
     for (const folder of [home, ...existing]) realFolder(folder);
     const files = [directory, leases].filter(folder => existing.includes(folder)).flatMap(folder => readdirSync(folder).map(name => join(folder, name)))
       .filter(entry => entry !== leases && realFile(entry));
-    verifyWindows(home, [...ancestors.map(asRule("ancestor")), [home, "home"], ...existing.map(asRule("folder")), ...files.map(asRule("file"))], directory);
+    verifyWindows(home, [...ancestors.map(asRule("ancestor")), [home, "home"], ...existing.map(asRule("folder")), ...files.map(asRule("file"))]);
     return existing.length === folders.length;
   };
   // Remembered only after a check that found every folder: an incomplete one proves nothing about what appears later.
@@ -129,7 +129,7 @@ function checkRecord(file: string, home: string, folders: string[], fresh: boole
   if (!pending.length) return;
   const key = pending.map(({ target, id }) => `${target}:${id}`).join("|"), failed = recordFailures.get(file);
   if (!fresh && failed?.key === key && Date.now() - failed.at < 60_000) throw failed.error;
-  try { verifyWindows(home, pending.map(({ target, rule }) => [target, rule]), dirname(file)); }
+  try { verifyWindows(home, pending.map(({ target, rule }) => [target, rule])); }
   catch (error) {
     // A refusal withdraws what this batch approved before, so no reader keeps using it (OS-2784 CR3 #1).
     for (const { target } of pending) verifiedRecords.delete(target);

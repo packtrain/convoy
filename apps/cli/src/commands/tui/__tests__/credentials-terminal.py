@@ -66,7 +66,7 @@ try:
     send("\r")
     wait("pending reconnect")
     send("\x1b")
-    wait("2 assigned · rev 2")
+    wait("OpenAI key · enabled · 2 assigned")
     send("o")
     wait("Affected assignments")
     send(SECRET)

@@ -109,8 +109,8 @@ try {
   assert.equal(browser.getSnapshot().history, history);
   stdin.write("r"); await until(() => !browser.getSnapshot().actions && browser.getSnapshot().rows[0]?.run?.status === "cancelled");
   stdin.write("d"); await until(() => browser.getSnapshot().scope.details);
-  stdin.write("a"); await until(() => frame.includes("Stop shared service"));
-  stdin.write("x"); await until(() => frame.includes("Stop this shared service"));
+  stdin.write("a"); await until(() => frame.includes("Stop service"));
+  stdin.write("x"); await until(() => frame.includes("Stop the service"));
   stdin.write("y"); await until(() => browser.getSnapshot().action?.message?.includes("Service stopped") === true);
   control.dispose(); await until(() => browser.getSnapshot().observations[0].health === "reconnecting");
   stdin.write("\u001b"); await until(() => !browser.getSnapshot().action);
@@ -121,8 +121,8 @@ try {
   stdin.write("b"); await until(() => browser.getSnapshot().action?.pending === true);
   stdout.columns = 30; stdout.rows = 8; stdout.emit("resize"); await until(() => frame.includes("Resize"));
   stdin.write("\u001b"); await until(() => !browser.locked);
-  stdout.columns = 100; stdout.rows = 24; stdout.emit("resize"); await until(() => frame.includes("Start shared service"));
-  stdin.write("b"); await until(() => frame.includes("Start this shared service"));
+  stdout.columns = 100; stdout.rows = 24; stdout.emit("resize"); await until(() => frame.includes("Start service"));
+  stdin.write("b"); await until(() => frame.includes("Start the service"));
   stdin.write("y"); await until(() => browser.getSnapshot().observations[0].health === "connected");
   stdin.write("q"); await until(() => !raw);
   assert.equal(peer.getSnapshot().scope.details, true);

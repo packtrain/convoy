@@ -1,5 +1,5 @@
 import * as resolution from "./resolution.js";
-import { ServiceCompatibilityError, ServiceEndpointError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
+import { RemoteServiceUnavailableError, ServiceCompatibilityError, ServiceEndpointError, ServiceRejectedError, ServiceTransportError, ServiceUnavailableError } from "../service/errors.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -324,7 +324,7 @@ it("starts only after confirmation and releases late log results on detach", asy
   cleanups.push(() => browser.dispose()); browser.showActions(true); browser.beginAction("start");
   expect(startService).not.toHaveBeenCalled(); browser.dismissAction();
   browser.beginAction("start"); browser.confirmAction();
-  await vi.waitFor(() => expect(browser.getSnapshot().action?.message).toContain("start completed"));
+  await vi.waitFor(() => expect(browser.getSnapshot().action?.message).toContain("Service started"));
   expect(startService).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
   browser.dispose();
@@ -497,6 +497,7 @@ it("opens Credentials only for an environment or a project and keeps the tab acr
   browser.select({ connection: 1, details: true, addProject: true });
   browser.showCredentials(true);
   expect(browser.getSnapshot().credentials).toBeUndefined();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[1].health).toBe("connected"));
   browser.select({ connection: 1, details: false, profile: "a" });
   browser.showCredentials(true);
   expect(browser.getSnapshot().credentials).toBe("editing");
@@ -528,6 +529,10 @@ it("maps credential mutation failures to retry guidance and opens AWS endpoints 
   const stale = new Browser([{ ...sharedOld.connection, mode: "shared", open: async signal => {
     const client = await sharedOld.connection.open(signal); client.hello!.capabilities = ["credentials-v1", "attach-v1", "runs-v1"]; return client;
   } }]); await start(stale);
+  await expect(stale.mutateCredentials(bind)).rejects.toThrow("This service predates shared-environment credentials. Stop and start it from environment Actions.");
+  Object.assign(stale.targets[0], { transport: "ssh", name: "vm" });
+  await expect(stale.mutateCredentials(bind)).rejects.toThrow("This service predates shared-environment credentials. Update Convoy on vm, then stop and start its service from environment Actions.");
+  Object.assign(stale.targets[0], { maintenance: {} });
   await expect(stale.mutateCredentials(bind)).rejects.toThrow("This service predates shared-environment credentials. Restart it with [t] Restart service in environment Actions.");
 
   const order: string[] = [];
@@ -561,7 +566,7 @@ it("pauses run paging while a project's credential editor covers it", async () =
 // A refused endpoint waits longer: on Windows each look at it runs PowerShell, which blocks the screen for about a second (OS-2785).
 it.each([
   ["a failed attach", new Error("ENOENT"), 3000, "Cannot attach: ENOENT. Retrying…"],
-  ["a refused endpoint", new ServiceEndpointError("Unsafe service state."), 30_000, "Cannot attach, retrying every 30 s: Unsafe service state."],
+  ["a refused endpoint", new ServiceEndpointError("Unsafe service state."), 30_000, "Cannot attach: Unsafe service state. Checking every 30 s."],
 ])("keeps %s reconnecting across retries and views, on its own interval", async (_name, failure, delay, message) => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   cleanups.push(() => { vi.useRealTimers(); });
@@ -579,6 +584,21 @@ it.each([
   expect(open).toHaveBeenCalledTimes(2);
   expect(seen.length).toBeGreaterThan(0);
   expect(seen.filter(([health, error]) => health !== "reconnecting" || error !== message)).toEqual([]);
+});
+
+// Details and Actions tell a stopped service, which Start fixes, from a host that can't be reached (OS-2981).
+it("tells a stopped service from an unreachable one, and clears it once connected", async () => {
+  const f = await fixture();
+  let failure: Error | undefined = new ServiceUnavailableError("Service unavailable.");
+  const browser = new Browser([{ ...f.connection, open: async signal => { if (failure) throw failure; return f.connection.open(signal); } }]);
+  cleanups.push(() => browser.dispose()); browser.start();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("stopped"));
+  failure = new RemoteServiceUnavailableError("Service unavailable. Start it."); browser.retryNow(); await new Promise(resolve => setTimeout(resolve, 20));
+  expect(browser.getSnapshot().observations[0].failure).toBe("stopped");
+  failure = new ServiceTransportError("SSH to vm failed."); browser.retryNow();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("unreachable"));
+  failure = undefined; browser.retryNow();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0]).toMatchObject({ health: "connected", failure: undefined }));
 });
 
 it("does not double the period of an attach error that ends a sentence", async () => {

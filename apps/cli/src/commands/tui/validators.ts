@@ -20,6 +20,8 @@ export type Row = { profile: string; thread: ThreadRow; run?: RunRow };
 export type Health = "unknown" | "connecting" | "connected" | "reconnecting" | "incompatible";
 export interface Observation {
   health: Health;
+  /** Why the last attach failed: the host answered without a service, or it couldn't be reached or trusted. */
+  failure?: "stopped" | "unreachable";
   profiles: WorkerState[];
   version?: string;
   snapshot?: ServiceResponse;

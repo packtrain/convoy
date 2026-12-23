@@ -8,6 +8,7 @@ import { remoteVersion, sshBridge, sshForward } from "./ssh.js";
 import { remoteSchema, type Remote } from "./validators.js";
 import { remoteTransport, setTargetRemote, targetOption } from "./resolution.js";
 import { environmentExists } from "../environment/paths.js";
+import { alignColumns, plain } from "../tui/formatters.js";
 import { commandPath } from "../../lib/argv.js";
 
 const ROOTS = ["attach", "service", "project", "keys"];
@@ -45,11 +46,13 @@ export function registerRemoteCommands(program: Command) {
     .action((name: string, { mode, ...options }: { host: string; container?: string; command?: string; mode?: EnvironmentMode }) => report(async () => {
       const remote = remoteSchema.parse({ name, ...options });
       const refuseTaken = (remotes: Remote[]) => {
-        if (remotes.some(value => value.name === name)) throw new Error(`Remote ${name} already exists. Remove it first.`);
+        const taken = remotes.find(value => value.name === name);
+        if (taken) throw new Error(`${name} is already saved, for ${taken.host}. Choose another name, or run convoy remote remove ${name} first.`);
         if (environmentExists(name)) throw new Error(`Environment ${name} already uses this name, so --target ${name} would be ambiguous. Choose another name.`);
       };
       refuseTaken(readRemotes());
-      const { version, command } = await remoteVersion(remote);
+      console.error(`Checking ${name} over SSH…`);
+      const { version, command } = await remoteVersion(remote).catch((error: Error) => { throw new Error(`${error.message} ${name} was not saved.`); });
       const saved = command ? { ...remote, command } : remote;
       // Checked again on the list it extends: another command may have saved this name since.
       saveRemotes(remotes => { refuseTaken(remotes); return [...remotes, saved]; });
@@ -61,12 +64,18 @@ export function registerRemoteCommands(program: Command) {
         console.log(`Convoy ${version} on ${name} cannot choose its mode from here. Update it to 0.140.0 or later to choose.`);
         return;
       }
-      if (await sshForward(saved, ["service", "mode", ...(mode ? ["--mode", mode] : [])])) throw new Error(`Remote ${name} is saved, but its mode was not set. Retry with convoy service mode --remote ${name}.`);
+      if (!mode) console.log(`If ${name} asks how to separate projects, the answer applies to ${name}, not to this computer.`);
+      if (await sshForward(saved, ["service", "mode", ...(mode ? ["--mode", mode] : [])], undefined, true)) throw new Error(`Remote ${name} is saved, but its mode was not set. Retry with convoy service mode --remote ${name}.`);
+      console.log(`Next: open ${name} in convoy tui.`);
     }));
   command.command("list").option("--json", "Print JSON").action((options: { json?: boolean }) => report(async () => {
     const remotes = readRemotes().map(remote => ({ ...remote, transport: remoteTransport(remote) }));
     if (options.json) console.log(JSON.stringify(remotes));
-    else if (remotes.length) console.table(remotes);
+    else if (remotes.length) {
+      // A column with no value in any row is left out.
+      const columns = ([["NAME", "name"], ["HOST", "host"], ["CONTAINER", "container"], ["COMMAND", "command"], ["TRANSPORT", "transport"]] as const).filter(([, key]) => remotes.some(remote => remote[key]));
+      console.log(alignColumns([columns.map(([title]) => title), ...remotes.map(remote => columns.map(([, key]) => plain(remote[key] ?? "")))]).join("\n"));
+    }
     else console.log("No remotes. Add one with convoy remote add <name> --host <ssh-destination>.");
   }));
   command.command("remove <name>").description("Forget a saved target; the remote is unchanged")

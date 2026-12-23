@@ -26,8 +26,19 @@ explicit `--command` is never replaced. It rereads the file after that check, so
 saved meanwhile by another command is kept. Saves are not locked. Since CLI 0.140.0 (OS-2252), add then sets the target's
 mode over `ssh -t` when the terminal is interactive or `--mode shared|isolated`
 is given ([choosing the mode](cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets)).
-`remote list [--json]` prints saved targets. `remote remove <name>` forgets
+Before the target asks, add prints that the answer applies to the target, not to
+this computer. The question itself names the target's hostname and says the choice
+can't be changed later (CLI 0.273.0, OS-2981). That call uses `LogLevel=ERROR`, which
+drops ssh's "Connection to … closed." line; other terminal commands keep it, since
+it is how a dropped connection shows. Add ends with a pointer to `convoy tui`.
+`remote list [--json]` prints saved targets: a table of name, host and transport,
+plus container and command when a target has one. `remote remove <name>` forgets
 one and never changes the remote host.
+
+A name that is taken, or unknown to `remote remove` and `--remote`, fails with the
+saved host or the saved names. When the connection was refused or timed out, or the
+host has no route or doesn't resolve, the error says to check the machine, address
+and port. Any other SSH failure says to check that `ssh <host>` works without prompts.
 
 ## SSH invocation
 
@@ -110,7 +121,8 @@ CLI 0.109.0 wires these Actions to single SSH commands:
 - Saved logs run `convoy service logs --json` and validate each line. Output
   before the bridge marker is discarded, as for the bridge.
 - Project shell runs `convoy project shell <profile> --expected-identity <id>`
-  over `ssh -t`, after the existing pause confirmation.
+  over `ssh -t`. An isolated project asks to pause first; a shared one opens at
+  once ([Connection states and actions](cli-tui.md#connection-states-and-actions-os-2981)).
 
 Remotes have no environment maintenance.
 

@@ -84,7 +84,7 @@ export function Dialog({ lines, error, width: columns, height: rows, buttons, on
     if (!onText && input === "y" && enabled && buttons.length > 1) buttons.at(-1)?.activate();
   });
   return <Box position={inline ? "relative" : "absolute"} marginLeft={inline ? 0 : Math.max(0, Math.floor((columns - width) / 2))} marginTop={inline ? 0 : Math.max(0, Math.floor((rows - height) / 2))}
-    width={width} height={inline ? Math.min(rows, height) : height} flexDirection="column" borderStyle={inline ? undefined : "round"} borderColor={palette.accent} backgroundColor={inline ? palette.base ?? "black" : palette.surface ?? "black"} paddingX={2} paddingY={1}>
+    width={width} height={inline ? Math.min(rows, height) : height} flexDirection="column" borderStyle={inline ? undefined : "round"} borderColor={palette.accent} borderBackgroundColor={palette.surface ?? "black"} backgroundColor={inline ? palette.base ?? "black" : palette.surface ?? "black"} paddingX={2} paddingY={1}>
     {view.above > 0 && <Text color={palette.muted}>↑ {view.above} more</Text>}
     {visible.map((line, i) => {
       const lit = fits && highlight !== undefined && body[i + start - errors.length]?.i === highlight;

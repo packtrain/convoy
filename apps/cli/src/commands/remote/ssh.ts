@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { Duplex, finished } from "node:stream";
-import { ServiceTransportError } from "../service/errors.js";
+import { RemoteServiceUnavailableError, ServiceTransportError } from "../service/errors.js";
 import { isTailnet } from "./resolution.js";
 import type { Remote } from "./validators.js";
 
@@ -10,6 +10,8 @@ const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 const INSTALL_PATHS = ["/opt/convoy/node_modules/.bin/convoy", "/usr/local/bin/convoy"];
 // ssh errors that mean the host was never reached, unlike a host-key or auth failure.
 const UNREACHABLE = /timed out|no route to host|network is unreachable|could not resolve hostname/i;
+// A wrong address or port, or a machine that is off; the login was never tried.
+const NOT_CONNECTED = new RegExp(`${UNREACHABLE.source}|connection refused`, "i");
 // Windows' ssh.exe hangs on Node's default pipes; elsewhere this is the same. Spec: docs/specs/cli-windows.md#linux-ssh-targets
 const PIPES: ["overlapped", "overlapped", "overlapped"] = ["overlapped", "overlapped", "overlapped"];
 class CliNotFoundError extends ServiceTransportError {}
@@ -18,10 +20,11 @@ class CliNotFoundError extends ServiceTransportError {}
  * Uses the account's SSH config and known_hosts; never prompts or forwards agents, X11 or ports.
  * Runs through the remote login shell so its profile's PATH reaches a shared service. Spec: docs/specs/cli-shared-environments.md#execution
  */
-export function sshArgs(remote: Remote, args: string[], options: { tty?: boolean; marker?: boolean } = {}) {
+export function sshArgs(remote: Remote, args: string[], options: { tty?: boolean; marker?: boolean; quiet?: boolean } = {}) {
   const command = [...(remote.container ? ["docker", "exec", "-i", ...(options.tty ? ["-t"] : []), remote.container] : []), remote.command ?? "convoy", ...args];
   return [options.tty ? "-t" : "-T", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes",
     "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+    ...(options.quiet ? ["-o", "LogLevel=ERROR"] : []),
     // Windows' OpenSSH can't share a connection. Spec: docs/specs/cli-windows.md#linux-ssh-targets
     ...(process.platform === "win32" ? ["-o", "ControlMaster=no", "-o", "ControlPath=none"] : []), "--", remote.host,
     `exec "$SHELL" -lc ${quote(`${options.marker ? `echo ${MARKER}; ` : ""}exec ${command.map(quote).join(" ")}`)}`];
@@ -32,13 +35,15 @@ const exitStatus = (code: number | null) => code === 0xffffffff ? 255 : code;
 
 function failure(remote: Remote, code: number | null, stderr: string) {
   // eslint-disable-next-line no-control-regex -- strip terminal control bytes from remote stderr
-  const detail = stderr.replace(/[\0-\x1f\x7f]+/g, " ").trim().slice(-512);
+  const detail = stderr.replace(/[\0-\x1f\x7f]+/g, " ").trim().slice(-512)
+    // Windows' ssh names no host here.
+    .replace(/banner exchange: |Connection to UNKNOWN port -1: /g, "");
   if (code === 255) {
     const hint = isTailnet(remote.host) && UNREACHABLE.test(detail) ? ` ${remote.host} is a Tailscale address. Tailscale may be off or logged out on this machine or the target.` : "";
-    return new ServiceTransportError(`SSH to ${remote.host} failed: ${(detail || "connection error").replace(/\.?$/, ".")} Check that ssh ${remote.host} works without prompts.${hint}`);
+    return new ServiceTransportError(`SSH to ${remote.host} failed: ${(detail || "connection error").replace(/\.?$/, ".")} ${NOT_CONNECTED.test(detail) ? "Check that the machine is on and that its address and SSH port are right." : `Check that ssh ${remote.host} works without prompts.`}${hint}`);
   }
   if (code === 127) return new CliNotFoundError(`Convoy CLI not found on ${remote.name}${remote.container ? ` in container ${remote.container}` : ""}. Install a compatible CLI there or set its absolute path with --command.`);
-  if (detail.includes("Service unavailable.")) return new ServiceTransportError(`Service unavailable. Start it with convoy service start -b --remote ${remote.name}.`);
+  if (detail.includes("Service unavailable.")) return new RemoteServiceUnavailableError(`Service unavailable. Start it with convoy service start -b --remote ${remote.name}.`);
   return new ServiceTransportError(`Remote ${remote.name}: ${detail || `bridge exited with status ${code ?? "unknown"}.`}`);
 }
 
@@ -79,12 +84,13 @@ export function sshRun(remote: Remote, args: string[], timeout = 30_000, input?:
     const child = spawn("ssh", sshArgs(remote, args, { marker: true }), { stdio: PIPES });
     child.stdin.on("error", () => {});
     child.stdin.end(input);
-    let stdout = "", stderr = "", ended: Error | undefined;
+    let stdout = "", stderr = "", received = 0, ended: Error | undefined;
     const end = (reason: Error) => { ended ??= reason; child.kill("SIGKILL"); };
     const timer = setTimeout(() => end(new ServiceTransportError(`Remote ${remote.name} did not answer within ${Math.round(timeout / 1000)} seconds.`)), timeout);
     // setEncoding keeps a character split across two reads whole.
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      if (stdout.length + chunk.length > 1024 * 1024) end(new ServiceTransportError(`Remote ${remote.name} sent more than Convoy reads at once.`));
+      received += Buffer.byteLength(chunk);
+      if (received > 1024 * 1024) end(new ServiceTransportError(`Remote ${remote.name} sent more than Convoy reads at once.`));
       else stdout += chunk;
     });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
@@ -115,12 +121,12 @@ export async function remoteVersion(remote: Remote, timeout = 30_000, paths = IN
   return { version: parse(output), command: output.split("\n")[0] };
 }
 
-/** Runs one CLI command on the remote with this terminal attached; resolves its exit status. */
-export function sshForward(remote: Remote, args: string[], signal?: AbortSignal): Promise<number> {
+/** Runs one CLI command on the remote with this terminal attached; resolves its exit status. `quiet` drops ssh's "Connection closed" line. */
+export function sshForward(remote: Remote, args: string[], signal?: AbortSignal, quiet = false): Promise<number> {
   const { stdin, stdout, stderr } = process, tty = Boolean(stdin.isTTY && stdout.isTTY);
   // Windows: a pipe this process was given may be the kind ssh.exe hangs on, so it is relayed.
   const handle = (terminal: boolean) => process.platform === "win32" && !terminal ? "overlapped" : "inherit";
-  const child = spawn("ssh", sshArgs(remote, args, { tty }), { stdio: [handle(stdin.isTTY), handle(stdout.isTTY), handle(stderr.isTTY)], signal });
+  const child = spawn("ssh", sshArgs(remote, args, { tty, quiet }), { stdio: [handle(stdin.isTTY), handle(stdout.isTTY), handle(stderr.isTTY)], signal });
   let broken = false;
   // A reader that closed early (`| head`) ends ssh, as a broken pipe does where ssh holds it. So does any other relay that fails.
   const stop = () => { broken = true; child.stdout?.destroy(); child.stderr?.destroy(); child.kill(); };

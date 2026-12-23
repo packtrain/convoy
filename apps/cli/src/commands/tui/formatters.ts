@@ -101,8 +101,7 @@ export function alignColumns(rows: string[][]): string[] {
 const heading = (text: string): DetailLine => ({ text, kind: "heading" });
 const note = (text: string): DetailLine => ({ text: plain(text), kind: "note" });
 /** Label and value pairs with the labels in one muted column. */
-function fields(pairs: ([string, string] | [string, string, "warning" | undefined])[], indent: string): DetailLine[] {
-  const width = Math.max(...pairs.map(([label]) => label.length));
+function fields(pairs: ([string, string] | [string, string, "warning" | undefined])[], indent: string, width = Math.max(...pairs.map(([label]) => label.length))): DetailLine[] {
   return pairs.map(([label, value, tone]) => ({ text: plain(`${indent}${label.padEnd(width)}  ${value}`), label: indent.length + width, ...tone ? { tone } : {} }));
 }
 
@@ -130,7 +129,7 @@ export const enrollmentLabel = (item: { url: string; environmentId: string; name
 function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string): [string, string][] {
   if (!snapshot || !snapshot.mode || !enroll) return [];
   const enrollments = snapshot.enrollments ?? [];
-  if (!enrollments.length) return [["Enrollment", `not enrolled. Run ${enroll} to offer it in every project.`]];
+  if (!enrollments.length) return [["Enrollment", "not enrolled · press [a], then [e]"]];
   return enrollments.map(item => {
     const label = enrollmentLabel(item);
     switch (item.state) {
@@ -142,31 +141,39 @@ function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string
   });
 }
 
+/** Never connected yet reads differently from a lost connection. */
+export const healthLabel = (observation: Observation) => observation.health === "reconnecting" && !observation.snapshot ? "not connected · retrying" : observation.health;
+
 export function detailLines(state: BrowseState, endpoint: string, clientVersion: string, mode?: EnvironmentMode, enroll?: string): DetailLine[] {
   const observation = state.observations[state.scope.connection];
   const snapshot = state.stale && observation.environmentStatus ? undefined : observation.snapshot;
   const { inspection, environmentStatus: status } = observation;
   const shown = snapshot?.mode ?? mode;
   const node = inspection ? [`Node ${inspection.nodeVersion}`] : [];
-  const service = snapshot ? [snapshot.stopping ? "stopping" : "running", `PID ${snapshot.pid}`, ...node].join(" · ")
+  const service = observation.failure === "stopped" ? "not running" : snapshot ? [snapshot.stopping ? "stopping" : "running", `PID ${snapshot.pid}`, ...node].join(" · ")
     : typeof status?.serviceRunning === "boolean" ? [`${status.serviceRunning ? "running" : "stopped"} at last environment check`, ...node].join(" · ")
-      : "Service state has not been observed. Retry connection or inspect Actions.";
+      : "unknown until this connects";
   const [source, target] = observation.version ? ["service", observation.version] : typeof status?.selectedVersion === "string" ? ["selected", status.selectedVersion] : [];
   // Spec: docs/specs/cli-tui.md#outdated-service-version-cli-01850-os-2629
   const older = target !== undefined && compareVersions(target, clientVersion) < 0;
   const version = target ? ` · ${source} ${target}${older ? " · older than client, update from Actions" : ""}` : "";
+  // Environment and Diagnostics share one label column.
+  const COLUMN = "Configuration".length;
   const environment = fields([
-    ["Connection", `${observation.health}${state.stale ? " (stale)" : ""}`],
+    ["Connection", `${healthLabel(observation)}${state.stale && observation.snapshot ? " (stale)" : ""}`],
     ...shown ? [["Mode", MODE_LABELS[shown]] as [string, string]] : [],
     ...enrollmentFields(snapshot, enroll),
     ["Version", `client ${clientVersion}${version}`, older ? "warning" : undefined],
     ["Service", service],
     ...typeof status?.state === "string" ? [["Container", status.state] as [string, string]] : [],
     ...status?.recoveryPending === true ? [["Recovery", "pending"] as [string, string]] : [],
-    ...snapshot ? [["Configuration", snapshot.configurationError ? "invalid; last valid workers retained" : "valid"] as [string, string]] : [],
+    ...snapshot?.configurationError ? [["Configuration", "invalid; last valid workers retained"] as [string, string]] : [],
+  ], "  ", COLUMN);
+  const diagnostics = fields([
+    ...snapshot && !snapshot.configurationError ? [["Configuration", "valid"] as [string, string]] : [],
     ["Endpoint", endpoint],
     ...snapshot?.epoch ? [["Epoch", snapshot.epoch] as [string, string]] : [],
-  ], "  ");
+  ], "  ", COLUMN);
   const runtimes = runtimeSection(observation.profiles, shown === "shared");
   const reports = runtimes.some(line => line.row);
   const projects = observation.profiles.flatMap(profile => {
@@ -179,7 +186,8 @@ export function detailLines(state: BrowseState, endpoint: string, clientVersion:
   const gap = { text: "" };
   return [...(observation.guidance ?? []).map(text => ({ text: plain(text) })), heading("Environment"), ...environment,
     ...runtimes.length ? [gap, ...runtimes] : [],
-    ...projects.length ? [gap, heading("Projects"), ...projects, note("  Settings were captured when each project attached.")] : []];
+    ...projects.length ? [gap, heading("Projects"), ...projects, note("  Settings were captured when each project attached.")] : [],
+    gap, heading("Diagnostics"), ...diagnostics];
 }
 
 
@@ -242,6 +250,16 @@ export function scrollWindow(total: number, capacity: number, start: number, foc
   if (at !== undefined) { if (at < first) first = at; while (at >= first + fit(first)) first++; }
   while (first > 0 && first + fit(first) > total) first--;
   return { start: first, end: first + fit(first), above: first, below: total - first - fit(first) };
+}
+
+/** The two-line rows shown in `lines` lines with `selected` in view; `above` and `below` count hidden rows and take a line each. A count that doesn't fit beside the selected row is 0. */
+export function rowWindow(total: number, lines: number, selected: number) {
+  if (total * 2 <= lines) return { start: 0, end: total, above: 0, below: 0 };
+  const edge = Math.max(1, Math.floor((lines - 1) / 2)), middle = Math.max(1, Math.floor((lines - 2) / 2));
+  const start = selected < edge ? 0 : selected >= total - edge ? total - edge : selected - middle + 1;
+  const end = selected < edge ? edge : selected >= total - edge ? total : selected + 1;
+  const counts = (end - start) * 2 + Number(start > 0) + Number(end < total) <= lines;
+  return { start, end, above: counts ? start : 0, below: counts ? total - end : 0 };
 }
 
 /** Footer key hints that fit `width`, dropping from the end of `hints` and never from `tail`. */

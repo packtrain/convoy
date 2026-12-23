@@ -161,7 +161,7 @@ it("explains why saved remotes cannot be read", () => {
   writeFileSync(file, JSON.stringify({ schema: 1, remotes: [] }), { mode: 0o644 });
   // Windows has no mode bits: another account's read grant is the same mistake there.
   if (process.platform === "win32") execFileSync("icacls.exe", [file, "/grant", "*S-1-5-32-545:R"], { stdio: "ignore" });
-  expect(connections(undefined, root).warnings).toEqual([expect.stringContaining(process.platform === "win32" ? `${file} grants access to S-1-5-32-545` : "Unsafe remote targets file")]);
+  expect(connections(undefined, root).warnings).toEqual([expect.stringContaining(process.platform === "win32" ? `${file} grants access to Users (S-1-5-32-545)` : "Unsafe remote targets file")]);
 });
 posix("reads a managed Docker record without mode as isolated (OS-2249)", () => {
   const root = home(); const legacy = saved(root, "legacy");

@@ -5,6 +5,7 @@ import { Box, Text, useInput } from "ink";
 import { ActionDialog } from "../actions/index.js";
 import { Clickable } from "../dialog/index.js";
 import { palette, plain, wrapLines } from "../formatters.js";
+import { observedMode } from "../resolution.js";
 import { MANAGED_RUNTIME_LABELS, type ManagedCredentialStatus } from "../../../lib/config/credentials/validators.js";
 import type { WorkerState } from "../../service/validators.js";
 import { runtimeAccessChoices } from "./workflow.js";
@@ -19,6 +20,7 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
   const exitLabel = existing ? "Back" : "Skip";
   const state = useSyncExternalStore(browser.subscribe, browser.getSnapshot);
   const target = browser.targets[state.scope.connection];
+  const shared = observedMode(target, state.observations[state.scope.connection]) === "shared";
   const [loadedProject, setProject] = useState<WorkerState>();
   const project = state.observations[state.scope.connection].profiles.find(worker => worker.profile === profile
     && (!loadedProject?.identity || worker.identity === loadedProject.identity)) ?? loadedProject;
@@ -116,7 +118,9 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
             color: checking ? palette.muted : accounts?.[runtime]?.status === "signed-in" ? palette.success : palette.warning }] : []),
         ]),
         "",
-        ...(unknownAccount ? [{ text: target.mode === "shared" ? "Refresh or update Codex and Claude Code to check accounts." : "Refresh or update the environment CLI and launcher to check accounts.", color: palette.warning }] : []),
+        ...(unknownAccount ? [{ text: shared ? "Refresh or update Codex and Claude Code to check accounts." : "Refresh or update the environment CLI and launcher to check accounts.", color: palette.warning }] : []),
+        // Its one login serves every project, so it reloads them all.
+        ...(shared && target.shell && runtimes.some(runtime => value(runtime).mode === "native") ? [`To sign in, open ${plain(target.name)}'s Details and press l on a runtime.`] : []),
         ...(!project ? ["Runtime detection is unavailable. Retry or use project Actions later."] : project.runtimes === undefined ? [!project.warning && ["connecting", "retrying"].includes(project.status)
           ? `Waiting for the project to detect runtimes. Choices appear automatically; you can ${existing ? "go back" : "Skip"}.`
           : "Runtimes are unknown. Reload the project from Actions to detect them."] : !runtimes.length ? ["No supported login runtimes detected."] : []),
@@ -126,7 +130,7 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
       { label: exitLabel, activate: onDone },
       ...runtimes.flatMap(runtime => [
         ...(compatible && (runtimeAccessChoices(runtime, status?.entries ?? []).length > 0 || value(runtime).mode !== "native") ? [{ label: `${MANAGED_RUNTIME_LABELS[runtime]} authentication: ${label(runtime)}`, activate: () => setChoosing(runtime) }] : []),
-        ...(value(runtime).mode === "native" && (saved[runtime] ?? native).mode === "native" && !access.reloadPending && target.shell ? [{ label: `${accounts?.[runtime]?.status === "signed-in" ? "Sign in again to" : "Sign in to"} ${MANAGED_RUNTIME_LABELS[runtime]}`, activate: () => browser.beginAction(runtime === "codex" ? "login-codex" : "login-claude-code") }] : []),
+        ...(value(runtime).mode === "native" && (saved[runtime] ?? native).mode === "native" && !access.reloadPending && target.shell && !shared ? [{ label: `${accounts?.[runtime]?.status === "signed-in" ? "Sign in again to" : "Sign in to"} ${MANAGED_RUNTIME_LABELS[runtime]}`, activate: () => browser.beginAction(runtime === "codex" ? "login-codex" : "login-claude-code") }] : []),
       ]),
       ...(compatible && changed ? [{ label: "Save and reload", activate: () => void save() }] : []),
       { label: "Refresh", activate: () => { setRefresh(value => value + 1); void load(); } },

@@ -97,6 +97,7 @@ it.each([
   // OS-2987: BatchMode turns a missing key into this, instead of a password prompt nobody can answer.
   ["a login that would need a prompt", 'fail("dev@vm: Permission denied (publickey,password).");', "SSH to dev@vm failed: dev@vm: Permission denied (publickey,password). Check that ssh dev@vm works without prompts."],
   ["a missing executable", 'fail("missing-convoy: not found", 127);', "Convoy CLI not found on vm"],
+  ["a refused connection, as Windows' ssh words it", 'fail("banner exchange: Connection to UNKNOWN port -1: Connection refused");', "SSH to dev@vm failed: Connection refused. Check that the machine is on and that its address and SSH port are right."],
   ["a stopped service", "remote();", "Service unavailable. Start it with convoy service start -b --remote vm."],
   ["an unreachable tailnet host with a Tailscale hint (OS-2786)", 'fail("ssh: connect to host 100.64.0.7 port 22: Operation timed out");', TAILSCALE_HINT, "dev@100.64.0.7"],
   ["an unresolved MagicDNS name with a Tailscale hint (OS-2786)", 'fail("ssh: Could not resolve hostname box.tail1234.ts.net: Name or service not known");',
@@ -349,10 +350,11 @@ it("keeps a character split across two reads of a captured command (OS-2987)", a
   await expect(output).resolves.toBe("café");
 });
 
-it("fails a captured command that sends too much, even if it already exited 0 (OS-2987)", async () => {
+// Bytes, not characters: 360,000 of the second are over 1 MiB.
+it.each([["x", 1024 * 1024], ["€", 360_000]])("fails a captured command that sends too much, even if it already exited 0: %s (OS-2987)", async (character, count) => {
   const child = fakeChild(); mocks.spawn = () => child;
   const output = sshRun(remote(), ["service", "logs"]);
-  child.stdout.write("convoy-bridge-ready-1\n" + "x".repeat(1024 * 1024)); await new Promise(setImmediate);
+  child.stdout.write("convoy-bridge-ready-1\n" + character.repeat(count)); await new Promise(setImmediate);
   child.emit("close", 0);
   await expect(output).rejects.toThrow("Remote vm sent more than Convoy reads at once.");
 });

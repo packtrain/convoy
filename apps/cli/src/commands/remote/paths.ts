@@ -38,7 +38,7 @@ export function saveRemotes(change: Remote[] | ((saved: Remote[]) => Remote[]), 
 }
 
 export function readRemote(name: string, home = homedir()): Remote {
-  const remote = readRemotes(home).find(value => value.name === name);
-  if (!remote) throw new Error(`Unknown remote ${name}. Add it with convoy remote add ${name} --host <ssh-destination>.`);
+  const saved = readRemotes(home), remote = saved.find(value => value.name === name);
+  if (!remote) throw new Error(`No saved remote named ${name}. ${saved.length ? `Saved: ${saved.map(value => value.name).join(", ")}.` : "None are saved. Add one with convoy remote add <name> --host <ssh-destination>."}`);
   return remote;
 }

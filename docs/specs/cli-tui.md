@@ -407,7 +407,7 @@ controls, so background failures do not repeatedly interrupt browsing. Standalon
 one-shot command prompts retain their existing terminal behavior and flags.
 These presentation changes add no service or database requests.
 
-CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" on a shared target since 0.272.0) and
+CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" unless the project is known to be isolated, since 0.273.0) and
 v Remove project from environment to Actions. These controls require one selected
 registered project and a live service with host-cli-v1. All projects and connection
 scope report why a project control is unavailable. Opening Actions or returning
@@ -1502,10 +1502,10 @@ Step 3 of the mouse plan. A click does what its key does:
   `[ Install / update ]` and `[ Refresh ]` press their buttons.
 - Inline hints on the main screen: `[w] Details` and the "more projects" line open
   the warnings, the `[c] Cancel selected run` line cancels, and the `[s] Retry check`
-  and `[f] Retry connection` lines run their key. A hint line does nothing where its
+  and `[f] Retry` lines run their key. A hint line does nothing where its
   key does nothing, and from CLI 0.168.1 it leaves the key out where the key is off:
   Credentials and Agent runtimes show the error without `[s] Retry check`.
-- The Details toolbar: `[s] Inspect status`, `[f] Retry connection` and
+- The Details toolbar: `[s] Inspect status`, `[f] Retry` (while disconnected) and
   `[+] Add project`.
 - A run row: the first click selects it and focuses the table, and a click on the
   selected row opens it as Enter does (a thread's history, then a run's logs).
@@ -1520,7 +1520,7 @@ menu ignores clicks while an action is pending or busy, and the main screen's
 The footer's key legend is not clickable: it lists shortcuts, not buttons. The
 Runtime access menu and form fields are OS-2453, step 4 of the plan.
 
-`navigation.tsx mouse-buttons` clicks `[b] Start shared service` in the Actions menu
+`navigation.tsx mouse-buttons` clicks `[b] Start service` in the Actions menu
 and checks that it asks for confirmation. Then it clicks the dialog's confirm button
 where it covers the `[z] Stop environment` row: start runs and no environment
 workflow opens. It also checks that one click selects a run row and a second opens
@@ -1981,14 +1981,67 @@ needs managed Docker. Rules and reasons:
 [Local in the TUI](cli-windows.md#local-in-the-tui). On every platform, a
 refused service endpoint now retries every 30 s instead of every 3 s, and a
 Local start's warnings show in the action's result. A connection error shows up
-to five lines, not two, and stays while you switch between that environment's
+to eight lines, not two, ends in `…` when cut, and stays while you switch between that environment's
 views. Credentials and Agent runtimes keep 12 rows of their own: a longer error
-is cut to two lines with a pointer to Details, and the project notices line
-hides when it would take those rows (`w` still opens it). A shared project's
-shell is labelled "Project shell".
+is cut to two lines with a pointer to Details when it has more than three, and the project notices line
+hides when it would take those rows (`w` still opens it).
 
 Saved SSH remotes show on Windows as elsewhere, with the actions of a Linux
 target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
+
+### Connection states and actions (OS-2981)
+
+- An observation records why the last attach failed. `stopped`: the host
+  answered and no service runs there. `unreachable`: anything else, such as a
+  failed SSH login or a refused folder. When a stopped service can be started
+  from here, the banner says so and names the keys: `[a]`, then `[b]` on
+  Details; `[b]` while the Actions panel has focus. Details' Service row reads "not running" or
+  "unknown until this connects".
+- An environment that never connected reads "not connected · retrying", without
+  a stale marker: there is nothing old on screen.
+- An SSH target that isn't connected offers Start, Service logs and Check only
+  once the current connection found its service stopped. Each opens its own SSH
+  command, which would fail the same way. Selecting another environment, or
+  losing the connection, drops what was found before.
+- Actions, Details and Credentials use the mode the service reports, and the
+  target's own record until it does. An SSH target has no record, so before this
+  a shared one was handled as isolated: its shell asked to pause the project
+  and was called private, and sign-in sat in each project's Actions. Now it
+  works like shared Local: "Project shell" opens at once, and sign-in is in
+  Details, which Runtime access also points to. While nothing reports the mode,
+  the pause stays, and no text says whose login or shell it is.
+- A shared sign-in covers the projects its confirmation counted. If the service
+  lists others by then, the TUI asks again with the new count before it signs in.
+  A project that registers during the login isn't reloaded.
+- Actions lists Start, Stop, Service logs, Enroll and Unenroll, with the same
+  keys as before. Until the user moves the selection, it sits on Start while
+  Start works, and otherwise on Service logs. Running Start doesn't count as
+  moving it. While an SSH target can't be reached, the footer offers `[f] retry`
+  instead of Enter. SSH targets have no Enroll or
+  Unenroll row: those run on the machine itself.
+  An unavailable action is muted and names its reason when selected.
+- Start and the first credential read draw a frame before they run, because their
+  access checks block the screen on Windows. During a start only `[q]` works, and
+  the footer says the start still finishes. The connection error hides until the start ends.
+- Credentials shows the connection's reason once, in the banner. It reads the
+  status on open and once per new connection, and only the latest read shows its
+  result. An error of its own, such as an unreadable store, still shows in full.
+  Without a connection the list stays readable, but Add, assign, rotate, disable
+  and delete don't open, and neither does a project's editor: the service makes
+  those changes, so it would refuse them after the user typed a key. An editor
+  that is already open keeps its draft and saves once the service is back.
+- A service too old for credentials names the step this target has: `[t] Restart
+  service` or Update CLI on managed Docker, an update of the host's CLI plus Stop
+  and Start on SSH, Stop and Start on Local.
+  A row leads with the provider and ends with the revision, so a narrow screen
+  cuts that first.
+- A banner of three lines fits above Credentials. A longer one is cut to two, with
+  a Windows path shortened to its last name, so who has access stays visible.
+- Details lists the endpoint, epoch and a valid configuration last, under
+  Diagnostics. An invalid configuration stays at the top.
+- The runs table counts the threads above and below the ones it shows. A side
+  with nothing hidden takes no line. The selected thread comes first: a count that
+  doesn't fit beside it is left out, and with one line only its title shows.
 
 ### Request cost
 
@@ -1998,7 +2051,13 @@ No Convex requests. A refused endpoint makes a tenth of the attempts it made.
 
 `tui/resolution.test.ts` covers the pipe label, the hidden records, saved remotes, start
 warnings and the endpoint error; `tui/workflow.test.ts` the 30 s retry and the
-Add environment guard; `navigation.tsx no-add-environment` the sidebar, `E`, `↑`
-and the key list, and `navigation.tsx error` a real refusal at 80 columns;
+Add environment guard; the failure kinds; `tui/actions/workflow.test.ts` the
+frame before a start, the SSH actions while unconnected and the second question
+of a shared sign-in; `navigation.tsx
+no-add-environment` the sidebar, `E`, `↑`
+and the key list, `navigation.tsx error` a real refusal at 80 columns, the stopped banner and the
+busy view; `navigation.tsx local` a shared SSH target's Actions; `credentials.tsx
+status-error` the single reason, `offline` the reads per connection and the kept
+draft, `unknown-mode` the neutral texts; `frames.tsx` the run counts and the smallest tables;
 `tui/render.test.ts` the screen used on Windows; `tui/details/workflow.test.ts`
 the Cursor note. Native runs are in the [verification record](cli-windows.md#verification-record).

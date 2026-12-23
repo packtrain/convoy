@@ -1,7 +1,7 @@
 import { ServiceRejectedError } from "../../service/errors.js";
 import type { ServiceClient } from "../../service/client.js";
 import { serviceInspectionSchema, type LogEntry, type ServiceInspection, type ServiceResponse } from "../../service/validators.js";
-import type { Connection } from "../resolution.js";
+import { observedMode, unreached, type Connection } from "../resolution.js";
 import type { BrowseState, Row } from "../validators.js";
 import { loginRuntime, type Action, type ActionState } from "./validators.js";
 import { loginRuntimeLabels, type LoginRuntime } from "../../project/validators.js";
@@ -37,6 +37,9 @@ export class ActionWorkflow {
     const target = this.host.targets[state.scope.connection];
     const client = this.host.client();
     const live = client && !client.isClosed && state.observations[state.scope.connection].health === "connected";
+    const observation = state.observations[state.scope.connection], shared = observedMode(target, observation) === "shared";
+    // These open their own SSH command, which fails the same way the connection does.
+    if (["start", "logs", "check"].includes(kind) && !live && unreached(target, observation)) return observation.failure ? `${target.name} isn't connected. Fix the connection first.` : `${target.name} isn't connected yet.`;
     if (kind === "start") return target.start ? undefined : target.startUnavailable ?? "Start is unavailable on this transport.";
     if (kind === "enroll") return target.enroll ? undefined : "Enroll runs on this machine or a managed Docker target.";
     if (kind === "unenroll") {
@@ -49,10 +52,11 @@ export class ActionWorkflow {
       if (state.scope.details || !state.scope.profile) return "Select one registered project first.";
       return target.check ? undefined : "Project check needs a shared environment, a configured Linux project environment, a managed Docker target or an SSH remote.";
     }
+    if (!live && observation.failure === "stopped") return "The service isn't running.";
     if (!live) return "Service disconnected. Reconnect before using this control.";
     const login = loginRuntime(kind), observed = state.observations[state.scope.connection].profiles;
     // A shared environment's login is its own: Details runs it once, then reloads every project. Spec: docs/specs/cli-tui.md#runtimes-in-details-cli-01690-os-2502
-    if (login && target.mode === "shared") {
+    if (login && shared) {
       if (!state.scope.details) return "Sign in from environment Details. A login on a shared environment applies to every project.";
       if (!observed.length) return "Add a project first. Sign in runs through this environment's service.";
       if (!client?.hello?.capabilities?.includes("host-cli-v1")) return "Update the service for project maintenance.";
@@ -66,9 +70,9 @@ export class ActionWorkflow {
       if (!project) return "Project is no longer registered. Select another project.";
       if (!client?.hello?.capabilities?.includes("host-cli-v1")) return "Update the service for project maintenance.";
       if (kind === "concurrency" && !client.hello.capabilities.includes("project-configure-v1")) return "Update the service to change concurrency.";
-      if ((kind === "shell" || loginRuntime(kind)) && !target.shell) return "Private shell requires a configured Linux project environment or managed Docker target.";
+      if ((kind === "shell" || loginRuntime(kind)) && !target.shell) return "A project shell requires a configured Linux project environment or managed Docker target.";
       if (login && project.runtimes && !project.runtimes.includes(login)) {
-        return `${loginRuntimeLabels[login]} was not detected on this target when ${project.profile} last started. Install it ${target.mode === "shared" ? "for this account" : "root-owned, for example under /usr/local/bin"}, then [u] Reload project.`;
+        return `${loginRuntimeLabels[login]} was not detected on this target when ${project.profile} last started. Install it ${shared ? "for this account" : "root-owned, for example under /usr/local/bin"}, then [u] Reload project.`;
       }
     }
     if (kind === "cancel") {
@@ -84,11 +88,11 @@ export class ActionWorkflow {
     this.actionClient = this.host.client();
     const state = this.host.state();
     // A shared shell interrupts nothing, so it needs no pause or confirmation. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins
-    const terminal = kind === "shell" || Boolean(loginRuntime(kind)), shared = terminal && this.host.targets[state.scope.connection].mode === "shared";
+    const terminal = kind === "shell" || Boolean(loginRuntime(kind)), shared = terminal && observedMode(this.host.targets[state.scope.connection], state.observations[state.scope.connection]) === "shared";
     // A shared Sign in runs its terminal through any registered project, then reloads them all, so it confirms.
     const environment = shared && Boolean(loginRuntime(kind)), profiles = state.observations[state.scope.connection].profiles;
     const project = environment ? profiles[0] : profiles.find(p => p.profile === state.scope.profile);
-    this.host.set({ action: { kind, row, profile: environment ? project?.profile : state.scope.profile, identity: project?.identity, environment: environment || undefined,
+    this.host.set({ action: { kind, row, profile: environment ? project?.profile : state.scope.profile, identity: project?.identity, environment: environment || undefined, projects: environment ? profiles.map(({ profile, identity }) => ({ profile, identity })) : undefined,
       pauseBeforeShell: terminal && !shared && !project?.paused, pending: environment || (!shared && !["status", "logs", "check", "enroll"].includes(kind)) } });
     if (!this.host.state().action?.pending) void this.executeAction();
   }
@@ -123,7 +127,7 @@ export class ActionWorkflow {
     }
     this.host.set({ action: { ...action, pending: false, busy: true, message: undefined } });
     let sent = false, preflightCompleted = false, shellStarted = false;
-    const login = loginRuntime(kind), shared = target.mode === "shared";
+    const login = loginRuntime(kind), mode = observedMode(target, this.host.state().observations[this.host.state().scope.connection]), shared = mode === "shared";
     try {
       let message: string;
       let entries: LogEntry[] | undefined;
@@ -132,6 +136,15 @@ export class ActionWorkflow {
         const status = await client!.request({ op: "status" });
         this.host.event(status);
         preflightCompleted = true;
+        const registered = (projects: { profile: string; identity?: string }[] = []) => projects.map(p => `${p.profile}\n${p.identity}`).sort().join("\n");
+        if (action.projects && registered(action.projects) !== registered(status.profiles)) {
+          if (this.host.disposed() || revision !== this.host.revision()) return;
+          // The answer covered other projects, so ask about these.
+          this.host.set({ action: undefined }); this.beginAction(kind);
+          const again = this.host.state().action;
+          if (again?.pending) this.host.set({ action: { ...again, changed: true } });
+          return;
+        }
         const project = status.profiles?.find(p => p.profile === action.profile);
         if (!project || project.identity !== action.identity) throw new Error("Project registration changed. Inspect status and confirm again.");
         if (kind === "shell" || login) {
@@ -155,7 +168,7 @@ export class ActionWorkflow {
             // The login can take minutes; reload only the registrations that were confirmed and still stand.
             const after = await client!.request({ op: "status" });
             this.host.event(after);
-            const confirmed = status.profiles ?? [];
+            const confirmed = action.projects ?? [];
             const projects = confirmed.filter(p => after.profiles?.some(now => now.profile === p.profile && now.identity === p.identity));
             for (const { profile } of projects) await client!.request({ op: "reconcile", profile, interrupt: true });
             const changed = confirmed.filter(p => !projects.includes(p)).map(p => p.profile);
@@ -166,14 +179,14 @@ export class ActionWorkflow {
             sent = true;
             await client!.request({ op: "reconcile", profile: action.profile, interrupt: true });
             message = await this.online(client!, action.profile!, login);
-          } else message = "Shell exited. Native runtime login stays in this project's private HOME. Use [u] Reload project to resume its connection and load changes; other projects remain connected.";
+          } else message = `Shell exited. ${mode === "isolated" ? "Native runtime login stays in this project's private HOME. " : ""}Use [u] Reload project to resume its connection and load changes; other projects remain connected.`;
         } else {
           sent = true;
           const response = await client!.request(kind === "remove"
             ? { op: "project.remove", profile: action.profile, interrupt: true }
             : kind === "concurrency" ? { op: "project.configure", profile: action.profile, concurrency: action.concurrency ?? null, interrupt: Boolean(action.interrupt) }
               : { op: "reconcile", profile: action.profile, interrupt: true, ...(kind === "pause" ? { pause: true } : {}) });
-          message = kind === "pause" ? `Project paused for all clients. ${shared ? "Project" : "Private"} shell is available. Reload resumes the connection; service restart also resumes it.`
+          message = kind === "pause" ? `Project paused for all clients. ${mode === "isolated" ? "Private" : "Project"} shell is available. Reload resumes the connection; service restart also resumes it.`
             : kind === "remove" ? "Local registration removed. Private files retained; remote project unchanged."
               : kind === "concurrency" ? action.interrupt ? "Concurrency saved. The project reloaded with it; its connection resumes for all clients."
                 : response.applied ? "Concurrency saved and applied." : "Concurrency saved. Active runs keep the old limit; the project shows pending config until [u] Reload project."
@@ -193,10 +206,11 @@ export class ActionWorkflow {
         await this.host.shell(signal => target.unenroll!(action.url!, signal));
         message = `Unenrolled from ${new URL(action.url!).host}: the environment is deleted there. Other backends are unchanged.`;
       } else if (kind === "start") {
-        const started = target.start!();
+        // A frame for the busy view first: on Windows, start's own checks block the screen.
+        const started = new Promise(resolve => setTimeout(resolve, 50)).then(() => target.start!());
         this.starting = started.then(line => line || "", (error: unknown) => error instanceof Error ? error.message : "Service start failed.");
         const warning = await started;
-        message = `Service start completed. Reconnecting.${warning ? ` ${warning}` : ""}`;
+        message = `Service started.${warning ? ` ${warning}` : ""}`;
       } else if (kind === "logs") {
         const profile = this.host.state().scope.details ? undefined : this.host.state().scope.profile;
         const response = client && !client.isClosed

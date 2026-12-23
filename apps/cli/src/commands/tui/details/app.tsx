@@ -3,6 +3,7 @@ import { Box, Text, useInput } from "ink";
 import type { Browser } from "../workflow.js";
 import type { BrowseState } from "../validators.js";
 import { Clickable } from "../dialog/index.js";
+import { credentialBlock, observedMode } from "../resolution.js";
 import { useWheel } from "../mouse.js";
 import { palette, scrollWindow, wrapLines, type DetailLine, type DetailRow } from "../formatters.js";
 import { loginAction } from "../actions/validators.js";
@@ -18,7 +19,8 @@ export function Details({ browser, state, lines, focused, locked, width, height,
   const [offset, setOffset] = useState(0);
   const rows = lines.flatMap(line => line.row ? [line.row] : []);
   const selected = rows.find(row => row.id === selectedId) ?? rows[0];
-  const { actions, notes } = selected ? rowActions(selected, browser.targets[state.scope.connection]) : { actions: [], notes: [] };
+  const target = browser.targets[state.scope.connection], mode = observedMode(target, state.observations[state.scope.connection]);
+  const { actions, notes } = selected ? rowActions(selected, { ...target, mode }, credentialBlock(target, state.observations[state.scope.connection])) : { actions: [], notes: [] };
     const hints = hintLines<{ text: string; action?: RuntimeAction }>([...actions.map(action => ({ text: `[${ACTION_KEYS[action]}] ${ACTION_LABELS[action]}`, action })),
     ...notes.flatMap(note => wrapLines(note, width - INDENT).map(text => ({ text })))], width - INDENT);
   const items: (DetailLine | number)[] = lines.flatMap(line => line.row && line.row === selected ? [line, ...hints.map((_, index) => index)] : [line]);
@@ -41,7 +43,7 @@ export function Details({ browser, state, lines, focused, locked, width, height,
     const { connection } = state.scope, { profile, runtime } = selected;
     if (action === "update") { browser.showRuntimes(true); return; }
     // A shared account signs in once for the environment; other actions run in the project's view, as from its Actions.
-    if (action !== "signin" || browser.targets[connection].mode !== "shared") { browser.select({ connection, profile, details: false }); browser.showActions(true); }
+    if (action !== "signin" || mode !== "shared") { browser.select({ connection, profile, details: false }); browser.showActions(true); }
     if (action === "signin") browser.beginAction(loginAction(runtime)!);
     else browser.showCredentials(true, { runtime, unassign: action === "unassign" });
   };

@@ -5,7 +5,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { serviceServer } from "../../service/server.js";
 import { ServiceClient } from "../../service/client.js";
 import type { EnrollmentStatus, ServiceInspection, ServiceRequest, WorkerState } from "../../service/validators.js";
+import { RemoteServiceUnavailableError, ServiceTransportError } from "../../service/errors.js";
 import { Browser } from "../workflow.js";
+import { confirmationLines } from "./formatters.js";
 import { listenTestService, testServiceKey } from "../../../__tests__/test-helpers.js";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -160,6 +162,22 @@ it("reloads after a shared Sign in only the projects still registered as confirm
   expect(f.browser.getSnapshot().action?.message).toBe("Signed in to Codex. Reloaded 1 project in Fixture; each reconnects with the new login. Not reloaded, registration changed during sign in: b. Reload it from its Actions.");
 });
 
+it("asks again when projects changed since a shared Sign in's confirmation, and reloads only those (OS-2981)", async () => {
+  const f = await fixture(vi.fn(async () => { f.projects.push({ profile: "d", identity: "d", status: "online", attempts: 1, activeRuns: 1 }); }));
+  Object.assign(f.connection, { mode: "shared" });
+  f.browser.select({ connection: 0, details: true });
+  f.requests.length = 0;
+  const text = () => confirmationLines(f.browser.getSnapshot(), "Fixture").join("\n");
+  f.browser.beginAction("login-codex"); expect(text()).toContain("all 2 projects reload, stopping their active work (2 observed active runs)");
+  f.projects.push({ profile: "c", identity: "c", status: "online", attempts: 1, activeRuns: 2 });
+  f.browser.confirmAction(); await vi.waitFor(() => expect(f.requests.some(r => r.op === "status")).toBe(true));
+  await vi.waitFor(() => expect(f.browser.getSnapshot().action).toMatchObject({ pending: true }));
+  expect(f.shell).not.toHaveBeenCalled(); expect(f.requests.some(r => r.op === "reconcile")).toBe(false);
+  expect(text()).toContain("The projects changed since you were asked."); expect(text()).toContain("all 3 projects reload, stopping their active work (4 observed active runs)");
+  f.browser.confirmAction(); await settle(f.browser);
+  expect(f.requests.filter(r => r.op === "reconcile").map(r => r.profile)).toEqual(["a", "b", "c"]);
+});
+
 it("leaves a shared environment's Sign in out of project Actions (OS-2502)", async () => {
   const f = await fixture();
   Object.assign(f.connection, { mode: "shared" });
@@ -183,6 +201,15 @@ it("offers the Antigravity login on isolated targets that detected agy (OS-2475)
   f.projects[0].runtimes = ["codex", "antigravity"];
   f.browser.beginAction("status"); await settle(f.browser);
   expect(f.browser.unavailable("login-antigravity")).toBeUndefined();
+});
+
+it("calls a shell private only in an environment known to be isolated (OS-2981)", async () => {
+  const f = await fixture(), text = () => confirmationLines(f.browser.getSnapshot(), "Fixture").join("\n");
+  f.browser.beginAction("shell"); expect(text()).toContain("before entering its shell"); expect(text()).not.toContain("private");
+  f.browser.confirmAction(); await settle(f.browser); expect(f.browser.getSnapshot().action?.message).not.toMatch(/private/i);
+  Object.assign(f.connection, { mode: "isolated" }); f.browser.dismissAction();
+  f.browser.beginAction("shell"); expect(f.browser.getSnapshot().action).toMatchObject({ pending: true });
+  f.browser.confirmAction(); await settle(f.browser); expect(f.browser.getSnapshot().action?.message).toContain("private HOME");
 });
 
 it("opens a shared project's shell without pausing it (OS-2248)", async () => {
@@ -358,15 +385,61 @@ it("targets newly registered project login without leaving onboarding", async ()
   expect(f.projects[0].paused).toBeUndefined();
 });
 
+// Start's own checks block the screen on Windows, so the busy view has to draw before them (OS-2981).
+it("draws the busy view before a start runs", async () => {
+  const start = vi.fn(async () => {});
+  const browser = new Browser([{ id: "local", name: "Local", transport: "pipe", endpoint: "local", start, open: async () => { throw new Error("offline"); } }]);
+  cleanups.push(() => browser.dispose());
+  browser.beginAction("start"); browser.confirmAction();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(browser.getSnapshot().action?.busy).toBe(true); expect(start).not.toHaveBeenCalled();
+  await settle(browser); expect(start).toHaveBeenCalledOnce();
+  // Quitting right after the confirmation still starts it, and leaves the result for the shell.
+  browser.dismissAction(); browser.beginAction("start"); browser.confirmAction();
+  const starting = browser.starting; browser.dispose();
+  expect(await starting).toBe(""); expect(start).toHaveBeenCalledTimes(2);
+});
+
+it("offers no start or saved logs on an SSH target that can't be reached", async () => {
+  let failure: Error = new ServiceTransportError("SSH to vm failed.");
+  const browser = new Browser([{ id: "vm", name: "vm", transport: "ssh", endpoint: "ssh vm", start: async () => {}, savedLogs: async () => ({ entries: [], cursor: 0, gap: false }), open: async () => { throw failure; } }]);
+  cleanups.push(() => browser.dispose()); browser.start();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("unreachable"));
+  for (const kind of ["start", "logs"] as const) expect(browser.unavailable(kind)).toBe("vm isn't connected. Fix the connection first.");
+  failure = new RemoteServiceUnavailableError("Service unavailable."); browser.retryNow();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("stopped"));
+  for (const kind of ["start", "logs"] as const) expect(browser.unavailable(kind)).toBeUndefined();
+  expect(browser.unavailable("stop")).toBe("The service isn't running.");
+});
+
+it("offers an SSH target's start and saved logs only once this connection found its service stopped (OS-2981)", async () => {
+  const f = await fixture(), reason = "vm isn't connected yet.";
+  let open: () => Promise<ServiceClient> = () => new Promise(() => {}), client!: ServiceClient;
+  const vm = { id: "vm", name: "vm", transport: "ssh", endpoint: "ssh vm", start: async () => {}, savedLogs: async () => ({ entries: [], cursor: 0, gap: false }), open: () => open() };
+  const other = { id: "other", name: "other", transport: "unix", endpoint: "other", open: async () => { throw new Error("offline"); } };
+  const browser = new Browser([vm, other]); cleanups.push(() => browser.dispose());
+  const offered = (value?: string) => { for (const kind of ["start", "logs"] as const) expect(browser.unavailable(kind)).toBe(value); };
+  const stopped = async () => { throw new RemoteServiceUnavailableError("Service unavailable."); };
+  browser.start(); offered(reason);
+  open = stopped; browser.retryNow(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("stopped")); offered();
+  // Another environment in between: what was seen before is old.
+  open = () => new Promise(() => {});
+  browser.select({ connection: 1, details: true }); browser.select({ connection: 0, details: true }); offered(reason);
+  // A lost connection says nothing about the service either.
+  open = async () => client = await f.connection.open(new AbortController().signal);
+  browser.retryNow(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
+  client.close(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("reconnecting")); offered(reason);
+});
+
 // A Windows job that keeps the service: said in the result, since the TUI holds the console (OS-2785).
 it("shows what a service start warned about", async () => {
   const start = vi.fn<() => Promise<string>>().mockResolvedValueOnce("The service stops when the terminal closes.").mockResolvedValueOnce("");
   const browser = new Browser([{ id: "local", name: "Local", transport: "pipe", endpoint: "local", start, open: async () => { throw new Error("offline"); } }]);
   cleanups.push(() => browser.dispose());
   browser.beginAction("start"); browser.confirmAction(); await settle(browser);
-  expect(browser.getSnapshot().action?.message).toBe("Service start completed. Reconnecting. The service stops when the terminal closes.");
+  expect(browser.getSnapshot().action?.message).toBe("Service started. The service stops when the terminal closes.");
   browser.dismissAction(); browser.beginAction("start"); browser.confirmAction(); await settle(browser);
-  expect(browser.getSnapshot().action?.message).toBe("Service start completed. Reconnecting.");
+  expect(browser.getSnapshot().action?.message).toBe("Service started.");
   expect(browser.starting).toBeUndefined();
 });
 
@@ -376,11 +449,18 @@ it.each([
   ["success", (resolve: (warning: string) => void) => resolve(""), ""],
 ])("keeps a start's %s for the shell after a detach", async (_name, finish, line) => {
   let settle!: () => void;
-  const started = new Promise<string>((resolve, reject) => { settle = () => finish(resolve, reject); });
-  const browser = new Browser([{ id: "local", name: "Local", transport: "pipe", endpoint: "local", start: () => started, open: async () => { throw new Error("offline"); } }]);
+  const start = vi.fn(() => new Promise<string>((resolve, reject) => { settle = () => finish(resolve, reject); }));
+  const target = { id: "local", name: "Local", transport: "pipe", endpoint: "local", start, open: async () => { throw new Error("offline"); } };
+  const browser = new Browser([target]);
   browser.beginAction("start"); browser.confirmAction();
+  await vi.waitFor(() => expect(start).toHaveBeenCalled());
   browser.dispose(); settle();
   // Also when it settles before the renderer has restored the shell.
   await new Promise(resolve => setImmediate(resolve));
   expect(await browser.starting).toBe(line);
+  // A detach before the start runs.
+  start.mockImplementation(() => new Promise<string>((resolve, reject) => finish(resolve, reject)));
+  const early = new Browser([target]);
+  early.beginAction("start"); early.confirmAction(); early.dispose();
+  expect(await early.starting).toBe(line);
 });

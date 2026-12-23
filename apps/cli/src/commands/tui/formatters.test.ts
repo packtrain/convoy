@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { breakLines, detailLines, scrollWindow, environmentTone, plain, rowCells, warningLines, warningGroups, wrapLines } from "./formatters.js";
+import { breakLines, detailLines, scrollWindow, environmentTone, plain, rowWindow, rowCells, warningLines, warningGroups, wrapLines } from "./formatters.js";
 import { toServiceInspection } from "../service/validators.js";
 import { threadPageSchema } from "./validators.js";
 import type { BrowseState } from "./validators.js";
@@ -21,7 +21,7 @@ it("shows the service's environment mode under Connection, else the target's, el
     observations: [{ health: "connected", profiles: [], snapshot }] });
   const lines = (value: BrowseState, mode?: "shared" | "isolated") => detailLines(value, "/socket", "1", mode).map(line => line.text);
   expect(lines(state({ v: 1, id: "s", ok: true, pid: 1, mode: "shared" }), "isolated")[2]).toBe("  Mode           shared · one account for all projects");
-  expect(lines(state(), "isolated")[2]).toBe("  Mode        isolated · a Linux account per project");
+  expect(lines(state(), "isolated")[2]).toBe("  Mode           isolated · a Linux account per project");
   expect(lines(state()).join("\n")).not.toContain("Mode:");
 });
 
@@ -63,7 +63,7 @@ it("shows whether an environment is enrolled and the enroll command when it is n
     observations: [{ health: "connected", profiles: [], snapshot: { v: 1, id: "s", ok: true, pid: 1, mode: "shared", enrollments } }] });
   const details = (value: BrowseState) => text(detailLines(value, "/socket", "1", "shared", "convoy environment enroll --env dev"));
   const url = "https://a.convex.cloud", environmentId = "e1";
-  expect(details(state())).toContain("Enrollment     not enrolled. Run convoy environment enroll --env dev to offer it in every project.");
+  expect(details(state())).toContain("Enrollment     not enrolled · press [a], then [e]");
   expect(details(state([{ url, environmentId, name: "Box", state: "online" }]))).toContain("Enrollment     Box (a.convex.cloud) · online");
   expect(details(state([{ url, environmentId, state: "deleted" }]))).toContain("e1 (a.convex.cloud) · deleted in Convoy, projects stopped. Run convoy environment enroll --env dev to enroll again.");
   expect(details(state([{ url, environmentId, name: "Box", state: "conflict", hostname: "clone" }]))).toContain("connected from clone. Stop the service there, or run convoy environment enroll --env dev to take over.");
@@ -143,22 +143,49 @@ it.each(["status", "logs"] as const)("does not label %s as a service start even 
   const { confirmationLines } = await import("./actions/formatters.js");
   const state = { scope: { connection: 0, details: true }, observations: [{ health: "connected" as const, profiles: [] }], rows: [], loading: false, stale: false, pageNumber: 1,
     action: { kind, pending: true } };
-  expect(confirmationLines(state, "Local", 120).join("\n")).not.toContain("Start this shared service");
+  expect(confirmationLines(state, "Local", 120).join("\n")).not.toContain("Start the service");
 });
 
 it("shows a useful unobserved service summary instead of unknown diagnostic fields", () => {
   const state: BrowseState = { scope: { connection: 0, details: true }, rows: [], loading: false, stale: true, pageNumber: 1, observations: [{ health: "reconnecting", profiles: [] }] };
   const summary = text(detailLines(state, "/socket", "1"));
-  expect(summary).toContain("Service state has not been observed");
+  expect(summary).toMatch(/Connection +not connected · retrying\n/);
+  expect(summary).toMatch(/Service +unknown until this connects/);
   expect(summary).not.toContain("PID");
   expect(summary).not.toContain("Epoch");
+  state.observations[0].failure = "stopped";
+  expect(text(detailLines(state, "/socket", "1"))).toMatch(/Service +not running/);
+});
+
+it("shows as many two-line runs as fit beside the counts of hidden ones (OS-2981)", () => {
+  expect(rowWindow(7, 15, 0)).toEqual({ start: 0, end: 7, above: 0, below: 0 });
+  // One count at either end, two in between.
+  expect(rowWindow(8, 15, 0)).toEqual({ start: 0, end: 7, above: 0, below: 1 });
+  expect(rowWindow(8, 15, 7)).toEqual({ start: 1, end: 8, above: 1, below: 0 });
+  expect(rowWindow(20, 15, 10)).toEqual({ start: 5, end: 11, above: 5, below: 9 });
+  // The selected row comes first; a count that doesn't fit is left out.
+  expect(rowWindow(20, 3, 4)).toEqual({ start: 4, end: 5, above: 0, below: 0 });
+  for (let lines = 1; lines <= 16; lines++) for (let selected = 0; selected < 20; selected++) {
+    const { start, end, above, below } = rowWindow(20, lines, selected);
+    expect(start <= selected && selected < end && (end - start) * 2 + Number(above > 0) + Number(below > 0) <= Math.max(2, lines)).toBe(true);
+  }
+});
+
+it("keeps diagnostics below the runtimes and projects (OS-2981)", () => {
+  const state: BrowseState = { scope: { connection: 0, details: true }, rows: [], loading: false, stale: false, pageNumber: 1,
+    observations: [{ health: "connected", profiles: [{ profile: "a", status: "online", attempts: 1 }], snapshot: { v: 1, id: "s", ok: true, pid: 1, epoch: "e1" } }] };
+  const lines = text(detailLines(state, "/socket", "1"));
+  expect(lines).toMatch(/Projects[\s\S]*\nDiagnostics\n {2}Configuration {2}valid\n {2}Endpoint {7}\/socket\n {2}Epoch {10}e1$/);
+  // A configuration error is news, so it stays on top.
+  state.observations[0].snapshot!.configurationError = true;
+  expect(text(detailLines(state, "/socket", "1"))).toMatch(/Configuration +invalid[\s\S]*Projects/);
 });
 
 it("uses an inspected service state without a browsing snapshot", () => {
   const state: BrowseState = { scope: { connection: 0, details: true }, rows: [], loading: false, stale: true, pageNumber: 1, observations: [{ health: "reconnecting", profiles: [], environmentStatus: { state: "running", serviceRunning: false } }] };
   const summary = text(detailLines(state, "/socket", "1"));
   expect(summary).toMatch(/Service +stopped/);
-  expect(summary).not.toContain("Service state has not been observed");
+  expect(summary).not.toContain("unknown until");
 });
 
 it("shows a confirmed stop instead of a stale running snapshot", () => {

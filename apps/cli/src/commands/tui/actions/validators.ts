@@ -14,6 +14,9 @@ export interface ActionState {
   identity?: string;
   /** A shared environment's Sign in: `profile` only carries the terminal, and every project reloads after it. */
   environment?: boolean;
+  /** The registrations that Sign in was confirmed for; only these reload. `changed`: they are not the ones first asked about. */
+  projects?: { profile: string; identity?: string }[];
+  changed?: boolean;
   pauseBeforeShell?: boolean;
   /** Set concurrency: the confirmed value (null clears it) and whether to reload now. */
   concurrency?: number | null;

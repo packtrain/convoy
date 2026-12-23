@@ -140,7 +140,7 @@ describe.runIf(windows)("service state on Windows (OS-2986)", () => {
     const inherited = home();
     mkdirSync(join(inherited, ".convoy", "service"), { recursive: true });
     grant(inherited, "*S-1-5-32-545:(OI)(CI)(RX)");
-    expect(() => servicePaths(inherited, false)).toThrow(/Unsafe service state: .*\.convoy grants access to S-1-5-32-545/);
+    expect(() => servicePaths(inherited, false)).toThrow(/Unsafe service state: .*\.convoy grants access to Users \(S-1-5-32-545\)/);
 
     const junction = home(), elsewhere = home();
     mkdirSync(join(junction, ".convoy"));
@@ -156,13 +156,13 @@ describe.runIf(windows)("service state on Windows (OS-2986)", () => {
     const parent = home();
     mkdirSync(join(parent, "home"));
     grant(parent, "*S-1-5-32-545:(DC)");
-    expect(() => servicePaths(join(parent, "home"))).toThrow(`${parent} lets S-1-5-32-545 change it`);
+    expect(() => servicePaths(join(parent, "home"))).toThrow(`${parent} lets Users (S-1-5-32-545) change it`);
   }, ACL_TIMEOUT * 4);
 
   it("refuses a profile another account can create folders in", () => {
     const dir = home();
     grant(dir, "*S-1-5-32-545:(AD)");
-    expect(() => servicePaths(dir)).toThrow(`${dir} lets S-1-5-32-545 change it`);
+    expect(() => servicePaths(dir)).toThrow(`${dir} lets Users (S-1-5-32-545) change it`);
     expect(existsSync(join(dir, ".convoy"))).toBe(false);
   }, ACL_TIMEOUT);
 });

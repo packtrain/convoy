@@ -53,7 +53,7 @@ try:
     size(110, 30)
     wait("connected")
     send("\x1b[B")
-    wait("Saved service JSON logs")
+    wait("Service logs")
     send("\x1b[B")
     wait("Runtime credentials")
     send("\x1b[B")
@@ -87,7 +87,7 @@ try:
         send("y")
         wait("Project paused for all clients")
         send("h")
-        wait("Open the private project shell")
+        wait("Open the project shell")
         send("y")
     if "SIG" in scenario:
         wait("SHELL_LOCK_WAIT" if scenario.startswith("pending-") else "PROJECT_SHELL>")

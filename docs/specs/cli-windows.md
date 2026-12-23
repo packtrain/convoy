@@ -377,7 +377,7 @@ checks for the service's files.
   recursively: in a shared temp folder another account may have put something
   else at that name. The run fails before
   anything is written or launched: "Convoy can't keep Claude Code's settings
-  private: <folder> grants access to S-1-5-32-545. Set TMP and TEMP to a
+  private: <folder> grants access to Users (S-1-5-32-545). Set TMP and TEMP to a
   folder only your account can open. They hold keys, so the run did not
   start." When the check can't run (PowerShell missing, Constrained Language
   Mode blocking `RawSecurityDescriptor`), the reason says Windows PowerShell
@@ -688,9 +688,10 @@ which now also returns each entry's access mask):
   in the service folder and `leases` is a regular file with one link, whose
   own rules pass the private rule.
 - Anything else, or a descriptor that can't be read, refuses: "Unsafe service
-  state: <path> grants access to S-1-5-32-545. Only your account, SYSTEM and
-  Administrators may change your profile or open <folder>." A folder that
-  isn't real names itself and its native path; a stray entry names itself.
+  state: <path> grants access to Users (S-1-5-32-545). Allow only your account,
+  SYSTEM and Administrators to open it. Help: <docs link>" For the profile and what is above it,
+  the end reads "to change it". Everyone, Authenticated Users and Users get their
+  name; any other account shows its SID. A folder that isn't real names itself and its native path; a stray entry names itself.
 
 What exists is checked before anything is created. `create` then makes each
 missing folder, `leases` included, and checks the whole state again, the
@@ -889,7 +890,7 @@ the backend is probed; `project list` and `remove` stay available. Other `config
 readers (`connect`, `setup`, `project remove`, `keys`) don't run it, and
 their writes check only a file holding registrations: the file is the owner's, and only the code that runs a registration's
 folder with its key needs the proof. A failure names the path and the account
-it found ("Unsafe service state: … grants access to S-1-5-32-545 …"); a
+it found ("Unsafe service state: … grants access to Users (S-1-5-32-545) …"); a
 hard-linked record reads "Unsafe file …: it must be a regular file with one
 link. Delete the extra link, or recreate the file."
 
@@ -1085,15 +1086,15 @@ the ones above.
   for Enter. Seen on Node 24.24.0, over SSH and in Windows Terminal. Ink does the
   same when the TUI hands the terminal to a project shell or a sign-in, so that
   handoff keeps raw mode on as well (slice 12, `keepRawMode`).
-- A connection error shows up to five lines, on every platform. A refusal names
-  its interval first, then the path and who has access, so an 80-column screen
-  cuts only the general advice. Credentials and Agent runtimes need the rows, so they show
-  two lines and "[d] Details has the full message". The error and the stale marker stay while you switch
+- A connection error shows up to eight lines, on every platform, so a refusal
+  fits whole at 80 columns: the path, who has access, who may have it, the docs link, then
+  "Checking every 30 s." Credentials and Agent runtimes need the rows, so an
+  error above three lines shows two and "[d] Details has the full message". The error and the stale marker stay while you switch
   between Local's views, until the new connection's first snapshot is in, and `f` replaces an
   attempt that hangs before that. The snapshot
   also clears "Service disconnected" from an inspection made while offline.
 - A project's shell reads "Project shell", not "Private project shell", on every
-  shared target: it runs as this account, with its logins.
+  shared target, SSH ones included: it runs as this account, with its logins.
 - Cursor's sign-in note leaves out the `NO_OPEN_BROWSER=1` prefix, which
   neither cmd.exe nor PowerShell can run.
 

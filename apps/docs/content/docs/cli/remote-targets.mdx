@@ -145,6 +145,7 @@ lost is never retried automatically; check `service outcome` or the state first.
 | --- | --- |
 | `SSH to ... failed: Host key verification failed.` | Run `ssh <host>` once and verify the key. Convoy never disables host-key checks. |
 | `SSH to ... failed: Permission denied` | Load a key into your agent or set `IdentityFile` in `~/.ssh/config`. |
+| `SSH to ... failed: ... Check that the machine is on ...` | Start the machine, then check the address and port in the target's `--host` or in `~/.ssh/config`. |
 | `... is a Tailscale address. Tailscale may be off ...` | Start Tailscale and log in, on this machine and on the target, then check `tailscale status`. |
 | `Convoy CLI not found on ...` | Install the CLI on the target or re-add it with `--command /absolute/path`. |
 | `Cannot run ssh. Install an OpenSSH client on this host.` | Install OpenSSH, or put its folder on your `PATH`. |

@@ -43,8 +43,8 @@ describe("windowsAccessProblem", () => {
   it.each([
     ["another account owns it", { owner: OTHER, dacl: [allow(USER)] }, "is owned by another account"],
     ["it has no owner", { owner: null, dacl: [allow(USER)] }, "is owned by another account"],
-    ["Everyone can read it", withRule(allow("S-1-1-0")), "grants access to S-1-1-0"],
-    ["Users can list it", withRule(allow("S-1-5-32-545")), "grants access to S-1-5-32-545"],
+    ["Everyone can read it", withRule(allow("S-1-1-0")), "grants access to Everyone (S-1-1-0)"],
+    ["Users can list it", withRule(allow("S-1-5-32-545")), "grants access to Users (S-1-5-32-545)"],
     ["another account's rule only children inherit", withRule(allow(OTHER)), `grants access to ${OTHER}`],
     ["the DACL is null", { owner: USER, dacl: null }, "has no access rules"],
     // A conditional Everyone rule once read as safe behind a regex (CR1 #1).
@@ -81,9 +81,9 @@ describe("windowsWriteProblem", () => {
   it.each([
     ["another account owns it", { ...USERS, owner: OTHER }, false, "is owned by another account"],
     ["another account may delete it", { ...USERS, dacl: [...USERS.dacl!, rule(OTHER, 0x10000)] }, false, `lets ${OTHER} change it`],
-    ["Users may delete what is in it", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-5-32-545", 0x40)] }, false, "lets S-1-5-32-545 change it"],
-    ["Everyone may change its rules", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x40000)] }, false, "lets S-1-1-0 change it"],
-    ["Everyone has full control", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x10000000)] }, false, "lets S-1-1-0 change it"],
+    ["Users may delete what is in it", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-5-32-545", 0x40)] }, false, "lets Users (S-1-5-32-545) change it"],
+    ["Everyone may change its rules", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x40000)] }, false, "lets Everyone (S-1-1-0) change it"],
+    ["Everyone has full control", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x10000000)] }, false, "lets Everyone (S-1-1-0) change it"],
     ["another account may create folders in the profile", { ...PROFILE, dacl: [...PROFILE.dacl!, rule(OTHER, 0x4)] }, true, `lets ${OTHER} change it`],
     ["the DACL is null", { owner: USER, dacl: null }, false, "has no access rules"],
     ["a rule carries no mask", { ...USERS, dacl: [{ type: "AccessAllowed", sid: OTHER, flags: 0 }] }, false, "can't check"],
@@ -268,14 +268,14 @@ describe.runIf(process.platform === "win32")("private temp folders on Windows", 
   it("refuses a temp folder that lets Users read what Convoy creates in it, and leaves nothing there", async () => {
     const shared = ownTemp(dirs);
     icacls(shared, "/grant", "*S-1-5-32-545:(OI)(CI)(RX)");
-    await expect(makePrivateTempDir("convoy-test-")).rejects.toThrow("grants access to S-1-5-32-545. Set TMP and TEMP");
+    await expect(makePrivateTempDir("convoy-test-")).rejects.toThrow("grants access to Users (S-1-5-32-545). Set TMP and TEMP");
     expect(readdirSync(shared)).toEqual([]);
   }, ACL_TIMEOUT);
 
   it("refuses a temp folder with another account's rule that only children inherit", async () => {
     const shared = ownTemp(dirs);
     icacls(shared, "/grant", "*S-1-1-0:(OI)(CI)(IO)(R)");
-    await expect(makePrivateTempDir("convoy-test-")).rejects.toThrow("grants access to S-1-1-0");
+    await expect(makePrivateTempDir("convoy-test-")).rejects.toThrow("grants access to Everyone (S-1-1-0)");
   }, ACL_TIMEOUT);
 
   it("refuses, creating nothing it keeps, when PowerShell can't run (CR1 #10)", async () => {

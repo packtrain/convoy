@@ -4,8 +4,9 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps 
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useMouseTracking, useWheel, type LeaveRef } from "./mouse.js";
 import { getCliVersion } from "../../lib/version.js";
-import { alignColumns, detailLines, DOT_GLYPHS, environmentTone, fitHints, healthTones, palette, plain, rowCells, rowId, scrollWindow, warningLines, warningGroups, wrapLines, type DotTone } from "./formatters.js";
+import { alignColumns, detailLines, DOT_GLYPHS, environmentTone, fitHints, healthLabel, healthTones, palette, plain, rowCells, rowId, rowWindow, scrollWindow, warningLines, warningGroups, wrapLines, type DotTone } from "./formatters.js";
 import type { Browser } from "./workflow.js";
+import { unreached } from "./resolution.js";
 import type { BrowseState, Row, Scope } from "./validators.js";
 import type { WorkerStatus } from "../service/validators.js";
 
@@ -84,7 +85,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
   const selectedSidebar = Math.max(0, sidebar.findIndex(isSelected));
   const sidebarLines = sidebar.flatMap((row, index) => (row.scope.profile !== undefined && sidebar[index - 1]?.scope.addProject)
     || (index > 0 && row.scope.details && !row.scope.addProject && !row.view) ? [null, row]
-    : row.scope.addProject && loadingProjects(row.scope.connection) ? [row, null, { ...row, scope: { ...row.scope, addProject: false }, text: "  Loading projects…", busy: true, loading: true }] : [row]);
+    : row.scope.addProject && loadingProjects(row.scope.connection) ? [row, null, { ...row, scope: { ...row.scope, addProject: false }, text: "  Loading projects…", busy: true, loading: true, shortcut: undefined }] : [row]);
   const selectedSidebarLine = Math.max(0, sidebarLines.findIndex(row => row && isSelected(row)));
   const selectedRow = Math.max(0, state.rows.findIndex(row => rowId(row) === selectedId));
   const lines = detailLines(state, target.endpoint, clientVersion, target.mode, target.enrollCommand);
@@ -111,29 +112,36 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
   // A line with a key hint runs that key on click, where the key works too.
   const inspect = state.scope.details && !state.credentials && !state.runtimes ? () => void browser.inspectEnvironment() : undefined;
   const retry = !state.credentials && !state.runtimes ? () => browser.retryNow() : undefined;
+  const toolbar = !reading && state.scope.details && !state.actions && !state.credentials && !state.runtimes && !state.scope.addProject;
   // Credentials needs 12 rows of its own (19 with the frame), so a long error is cut there; Details has all of it.
   const panel = Boolean(state.credentials || state.runtimes);
-  const errorLines = state.error ? wrapLines(plain(state.error), actionWidth) : [];
-  const shortError = panel && errorLines.length > 2;
+  // A running start is about to answer the connection error, and only q works until it ends.
+  const starting = Boolean(state.action?.busy && state.action.kind === "start");
+  const stopped = observation.failure === "stopped" && Boolean(target.start);
+  const startKeys = !state.scope.details ? "[d], then [a], then [b]" : state.actions && pane === "content" ? "[b]" : "[a], then [b]";
+  const connectionError = stopped && state.error ? `The service isn't running, so projects can't run. Press ${startKeys} to start it. Retrying…` : state.error;
+  const fullError = connectionError ? wrapLines(plain(connectionError), actionWidth) : [];
+  const shortError = panel && fullError.length > (editing ? 2 : 3);
+  // The cut version keeps a path's last name, so what is wrong with it fits.
+  const errorLines = shortError ? wrapLines(plain(connectionError).replace(/[A-Z]:\\.*\\/, "…\\"), actionWidth) : fullError;
+  const errorLimit = shortError ? 2 : 8;
   // A hint names its key only where the key and click work.
-  const contextLines: { text: string; warn?: boolean; run?: () => void }[] = reading ? [] : [
-    ...errorLines.slice(0, shortError ? 2 : 5).map(text => ({ text, warn: true })),
+  const contextLines: { text: string; warn?: boolean; run?: () => void }[] = reading || starting ? [] : [
+    ...errorLines.slice(0, errorLimit).map((text, i) => ({ text: i === errorLimit - 1 && errorLines.length > errorLimit ? `${text.slice(0, actionWidth - 1)}…` : text, warn: true })),
     ...(shortError && !editing ? [{ text: "[d] Details has the full message", run: () => chooseView({ connection: state.scope.connection, details: true }) }] : []),
     ...(observation.environmentError ? wrapLines(`${plain(observation.environmentError)}${inspect ? " · [s] Retry check" : ""}`, actionWidth).slice(0, 2).map(text => ({ text, warn: true, run: inspect })) : []),
     ...(observation.checkingEnvironment ? [{ text: "Checking status…" }] : []),
-    ...(state.stale && observation.snapshot ? [{ text: `Last observation is stale.${retry ? " [f] Retry connection" : ""}`, run: retry }] : []),
-    ...(state.scope.details && !state.credentials && !target.maintenance ? [{ text: "Host lifecycle is not managed here. Service controls are in Actions." }] : []),
+    ...(state.stale && observation.snapshot ? [{ text: `Last observation is stale.${retry ? " [f] Retry" : ""}`, run: retry }] : []),
+    ...(toolbar && target.start && !target.maintenance && observation.health === "connected" ? [{ text: "Start or stop the service from Actions [a].", run: () => { chooseView({ connection: state.scope.connection, details: true }, "actions"); setPane("content"); } }] : []),
   ].slice(0, Math.max(1, size.height - (panel ? 19 : 9) - header));
   const warnings = state.scope.addProject || editing ? [] : warningGroups(observation.profiles, state.scope.profile);
   const contextHeight = contextLines.length && contextLines.length + 1;
   // The banner gives way to those 12 rows; w still opens the notices.
   const warningHeight = warnings.length && !reading && !(panel && size.height - 8 - header - contextHeight < 12) ? 2 : 0;
-  const toolbar = !reading && state.scope.details && !state.actions && !state.credentials && !state.runtimes && !state.scope.addProject;
   const contentHeight = Math.max(1, size.height - 6 - header - contextHeight - warningHeight - (toolbar ? 2 : 0));
   const compact = contentHeight < 10;
   const tableLines = contentHeight - 1 - (compact ? 0 : 2) - (state.rows[selectedRow]?.run ? 1 : 0);
-  const visibleRows = Math.max(1, Math.floor(tableLines / 2));
-  const rowStart = Math.max(0, selectedRow - visibleRows + 1);
+  const runWindow = rowWindow(state.rows.length, tableLines, selectedRow);
   const toggleExpanded = (connection: number) => setExpanded(old => {
     const next = new Set(old);
     if (next.has(connection)) next.delete(connection); else next.add(connection);
@@ -241,21 +249,24 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
   // The focused view's keys first; the tail always fits. Spec: docs/specs/cli-tui.md#tui-ux-review-cli-01700-os-2547
   const environmentRow = state.scope.details && !state.scope.addProject && !view;
   const viewHints: Record<keyof typeof VIEW_KEYS, [string, string][]> = {
-    Sidebar: [["[Enter]", "open"], ...environmentRow ? [["[←/→]", "expand"] as [string, string]] : [], ...browser.canAddEnvironment ? [["[E]", "add environment"] as [string, string]] : [], ...retry ? [["[f]", "retry"] as [string, string]] : [], ["[↑/↓]", "select"]],
-    Details: [["[↑/↓]", "rows"], ["[s]", "inspect"], ["[f]", "retry"], ["[Esc]", "sidebar"]],
-    Actions: [["[Enter]", "choose"], ["[Esc]", "back"], ["[↑/↓]", "select"]],
-    Credentials: [["[Enter]", "open"], ["[Esc]", "back"], ["[↑/↓]", "select"]],
+    Sidebar: [["[Enter]", "open"], ...environmentRow ? [["[←/→]", "expand"] as [string, string]] : [], ...browser.canAddEnvironment ? [["[E]", "add environment"] as [string, string]] : [], ...retry && observation.health !== "connected" ? [["[f]", "retry"] as [string, string]] : [], ["[↑/↓]", "select"]],
+    Details: [["[↑/↓]", "rows"], ["[s]", "inspect"], ...observation.health === "connected" ? [] : [["[f]", "retry"] as [string, string]], ["[Esc]", "sidebar"]],
+    // Nothing on this list works until the host answers.
+    Actions: unreached(target, observation) && state.scope.details ? [["[f]", "retry"], ["[d]", "details"], ["[Esc]", "back"]] : [["[Enter]", "choose"], ["[Esc]", "back"], ["[↑/↓]", "select"]],
+    Credentials: [observation.health === "connected" ? ["[Enter]", "open"] : ["[f]", "refresh"], ["[Esc]", "back"], ["[↑/↓]", "select"]],
     "Agent runtimes": [["[Esc]", "back"], ["[↑/↓]", "select"]],
     Runs: [["[Enter]", "open"], ["[n/p]", "page"], ["[Esc]", "sidebar"], ["[↑/↓]", "select"]],
     "Execution history": [["[Enter]", "logs"], ...state.rows[selectedRow]?.run?.status === "streaming" ? [["[c]", "cancel"] as [string, string]] : [], ["[Esc]", "back"], ["[n/p]", "page"], ["[↑/↓]", "select"]],
   };
   const mouseHint: [string, string] = ["[m]", mouse ? "select text" : "mouse"];
   const footerHints = reading ? fitHints([["[↑/↓ PgUp/PgDn]", "scroll"], ["[Esc]", "back"]], [mouseHint, ["[q]", "detach"]], actionWidth)
+    : state.action?.busy ? [["[q]", starting ? "detach · the start still finishes" : "detach"] as [string, string]]
+    : state.action?.message && !state.action.entries ? fitHints([["[Enter]", "back"]], [["[?]", "keys"], ["[q]", "detach"]], actionWidth)
     : fitHints(viewHints[viewName], [mouseHint, ["[?]", "keys"], ["[q]", "detach"]], actionWidth);
   const tabs = state.scope.details ? [] : [tab("[r] Runs", !state.actions, () => browser.showActions(false)), tab("[a] Actions", Boolean(state.actions), () => { browser.showActions(true); setPane("content"); })];
   const title = state.runtimes ? "Agent runtimes" : view === "actions" ? "Actions" : view === "credentials" ? "Credentials" : state.scope.addProject ? "Add project" : "Details";
   const wide = actionWidth >= 60;
-  const runs = state.rows.slice(rowStart, rowStart + visibleRows).map((row, index) => ({ row, cells: rowCells(row), selected: rowStart + index === selectedRow }));
+  const runs = state.rows.slice(runWindow.start, runWindow.end).map((row, index) => ({ row, cells: rowCells(row), selected: runWindow.start + index === selectedRow }));
   return <Box flexDirection="column" width={size.width} height={size.height - 1} backgroundColor={palette.base}>
     {!state.detail && <Box flexDirection="column" flexShrink={0} paddingX={1} backgroundColor={palette.surface}>
       <Box height={1} gap={2}><Box flexShrink={0}><Text bold color={palette.accent}>convoy</Text></Box><Box flexGrow={1} flexShrink={1}><Text wrap="truncate" color={palette.text}>{plain(target.name)} / {plain(target.transport)}</Text></Box>
@@ -303,7 +314,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
           <Box flexShrink={0}><Text color={palette.muted}>{warnings.length > 1 ? `· +${warnings.length - 1} more ` : ""}· <Text color={palette.accent}>[w]</Text> all notices</Text></Box>
         </Clickable>}
         {contextLines.length > 0 && <Box flexDirection="column" marginBottom={1}>{contextLines.map(({ text, warn, run }, index) => <Clickable key={index} onClick={unlocked(() => run?.())}><Text color={warn ? palette.warning : palette.muted} wrap="truncate">{text}</Text></Clickable>)}</Box>}
-        {toolbar && <Box marginBottom={1} gap={2}>{([["[s]", "Inspect status", () => void browser.inspectEnvironment()], ["[f]", "Retry connection", () => browser.retryNow()], ["[+]", "Add project", () => { browser.openOnboarding(); setPane("content"); }]] as const)
+        {toolbar && <Box marginBottom={1} gap={2}>{([["[s]", "Inspect status", () => void browser.inspectEnvironment()], ...observation.health === "connected" ? [] : [["[f]", "Retry", () => browser.retryNow()] as const], ["[+]", "Add project", () => { browser.openOnboarding(); setPane("content"); }]] as const)
           .map(([hint, label, run]) => <Clickable key={hint} flexShrink={0} onClick={unlocked(run)}>{keys([[hint, label]])}</Clickable>)}</Box>}
         {keysOpen ? <Dialog inline scrollable width={actionWidth} height={contentHeight}
           lines={[`Keys · ${viewName}`, "↑/↓ PgUp/PgDn scroll · Esc back", "", ...alignColumns(VIEW_KEYS[viewName].filter(([key]) => key !== "E" || browser.canAddEnvironment)), "", "Everywhere", ...alignColumns(GLOBAL_KEYS.filter(([key]) => key !== "f" || retry))]}
@@ -323,18 +334,20 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
             {!compact && <Box paddingX={1} gap={2}><Box flexGrow={1}><Text color={palette.muted}>{state.history ? "RUN · NEWEST FIRST" : "THREAD / TASK"}</Text></Box>
               <Box width={15} flexShrink={0}><Text color={palette.muted}>STATE</Text></Box>
               {wide && <Box width={11} flexShrink={0}><Text color={palette.muted}>{state.history ? "ELAPSED" : "UPDATED"}</Text></Box>}</Box>}
+            {runWindow.above > 0 && <Text color={palette.muted}>  ↑ {runWindow.above} more</Text>}
             {runs.map(({ row, cells, selected }) => {
               const { color, ...rowFill } = fill(selected, pane === "content");
               return <Clickable key={rowId(row)} onClick={unlocked(() => clickRun(row, selected))} flexShrink={0} paddingX={1} gap={2} {...rowFill}>
                 <Box flexDirection="column" flexGrow={1} flexShrink={1}>
                   <Box><Box flexShrink={1}><Text wrap="truncate" color={color ?? palette.text}>{selected ? "›" : " "} {cells.title}</Text></Box>
                     {cells.runtime && <Box flexShrink={0}><Text color={color ?? palette.muted}> · {cells.runtime}</Text></Box>}</Box>
-                  <Text wrap="truncate" color={color ?? palette.muted}>{"  "}{cells.meta}</Text>
+                  {tableLines > 1 && <Text wrap="truncate" color={color ?? palette.muted}>{"  "}{cells.meta}</Text>}
                 </Box>
                 <Box width={15} flexShrink={0}><Text wrap="truncate" color={cells.color}>{cells.symbol} {cells.label}</Text></Box>
                 {wide && <Box width={11} flexShrink={0}><Text wrap="truncate" color={color ?? palette.muted}>{cells.time}</Text></Box>}
               </Clickable>;
             })}
+            {runWindow.below > 0 && <Text color={palette.muted}>  ↓ {runWindow.below} more</Text>}
           </>}
         </>}
         </>)}
@@ -343,7 +356,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
       </Box>
     </Box>
     {!state.detail && <Box flexShrink={0} height={1} paddingX={1} gap={3} backgroundColor={palette.footer}>
-      <Box flexShrink={0}><Text color={palette[healthTones[observation.health]]}>{observation.health === "connected" ? "●" : "○"} <Text color={palette.muted}>{observation.health}{state.stale ? " · stale" : ""}</Text></Text></Box>
+      <Box flexShrink={0}><Text color={palette[healthTones[observation.health]]}>{observation.health === "connected" ? "●" : "○"} <Text color={palette.muted}>{healthLabel(observation)}{state.stale && observation.snapshot ? " · stale" : ""}</Text></Text></Box>
       <Box flexShrink={1}><Text wrap="truncate" color={state.stale || state.error ? palette.warning : palette.muted}>{`${plain(target.name)} · ${plain(target.transport)}${observation.snapshot && observation.profiles.every(p => p.activeRuns !== undefined) ? `   ${observation.profiles.reduce((sum, p) => sum + (p.activeRuns ?? 0), 0)} observed active` : ""}${state.updatedAt ? `   page updated ${new Date(state.updatedAt).toLocaleTimeString()}` : ""}`}</Text></Box>
     </Box>}
     {state.action && <ActionDialog state={state} browser={browser} width={size.width} height={size.height - 1} />}

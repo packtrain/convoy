@@ -2,12 +2,12 @@ import type { OnboardingSession } from "./onboarding/index.js";
 import type { EnvironmentProposal, EnvironmentForm, EnvironmentProgress } from "../environment/validators.js";
 import { ActionWorkflow } from "./actions/index.js";
 import type { Action } from "./actions/validators.js";
-import { ServiceCompatibilityError, ServiceEndpointError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
+import { RemoteServiceUnavailableError, ServiceCompatibilityError, ServiceEndpointError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
 import { codexAwsHost } from "../../agent/runtimes/codex/auth.js";
 import type { CredentialMutation } from "../../lib/config/credentials/validators.js";
 import type { LoginRuntime } from "../project/validators.js";
 import { getCliVersion } from "../../lib/version.js";
-import { prepareEnvironment, createConnection, connections, type Connection } from "./resolution.js";
+import { prepareEnvironment, createConnection, connections, credentialBlock, observedMode, outdatedCredentials, type Connection } from "./resolution.js";
 import { serviceInspectionSchema } from "../service/validators.js";
 import type { ServiceClient } from "../service/client.js";
 import type { ServiceResponse, ServiceRequest } from "../service/validators.js";
@@ -76,7 +76,7 @@ export class Browser {
   select(scope: Scope) {
     if (this.locked) return;
     const changed = scope.connection !== this.state.scope.connection;
-    if (changed) this.observe({ health: "unknown" });
+    if (changed) this.observe({ health: "unknown", failure: undefined });
     this.revision++;
     this.previous = []; this.position = undefined;
     // Until its new snapshot is in, the views of one environment share its connection error.
@@ -152,7 +152,7 @@ export class Browser {
       index = this.targets.length; this.targets.push(target);
       this.set({ observations: [...this.state.observations, { health: "unknown", profiles: [] }] });
     }
-    if (index !== this.state.scope.connection) this.observe({ health: "unknown" });
+    if (index !== this.state.scope.connection) this.observe({ health: "unknown", failure: undefined });
     this.set({ actions: false, scope: { connection: index, details: true }, rows: [], history: undefined, detail: undefined });
     await this.connect();
   }
@@ -228,7 +228,7 @@ export class Browser {
   /** Environment tab, or a project's assignment editor opened from its Actions or a Details runtime row. */
   showCredentials(value: boolean, focus?: Browser["credentialFocus"]) {
     const { scope } = this.state;
-    if (value && (this.locked || scope.addProject || (!scope.details && !scope.profile))) return;
+    if (value && (this.locked || scope.addProject || (!scope.details && (!scope.profile || credentialBlock(this.targets[scope.connection], this.state.observations[scope.connection]))))) return;
     this.revision++;
     this.credentialFocus = value ? focus : undefined;
     this.set({ credentials: value ? scope.details ? "view" : "editing" : undefined, runtimes: undefined, actions: scope.details ? false : this.state.actions, action: undefined });
@@ -258,10 +258,10 @@ export class Browser {
   async mutateCredentials(request: CredentialMutation) {
     const client = this.client;
     if (!client || client.isClosed) throw new Error("Service disconnected. Retry once the environment shows connected.");
-    if (!client.hello?.capabilities?.includes("credentials-v1")) throw new Error("This service cannot change managed credentials. Update its CLI from environment Actions.");
-    if (this.targets[this.state.scope.connection].mode === "shared" && !client.hello.capabilities.includes("credentials-shared-v1"))
-      throw new Error("This service predates shared-environment credentials. Restart it with [t] Restart service in environment Actions.");
-    if (request.action === "add" && request.aws) await this.targets[this.state.scope.connection].credentials?.allowDomain?.(codexAwsHost(request.aws));
+    const target = this.targets[this.state.scope.connection], capabilities = client.hello?.capabilities ?? [];
+    if (!capabilities.includes("credentials-v1")) throw new Error(outdatedCredentials(target, false));
+    if (observedMode(target, this.state.observations[this.state.scope.connection]) === "shared" && !capabilities.includes("credentials-shared-v1")) throw new Error(outdatedCredentials(target, true));
+    if (request.action === "add" && request.aws) await target.credentials?.allowDomain?.(codexAwsHost(request.aws));
     try { return (await client.request({ op: "credentials.mutate", credentials: request })).applied === true; }
     catch (error) {
       if (error instanceof ServiceRejectedError) throw error;
@@ -329,7 +329,7 @@ export class Browser {
       void client.closed.then(() => {
         if (this.disposed || generation !== this.generation || this.client !== client) return;
         this.client = undefined;
-        this.observe({ health: "reconnecting" });
+        this.observe({ health: "reconnecting", failure: undefined });
         this.set({ stale: true, loading: false, error: "Service disconnected. Reconnecting…" });
         clearTimeout(this.refresh);
         clearTimeout(this.retry);
@@ -351,7 +351,7 @@ export class Browser {
       }
       if (generation !== this.generation || this.disposed) return;
       // Without maintenance, an inspection error is about the connection this one replaces.
-      this.observe({ health: "connected", ...(this.targets[this.state.scope.connection].maintenance ? {} : { environmentError: undefined }) });
+      this.observe({ health: "connected", failure: undefined, ...(this.targets[this.state.scope.connection].maintenance ? {} : { environmentError: undefined }) });
       this.reconcileSelection();
       // Only a visible run page is read again; rows under another view are dropped, not kept stale.
       const { scope, actions, credentials, runtimes, rows } = this.state;
@@ -373,17 +373,16 @@ export class Browser {
           `npm install -g @useconvoy/cli@${getCliVersion()}`,
           "convoy service start -b",
         ];
-        this.observe({ health: "incompatible", guidance: ["Service update needed for browsing.", ...guidance,
+        this.observe({ health: "incompatible", failure: undefined, guidance: ["Service update needed for browsing.", ...guidance,
           "Updating stops connections and active work.", "Then press f to reconnect."] });
         this.set({ loading: false, stale: true, error: "Service update needed. Press d for instructions." });
         return;
       }
-      this.observe({ health: "reconnecting" });
+      this.observe({ health: "reconnecting", failure: error instanceof ServiceUnavailableError || error instanceof RemoteServiceUnavailableError ? "stopped" : "unreachable" });
       // Only a person can fix a refused endpoint, and on Windows each check blocks the screen on PowerShell.
       const refused = error instanceof ServiceEndpointError;
       const reason = error instanceof Error ? error.message.replace(/\.$/, "") : "Connection failed";
-      // The interval comes first: a refusal is long, and the view cuts it.
-      this.set({ loading: false, stale: true, error: refused ? `Cannot attach, retrying every 30 s: ${reason}.` : `Cannot attach: ${reason}. Retrying…` });
+      this.set({ loading: false, stale: true, error: `Cannot attach: ${reason}. ${refused ? "Checking every 30 s." : "Retrying…"}` });
       clearTimeout(this.retry);
       this.retry = setTimeout(() => void this.connect(), refused ? 30_000 : 3000);
     }

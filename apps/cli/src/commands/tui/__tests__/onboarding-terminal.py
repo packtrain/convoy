@@ -40,7 +40,7 @@ try:
     wait("INPUT_READY")
     time.sleep(.1)
     send("\x1b[B")
-    wait("Saved service JSON logs")
+    wait("Service logs")
     send("\x1b[B")
     wait("Runtime credentials")
     send("\x1b[B")

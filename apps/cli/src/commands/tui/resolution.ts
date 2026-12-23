@@ -8,6 +8,7 @@ import { ServiceLogs } from "../service/logs.js";
 import { startService } from "../service/command.js";
 import { addLocalProject, isProjectEnvironment } from "../project/launcher.js";
 import type { LogEntry } from "../service/validators.js";
+import type { Observation } from "./validators.js";
 import { localEndpoint, ServiceClient } from "../service/client.js";
 import { servicePaths } from "../service/paths.js";
 import { bridge, docker, helperArgs } from "../environment/docker.js";
@@ -76,6 +77,20 @@ export interface Connection {
   savedLogs?: (after: number, profile?: string) => Promise<{ entries: LogEntry[]; cursor: number; gap: boolean }>;
   open(signal: AbortSignal): Promise<ServiceClient>;
 }
+
+export const isSsh = (target: Pick<Connection, "transport">) => target.transport.startsWith("ssh");
+/** The mode the service reports; until it does, the target's own record, which an SSH target lacks. */
+export const observedMode = (target: Pick<Connection, "mode">, observation: Observation) => observation.snapshot?.mode ?? target.mode;
+/** An SSH target whose host hasn't answered this connection, so no command of its own can run there either. */
+export const unreached = (target: Pick<Connection, "transport">, { health, failure }: Observation) => isSsh(target) && health !== "connected" && health !== "incompatible" && failure !== "stopped";
+/** Why no credential can change now: the service makes the change. */
+export const credentialBlock = (target: Pick<Connection, "name">, { health, failure }: Observation) => health === "connected" ? undefined
+  : failure === "stopped" ? "Start the service to change credentials." : `Credentials can't be changed until ${target.name} connects.`;
+/** A service too old for this target's credentials, and how to replace it: Restart and Update CLI exist only on managed targets. */
+export const outdatedCredentials = (target: Pick<Connection, "transport" | "name" | "maintenance">, shared: boolean) =>
+  `${shared ? "This service predates shared-environment credentials." : "This service cannot change managed credentials."} ${target.maintenance
+    ? shared ? "Restart it with [t] Restart service in environment Actions." : "Update its CLI from environment Actions."
+    : isSsh(target) ? `Update Convoy on ${target.name}, then stop and start its service from environment Actions.` : "Stop and start it from environment Actions."}`;
 
 export function connections(selected?: string, home = homedir()): { targets: Connection[]; selected: number; warnings: string[] } {
   const warnings: string[] = [];

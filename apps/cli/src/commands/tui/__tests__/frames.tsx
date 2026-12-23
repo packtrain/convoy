@@ -90,7 +90,7 @@ try {
   check(() => assert.match(footer(), /\[↑\/↓\] rows.*\[\?\] keys\s+\[q\] detach\s*$/));
   await key("a");
   shot("actions");
-  check(() => assert.match(line(/\[l\] Saved service JSON logs/), /› \[l\]/));
+  check(() => assert.match(line(/\[l\] Service logs/), /› \[l\]/));
   check(() => assert(text().includes("Delete environment") || /↓ \d+ more/.test(text()), "Actions shows or announces every control"));
   // D1: ? lists the keys.
   await key("?");
@@ -121,6 +121,20 @@ try {
   check(() => assert.match(text(), /\[r\] Runs\s+\[a\] Actions/));
   // B2: the title never wraps beside a long thread title.
   check(() => assert(text().includes("Execution history")));
+  // Hidden runs are counted on both sides, and the list still fits (OS-2981).
+  browser.history(); update({ rows: Array.from({ length: 40 }, (_, i) => ({ profile: "os", thread: { ...threads[0].thread, threadId: `t${i}`, title: `Thread ${i}` } })) }); await settle(80);
+  check(() => assert.match(text(), /↓ \d+ more/));
+  for (let i = 0; i < 12; i++) await key("\u001b[B");
+  shot("runs-scrolled");
+  check(() => assert.match(text(), /↑ \d+ more[\s\S]*Thread 12[\s\S]*↓ \d+ more/));
+  // The smallest tables: the heading and the selected row stay whole.
+  for (const height of [15, 14, 13, 12, 11, 10]) {
+    stdout.rows = height; stdout.emit("resize"); await settle(80);
+    check(() => assert.match(text(), /Runs .*on page/, `heading at ${height} rows`));
+    check(() => assert.match(text(), /› Thread 12/, `selected row at ${height} rows`));
+    // One line is left at 11 rows, so only the title shows.
+    if (height > 11) check(() => { const at = lines().findIndex(value => value.includes("› Thread 12")); assert.match(lines()[at + 1], /OS-2481/, `selected row's second line at ${height} rows`); });
+  }
   if (failures.length) throw new Error(`${failures.length} frame checks failed:\n${failures.join("\n")}\n\n${text()}`);
   console.log(`Frame checks passed: ${columns}x${rows}`);
 } finally {

@@ -59,7 +59,7 @@ it("offers an instance-role entry to Codex and Claude Code and labels it (OS-273
   const role = { ...mantle, provider: "bedrock", auth: "iam", enabled: true };
   expect(entryRuntimes(role)).toEqual(["codex", "claude-code"]);
   // Auth leads the provider and the revision is left out, so truncation cuts the Region first (UX round 1).
-  expect(entryLine(role, 2)).toBe("work-mantle · enabled · 2 assigned · instance role · AWS Bedrock us-east-1");
+  expect(entryLine(role, 2)).toBe("work-mantle · AWS Bedrock us-east-1 instance role · enabled · 2 assigned");
   expect(bindingLabel({ mode: "managed", name: "work-mantle" }, [role])).toBe("work-mantle · instance role");
   expect(bindingLabel({ mode: "managed", name: "work-mantle" }, [{ ...role, enabled: false }])).toBe("work-mantle · instance role (disabled)");
   expect(bindingLabel({ mode: "managed", name: "work-mantle" }, [mantle])).toBe("work-mantle (disabled)");

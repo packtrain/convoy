@@ -29,10 +29,10 @@ try {
   if (scenario === "menu") {
     assert(!frame.includes("Pause project"), frame);
     assert(!frame.includes("Cancel selected run"), frame);
-    assert(frame.includes("Saved service JSON logs"), frame);
+    assert(frame.includes("Service logs"), frame);
   } else if (scenario === "busy") {
-    assert(frame.includes("Working: Saved service JSON logs"), frame);
-    assert(!frame.includes("Start this shared service"));
+    assert(frame.includes("Working: Service logs"), frame);
+    assert(!frame.includes("Start the service"));
   } else if (scenario === "duplicate") {
     assert.equal(frame.split(reason).length - 1, 1, frame);
   } else {

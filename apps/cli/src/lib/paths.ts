@@ -22,6 +22,9 @@ export function canonicalPath(target: string): string {
 export type WindowsSecurity = { owner: string | null; dacl: Array<{ type: string; sid: string | null; flags: number; mask?: number }> | null };
 
 // SYSTEM and Administrators. Spec: docs/specs/cli-windows.md#private-settings
+/** Built-in groups a folder is often shared with, by the names Windows shows for them. */
+const GROUP_NAMES: Record<string, string> = { "S-1-1-0": "Everyone", "S-1-5-11": "Authenticated Users", "S-1-5-32-545": "Users" };
+const accountName = (sid: string) => GROUP_NAMES[sid] ? `${GROUP_NAMES[sid]} (${sid})` : sid;
 const TRUSTED_WINDOWS = new Set(["S-1-5-18", "S-1-5-32-544"]);
 // CREATOR OWNER and OWNER RIGHTS stand for the owner, which is checked first.
 const OWNER_PLACEHOLDERS = new Set(["S-1-3-0", "S-1-3-4"]);
@@ -50,7 +53,7 @@ export function windowsAccessProblem(security: WindowsSecurity, user: string, ho
   for (const ace of security.dacl) {
     if (ace.type === "AccessDenied") continue;
     if (ace.type !== "AccessAllowed" || !ace.sid) return `has an access rule Convoy can't check (${ace.type})`;
-    if (!trustedOwner(ace.sid, user) && !OWNER_PLACEHOLDERS.has(ace.sid)) return `grants access to ${ace.sid}`;
+    if (!trustedOwner(ace.sid, user) && !OWNER_PLACEHOLDERS.has(ace.sid)) return `grants access to ${accountName(ace.sid)}`;
   }
   return undefined;
 }
@@ -66,7 +69,7 @@ export function windowsWriteProblem(security: WindowsSecurity, user: string, cre
   for (const ace of security.dacl) {
     if (ace.type === "AccessDenied" || ace.flags & INHERIT_ONLY) continue;
     if (ace.type !== "AccessAllowed" || !ace.sid || ace.mask === undefined) return `has an access rule Convoy can't check (${ace.type})`;
-    if (!trustedOwner(ace.sid, user) && ace.sid !== TRUSTED_INSTALLER && !OWNER_PLACEHOLDERS.has(ace.sid) && (ace.mask >>> 0) & unsafe) return `lets ${ace.sid} change it`;
+    if (!trustedOwner(ace.sid, user) && ace.sid !== TRUSTED_INSTALLER && !OWNER_PLACEHOLDERS.has(ace.sid) && (ace.mask >>> 0) & unsafe) return `lets ${accountName(ace.sid)} change it`;
   }
   return undefined;
 }

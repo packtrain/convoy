@@ -3,7 +3,7 @@ import { useLeave, type LeaveRef } from "../mouse.js";
 import { Box, Text, useInput } from "ink";
 import type { Browser } from "../workflow.js";
 import type { BrowseState } from "../validators.js";
-import type { Connection } from "../resolution.js";
+import { credentialBlock, observedMode, outdatedCredentials, type Connection } from "../resolution.js";
 import { Caret, Clickable, Dialog, editText } from "../dialog/index.js";
 import { masked, palette, plain, wrapLines } from "../formatters.js";
 import { codexAwsHost } from "../../../agent/runtimes/codex/auth.js";
@@ -31,11 +31,13 @@ type Popup = { kind: "rotate" | "rollback" | "disable" | "remove" | "enable"; en
 /** Environment Credentials tab, or one project's runtime assignments. Spec: docs/specs/cli-tui.md#runtime-credentials-cli-01070 */
 export function Credentials({ browser, state, leave, active, onContent, width, height }: { browser: Browser; state: BrowseState; leave: LeaveRef; active: boolean; onContent(): void; width: number; height: number }) {
   const target = browser.targets[state.scope.connection];
-  const shared = target.mode === "shared";
+  const observation = state.observations[state.scope.connection], connected = observation.health === "connected";
+  const mode = observedMode(target, observation), shared = mode === "shared";
+  const block = credentialBlock(target, observation);
   const project = state.scope.details ? undefined : state.scope.profile;
   const [status, setStatus] = useState<ManagedCredentialStatus>();
   const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(target.credentials));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Notice>();
   const [selected, setSelected] = useState(0);
@@ -63,20 +65,23 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
     setFocus(at);
     if (focusRequest?.unassign) setDraft({ [editorRows![at].key]: { mode: "disabled" } });
   }, [Boolean(status)]);
-  const load = async () => {
+  const reads = useRef(0); // Only the latest read may show its result.
+  const load = async (): Promise<ManagedCredentialStatus | undefined> => {
     if (!target.credentials) return;
+    const read = ++reads.current, current = () => alive.current && read === reads.current;
     setLoading(true);
-    try { const value = await target.credentials.status(); if (alive.current) { setStatus(value); setError(undefined); setSelected(old => Math.min(old, value.entries.length)); } return value; }
-    catch (cause) { if (alive.current) setError(`Cannot read credential status: ${failure(cause)} Press f to retry.`); }
-    finally { if (alive.current) setLoading(false); }
+    try { const value = await target.credentials.status(); if (current()) { setStatus(value); setError(undefined); setSelected(old => Math.min(old, value.entries.length)); } return value; }
+    catch (cause) { if (current()) setError(failure(cause)); }
+    finally { if (current()) setLoading(false); }
   };
-  useEffect(() => { void load(); }, []); // Explicit reads only: open, after a change and f.
+  // Reads on open and once per new connection; otherwise only after a change or f. The delay draws "Loading status…" first: on Windows the access checks block the screen.
+  useEffect(() => { if (!connected && reads.current) return; const timer = setTimeout(() => void load(), 50); return () => clearTimeout(timer); }, [connected]);
   // Unlocks at once, so a sidebar click continuing after close can navigate.
   const close = () => { setDraft({}); setFocus(0); setOpen(undefined); setMessage(undefined); if (project) browser.showCredentials(false); else { setEditing(undefined); browser.editCredentials(false); } };
   useLeave(leave, editorRows && !popup && !adding && !busy ? then => { if (dirty) setPopup({ kind: "leave", then }); else { close(); then(); } } : undefined);
   const save = async (then?: () => void) => {
     const changes = draftMutations(editorRows ?? [], draft);
-    if (busy) return;
+    if (busy || block) return; // The draft stays; the notice below says what it waits for.
     if (!changes.length) { setMessage(note("warn", "No changes to save.")); return; }
     setBusy(true); setMessage(note("busy", `Saving ${changes.length} assignment change${changes.length === 1 ? "" : "s"}…`));
     let done = 0;
@@ -112,6 +117,7 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
   };
   // Enter on a list row: the first opens Add credential, an entry its assignment editor.
   const openRow = (at: number) => {
+    if (!connected) return;
     const chosen = entries[at - 1];
     setMessage(undefined);
     if (!chosen) { setAdding(true); return; }
@@ -125,6 +131,7 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
   };
   // A selected key's o, b, x and Del, typed or clicked in the hint line.
   const entryCommand = (command: "o" | "b" | "x" | "delete", chosen: Entry) => {
+    if (!connected) return;
     if (command === "o") {
       if (!keyless(chosen)) setPopup({ kind: "rotate", entry: chosen });
       else if (chosen.enabled) setMessage(note("warn", `${chosen.name} stores no key, so there is nothing to rotate.`));
@@ -241,8 +248,11 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
   if (small) return <Text color={palette.text}>Resize to 45×12 to manage credentials.{dirty ? " Draft retained." : ""}</Text>;
   // Errors first, then the last result; each line keeps its tone's marker and color.
   const notices = [
-    ...(error ? [note("error", error)] : []),
-    ...(status && !status.compatible ? [note("error", shared ? "The service predates shared-environment credentials. Restart it with [t] Restart service in environment Actions." : "The service lacks managed credential support. Update its CLI from environment Actions.")] : []),
+    // The view's own banner already gives a connection's reason.
+    ...(error ? [!connected && state.error?.includes(error.replace(/\.$/, "")) ? note("warn", `Credentials can't be read until ${target.name} connects.`)
+      : note("error", `Cannot read credential status: ${error} Press f to retry.`)] : []),
+    ...(status && !status.compatible ? [note("error", outdatedCredentials(target, shared))] : []),
+    ...(editorRows && block ? [note("warn", block)] : []),
     ...(status?.configurationError ? [note("error", "Service configuration error: running workers kept their previous credentials.")] : []),
     ...(message ? [message] : []),
   ].flatMap(({ tone, lines }) => lines.flatMap((line, i) => wrapLines(plain(line), width - MARK[tone].length)
@@ -261,7 +271,7 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
         {title}
         {hints("↑/↓ select · Enter choose · Esc cancel")}
         <Text bold color={palette.text}>{MANAGED_RUNTIME_LABELS[row.runtime]} credential</Text>
-        {options.slice(first, first + capacity).map((option, i) => <Text key={i} wrap="truncate" color={first + i === open ? palette.accent : palette.text}>{first + i === open ? "> " : "  "}{plain(bindingLabel(option, entries, shared))}</Text>)}
+        {options.slice(first, first + capacity).map((option, i) => <Text key={i} wrap="truncate" color={first + i === open ? palette.accent : palette.text}>{first + i === open ? "> " : "  "}{plain(bindingLabel(option, entries, mode))}</Text>)}
       </>;
     }
     return <>
@@ -272,7 +282,7 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
       {editorRows.slice(start, start + capacity).map((row, i) => {
         const value = draft[row.key] ?? row.saved;
         const { color, ...rowFill } = fill(start + i === focus);
-        const label = project ? `${MANAGED_RUNTIME_LABELS[row.runtime].padEnd(12)} [ ${bindingLabel(value, entries, shared)} ▾ ]` : `[${sameBinding(value, { mode: "managed", name: entry!.name }) ? "x" : " "}] ${plain(row.profile)} · ${MANAGED_RUNTIME_LABELS[row.runtime]}`;
+        const label = project ? `${MANAGED_RUNTIME_LABELS[row.runtime].padEnd(12)} [ ${bindingLabel(value, entries, mode)} ▾ ]` : `[${sameBinding(value, { mode: "managed", name: entry!.name }) ? "x" : " "}] ${plain(row.profile)} · ${MANAGED_RUNTIME_LABELS[row.runtime]}`;
         return <Box key={row.key} {...rowFill}><Text wrap="truncate" color={color ?? palette.text}>{start + i === focus ? ">" : " "} {label}  <Text color={color ?? palette.muted}>{plain(draftNote(row, value))}</Text></Text></Box>;
       })}
       </Box>
@@ -284,7 +294,7 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
   }
   const chosen = entries[selected - 1];
   const assigned = chosen ? assignedRows(rows, chosen.name) : [];
-  const details = chosen ? assigned.length ? assigned.map(row => `  ${row.profile} (${MANAGED_RUNTIME_LABELS[row.runtime]}): ${delivery(row)}`) : ["  No assignments. Enter to assign projects."] : [];
+  const details = chosen ? assigned.length ? assigned.map(row => `  ${row.profile} (${MANAGED_RUNTIME_LABELS[row.runtime]}): ${delivery(row)}`) : [`  No assignments.${block ? "" : " Enter to assign projects."}`] : [];
   // Header, notices, keys, assignments and key hints are separated by one blank line each.
   const fixed = 5 + (chosen ? 2 + Math.min(details.length, 4) : status && !entries.length ? 1 : 0);
   const capacity = Math.max(1, height - fixed - (notices.length && notices.length + 1));
@@ -294,17 +304,22 @@ export function Credentials({ browser, state, leave, active, onContent, width, h
     {hints(loading ? "Loading status…" : "Managed credentials. Stored keys are never shown.")}
     {noticeBlock}
     <Box flexDirection="column" marginTop={1}>
-      {(status ? ["+ Add credential", ...entries.map(value => entryLine(value, assignedRows(rows, value.name).length))] : []).slice(start, start + capacity).map((line, i) => {
+      {(status ? [`+ Add credential${connected ? "" : " · unavailable"}`, ...entries.map(value => entryLine(value, assignedRows(rows, value.name).length))] : []).slice(start, start + capacity).map((line, i) => {
         const { color, ...rowFill } = fill(start + i === selected);
-        return <Clickable key={i} onClick={clickRow(start + i)} {...rowFill}><Text wrap="truncate" color={color ?? (start + i ? palette.text : palette.accent)}>{plain(line)}</Text></Clickable>;
+        return <Clickable key={i} onClick={clickRow(start + i)} {...rowFill}><Text wrap="truncate" color={color ?? (start + i ? palette.text : connected ? palette.accent : palette.muted)}>{start + i === selected ? "›" : " "} {plain(line)}</Text></Clickable>;
       })}
-      {status && !entries.length && <Text color={palette.muted}>No managed credentials yet. {shared ? "Projects use this account's own runtime logins." : "Native login stays in each project's private shell."}</Text>}
+      {status && !entries.length && <Text color={palette.muted}>No managed credentials yet.{shared ? " Projects use this account's own runtime logins." : mode === "isolated" ? " Native login stays in each project's private shell." : ""}</Text>}
     </Box>
     {chosen && <Box flexDirection="column" marginTop={1}>
       <Text bold wrap="truncate" color={palette.text}>Assignments · {plain(chosen.name)}</Text>
       {details.slice(0, 4).map((line, i) => <Text key={i} wrap="truncate" color={palette.text}>{plain(line)}</Text>)}
     </Box>}
-    {status && <Box marginTop={1} gap={2}>{(chosen ? ([["[Enter]", "Assign projects", () => openRow(selected)],
+    {/* A change needs the service, so without one no form opens for input it would refuse. */}
+    {status && !connected && <Box flexDirection="column" marginTop={1}>
+      <Text color={palette.warning}>{plain(block)}</Text>
+      <Clickable onClick={() => { if (busy) return; onContent(); void load(); }}>{hints("[f] Refresh")}</Clickable>
+    </Box>}
+    {status && connected && <Box marginTop={1} gap={2}>{(chosen ? ([["[Enter]", "Assign projects", () => openRow(selected)],
       // A keyless entry has nothing to rotate or roll back; o only re-enables it, and its keys still answer with a note.
       ...(!keyless(chosen) ? [["[o]", "Rotate", () => entryCommand("o", chosen)], ["[b]", "Roll back", () => entryCommand("b", chosen)]] : !chosen.enabled ? [["[o]", "Enable", () => entryCommand("o", chosen)]] : []),
       ...(chosen.enabled ? [["[x]", "Disable", () => entryCommand("x", chosen)]] : []), ["[Del]", "Delete", () => entryCommand("delete", chosen)], ["[n]", "Add", () => openRow(0)], ["[f]", "Refresh", () => void load()]] as [string, string, () => void][])

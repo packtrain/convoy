@@ -65,19 +65,30 @@ it.each([
 
 it("labels tailnet targets in remote list (OS-2786)", async () => {
   saveRemotes([{ name: "vm", host: "dev@vm" }, { name: "ts", host: "box.tail1234.ts.net" }], home);
-  const log = vi.spyOn(console, "log").mockImplementation(() => {}), table = vi.spyOn(console, "table").mockImplementation(() => {});
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await program().root.parseAsync(["remote", "list", "--json"], { from: "user" });
   expect(JSON.parse(String(log.mock.calls[0][0]))).toEqual([{ name: "vm", host: "dev@vm", transport: "ssh" }, { name: "ts", host: "box.tail1234.ts.net", transport: "ssh · Tailscale" }]);
   await program().root.parseAsync(["remote", "list"], { from: "user" });
-  expect(table).toHaveBeenCalledWith([expect.objectContaining({ transport: "ssh" }), expect.objectContaining({ transport: "ssh · Tailscale" })]);
-  log.mockRestore(); table.mockRestore();
+  expect(log.mock.calls[1][0]).toBe(["NAME  HOST                 TRANSPORT", "vm    dev@vm               ssh", "ts    box.tail1234.ts.net  ssh · Tailscale"].join("\n"));
+  // Container and command columns appear only when a target has one.
+  saveRemotes([{ name: "vm", host: "dev@vm", container: "app" }], home);
+  await program().root.parseAsync(["remote", "list"], { from: "user" });
+  expect(log.mock.calls[2][0]).toBe("NAME  HOST    CONTAINER  TRANSPORT\nvm    dev@vm  app        ssh");
+  // The path comes from the remote's own output, so its control characters stay out of the table (OS-2981).
+  const command = "/opt/\u001b[31mbin\t/\u202econvoy";
+  saveRemotes([{ name: "vm", host: "dev@vm", command }], home);
+  await program().root.parseAsync(["remote", "list"], { from: "user" });
+  expect(log.mock.calls[3][0]).toBe("NAME  HOST    COMMAND            TRANSPORT\nvm    dev@vm  /opt/bin / convoy  ssh");
+  await program().root.parseAsync(["remote", "list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.calls[4][0]))[0].command).toBe(command);
+  log.mockRestore();
 });
 
 it("does not save a target it cannot reach", async () => {
   mocks.version.mockRejectedValue(new Error("SSH to vm failed: Permission denied (publickey)."));
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   await program().root.parseAsync(["remote", "add", "vm", "--host", "vm"], { from: "user" });
-  expect(error).toHaveBeenCalledWith(expect.stringContaining("Permission denied")); error.mockRestore();
+  expect(error).toHaveBeenCalledWith("SSH to vm failed: Permission denied (publickey). vm was not saved."); error.mockRestore();
   expect(readRemotes(home)).toEqual([]); expect(process.exitCode).toBe(1);
 });
 
@@ -135,7 +146,7 @@ it("refuses a name another command saved during the save's own access check", as
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   await program().root.parseAsync(["remote", "add", "vm", "--host", "second"], { from: "user" });
   expect(readRemotes(home)).toEqual([{ name: "vm", host: "first" }]);
-  expect(process.exitCode).toBe(1); expect(error).toHaveBeenCalledWith("Remote vm already exists. Remove it first.");
+  expect(process.exitCode).toBe(1); expect(error).toHaveBeenCalledWith("vm is already saved, for first. Choose another name, or run convoy remote remove vm first.");
   error.mockRestore();
 });
 
@@ -149,6 +160,28 @@ it("removes only the target it found, not one saved under its name since (OS-298
   expect(process.exitCode).toBe(1); expect(log).not.toHaveBeenCalled();
   expect(error).toHaveBeenCalledWith("Remote vm changed while it was being removed. Check convoy remote list, then try again.");
   error.mockRestore(); log.mockRestore();
+});
+
+it("names the saved targets when the one to remove is unknown (OS-2981)", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  await program().root.parseAsync(["remote", "remove", "old"], { from: "user" });
+  saveRemotes([{ name: "vm", host: "vm" }], home);
+  await program().root.parseAsync(["remote", "remove", "old"], { from: "user" });
+  expect(error.mock.calls.flat()).toEqual(["No saved remote named old. None are saved. Add one with convoy remote add <name> --host <ssh-destination>.", "No saved remote named old. Saved: vm."]);
+  expect(process.exitCode).toBe(1); error.mockRestore();
+});
+
+it("says which machine the mode question is about, in a terminal only (OS-2981)", async () => {
+  mocks.version.mockResolvedValue({ version: "0.273.0" }); mocks.forward.mockResolvedValue(0);
+  const tty = [process.stdin.isTTY, process.stdout.isTTY];
+  process.stdin.isTTY = process.stdout.isTTY = true;
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try { await program().root.parseAsync(["remote", "add", "vm", "--host", "vm"], { from: "user" }); }
+  finally { [process.stdin.isTTY, process.stdout.isTTY] = tty; }
+  expect(log.mock.calls.flat()).toEqual([expect.stringContaining("Saved remote vm"),
+    "If vm asks how to separate projects, the answer applies to vm, not to this computer.", "Next: open vm in convoy tui."]);
+  expect(mocks.forward).toHaveBeenCalledWith({ name: "vm", host: "vm" }, ["service", "mode"], undefined, true);
+  log.mockRestore();
 });
 
 it("rejects a relative remote command", async () => {
@@ -217,7 +250,7 @@ it("sets the mode on the remote over ssh after saving it", async () => {
   await program().root.parseAsync(["remote", "add", "vm", "--host", "vm", "--mode", "isolated"], { from: "user" });
   const saved = { name: "vm", host: "vm", command: "/opt/convoy/node_modules/.bin/convoy" };
   expect(readRemotes(home)).toEqual([saved]);
-  expect(mocks.forward).toHaveBeenCalledWith(saved, ["service", "mode", "--mode", "isolated"]);
+  expect(mocks.forward).toHaveBeenCalledWith(saved, ["service", "mode", "--mode", "isolated"], undefined, true);
   vi.mocked(console.log).mockRestore();
 });
 

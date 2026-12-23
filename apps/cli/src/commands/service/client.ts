@@ -17,7 +17,7 @@ export const serviceEndpoint = (): string | Duplex => transport ? transport() : 
 
 type Operation = Omit<ServiceRequest, "v" | "id">;
 
-const UNAVAILABLE = "Service unavailable. Run convoy service start -b inside the execution environment.";
+const UNAVAILABLE = "Service unavailable. Run convoy service start -b.";
 
 /** Windows: the pipe a private endpoint record names, once the service proved it holds the record's key. Spec: docs/specs/cli-windows.md#service-control */
 export async function openPipe(record: string, signal?: AbortSignal): Promise<Socket> {

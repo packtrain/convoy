@@ -108,13 +108,13 @@ it("keeps saved remotes in a checked record, and reads nothing when there is non
   expect(reader.calls.length).toBeGreaterThan(seen);
   expect(readRemotes(dir).map(remote => remote.name)).toEqual(["vm", "b"]);
   expect(readdirSync(convoy)).toEqual(["remotes.json"]);
-  reader.refuse.add(file); expect(() => saveRemotes(remotes, dir)).toThrow(`${file} grants access to S-1-5-32-545`);
+  reader.refuse.add(file); expect(() => saveRemotes(remotes, dir)).toThrow(`${file} grants access to Users (S-1-5-32-545)`);
   reader.refuse.clear();
   reader.refuse.add(file); renameSync(file, `${file}.old`); writeFileSync(file, readFileSync(`${file}.old`));
-  expect(() => readRemotes(dir)).toThrow(`${file} grants access to S-1-5-32-545`);
+  expect(() => readRemotes(dir)).toThrow(`${file} grants access to Users (S-1-5-32-545)`);
   const shared = home();
   reader.refuse.add(join(shared, ".convoy"));
-  expect(() => saveRemotes(remotes, shared)).toThrow("grants access to S-1-5-32-545");
+  expect(() => saveRemotes(remotes, shared)).toThrow("grants access to Users (S-1-5-32-545)");
   expect(readdirSync(join(shared, ".convoy"))).toEqual([]);
 });
 
@@ -126,23 +126,23 @@ it("creates and checks the leases folder with the others, and hands out no lease
   expect(checked()).toContain(leases);
   const refused = home(), refusedLeases = join(refused, ".convoy", "service", "leases");
   reader.refuse.add(refusedLeases);
-  expect(() => leasePath("a".repeat(64), refused)).toThrow(`${refusedLeases} grants access to S-1-5-32-545`);
+  expect(() => leasePath("a".repeat(64), refused)).toThrow(`${refusedLeases} grants access to Users (S-1-5-32-545)`);
   // CR2 #1: the refused folder stays on disk, and a retry in the same process must refuse it again.
-  expect(() => leasePath("a".repeat(64), refused)).toThrow(`${refusedLeases} grants access to S-1-5-32-545`);
-  expect(() => servicePaths(refused, false)).toThrow("grants access to S-1-5-32-545");
+  expect(() => leasePath("a".repeat(64), refused)).toThrow(`${refusedLeases} grants access to Users (S-1-5-32-545)`);
+  expect(() => servicePaths(refused, false)).toThrow("grants access to Users (S-1-5-32-545)");
   // A folder recreated after a passing check is refused, and stays refused.
   rmSync(refusedLeases, { recursive: true }); reader.refuse.clear();
   servicePaths(refused);
   rmSync(refusedLeases, { recursive: true }); reader.refuse.add(refusedLeases);
-  expect(() => servicePaths(refused)).toThrow("grants access to S-1-5-32-545");
-  expect(() => servicePaths(refused, false)).toThrow("grants access to S-1-5-32-545");
+  expect(() => servicePaths(refused)).toThrow("grants access to Users (S-1-5-32-545)");
+  expect(() => servicePaths(refused, false)).toThrow("grants access to Users (S-1-5-32-545)");
 });
 
 // CR2 #4: a folder that appears while the first batch is read is in neither scan unless the first scan decides.
 it("checks a folder another start creates while the existing ones are read", () => {
   const dir = home(), convoy = join(dir, ".convoy");
   reader.during = () => { mkdirSync(convoy); reader.refuse.add(convoy); };
-  expect(() => servicePaths(dir)).toThrow(`${convoy} grants access to S-1-5-32-545`);
+  expect(() => servicePaths(dir)).toThrow(`${convoy} grants access to Users (S-1-5-32-545)`);
 });
 
 // CR2 #5: an unresolvable native path is no proof that the path has no alias.
@@ -179,13 +179,13 @@ it("checks a leases folder that appeared after a read-only lookup, and the conte
   mkdirSync(service, { recursive: true });
   servicePaths(dir, false);
   mkdirSync(leases); reader.refuse.add(leases);
-  expect(() => leasePath("a".repeat(64), dir)).toThrow(`${leases} grants access to S-1-5-32-545`);
-  expect(() => leasePath("a".repeat(64), dir)).toThrow(`${leases} grants access to S-1-5-32-545`);
+  expect(() => leasePath("a".repeat(64), dir)).toThrow(`${leases} grants access to Users (S-1-5-32-545)`);
+  expect(() => leasePath("a".repeat(64), dir)).toThrow(`${leases} grants access to Users (S-1-5-32-545)`);
 
   const other = home(), record = join(other, ".convoy", "service", "control.json");
   reader.during = () => { mkdirSync(join(other, ".convoy", "service"), { recursive: true }); writeFileSync(record, "{}"); reader.refuse.add(record); };
-  expect(() => servicePaths(other)).toThrow(`${record} grants access to S-1-5-32-545`);
-  expect(() => servicePaths(other)).toThrow(`${record} grants access to S-1-5-32-545`);
+  expect(() => servicePaths(other)).toThrow(`${record} grants access to Users (S-1-5-32-545)`);
+  expect(() => servicePaths(other)).toThrow(`${record} grants access to Users (S-1-5-32-545)`);
 });
 
 // CR2 #10: an unsafe state found at lookup is an endpoint error, which attach shows instead of retrying.
@@ -195,7 +195,7 @@ it("reports unsafe state found when looking up the endpoint as an endpoint error
   mkdirSync(directory, { recursive: true });
   reader.refuse.add(directory);
   expect(() => serviceEndpoint()).toThrow(ServiceEndpointError);
-  expect(() => serviceEndpoint()).toThrow(`${directory} grants access to S-1-5-32-545`);
+  expect(() => serviceEndpoint()).toThrow(`${directory} grants access to Users (S-1-5-32-545)`);
 });
 
 // CR3 #5: Ctrl+C or a TUI target change ends an open still waiting for the pipe to connect.
@@ -229,12 +229,12 @@ describe("private records (OS-2782)", () => {
   it("writes no enrollment into a folder another account can open, and reads none from a record it can", () => {
     const dir = home(), convoy = join(dir, ".convoy"), record = join(convoy, "environment.json");
     mkdirSync(convoy); reader.refuse.add(convoy);
-    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to S-1-5-32-545`);
+    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to Users (S-1-5-32-545)`);
     expect(existsSync(record)).toBe(false);
     reader.refuse.clear();
     writeFileSync(record, JSON.stringify({ schema: 1, mode: "shared", enrollments: [enrollment] }));
     reader.refuse.add(record);
-    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to S-1-5-32-545`);
+    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to Users (S-1-5-32-545)`);
   });
   // CR1 #9, #4: the mode is always shared, so only enrollment readers read the record, and they refuse an isolated one.
   it("reads the mode without the record, and refuses an isolated record before unenroll deletes anything", async () => {
@@ -253,7 +253,7 @@ describe("private records (OS-2782)", () => {
     const config = getConfigPath(), folder = dirname(config);
     mkdirSync(folder, { recursive: true }); writeFileSync(config, "not [valid toml");
     reader.refuse.add(folder);
-    expect(() => readRegistrationConfig()).toThrow(`${folder} grants access to S-1-5-32-545`);
+    expect(() => readRegistrationConfig()).toThrow(`${folder} grants access to Users (S-1-5-32-545)`);
     reader.refuse.clear(); reader.calls.length = 0; afterFailure();
     writeFileSync(config, "");
     expect(readRegistrationConfig()).toEqual({ profiles: {} });
@@ -274,12 +274,12 @@ describe("private records (OS-2782)", () => {
     const aside = home();
     renameSync(convoy, join(aside, "convoy"));
     mkdirSync(convoy); reader.refuse.add(convoy);
-    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to S-1-5-32-545`);
+    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to Users (S-1-5-32-545)`);
     reader.refuse.clear(); afterFailure();
     updateEnrollment(dir, "shared", enrollment.url, () => enrollment);
     readLocalEnvironment(dir);
     renameSync(record, join(aside, "environment.json")); writeFileSync(record, JSON.stringify({ schema: 1, mode: "shared", enrollments: [enrollment] })); reader.refuse.add(record);
-    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to S-1-5-32-545`);
+    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to Users (S-1-5-32-545)`);
   });
   // CR1 #5: a reconcile every 2 s must not rerun PowerShell for a record that keeps failing.
   it("keeps a failed check for a minute", () => {
@@ -397,7 +397,7 @@ describe("managed credential store (OS-2784)", () => {
     reader.refuse.add(file);
     // CR1 #3: a startup error, so reconcile and startup log the reason.
     expect(() => keys.read()).toThrow(ServiceStartupError);
-    expect(() => keys.read()).toThrow(`${file} grants access to S-1-5-32-545`);
+    expect(() => keys.read()).toThrow(`${file} grants access to Users (S-1-5-32-545)`);
   });
   // CR1 #1: the file read is the file checked, whether it appears after the lookup or is replaced after the check.
   it("reads only the store the check passed", () => {
@@ -415,7 +415,7 @@ describe("managed credential store (OS-2784)", () => {
       const { directory, store: keys } = store(name);
       if (made) mkdirSync(directory);
       reader.refuse.add(directory);
-      expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to S-1-5-32-545`);
+      expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to Users (S-1-5-32-545)`);
       expect(readdirSync(directory)).toEqual([]);
     }
   });
@@ -426,11 +426,11 @@ describe("managed credential store (OS-2784)", () => {
     keys.read();
     const saved = readFileSync(file, "utf8");
     reader.refuse.add(directory);
-    expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to S-1-5-32-545`);
+    expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to Users (S-1-5-32-545)`);
     expect(readFileSync(file, "utf8")).toBe(saved);
     expect(readdirSync(directory).sort()).toEqual(["credentials-v1.json", "credentials-v1.json.enabled"]);
     // CR3 #1: the refusal withdraws the earlier approval, so a read or a launch in this process refuses the same file too.
-    expect(() => new CredentialStore(directory).read()).toThrow(`${directory} grants access to S-1-5-32-545`);
+    expect(() => new CredentialStore(directory).read()).toThrow(`${directory} grants access to Users (S-1-5-32-545)`);
     // A repaired folder passes the next write's fresh check at once.
     reader.refuse.clear();
     keys.mutate(disable);

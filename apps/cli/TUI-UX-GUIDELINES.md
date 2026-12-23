@@ -52,11 +52,11 @@ Use these states consistently:
 | State | Main-panel presentation |
 | --- | --- |
 | Connected | Current service/version summary and ordinary content |
-| Reconnecting | Persistent banner, last successful observation marked stale, Retry connection |
+| Reconnecting | Persistent banner, last successful observation marked stale, Retry. Before the first connection: "not connected · retrying", without a stale marker |
 | No observation yet | Explain what is being checked; do not show zero projects or zero active work as established facts |
-| Service known stopped | Explain that projects cannot run; offer the supported Start action |
+| Service known stopped | Explain that projects cannot run; name the keys that reach the supported Start action |
 | Container known stopped | Offer Start environment; show service health as unavailable until checked |
-| Local host not lifecycle-managed | Explain that service controls are available here, but host/container lifecycle and managed updates are unavailable |
+| Local host not lifecycle-managed | Details points to Actions for starting and stopping the service; don't list lifecycle controls that can't work here |
 | Docker unavailable or ownership check failed | Show the specific blocker and Retry check; never assume ownership or offer an operation that bypasses it |
 | Required capability missing | Name the blocked action and show Update CLI if supported; preserve actions that still work |
 | Compatible version difference | Show both versions without blocking supported work |
