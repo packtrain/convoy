@@ -67,9 +67,21 @@ Envelopes come from two sources, merged into one list keyed by message id
   the live end re-runs once per message write.
 - Initial chunks come from the same one-time `getThreadBootstrap` read, so
   `listWindowByThread` is never subscribed on open (only called one-time for
-  older pages). Live streaming subscribes directly to
-  `api.cli.messageChunks.listLiveByThread` from the latest known chunk cursor,
-  or `after: null` on a chunkless thread so its first rows arrive there.
+  older pages).
+- After bootstrap, keep one `api.cli.messageChunks.listLiveByThread`
+  subscription with `after: null` and an initial six-row limit. After the first
+  batch, request the largest batch seen since bootstrap plus one overlap
+  row, capped at six. A stream of single-row updates resends one old row,
+  and alternating batch sizes cannot keep changing the subscription.
+  Find the last applied cursor in the tail by matching
+  `(createdAt, messageId, chunkOrder)` and apply only later rows.
+- If the cursor falls outside the tail, keep the tail subscribed and read
+  forward from the cursor in pages of 200 until the streams overlap. A
+  deleted cursor triggers the existing rebootstrap without clearing the
+  visible transcript. An empty thread takes its first rows directly from the
+  tail. If that first tail is full, rebootstrap because earlier rows may
+  already have fallen outside it. This changes only browser reads and adds
+  no CLI action.
 - The client requests chunk rows in batches of 50. The message-aligned backend
   window extends that batch until it covers 10 complete messages (subject to
   its bounded chunk-read budget), for both the initial load and each older
@@ -85,7 +97,6 @@ Envelopes come from two sources, merged into one list keyed by message id
   Another click starts a fresh budget from the last cursor. Thread changes and
   live-stream resets discard the pending request. Query errors use the existing
   query error boundary; no further pages are requested after an error.
-- Live streaming continues through `api.cli.messageChunks.listLiveByThread` from the latest known chunk cursor.
 - The client must not automatically drain every remaining older chunk window on mount.
 - A failed one-time read is thrown while rendering, so it reaches the same
   query error boundary a failed subscription does.

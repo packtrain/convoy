@@ -497,7 +497,7 @@ describe("useCliMessages", () => {
     });
   });
 
-  test("subscribes to listLiveByThread with after: null after a chunkless bootstrap so the first streamed chunk still arrives", async () => {
+  test("keeps the live tail stable after the first chunk and fills multi-page gaps in order", async () => {
     // A thread launched from a task without typed text starts with zero
     // chunk rows: bootstrap finishes empty and `listLiveByThread` subscribes
     // with `after: null` to deliver the first streamed chunk (OS-3193).
@@ -517,7 +517,7 @@ describe("useCliMessages", () => {
     expect(useQueryMock).toHaveBeenCalledWith(api.cli.messageChunks.listLiveByThread, {
       threadId: "thread_1",
       after: null,
-      limit: 200,
+      limit: 6,
     });
 
     // The agent starts streaming: `listLiveByThread({ after: null })`
@@ -550,6 +550,70 @@ describe("useCliMessages", () => {
       expect(result.current.loadedChunkCount).toBe(1);
       expect(result.current.visibleMessageIds).toContain("assistant_1");
     });
+
+    const subscriptions = () => useQueryMock.mock.calls
+      .filter(([ref, args]) => nameOf(ref) === nameOf(api.cli.messageChunks.listLiveByThread) && args !== "skip")
+      .map(([, args]) => args);
+    expect(subscriptions().every(({ after }) => after === null)).toBe(true);
+
+    const cursor = (chunkOrder: number) => ({ createdAt: 5, messageId: "assistant_1", chunkOrder });
+    const batch = (first: number, last: number) => ({
+      page: Array.from({ length: last - first + 1 }, (_, i) => ({
+        ...cursor(first + i), threadId: "thread_1", timestamp: 5,
+        event: { kind: "text", text: String(first + i) },
+      })),
+      nextCursor: cursor(last),
+      resetRequired: false,
+    });
+    // One-row flushes should only resend the previous row, once the batch size is known.
+    expect(subscriptions().at(-1)).toEqual({ threadId: "thread_1", after: null, limit: 2 });
+    const initialReads = subscriptions().length;
+    for (let order = 1; order <= 5; order++) {
+      mockCliQueryRouter({ envelopes: [], live: batch(order - 1, order) });
+      rerender();
+    }
+    await waitFor(() => expect(result.current.loadedChunkCount).toBe(6));
+    expect(subscriptions().slice(initialReads).every(({ after, limit }) => after === null && limit === 2)).toBe(true);
+    expect(oneTimeQueryMock).toHaveBeenCalledTimes(1);
+
+    // The next notification skips ahead. Wait for the missing rows before composing the tail.
+    const tail = batch(211, 212);
+    const pages = new Map<number, ReturnType<typeof batch>>();
+    useQueryMock.mockImplementation((ref, args) => {
+      if (args === "skip" || nameOf(ref) !== nameOf(api.cli.messageChunks.listLiveByThread)) return undefined;
+      return args.after ? pages.get(args.after.chunkOrder) : tail;
+    });
+    rerender();
+    expect(result.current.loadedChunkCount).toBe(6);
+    pages.set(5, batch(6, 205));
+    pages.set(205, batch(206, 212));
+    rerender();
+    await waitFor(() => expect(result.current.loadedChunkCount).toBe(213));
+    expect(subscriptions()).toContainEqual({ threadId: "thread_1", after: cursor(5), limit: 200 });
+    expect(subscriptions()).toContainEqual({ threadId: "thread_1", after: cursor(205), limit: 200 });
+    expect(subscriptions().at(-1)).toEqual(subscriptions()[0]);
+  });
+
+  // Unlike the incremental first-chunk test, the first notification already filled the tail.
+  test("refreshes the bootstrap when a chunkless thread's first batch may be truncated", async () => {
+    const page = Array.from({ length: 8 }, (_, chunkOrder) => ({
+      messageId: "assistant", threadId: "thread_1", createdAt: 5, timestamp: 5, chunkOrder,
+      event: { kind: "text", text: String(chunkOrder) },
+    }));
+    mockCliQueryRouter({
+      envelopes: [],
+      window: { page: [], nextOlderCursor: null, hasMore: false },
+    });
+    const { result, rerender } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    mockCliQueryRouter({
+      envelopes: [],
+      window: { page, nextOlderCursor: null, hasMore: false },
+      live: { page: page.slice(-6), nextCursor: { messageId: "assistant", createdAt: 5, chunkOrder: 7 }, resetRequired: false },
+    });
+    rerender();
+    await waitFor(() => expect(result.current.loadedChunkCount).toBe(8));
+    expect(oneTimeQueryMock).toHaveBeenCalledTimes(2);
   });
 
   test("keeps the earliest visible envelope renderable when only older chunks remain", async () => {
