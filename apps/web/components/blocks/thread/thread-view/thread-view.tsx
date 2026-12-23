@@ -190,6 +190,7 @@ export function ThreadView({
     hasOlderChunks,
     isLoadingOlderChunks,
     olderHistoryPaused,
+    olderHistoryStalled,
     loadOlderChunks,
     releaseHistory,
     sendMessage,
@@ -503,6 +504,7 @@ export function ThreadView({
     showOlderMessagesCut,
     showOlderMessagesLabel,
     showOlderMessagesPlaceholder,
+    showOlderMessagesStalled,
     isOlderMessagesCutActionable,
     handleShowOlderMessages,
   } = useThreadDetailMessageVisibility({
@@ -513,6 +515,7 @@ export function ThreadView({
     hasOlderChunks: hasOlderToShow,
     isLoadingOlderChunks,
     olderHistoryPaused,
+    olderHistoryStalled,
     loadOlderChunks,
     fixedStartRows: inline ? INLINE_START_ROWS : undefined,
     measure: measureTranscript,
@@ -1063,6 +1066,7 @@ export function ThreadView({
         // A fork's start is its marker, so only a cut that can show more is worth a line.
         showOlderMessagesCut={showOlderMessagesCut && (!inline || showOlderMessagesPlaceholder || isOlderMessagesCutActionable)}
         showOlderMessagesPlaceholder={showOlderMessagesPlaceholder}
+        showOlderMessagesStalled={showOlderMessagesStalled}
         showOlderMessagesLabel={showOlderMessagesLabel}
         isOlderMessagesCutActionable={isOlderMessagesCutActionable}
         isLoadingMessages={isLoadingMessages}

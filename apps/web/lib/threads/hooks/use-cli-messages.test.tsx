@@ -6,7 +6,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { liveEndStart, useCliMessages } from "./use-cli-messages";
+import { HISTORY_STALL_MS, liveEndStart, useCliMessages } from "./use-cli-messages";
 import { clearThreadBootstrapCache, preloadThreadBootstrap } from "../thread-bootstrap-cache";
 
 const useQueryMock = vi.fn();
@@ -63,7 +63,32 @@ const oneTimeQueryMock = vi.fn((ref: unknown, args: Record<string, unknown>) => 
   }
   return new Promise(() => {});
 });
-const convexClient = { query: oneTimeQueryMock };
+/** How many one-time reads were dropped before an answer, by query name. */
+const droppedReads: string[] = [];
+/** A one-time read as the client runs it: leaving before the answer drops it from the query set. */
+const watchQuery = (ref: unknown, args: Record<string, unknown>) => {
+  let answer: { value?: unknown; error?: unknown } | undefined;
+  return {
+    localQueryResult: () => {
+      if (answer && "error" in answer) throw answer.error;
+      return answer?.value;
+    },
+    onUpdate: (notify: () => void) => {
+      let left = false;
+      const settle = (next: NonNullable<typeof answer>) => {
+        if (left) return;
+        answer = next;
+        notify();
+      };
+      oneTimeQueryMock(ref, args).then((value) => settle({ value }), (error: unknown) => settle({ error }));
+      return () => {
+        left = true;
+        if (!answer) droppedReads.push(nameOf(ref));
+      };
+    },
+  };
+};
+const convexClient = { query: oneTimeQueryMock, watchQuery };
 /** Args of every subscription the hook opened, as opposed to one-time reads. */
 const subscribedArgs: unknown[] = [];
 
@@ -2361,6 +2386,65 @@ describe("useCliMessages", () => {
       expect(result.current.isLoadingOlderChunks).toBe(false);
       // A stalled cursor ends chunk paging; envelopes older than it may still be read.
       if (reason === "exhausted") expect(result.current.hasOlderChunks).toBe(false);
+    });
+
+    // New: the tests above answer every page or never wait; these need one that hangs past the stall delay.
+    describe("a page that hangs (OS-3187)", () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+        droppedReads.length = 0;
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+      const windowReads = () =>
+        oneTimeQueryMock.mock.calls.filter(([ref]) => nameOf(ref) === nameOf(api.cli.messageChunks.listWindowByThread)).length;
+
+      test("stalls after a wait, and a retry drops the hung read and asks for the same page again", async () => {
+        const { responses } = setup();
+        const { result } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+        await settle();
+        const before = windowReads();
+        act(() => result.current.loadOlderChunks());
+        act(() => void vi.advanceTimersByTime(HISTORY_STALL_MS - 1));
+        expect(result.current.olderHistoryStalled).toBe(false);
+        // Another click while it loads is not a retry.
+        act(() => result.current.loadOlderChunks());
+        expect(windowReads() - before).toBe(1);
+
+        act(() => void vi.advanceTimersByTime(1));
+        expect(result.current.olderHistoryStalled).toBe(true);
+        expect(result.current.isLoadingOlderChunks).toBe(true);
+        expect(droppedReads).toEqual([]);
+
+        // The client joins identical reads in flight, so the hung one must go first.
+        responses.set(20, page(19, "user"));
+        act(() => result.current.loadOlderChunks());
+        expect(droppedReads).toEqual([nameOf(api.cli.messageChunks.listWindowByThread)]);
+        expect(windowReads() - before).toBe(2);
+        expect(result.current.olderHistoryStalled).toBe(false);
+        expect(result.current.isLoadingOlderChunks).toBe(true);
+        await settle();
+        expect(result.current.isLoadingOlderChunks).toBe(false);
+        expect(result.current.visibleMessageIds).toContain("user");
+      });
+
+      test("a stalled page that arrives on its own ends the stall", async () => {
+        const { requested } = setup();
+        const { result } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+        await settle();
+        let answer: (value: unknown) => void = () => {};
+        oneTimeQueryMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+        act(() => result.current.loadOlderChunks());
+        act(() => void vi.advanceTimersByTime(HISTORY_STALL_MS));
+        expect(result.current.olderHistoryStalled).toBe(true);
+
+        answer(page(19, "user"));
+        await settle();
+        expect(result.current.olderHistoryStalled).toBe(false);
+        expect(result.current.visibleMessageIds).toContain("user");
+        expect(requested.size).toBe(0);
+      });
     });
 
     test("abandons continuation when switching threads", async () => {

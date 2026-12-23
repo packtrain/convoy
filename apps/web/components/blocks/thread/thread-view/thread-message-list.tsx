@@ -537,6 +537,8 @@ interface ThreadMessageListProps {
   projectId?: Id<"projects">;
   showOlderMessagesCut: boolean;
   showOlderMessagesPlaceholder?: boolean;
+  /** The page being loaded has not answered for a while: Retry replaces the skeleton (OS-3187). */
+  showOlderMessagesStalled?: boolean;
   showOlderMessagesLabel?: string;
   /** False renders the cut as a static marker instead of a button (OS-1600). */
   isOlderMessagesCutActionable?: boolean;
@@ -660,6 +662,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   projectId,
   showOlderMessagesCut,
   showOlderMessagesPlaceholder = false,
+  showOlderMessagesStalled = false,
   showOlderMessagesLabel,
   isOlderMessagesCutActionable = true,
   isLoadingMessages = false,
@@ -785,11 +788,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
       {isLoadingMessages && visibleMessages.length === 0 ? (
         <LoadingMessagesPlaceholder />
       ) : null}
-      <span className="sr-only" aria-live="polite">{cutAnnouncement}</span>
+      <span className="sr-only" aria-live="polite">
+        {showOlderMessagesStalled ? "Earlier messages are taking too long to load" : cutAnnouncement}
+      </span>
       {showCut &&
-        (showOlderMessagesPlaceholder ? (
+        (showOlderMessagesPlaceholder && !showOlderMessagesStalled ? (
           <OlderMessagesSkeletonRow focusRef={cutFocusRef} onBlur={onCutBlur} />
-        ) : isOlderMessagesCutActionable ? (
+        ) : isOlderMessagesCutActionable || showOlderMessagesStalled ? (
           <button
             ref={cutFocusRef}
             type="button"
@@ -802,7 +807,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
             }}
           >
             <span className="h-px flex-1 bg-border" />
-            <span>{showOlderMessagesLabel ?? "Show earlier messages"}</span>
+            {showOlderMessagesStalled ? (
+              <span>
+                Earlier messages are taking too long. <span className="font-medium text-foreground">Retry</span>
+              </span>
+            ) : (
+              <span>{showOlderMessagesLabel ?? "Show earlier messages"}</span>
+            )}
             <span className="h-px flex-1 bg-border" />
           </button>
         ) : (

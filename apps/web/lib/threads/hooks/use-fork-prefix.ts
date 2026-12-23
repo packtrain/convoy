@@ -9,7 +9,7 @@ import { extractLatestAskUserQuestionResponses, type AskUserQuestionResponseMap 
 import { applyDeltaPage, initComposerFromStore } from "@/lib/cli-stream-ui";
 import type { ComposerState, EventStoreState, NormalizedChunkRow } from "@/lib/cli-stream-ui";
 import { deriveUserMessageResponseMap, rendersFromEnvelope } from "@/lib/threads/message-rows";
-import { extractUserText } from "./use-cli-messages";
+import { cancellableReads, extractUserText, HISTORY_STALL_MS } from "./use-cli-messages";
 
 const WINDOW_LIMIT = 50;
 
@@ -17,6 +17,8 @@ type EnvelopeWindow = FunctionReturnType<typeof api.cli.messages.listEnvelopesBy
 type MessageEnvelope = EnvelopeWindow["envelopes"][number];
 type WindowResult = FunctionReturnType<typeof api.cli.messageChunks.listWindowByThread>;
 type ChunkCursor = NonNullable<WindowResult["nextOlderCursor"]>;
+/** A client, or its `cancellableReads`. */
+type Reader = Pick<ConvexReactClient, "query">;
 
 const EMPTY_STORE: EventStoreState = { rows: [], dedupKeys: new Set(), cursor: null };
 const EMPTY_HOPS: Hop[] = [];
@@ -45,6 +47,8 @@ type LoadedPrefix = {
   /** Oldest first; `hops[0]` is the frontier "Show more" pages. */
   hops: Hop[];
   isLoadingOlder: boolean;
+  /** The older read has not answered for a while; `loadOlder` starts it again. */
+  isOlderStalled?: boolean;
 };
 
 export interface ForkPrefixSegment {
@@ -67,6 +71,7 @@ export interface ForkPrefixView {
   getSteeredUserMessage: (messageId: string) => Pick<MessageEnvelope, "attachments" | "artifacts"> | undefined;
   hasOlder: boolean;
   isLoadingOlder: boolean;
+  isOlderStalled: boolean;
   loadOlder: () => void;
 }
 
@@ -79,7 +84,7 @@ function hopHasOlder(hop: Hop): boolean {
 }
 
 /** `null` when the ancestor is deleted or not viewable; its message queries return empty rather than throwing. */
-async function readHop(convex: ConvexReactClient, forkedFrom: CliThreadForkedFrom): Promise<Hop | null> {
+async function readHop(convex: Reader, forkedFrom: CliThreadForkedFrom): Promise<Hop | null> {
   const { threadId, runStart, reply } = forkedFrom;
   const cutoff: ChunkCursor = { createdAt: reply.createdAt, messageId: reply.messageId, chunkOrder: 0 };
   const [thread, envelopeWindow, window] = await Promise.all([
@@ -113,7 +118,7 @@ async function readHop(convex: ConvexReactClient, forkedFrom: CliThreadForkedFro
  * the copied run is passed through. Empty when the first ancestor is gone; a
  * gone ancestor further up ends the walk and the hop below it stops pointing up.
  */
-async function readChain(convex: ConvexReactClient, forkedFrom: CliThreadForkedFrom): Promise<Hop[]> {
+async function readChain(convex: Reader, forkedFrom: CliThreadForkedFrom): Promise<Hop[]> {
   const hops: Hop[] = [];
   let next: CliThreadForkedFrom | undefined = forkedFrom;
   while (next) {
@@ -132,7 +137,7 @@ async function readChain(convex: ConvexReactClient, forkedFrom: CliThreadForkedF
 
 // Both axes page together: chunk pages reach messages the capped envelope window
 // has not loaded yet, and those render only once their envelope arrives.
-async function readOlder(convex: ConvexReactClient, hop: Hop): Promise<Hop> {
+async function readOlder(convex: Reader, hop: Hop): Promise<Hop> {
   const { threadId } = hop.forkedFrom;
   const chunkCursor = hop.hasMoreChunks ? hop.nextOlderCursor : null;
   const oldestEnvelope = hop.envelopes[0];
@@ -192,29 +197,42 @@ export function useForkPrefix(args: { forkedFrom: CliThreadForkedFrom }): ForkPr
     };
   }, [convex, current, key]);
 
+  const olderReadRef = useRef<AbortController | null>(null);
+  useEffect(() => () => olderReadRef.current?.abort(), [key]);
+
   const loadOlder = useCallback(() => {
     const frontier = current?.hops[0];
-    if (!current || current.isLoadingOlder || !frontier) {
+    if (!current || (current.isLoadingOlder && !current.isOlderStalled) || !frontier) {
       return;
     }
+    // A stalled read leaves first, so the retry is a new request.
+    olderReadRef.current?.abort();
+    const controller = new AbortController();
+    olderReadRef.current = controller;
+    const { signal } = controller;
+    const reads = cancellableReads(convex, signal);
     const read = hopHasOlder(frontier)
-      ? readOlder(convex, frontier).then((hop) => [hop])
+      ? readOlder(reads, frontier).then((hop) => [hop])
       : frontier.parentForkedFrom
-        ? readChain(convex, frontier.parentForkedFrom).then((older) =>
+        ? readChain(reads, frontier.parentForkedFrom).then((older) =>
             older.length > 0 ? [...older, frontier] : [{ ...frontier, parentForkedFrom: undefined }]
           )
         : null;
     if (read === null) {
       return;
     }
-    setLoaded((prev) => (prev ? { ...prev, isLoadingOlder: true } : prev));
+    setLoaded((prev) => (prev ? { ...prev, isLoadingOlder: true, isOlderStalled: false } : prev));
+    const stall = setTimeout(() => setLoaded((prev) => (prev ? { ...prev, isOlderStalled: true } : prev)), HISTORY_STALL_MS);
     read
       .then((replacement) => {
-        setLoaded((prev) => (prev ? { ...prev, hops: [...replacement, ...prev.hops.slice(1)], isLoadingOlder: false } : prev));
+        if (signal.aborted) return;
+        setLoaded((prev) => (prev ? { ...prev, hops: [...replacement, ...prev.hops.slice(1)], isLoadingOlder: false, isOlderStalled: false } : prev));
       })
       .catch(() => {
-        setLoaded((prev) => (prev ? { ...prev, isLoadingOlder: false } : prev));
-      });
+        if (signal.aborted) return;
+        setLoaded((prev) => (prev ? { ...prev, isLoadingOlder: false, isOlderStalled: false } : prev));
+      })
+      .finally(() => clearTimeout(stall));
   }, [convex, current]);
 
   const hops = current?.hops ?? EMPTY_HOPS;
@@ -287,6 +305,7 @@ export function useForkPrefix(args: { forkedFrom: CliThreadForkedFrom }): ForkPr
     getSteeredUserMessage,
     hasOlder,
     isLoadingOlder: current?.isLoadingOlder ?? false,
+    isOlderStalled: current?.isOlderStalled ?? false,
     loadOlder,
   };
 }

@@ -1144,6 +1144,28 @@ describe("ThreadMessageList history cut (OS-3176)", () => {
     expect(screen.getByText("1 earlier message shown")).toBeTruthy();
   });
 
+  // New: the test above never stalls, and its skeleton gives way to the page.
+  test("a stalled page is announced and takes focus as Retry; rows arriving later are still counted (OS-3187)", () => {
+    const onShowOlderMessages = vi.fn();
+    const { props, rerender } = renderList({ showOlderMessagesCut: true, onShowOlderMessages });
+    const cut = screen.getByRole("button", { name: "Show earlier messages" });
+    cut.focus();
+    fireEvent.click(cut);
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder />);
+
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut showOlderMessagesPlaceholder showOlderMessagesStalled />);
+    const retry = screen.getByRole("button", { name: "Earlier messages are taking too long. Retry" });
+    expect(document.activeElement).toBe(retry);
+    expect(screen.queryByTestId("older-messages-skeleton")).toBeNull();
+    expect(screen.getByText("Earlier messages are taking too long to load").getAttribute("aria-live")).toBe("polite");
+    fireEvent.click(retry);
+    expect(onShowOlderMessages).toHaveBeenCalledTimes(2);
+
+    const older = createAssistantMessage({ _id: "older" as Id<"cliMessages"> });
+    rerender(<ThreadMessageList {...props} showOlderMessagesCut visibleMessages={[older, ...props.visibleMessages]} />);
+    expect(screen.getByText("1 earlier message shown")).toBeTruthy();
+  });
+
   test("focus moves to the end marker when the last page leaves nothing to load", () => {
     const { props, rerender } = renderList({ showOlderMessagesCut: true });
     const cut = screen.getByRole("button", { name: "Show earlier messages" });

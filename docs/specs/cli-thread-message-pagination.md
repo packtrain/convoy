@@ -97,8 +97,11 @@ Envelopes come from two sources, merged into one list keyed by message id
     chunk pages, or envelopes not read yet
   - `hasOlderEnvelopes` — some envelopes above the loaded ones are not read yet
   - `isLoadingOlderChunks`
+  - `olderHistoryStalled` — the page in flight has not answered for 10 seconds
+    (Stalled Request); `isLoadingOlderChunks` stays true
   - `loadOlderChunks()` — a chunk page while chunks remain, then the
-    envelopes left; a no-op when nothing is
+    envelopes left; a no-op when nothing is, or while a page loads. On a
+    stalled page it asks for that page again
   - `releaseHistory(oldestShownId)` — see Data window
 
 ## Thread Detail Rendering Rules
@@ -428,7 +431,8 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   row is anchored (Reading Position), so growth above the viewport does not
   shift it. The fork prefix's cut (cli-thread-fork.md) shares the scroller and
   gets the same behavior.
-- The skeleton remains while an older-history request is in flight.
+- The skeleton remains while an older-history request is in flight, until it
+  stalls (Stalled Request).
 - The local optimistic flag covers the initial click until chunks arrive. The
   hook keeps `isLoadingOlderChunks` true throughout the continuation, so an
   intermediate same-message page does not remove the skeleton.
@@ -456,6 +460,33 @@ the row they read stays where it is, and the shown rows stay bounded (OS-3177).
   a click showed are announced politely ("10 earlier messages shown"). Focus
   stays on the button after a reveal, above the viewport, so the next Tab
   reaches the oldest revealed row.
+
+### Stalled Request
+
+A dropped connection or a query that never answers used to leave the skeleton
+up for good (OS-3187).
+
+- When a page has not answered for 10 seconds (`HISTORY_STALL_MS`), the cut
+  replaces the skeleton with one button, `Earlier messages are taking too long.
+  Retry`. A shorter wait keeps the skeleton. The clock restarts for each page
+  of a continuation.
+- The request stays open. If the page arrives, for example after the browser
+  reconnects, it shows as usual and the button goes.
+- Retry shows the skeleton again and asks for the same page. The five-page
+  budget carries on from where it was. A retry that hangs stalls again after
+  10 seconds.
+- Retry drops the hung read before it sends a new one (`cancellableReads`).
+  The Convex client joins identical queries in flight, and `query()` has no
+  cancel, so calling it again would wait on the same hung request. Leaving the
+  thread drops the read too.
+- While the browser is offline, Retry can't send anything. The new read goes
+  out when the Convex client reconnects, which it does by itself.
+- If a new turn slid loaded rows out of the window meanwhile, the cut offers
+  `Show earlier messages` first, since those rows need no request.
+- A polite announcement says "Earlier messages are taking too long to load",
+  and focus on the skeleton moves to the button.
+- The fork prefix's cut does the same (`cli-thread-fork.md`). The first load of
+  a thread, or of a fork's parent, has no stalled state.
 
 ## Streaming Re-render Rule
 

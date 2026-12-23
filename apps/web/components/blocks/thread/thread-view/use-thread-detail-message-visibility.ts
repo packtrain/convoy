@@ -299,6 +299,8 @@ interface UseThreadDetailMessageVisibilityArgs<T extends ThreadDetailMessageLike
   hasOlderChunks: boolean;
   isLoadingOlderChunks: boolean;
   olderHistoryPaused?: boolean;
+  /** The request in flight has not answered for a while; `loadOlderChunks` retries it. */
+  olderHistoryStalled?: boolean;
   loadOlderChunks: () => void;
   measure?: () => TranscriptMeasure | null;
   /** The view follows the live end; read on every scroll, so it must be cheap. */
@@ -327,6 +329,7 @@ export function useThreadDetailMessageVisibility<
   hasOlderChunks,
   isLoadingOlderChunks,
   olderHistoryPaused = false,
+  olderHistoryStalled = false,
   loadOlderChunks,
   measure,
   isFollowing,
@@ -506,8 +509,9 @@ export function useThreadDetailMessageVisibility<
     });
   }, [hasOlderChunks, hiddenCount, loadOlderChunks, loadedChunkCount, ownRows.length, shownRows, liveWindow]);
 
+  // Rows a slide hid need no request, so a stalled one gives way to them.
   const showOlderMessagesPlaceholder =
-    liveWindow.olderRequestStartCount !== null || isLoadingOlderChunks;
+    (liveWindow.olderRequestStartCount !== null || isLoadingOlderChunks) && !(olderHistoryStalled && hiddenCount > 0);
   /**
    * Label and clickability are one decision, derived once: a cut is actionable
    * exactly when clicking it can reveal or fetch something. Splitting them into
@@ -534,6 +538,7 @@ export function useThreadDetailMessageVisibility<
     showOlderMessagesCut: showOlderMessagesPlaceholder || olderMessagesCut !== null,
     showOlderMessagesLabel: olderMessagesCut?.label,
     showOlderMessagesPlaceholder,
+    showOlderMessagesStalled: showOlderMessagesPlaceholder && olderHistoryStalled,
     isOlderMessagesCutActionable: olderMessagesCut?.actionable ?? false,
     handleShowOlderMessages,
   };
