@@ -49,7 +49,6 @@ export const MessageContent = ({
   ...props
 }: MessageContentProps) => (
   <div
-    data-slot="message-content"
     className={cn(
       "is-user:dark flex w-full min-w-0 max-w-full flex-col gap-2 overflow-hidden text-sm",
       "group-[.is-user]:w-fit",

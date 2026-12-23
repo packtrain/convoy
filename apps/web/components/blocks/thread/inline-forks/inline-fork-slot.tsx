@@ -99,7 +99,7 @@ function InlineForkCard({ threadId, replyId, composerProps }: InlineForkSlotProp
             ) : null}
           </button>
           {isOpen ? (
-            <div className="mt-2 flex min-w-0 flex-col gap-5 [&_.is-user_[data-slot=message-content]]:ring-1 [&_.is-user_[data-slot=message-content]]:ring-foreground/10 [&_.is-user_[data-slot=message-content]]:ring-inset">
+            <div className="mt-2 flex min-w-0 flex-col gap-5">
               <InlineForkBody threadId={threadId} replyId={replyId} composerProps={composerProps} isReady={!isSending && !movesDraft} />
             </div>
           ) : null}
