@@ -21,14 +21,24 @@ export function Settings({ config, onReload }: SectionProps) {
       <DragStrip />
       <div className="min-h-0 flex-1 overflow-y-auto px-10 pb-6">
         <h1 className="text-[19px] font-semibold tracking-tight">Settings</h1>
-        <ComputerNameRow config={config} />
-        <WorkFolderRow config={config} onReload={onReload} />
+        {config.computer && (
+          <section className="space-y-2 border-b border-border py-4 text-sm">
+            <Label>{config.computer.name}</Label>
+            <p>{config.computer.agent}</p>
+            <p className="break-all text-muted-foreground">{config.computer.folder ?? "No project connected yet"}</p>
+            <p>Manage this Mac in Convoy under Settings → Environments.</p>
+          </section>
+        )}
+        {config.profiles.length > 0 && <>
+          <ComputerNameRow config={config} />
+          <WorkFolderRow config={config} onReload={onReload} />
+        </>}
         <LaunchAtLoginRow />
         <section className="border-b border-border py-4">
           <Label>Assistants</Label>
           <AgentsManager />
         </section>
-        <SignOutRow config={config} onReload={onReload} />
+        {config.profiles.length > 0 && <SignOutRow config={config} onReload={onReload} />}
       </div>
     </main>
   );

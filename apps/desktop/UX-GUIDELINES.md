@@ -36,7 +36,7 @@ and the background behind the window in the playground.
 
 ## Give the landscape a job
 
-Reuse the [onboarding scene](../../apps/web/app/playground/desktop-onboarding/landscape.tsx)
+Reuse the [onboarding scene](../../apps/web/components/custom/landscape.tsx)
 and [Settings panorama](../../apps/web/app/playground/desktop-settings/landscape.tsx).
 Keep crisp pixel edges, layered mountains, pines, water and the red cable car.
 Use warm daylight in light mode and a moonlit sky in dark mode. Keep the

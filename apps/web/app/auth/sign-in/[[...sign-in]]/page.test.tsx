@@ -44,6 +44,16 @@ describe("SignInPage", () => {
     );
   });
 
+  // The callback test above stays on one form. This one switches forms during desktop enrollment.
+  test("keeps the desktop challenge when switching forms", () => {
+    search = "?redirect_url=%2Fcli-login%3Fchallenge%3Dmac%26desktop%3D1";
+    render(<SignInPage />);
+    expect(signInProps).toHaveBeenCalledWith(expect.objectContaining({
+      signUpUrl: "/auth/sign-up" + search,
+      forceRedirectUrl: "/auth/callback" + search,
+    }));
+  });
+
   test("forces the redirect to the bare callback without a redirect_url", () => {
     render(<SignInPage />);
 

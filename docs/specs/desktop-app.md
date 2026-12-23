@@ -1,7 +1,8 @@
 # Convoy Desktop (apps/desktop)
 
 Status: native menu bar app, no persistent webview (OS-3158). Parent: OS-3152.
-OS-3154 replaces onboarding with Environment enrollment.
+[Mac setup](desktop-onboarding.md) enrolls the computer through the CLI service.
+The profile supervisor below runs previously saved Desktop connections.
 
 Read the [Desktop UX guidelines](../../apps/desktop/UX-GUIDELINES.md) before changing the menu, onboarding or Settings.
 
@@ -56,6 +57,8 @@ Quit Convoy
 - The app icon uses Convoy's white pixel C on a dark tile. The macOS menu bar
   uses the C alone as a template image, so macOS can tint it for the background.
   Other platforms use the app icon in the tray.
+- Open Convoy uses the browser destination saved during setup. If there is
+  no valid destination, it opens the local setup or Settings window.
 - The first line is Connected, Connected (1 of 2), Connecting…, Offline.
   Reconnecting…, Paused or Not connected.
 - Active runs counts the threads Desktop's own connections have claimed or are
@@ -96,9 +99,11 @@ profile keys Desktop runs.
   started in a terminal keep running and are listed as such.
 - **Resume** starts the remembered profiles. To have Desktop run another one,
   quit it and add the key to `connections`.
-- **Finishing onboarding** adds the new profile and unpauses.
+- New enrollments use the CLI service. The menu reads the enrolled Mac's
+  status and its first project's active run count over the service socket.
+  Pause and Quit apply to Desktop's own connections. The service keeps running.
 - Profiles registered with the [CLI service](cli-service.md) (`project_mode` or
-  `project_isolation`) are left to the service and never shown.
+  `project_isolation`) stay out of the legacy profile list.
 - A profile already connected by another process on this Mac is not started
   twice. When that process ends, Desktop connects the profile if it is one of
   its own.
@@ -191,8 +196,10 @@ from the webview's subscription and are gone; the web app sends those
 
 One window, built when it is opened and destroyed when it is closed, with its
 webview. Opening it again while it is open focuses it. Closing the last window
-does not quit. It shows onboarding when Desktop has no profile to run, otherwise
-Settings. It opens by itself only when `config.toml` has no profiles at all.
+does not quit. It shows setup when Desktop has no enrollment or profile to run.
+It opens automatically only when there is no Desktop enrollment and
+`config.toml` has no profiles. Settings shows the enrolled computer, agent,
+optional folder and login switch.
 
 ### Settings
 
@@ -346,7 +353,9 @@ Quit. These numbers say nothing about WKWebView: repeat the check on a Mac.
 
 ```bash
 pnpm desktop:dev          # tauri dev (starts vite on :1430 + Rust build)
-CONVOY_DESKTOP_CLI=convoy-dev pnpm desktop:dev   # run the CLI from this checkout
+CONVOY_DESKTOP_ONBOARDING=1 pnpm desktop:dev   # open setup using the checkout CLI
+CONVOY_DESKTOP_CLI=convoy-dev pnpm desktop:dev   # use the checkout CLI for legacy profiles too
+CONVOY_DESKTOP_CLI=convoy pnpm desktop:dev       # test setup against the installed CLI
 pnpm desktop:build        # production bundle
 pnpm desktop:types:check  # frontend typecheck
 ```

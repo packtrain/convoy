@@ -1,108 +1,245 @@
-import { useCallback, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { SetupPanel, agents } from "../../../web/components/custom/desktop-onboarding";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Button } from "@/components/ui/button";
-import { DragStrip } from "@/components/drag-strip";
-import { connectProfile, saveProfile } from "@/lib/backend";
-import { StepConnect, type Credentials } from "./step-connect";
-import { StepAgents } from "./step-agents";
-import { StepWorkspace, type WorkspaceSelection } from "./step-workspace";
-import { StepDone, type LaunchState } from "./step-done";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { disable, enable } from "@tauri-apps/plugin-autostart";
+import { open } from "@tauri-apps/plugin-dialog";
+import { Landscape } from "../../../web/components/custom/landscape";
+import { appRoute } from "../../../web/lib/navigation/routes";
+import { href } from "../../../web/lib/navigation/target";
+import { desktopRequest, detectAgents, type AgentStatus } from "@/lib/backend";
+import { approveComputer, type Account } from "./step-connect";
+import { connect, createProject, details, loadWorkspace, selectOrganization, type Project, type Workspace } from "./step-workspace";
+const choices = agents.filter(({ kind }) => ["claude-code", "codex", "opencode", "cursor"].includes(kind));
 
-const STEP_COUNT = 4;
+const server = import.meta.env.VITE_CONVEX_URL || "";
 
-export function Onboarding() {
-  const [step, setStep] = useState(1);
-  const [credentials, setCredentials] = useState<Credentials | null>(null);
-  const [readyAgents, setReadyAgents] = useState(0);
-  const [selection, setSelection] = useState<WorkspaceSelection | null>(null);
-  const [launch, setLaunch] = useState<LaunchState>({ phase: "saving" });
+export function Onboarding({ approval }: { approval?: Account }) {
+  const [step, setStep] = useState(approval ? 1 : 0);
+  const [url, setUrl] = useState<string>(approval?.enrollment.url ?? server);
+  const [account, setAccount] = useState(approval);
+  const [statuses, setStatuses] = useState<AgentStatus[]>([]);
+  const [selection, choose] = useState<(typeof agents)[number] | null>(null);
+  const [checks] = useState(() => new EventTarget());
+  const [work, change] = useState<Workspace>();
+  const [folders, setFolders] = useState<Record<string, string>>({});
+  const [ready, setReady] = useState<{
+    project?: Project;
+    folder?: string;
+    fresh?: boolean;
+    destination: string;
+  }>();
+  const [startup, setStartup] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
 
-  const canContinue =
-    step === 1 ? credentials !== null
-    : step === 2 ? readyAgents > 0
-    : step === 3 ? selection !== null
-    : launch.phase === "online" || launch.phase === "cli-missing";
+  useEffect(() => {
+    if (!account) return;
+    let active = true;
+    void detectAgents().then(
+      (items) => { if (active) setStatuses(items); },
+      (reason) => { if (active) setError(String(reason)); }
+    );
+    return () => { active = false; };
+  }, [account]);
 
-  const runLaunch = useCallback(
-    async (workspace: WorkspaceSelection, creds: Credentials) => {
-      setLaunch({ phase: "saving" });
-      try {
-        const saved = await saveProfile({
-          name: workspace.project.name,
-          url: creds.url,
-          apiKey: creds.apiKey,
-          projectId: workspace.project.id,
-          paths: workspace.paths,
-        });
-        setLaunch({ phase: "starting" });
-        try {
-          await connectProfile(saved.key);
-          setLaunch({ phase: "online", profileKey: saved.key });
-        } catch (error) {
-          if (error !== "cli-not-found") throw error;
-          setLaunch({ phase: "cli-missing", profileKey: saved.key });
-        }
-      } catch (error) {
-        setLaunch({ phase: "error", message: error instanceof Error ? error.message : String(error) });
+  const installed = choices.filter((item) => statuses.some((s) => s.kind === item.kind && s.installed));
+  const agent = selection ?? (installed.length >= 2 ? installed[0] : choices[0]);
+  const fresh = work?.needsProject;
+  const project = work && details(work);
+  const name = project?.name ?? "";
+  const folderKey = work?.id || "new:" + name;
+  const picked = folders[folderKey];
+  const waiting = step === 0 && busy === "Waiting for approval…";
+
+  async function run(label: string, action: (signal: AbortSignal) => Promise<void>) {
+    if (pending.current) return;
+    const task = new AbortController();
+    pending.current = task;
+    setError("");
+    setBusy(label);
+    try {
+      await action(task.signal);
+    } catch (reason) {
+      if (!task.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      if (pending.current === task) {
+        pending.current = null;
+        setBusy("");
       }
-    },
-    []
-  );
-
-  function next() {
-    if (step === 3 && selection && credentials) {
-      setStep(4);
-      void runLaunch(selection, credentials);
-      return;
     }
-    if (step === 4) {
-      void getCurrentWindow().close();
-      return;
-    }
-    setStep((value) => Math.min(STEP_COUNT, value + 1));
   }
 
+  function back() {
+    pending.current?.abort();
+    pending.current = null;
+    setBusy("");
+    setError("");
+    if (step === 2 && ready) return setStep(4);
+    if (step === 1) {
+      return run("Disconnecting…", async () => {
+        await desktopRequest({ op: "forget" });
+        setAccount(undefined);
+        change(undefined);
+        setFolders({});
+        setStatuses([]);
+        setStep(0);
+      });
+    }
+    setStep(step === 4 && !ready?.project ? 2 : Math.max(0, step - 1));
+  }
+
+  function login() {
+    void run("Connecting…", async (signal) => {
+      const approved = await approveComputer(url, signal, checks, () => setBusy("Waiting for approval…"));
+      if (signal.aborted) return;
+      await desktopRequest({ op: "remember", account: approved });
+      if (signal.aborted) return;
+      setAccount(approved);
+      change(undefined);
+      choose(null);
+      setStep(1);
+      await getCurrentWindow().setFocus();
+    });
+  }
+
+  async function finish(skip: boolean) {
+    if (!account || !work) return;
+    let selected = skip ? undefined : project?.selected;
+    let folder: string | undefined;
+    if (!skip) {
+      const checked = await desktopRequest<{ folder: string }>({ op: "folder", name, picked });
+      folder = checked.folder;
+      if (work.needsProject) {
+        const id = await createProject(account.enrollment, work);
+        const loaded = await loadWorkspace(account.enrollment);
+        selected = loaded.projects.find((item) => item._id === id);
+        change({ ...loaded, id });
+        if (picked) setFolders({ ...folders, [id]: picked });
+      }
+      if (!selected) throw new Error("This project is no longer available. Go back and reload projects.");
+    }
+    if (startup) await enable();
+    const target = selected
+      ? appRoute.project(selected.organizationSlug, selected.alias)
+      : appRoute.organizations();
+    const destination = new URL(href(target), account.origin).href;
+    await connect(
+      account.enrollment,
+      agent.name,
+      destination,
+      work.desktopSetup,
+      selected && folder ? { id: selected._id, folder } : undefined
+    );
+    setReady({ project: selected, folder: picked, destination, fresh });
+    setStep(4);
+  }
+
+  function next() {
+    if (waiting) return checks.dispatchEvent(new Event("check"));
+    if (step === 0) return login();
+    if (step === 1 && account)
+      return run("Loading projects…", async () => {
+        const detected = await detectAgents();
+        setStatuses(detected);
+        choose(agent);
+        if (!detected.some((item) => item.kind === agent.kind && item.installed)) {
+          throw new Error(`Couldn’t find ${agent.name}. Follow the setup guide, then try again.`);
+        }
+        const loaded = await loadWorkspace(account.enrollment);
+        if (work?.needsProject && loaded.needsProject) {
+          change({ ...loaded, organization: work.organization, name: work.name, key: work.key });
+        } else if (work && loaded.organizations.some(org => org.slug === work.slug)) {
+          change(selectOrganization(loaded, work.slug, work.id));
+        } else {
+          change(loaded);
+        }
+        setStep(2);
+      });
+    if (step === 2) return setStep(3);
+    if (step === 3 && ready?.project) return setStep(4);
+    if (step === 3) return run("Connecting…", () => finish(false));
+    if (step === 4 && ready)
+      return run("Opening…", async () => {
+        await openUrl(ready.destination);
+        await getCurrentWindow().close();
+      });
+  }
+
+  const suggested = "~/Documents/Convoy/" + name;
+  const projects = work?.projects.filter(item => item.organizationSlug === work.slug) ?? [];
   return (
-    <main className="flex h-screen flex-col">
-      <DragStrip />
-
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-10 pt-2">
-        {step === 1 ? <StepConnect credentials={credentials} onConnected={setCredentials} /> : null}
-        {step === 2 ? <StepAgents onReadyCountChange={setReadyAgents} /> : null}
-        {step === 3 && credentials ? (
-          <StepWorkspace credentials={credentials} selection={selection} onSelectionChange={setSelection} />
-        ) : null}
-        {step === 4 ? (
-          <StepDone
-            launch={launch}
-            onRetry={() => {
-              if (selection && credentials) void runLaunch(selection, credentials);
-            }}
-          />
-        ) : null}
+    <main className="desktop-setup relative grid h-screen grid-cols-[40%_1fr] bg-[#202325] text-[#f4f3ec]">
+      <div className="relative">
+        <Landscape step={step * 0.75} night />
       </div>
-
-      <footer className="flex shrink-0 items-center justify-between px-6 pb-4.5 pt-4">
-        <Button
-          variant="quiet"
-          size="pill"
-          className={step > 1 && step < 4 ? "" : "invisible"}
-          onClick={() => setStep((value) => Math.max(1, value - 1))}
-        >
-          ‹&nbsp;&nbsp;Go back
-        </Button>
-        <div className="flex gap-1.5">
-          {Array.from({ length: STEP_COUNT }, (_, index) => (
-            <span
-              key={index}
-              className={`size-1.5 rounded-full ${index < step ? "bg-foreground/70" : "bg-border-strong opacity-50"}`}
-            />
-          ))}
-        </div>
-        <Button size="pill" disabled={!canContinue} onClick={next}>
-          {step === STEP_COUNT ? "Finish" : "Continue"}
-        </Button>
-      </footer>
+      <div data-tauri-drag-region className="absolute inset-x-0 top-0 z-10 h-9" />
+      <section className="grid min-h-0 min-w-0 overflow-y-auto">
+        <SetupPanel
+          step={step}
+          waiting={waiting}
+          skipped={!ready?.project}
+          newAccount={step === 4 ? Boolean(ready?.fresh) : Boolean(fresh)}
+          reviewing={step === 3 && Boolean(ready?.project)}
+          deployment={url}
+          setDeployment={(value) => {
+            setUrl(value);
+            setError("");
+            setFolders({});
+          }}
+          choices={choices}
+          installed={installed}
+          selection={selection}
+          setAgent={(choice) => {
+            choose(choice);
+            setError("");
+          }}
+          openGuide={(link) => run("Opening…", () => openUrl(link))}
+          organization={work?.organization ?? ""}
+          setOrganization={(organization) => work && change({ ...work, organization })}
+          name={work?.name ?? ""}
+          setName={(name) => work && change({ ...work, name })}
+          projectKey={project?.alias ?? ""}
+          setEditedKey={(key) => work && change({ ...work, key })}
+          project={name}
+          projectId={work?.id ?? ""}
+          incomplete={!project?.valid}
+          organizations={work?.organizations.map(({ name, slug }) => ({
+            id: slug,
+            label: work.organizations.some(org => org.name === name && org.slug !== slug) ? name + " · " + slug : name,
+          }))}
+          organizationSlug={work?.slug}
+          setOrganizationSlug={(slug) => work && change(selectOrganization(work, slug))}
+          projects={projects.map((item) => ({
+            id: item._id,
+            label: projects.some((other) => other !== item && other.name === item.name)
+              ? item.name + " · " + item.alias
+              : item.name,
+          }))}
+          setExistingProject={(id) => work && change({ ...work, id })}
+          folder={(step === 4 ? ready?.folder : picked) ?? suggested}
+          chooseFolder={() =>
+            run("Choosing folder…", async () => {
+              const path = await open({ directory: true, multiple: false });
+              if (path) setFolders({ ...folders, [folderKey]: path });
+            })
+          }
+          startup={startup}
+          setStartup={(enabled) =>
+            run("Saving…", async () => {
+              await (enabled ? enable() : disable());
+              setStartup(enabled);
+            })
+          }
+          busy={waiting ? "" : busy}
+          error={error}
+          back={back}
+          next={next}
+          skip={() => run("Connecting…", () => finish(true))}
+        />
+      </section>
     </main>
   );
 }

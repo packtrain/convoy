@@ -30,6 +30,7 @@ function isAuthenticationOnboardingError(error: unknown): boolean {
 
 function AuthCallbackContent() {
   const { status: authStatus } = useAppAuthReadiness();
+  const store = useMutation(api.users.core.store);
   const onboard = useMutation(api.users.core.onboard);
   const navigation = useNavigation();
   const [onboardingFailure, setOnboardingFailure] = useState<OnboardingFailure | null>(null);
@@ -50,15 +51,22 @@ function AuthCallbackContent() {
 
     hasProcessed.current = true;
 
-    onboard()
+    const redirectUrl = sanitizeAuthRedirectUrl(searchParams.get(AUTH_REDIRECT_PARAM), window.location.origin);
+    const target = redirectUrl && new URL(redirectUrl, window.location.origin);
+    const desktop = target && target.pathname === appRoute.cliLogin("").pathname &&
+      target.searchParams.get("desktop") === "1" && target.searchParams.has("challenge");
+    // Desktop creates the workspace after folder confirmation.
+    const account = desktop ? store().then(() => null) : onboard();
+    account
       .then((result) => {
-        const redirectUrl = sanitizeAuthRedirectUrl(searchParams.get(AUTH_REDIRECT_PARAM), window.location.origin);
         // A deep link wins over open setup (docs/specs/onboarding.md#who-sees-it).
-        if (result.setupPending && (!redirectUrl || isAppEntryRedirect(redirectUrl))) {
+        if (redirectUrl && !isAppEntryRedirect(redirectUrl)) {
+          navigation.replace(targetFromHref(redirectUrl));
+        } else if (result?.setupPending) {
           navigation.replace(appRoute.onboarding());
         } else if (redirectUrl) {
           navigation.replace(targetFromHref(redirectUrl));
-        } else {
+        } else if (result) {
           navigation.replace(appRoute.organization(result.organizationSlug));
         }
       })
@@ -69,7 +77,7 @@ function AuthCallbackContent() {
           variant: isAuthenticationOnboardingError(error) ? "auth" : "generic",
         });
       });
-  }, [authStatus, navigation, onboard, searchParams]);
+  }, [authStatus, navigation, onboard, searchParams, store]);
 
   if (onboardingFailure) {
     return <RouteErrorState error={onboardingFailure.error} variant={onboardingFailure.variant} />;

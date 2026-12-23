@@ -35,6 +35,7 @@ interface ApprovalRequestCardProps {
   errorMessage?: string;
   /** Shown in the success state, e.g. "You can return to your terminal." */
   approvedMessage?: string;
+  desktop?: boolean;
   onApprove: () => void;
   onDeny: () => void;
 }
@@ -51,6 +52,7 @@ export function ApprovalRequestCard({
   state,
   errorMessage,
   approvedMessage,
+  desktop,
   onApprove,
   onDeny,
 }: ApprovalRequestCardProps) {
@@ -67,8 +69,8 @@ export function ApprovalRequestCard({
           <AlertTriangle className="size-12 mx-auto text-muted-foreground" />
           <CardTitle>Request not found</CardTitle>
           <CardDescription>
-            This request is invalid, was already used, or has expired. Start
-            the login again from your terminal.
+            This request is invalid, was already used, or has expired.{" "}
+            {desktop ? "Try again in Convoy Desktop." : "Start the login again from your terminal."}
           </CardDescription>
         </CardHeader>
       )}
@@ -120,6 +122,7 @@ export function ApprovalRequestCard({
           <CardDescription>
             {approvedMessage ?? "You can close this page."}
           </CardDescription>
+          {desktop && <Button asChild className="mt-3"><a href="convoy-desktop://return">Return to Convoy Desktop</a></Button>}
         </CardHeader>
       )}
 

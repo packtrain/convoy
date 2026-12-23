@@ -84,8 +84,8 @@ it("accepts both option spellings on run and every target command", () => {
     }
     registerEnvironmentCommands(program);
     const visit = (command: Command) => {
-      // `enrollment` runs inside the container, which has no environments of its own.
-      if (command.name() !== "environment" && command.name() !== "enrollment") {
+      // Enrollment transport and Desktop always run on the local machine.
+      if (!["environment", "enrollment", "desktop"].includes(command.name())) {
         expect(command.parseOptions([flag, "demo"]).unknown).toEqual([]);
         expect(command.opts().environment).toBe("demo");
         expect(command.opts()).not.toHaveProperty("env");

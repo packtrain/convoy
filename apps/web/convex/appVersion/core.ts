@@ -8,6 +8,7 @@ function nonEmpty(value: string | undefined): string | null {
 export const get = query({
   args: {},
   returns: v.object({
+    desktopSetup: v.optional(v.boolean()),
     buildId: v.string(),
     buildTime: v.union(v.string(), v.null()),
     gitRef: v.union(v.string(), v.null()),
@@ -20,6 +21,7 @@ export const get = query({
     const upgradeStop = process.env.CONVOY_UPGRADE_STOP?.trim();
     return {
       ...(upgradeStop ? { upgradeStop } : {}),
+      desktopSetup: true,
       buildId:
         process.env.CONVOY_BACKEND_BUILD_ID ??
         process.env.VERCEL_GIT_COMMIT_SHA ??

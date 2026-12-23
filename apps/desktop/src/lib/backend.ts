@@ -1,3 +1,6 @@
+import { fallbackSiteUrl } from "../../../web/lib/onboarding/url";
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "../convex/_generated/api";
 import { invoke } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 
@@ -21,27 +24,14 @@ export interface ProfileInfo {
 /** The connections Desktop runs, not every profile in config.toml. */
 export interface ConfigInfo {
   profiles: ProfileInfo[];
+  approval?: { enrollment: Enrollment; origin: string } | null;
+  computer?: { name: string; folder?: string; agent: string } | null;
   /** Whose first folder is the work folder. */
   primaryProfile?: string | null;
 }
 
 export function loadConfig(): Promise<ConfigInfo> {
   return invoke<ConfigInfo>("load_config");
-}
-
-export function saveProfile(args: {
-  name: string;
-  url: string;
-  apiKey: string;
-  projectId: string;
-  paths: string[];
-}): Promise<{ key: string }> {
-  return invoke<{ key: string }>("save_profile", { args });
-}
-
-/** Desktop runs this profile from now on. Rejects with "cli-not-found" when the CLI is missing. */
-export function connectProfile(profileKey: string): Promise<void> {
-  return invoke<void>("connect_profile", { profileKey });
 }
 
 /** Replaces the profile's first folder and reconnects it if it is running. */
@@ -77,22 +67,40 @@ export function installAgent(kind: AgentKind): Promise<{ ok: boolean; error?: st
 const POLL_INTERVAL_MS = 2_000;
 /** Server TTL is 10 min; cap locally so a hostile expiresAt can't run forever. */
 const MAX_WAIT_MS = 15 * 60 * 1000;
-/** Shown as the API key label in the web app ("CLI login (…)"). */
-const LOGIN_HOSTNAME = "Convoy Desktop";
-
-export function normalizeConvexUrl(url: string): string {
-  return url.trim().replace(/\/+$/, "");
+export interface Enrollment {
+  url: string;
+  apiKey: string;
+  environmentId: string;
+  name: string;
 }
 
-/** Convex queries use *.convex.cloud; HTTP routes live on *.convex.site (self-hosted: port 3211). */
-export function toConvexSiteUrl(cloudUrl: string): string {
-  if (cloudUrl.includes(".convex.cloud")) {
-    return cloudUrl.replace(".convex.cloud", ".convex.site");
+export function desktopRequest<T = void>(input: Record<string, unknown>) {
+  return invoke<T>("desktop_request", { input });
+}
+
+export function backendClient(url: string) {
+  return new ConvexHttpClient(url, { logger: false, fetch: (input, init) => tauriFetch(input, { ...init, connectTimeout: 15000 }) });
+}
+
+export async function resolveSiteUrl(url: string) {
+  try {
+    const reported = await backendClient(url).query(api.appVersion.core.siteUrl, {});
+    if (reported) {
+      const site = new URL(reported);
+      if (site.protocol === "https:" || site.protocol === "http:") return site.origin;
+    }
+  } catch {
+    // Older deployments do not expose the HTTP actions origin.
   }
-  return cloudUrl.replace(/:3210(\/|$)/, ":3211$1");
+  const fallback = fallbackSiteUrl(url);
+  if (fallback) return fallback;
+  throw new Error(
+    `Couldn’t find the sign-in service for ${new URL(url).host}. Check the domain or use your .convex.cloud URL.`
+  );
 }
 
 export interface LoginStart {
+  siteUrl: string;
   challengeId: string;
   userCode: string;
   loginUrl: string;
@@ -102,7 +110,7 @@ export interface LoginStart {
 }
 
 export type LoginOutcome =
-  | { status: "approved"; apiKey: string; email: string }
+  | { status: "approved"; enrollment: Enrollment; email: string }
   | { status: "denied" }
   | { status: "expired" };
 
@@ -128,16 +136,14 @@ async function postJson(url: string, body: unknown): Promise<unknown> {
   return data;
 }
 
-export async function startBrowserLogin(convexUrl: string): Promise<LoginStart> {
-  const siteUrl = toConvexSiteUrl(normalizeConvexUrl(convexUrl));
-
+export async function startBrowserLogin(siteUrl: string, hostname: string): Promise<LoginStart> {
   const verifier = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   const verifierHash = toHex(new Uint8Array(hashBytes));
 
   const raw = (await postJson(`${siteUrl}/api/cli/login/start`, {
     verifierHash,
-    hostname: LOGIN_HOSTNAME,
+    hostname, purpose: "environment", mode: "shared",
   })) as Record<string, unknown> | undefined;
 
   if (
@@ -152,6 +158,7 @@ export async function startBrowserLogin(convexUrl: string): Promise<LoginStart> 
   }
 
   return {
+    siteUrl,
     challengeId: raw.challengeId,
     userCode: raw.userCode,
     loginUrl: raw.loginUrl,
@@ -165,13 +172,22 @@ export async function startBrowserLogin(convexUrl: string): Promise<LoginStart> 
 export async function pollBrowserLogin(
   convexUrl: string,
   start: LoginStart,
-  signal: AbortSignal
+  signal: AbortSignal,
+  checks?: EventTarget
 ): Promise<LoginOutcome> {
-  const siteUrl = toConvexSiteUrl(normalizeConvexUrl(convexUrl));
+  const { siteUrl } = start;
   const deadline = Math.min(start.expiresAt, Date.now() + MAX_WAIT_MS);
 
   while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    await new Promise<void>((resolve) => {
+      function wake() {
+        clearTimeout(timer);
+        checks?.removeEventListener("check", wake);
+        resolve();
+      }
+      const timer = setTimeout(wake, POLL_INTERVAL_MS);
+      checks?.addEventListener("check", wake);
+    });
     if (signal.aborted) return { status: "expired" };
 
     let raw: unknown;
@@ -186,8 +202,11 @@ export async function pollBrowserLogin(
 
     const record = (raw ?? {}) as Record<string, unknown>;
     if (record.status === "pending") continue;
-    if (record.status === "approved" && typeof record.apiKey === "string") {
-      return { status: "approved", apiKey: record.apiKey, email: String(record.email ?? "") };
+    if (record.status === "approved" && typeof record.apiKey === "string" &&
+        typeof record.environmentId === "string" && typeof record.environmentName === "string") {
+      return { status: "approved", email: String(record.email ?? ""), enrollment: {
+        url: convexUrl, apiKey: record.apiKey, name: record.environmentName, environmentId: record.environmentId,
+      } };
     }
     if (record.status === "denied") return { status: "denied" };
     break; // expired / not_found / malformed terminal payload

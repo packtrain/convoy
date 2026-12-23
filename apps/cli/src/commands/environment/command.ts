@@ -94,6 +94,11 @@ export function registerEnvironmentCommands(program: Command) {
       if (options.environment) await unenrollManaged(await loadEnvironment(options.environment), options);
       else await unenrollLocal(options);
     }));
+  command.command("desktop").description("Connect Convoy Desktop using a JSON request on stdin")
+    .action(() => report(async () => {
+      const { desktopRequest } = await import("./desktop.js");
+      console.log(JSON.stringify(await desktopRequest(JSON.parse(await readStdin()))));
+    }));
   // The host's `enroll --env` reads and writes the container's enrollment through this.
   command.command("enrollment", { hidden: true }).option("--json", "Print enrollments without keys").option("--receive", "Save an enrollment read from stdin")
     .action(options => report(async () => {

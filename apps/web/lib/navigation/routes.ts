@@ -175,6 +175,7 @@ function projectTaskPage(organizationSlug: string, projectAlias: string, taskRef
 }
 
 export const appRoute = {
+  cliLogin: (challenge: string, desktop = false) => withQuery("/cli-login", { challenge, desktop: desktop ? "1" : undefined }),
   home: () => routeTarget("/"),
   organizations: () => routeTarget("/o/"),
   organization: (organizationSlug: string) => routeTarget(`/o/${organizationSlug}/`),

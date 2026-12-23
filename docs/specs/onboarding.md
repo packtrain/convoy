@@ -12,6 +12,7 @@ Code: `components/blocks/onboarding/` (UI, entry `OnboardingWizard`),
 
 ## Who sees it
 
+- [Desktop enrollment](desktop-onboarding.md#sign-in) calls `users.core.store` at the callback and creates a workspace only after folder confirmation.
 - `users.core.onboard` creates the starter organization, owner membership,
   project, project-admin membership and Inbox, and sets
   `users.setupProjectId` to the project. Setup is open while that field is

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { DragStrip } from "@/components/drag-strip";
 import { loadConfig, type ConfigInfo } from "@/lib/backend";
-import { Onboarding } from "./onboarding/onboarding";
+import { Onboarding } from "./onboarding";
 import { Settings } from "./settings/settings";
 
 /** The app's only window. Rust builds it on demand and destroys it on close (docs/specs/desktop-app.md#windows). */
@@ -24,5 +24,5 @@ export function App() {
     );
   }
 
-  return config.profiles.length === 0 ? <Onboarding /> : <Settings config={config} onReload={reload} />;
+  return !config.computer && config.profiles.length === 0 ? <Onboarding approval={config.approval ?? undefined} /> : <Settings config={config} onReload={reload} />;
 }
