@@ -22,6 +22,7 @@ const DEFAULTS = {
   cliFavoriteCombos: [] as CliFavoriteCombo[],
   sectionHeaderStyle: "compact" as const,
   sectionColorStyle: "tint" as const,
+  gettingStartedDismissedAt: null,
 };
 
 const preferencesReturnValidator = v.object({
@@ -34,6 +35,7 @@ const preferencesReturnValidator = v.object({
   cliFavoriteCombos: v.array(cliFavoriteComboValidator),
   sectionHeaderStyle: sectionHeaderStyleValidator,
   sectionColorStyle: sectionColorStyleValidator,
+  gettingStartedDismissedAt: v.union(v.number(), v.null()),
 });
 
 export const get = query({
@@ -60,6 +62,7 @@ export const get = query({
       cliFavoriteCombos: prefs.cliFavoriteCombos ?? DEFAULTS.cliFavoriteCombos,
       sectionHeaderStyle: prefs.sectionHeaderStyle ?? DEFAULTS.sectionHeaderStyle,
       sectionColorStyle: prefs.sectionColorStyle ?? DEFAULTS.sectionColorStyle,
+      gettingStartedDismissedAt: prefs.gettingStartedDismissedAt ?? DEFAULTS.gettingStartedDismissedAt,
     };
   },
 });
@@ -75,6 +78,7 @@ export const upsert = mutation({
     cliFavoriteCombos: v.optional(v.array(cliFavoriteComboValidator)),
     sectionHeaderStyle: v.optional(sectionHeaderStyleValidator),
     sectionColorStyle: v.optional(sectionColorStyleValidator),
+    gettingStartedDismissedAt: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -100,6 +104,7 @@ export const upsert = mutation({
           cliFavoriteCombos: args.cliFavoriteCombos,
           sectionHeaderStyle: args.sectionHeaderStyle,
           sectionColorStyle: args.sectionColorStyle,
+          gettingStartedDismissedAt: args.gettingStartedDismissedAt,
         })
       );
     } else {
@@ -113,6 +118,7 @@ export const upsert = mutation({
         cliFavoriteCombos: args.cliFavoriteCombos ?? DEFAULTS.cliFavoriteCombos,
         sectionHeaderStyle: args.sectionHeaderStyle ?? DEFAULTS.sectionHeaderStyle,
         sectionColorStyle: args.sectionColorStyle ?? DEFAULTS.sectionColorStyle,
+        gettingStartedDismissedAt: args.gettingStartedDismissedAt,
       });
     }
 

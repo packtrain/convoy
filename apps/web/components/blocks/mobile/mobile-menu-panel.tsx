@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Settings } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
+import { GettingStartedCard } from "@/components/blocks/getting-started";
+import { HelpMenu } from "@/components/blocks/sidebar/help-menu";
 import { NavMain } from "@/components/blocks/sidebar/nav-main";
 import { NotificationsSubpage } from "@/components/blocks/sidebar/notifications-subpage";
 import { NavProjects } from "@/components/blocks/sidebar/nav-projects";
@@ -53,7 +55,8 @@ export function MobileMenuPanel({
         />
       </div>
       <div className="border-t border-border p-2">
-        <div className="mb-2">
+        <GettingStartedCard organizationId={organizationId} organizationSlug={organizationSlug} />
+        <div>
           <button
             type="button"
             className="flex w-full cursor-pointer items-center gap-2 rounded-md p-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent"
@@ -74,6 +77,7 @@ export function MobileMenuPanel({
             />
           </MobileDrawerPanel>
         </div>
+        <HelpMenu organizationId={organizationId} organizationSlug={organizationSlug} />
         <NavUser currentOrgId={organizationId} />
       </div>
     </div>

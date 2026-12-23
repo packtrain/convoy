@@ -8,7 +8,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { NavMain } from "./nav-main"
 import { NavProjects } from "./nav-projects"
 import { NavUser } from "./nav-user"
-import { KeyboardShortcutsButton } from "./keyboard-shortcuts-dialog"
+import { HelpMenu } from "./help-menu"
 import { SidebarBrand } from "./sidebar-brand"
 import { WorkspaceFooterActions } from "./workspace-footer-actions"
 import { SidebarSplitLayout, SidebarSubpage } from "./sidebar-subpage"
@@ -18,6 +18,7 @@ import {
   deriveOrganizationSettingsSidebarState,
   deriveProjectSettingsSidebarState,
 } from "./app-sidebar-route-state"
+import { GettingStartedCard } from "@/components/blocks/getting-started"
 import { useCreateTaskDialog } from "@/components/blocks/tasks/create-task-dialog-context";
 import { getOrganizationSettingsNavItems } from "@/components/blocks/organization/settings/organization-settings-navigation"
 import { getProjectSettingsNavItems } from "@/components/blocks/project/settings/project-settings-navigation"
@@ -256,6 +257,7 @@ function AppSidebarMain({
       </SidebarContent>
       <SidebarFooter>
         <EnvironmentNotice />
+        <GettingStartedCard organizationId={organizationId} organizationSlug={organizationSlug} />
         <WorkspaceFooterActions
           organizationSlug={organizationSlug}
           settingsActive={settingsActive}
@@ -264,7 +266,7 @@ function AppSidebarMain({
           className="my-0"
           style={{ width: "calc(100% - 1rem)" }}
         />
-        <KeyboardShortcutsButton organizationId={organizationId} />
+        <HelpMenu organizationId={organizationId} organizationSlug={organizationSlug} />
         <NavUser currentOrgId={organizationId} />
       </SidebarFooter>
     </>

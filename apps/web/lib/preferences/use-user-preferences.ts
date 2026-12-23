@@ -45,6 +45,9 @@ export function useUserPreferences() {
           }),
           ...(args.sectionHeaderStyle !== undefined && { sectionHeaderStyle: args.sectionHeaderStyle }),
           ...(args.sectionColorStyle !== undefined && { sectionColorStyle: args.sectionColorStyle }),
+          ...(args.gettingStartedDismissedAt !== undefined && {
+            gettingStartedDismissedAt: args.gettingStartedDismissedAt,
+          }),
         });
       }),
     [baseUpsert]
@@ -99,6 +102,11 @@ export function useUserPreferences() {
     [updatePreference]
   );
 
+  const dismissGettingStarted = useCallback(
+    () => updatePreference({ gettingStartedDismissedAt: Date.now() }),
+    [updatePreference]
+  );
+
   return {
     threadSortBy: preferences?.threadSortBy ?? "lastActivity",
     threadCompactLayout: preferences?.threadCompactLayout ?? true,
@@ -109,6 +117,8 @@ export function useUserPreferences() {
     cliFavoriteCombos: preferences?.cliFavoriteCombos,
     sectionHeaderStyle: preferences?.sectionHeaderStyle ?? "compact",
     sectionColorStyle: preferences?.sectionColorStyle ?? "tint",
+    // False while loading, so the card never flashes in for someone who dismissed it.
+    gettingStartedVisible: preferences?.gettingStartedDismissedAt === null,
     isLoading: preferences === undefined,
     setThreadSortBy,
     setThreadCompactLayout,
@@ -119,6 +129,7 @@ export function useUserPreferences() {
     setCliFavoriteCombos,
     setSectionHeaderStyle,
     setSectionColorStyle,
+    dismissGettingStarted,
   };
 }
 

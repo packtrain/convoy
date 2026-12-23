@@ -13,13 +13,14 @@ import {
   CircleDashed,
   GitPullRequest,
   Hash,
+  Keyboard,
   LogOut,
   Plus,
   Settings,
   TowerControl,
   UserCog,
 } from "lucide-react";
-import { KeyboardShortcutsButton } from "@/components/blocks/sidebar/keyboard-shortcuts-dialog";
+import { KeyboardShortcutsDialog } from "@/components/blocks/sidebar/keyboard-shortcuts-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -181,6 +182,7 @@ export default function SingleProjectSidebarPlaygroundPage() {
   const [projectId, setProjectId] = useState("os");
   const [page, setPage] = useState("inbox");
   const [orgNotificationsOpen, setOrgNotificationsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const project = ALL_PROJECTS.find((candidate) => candidate.id === projectId)!;
   const organization = ORGANIZATIONS.find((candidate) => candidate.projects.includes(project))!;
 
@@ -270,7 +272,15 @@ export default function SingleProjectSidebarPlaygroundPage() {
               </SidebarGroup>
             </SidebarContent>
             <SidebarFooter>
-              <KeyboardShortcutsButton />
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton onClick={() => setShortcutsOpen(true)} tooltip="Keyboard shortcuts" className="cursor-pointer" size="sm">
+                    <Keyboard className="size-4" />
+                    <span>Keyboard shortcuts</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+              <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
               <SidebarMenu>
                 <SidebarMenuItem>
                   <UserMenu organization={organization} />
