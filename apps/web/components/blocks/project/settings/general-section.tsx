@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod/v3";
@@ -25,9 +25,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { InfoPopover } from "@/components/custom/info-popover";
 import { FormFieldExt } from "@/components/custom/form-field-ext";
 import { ColorPicker } from "@/components/custom/color-picker";
 import { SettingsActions } from "@/components/custom/settings-layout";
+import { cn } from "@/lib/utils";
 import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
 import {
   BOARD_GROUP_BY_OPTIONS,
@@ -40,6 +42,14 @@ import {
 // ============================================================================
 // Form Schema
 // ============================================================================
+
+const AUTO_ARCHIVE_OPTIONS = ["never", "30", "90", "180", "365", "custom"] as const;
+
+/** The days a custom entry means, or null when it is not a whole number of 1 or more. */
+function parseCustomDays(value: string): number | null {
+  const days = Number(value);
+  return /^\d+$/.test(value.trim()) && Number.isSafeInteger(days) && days > 0 ? days : null;
+}
 
 const generalFormSchema = z.object({
   name: z
@@ -56,6 +66,12 @@ const generalFormSchema = z.object({
   defaultListGroupBy: z.custom<ListGroupBy>(),
   defaultBoardGroupBy: z.custom<BoardGroupBy>(),
   defaultBoardRowGroupBy: z.custom<BoardRowGroupBy>(),
+  autoArchiveAfter: z.enum(AUTO_ARCHIVE_OPTIONS),
+  // Read only while `autoArchiveAfter` is "custom".
+  autoArchiveCustomDays: z.string(),
+}).refine((data) => data.autoArchiveAfter !== "custom" || parseCustomDays(data.autoArchiveCustomDays) !== null, {
+  path: ["autoArchiveCustomDays"],
+  message: "Enter a whole number of days, 1 or more.",
 });
 
 type GeneralFormValues = z.infer<typeof generalFormSchema>;
@@ -69,6 +85,21 @@ function toDefaultViewFields(project: Doc<"projects"> | null | undefined) {
     defaultBoardRowGroupBy: boardRowGroupBy,
   };
 }
+
+function toAutoArchiveFields(days: number | undefined): Pick<GeneralFormValues, "autoArchiveAfter" | "autoArchiveCustomDays"> {
+  if (days === undefined) return { autoArchiveAfter: "never", autoArchiveCustomDays: "" };
+  const preset = AUTO_ARCHIVE_OPTIONS.find((option) => option === String(days));
+  return { autoArchiveAfter: preset ?? "custom", autoArchiveCustomDays: preset ? "" : String(days) };
+}
+
+/** null means never. */
+function toAutoArchiveDays({ autoArchiveAfter, autoArchiveCustomDays }: GeneralFormValues): number | null {
+  if (autoArchiveAfter === "never") return null;
+  return autoArchiveAfter === "custom" ? parseCustomDays(autoArchiveCustomDays) : Number(autoArchiveAfter);
+}
+
+const autoArchiveLabel = (value: GeneralFormValues["autoArchiveAfter"]) =>
+  value === "never" ? "Never" : value === "custom" ? "Custom" : `${value} days`;
 
 const groupByLabel = (value: ListGroupBy) =>
   BOARD_GROUP_BY_OPTIONS.find((option) => option.value === value)?.label;
@@ -98,87 +129,7 @@ interface GeneralSectionProps {
 // Component
 // ============================================================================
 
-export function GeneralSection({ project, onSaved, onAliasChanged, canEdit = true }: GeneralSectionProps) {
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const showAutomationStubs = useDevSetting("extraProjectSettings");
-  const updateProject = useMutation(api.projects.core.update);
-  const updateAlias = useMutation(api.projects.core.updateAlias);
-
-  // Alias state (managed separately from form, saved by the same Save)
-  const [alias, setAlias] = useState(project?.alias ?? "");
-
-  const form = useForm<GeneralFormValues>({
-    resolver: zodResolver(generalFormSchema),
-    defaultValues: {
-      name: project?.name ?? "",
-      description: project?.description ?? "",
-      color: project?.color ?? null,
-      showArtifactsCount: project?.showArtifactsCount ?? true,
-      ...toDefaultViewFields(project),
-    },
-  });
-
-  // Reset form when project changes
-  useEffect(() => {
-    if (project) {
-      form.reset({
-        name: project.name,
-        description: project.description ?? "",
-        color: project.color ?? null,
-        showArtifactsCount: project.showArtifactsCount ?? true,
-        ...toDefaultViewFields(project),
-      });
-      setAlias(project.alias);
-    }
-  }, [project, form]);
-
-  const handleAliasChange = (value: string) => {
-    const formatted = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    setAlias(formatted.slice(0, 5));
-  };
-
-  const isAliasValid = /^[A-Z][A-Z0-9]{1,4}$/.test(alias);
-  const isAliasDirty = alias !== project?.alias;
-
-  const saveFields = async (data: GeneralFormValues) => {
-    if (!project) return;
-    await updateProject({
-      id: project._id,
-      name: data.name,
-      description: data.description?.trim() || undefined,
-      color: data.color, // null means "clear color", string means "set color"
-      showArtifactsCount: data.showArtifactsCount,
-      defaultViewMode: data.defaultViewMode,
-      defaultListGroupBy: data.defaultListGroupBy,
-      defaultBoardGroupBy: data.defaultBoardGroupBy,
-      defaultBoardRowGroupBy: data.defaultBoardRowGroupBy,
-    });
-    toast.success("Project settings updated");
-  };
-
-  // One Save covers the form fields and the project key.
-  const handleSubmit = async (data: GeneralFormValues) => {
-    if (!project) return;
-
-    setIsSubmitting(true);
-    try {
-      if (form.formState.isDirty) {
-        await saveFields(data);
-      }
-      if (isAliasDirty && isAliasValid) {
-        await updateAlias({ id: project._id, alias });
-        toast.success("Project key updated");
-        onAliasChanged?.(alias);
-      }
-      onSaved?.();
-    } catch (error) {
-      console.error("Failed to update project:", error);
-      showConvexErrorToast(error, "Failed to update project settings");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
+export function GeneralSection({ project, ...props }: GeneralSectionProps) {
   // Loading state when project is loading
   if (project === undefined) {
     return (
@@ -208,8 +159,97 @@ export function GeneralSection({ project, onSaved, onAliasChanged, canEdit = tru
     );
   }
 
+  // Mounted with the project: a Radix Select whose value changes while it mounts reports "" as the user's pick.
+  return <GeneralForm key={project._id} project={project} {...props} />;
+}
+
+function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: GeneralSectionProps & { project: Doc<"projects"> }) {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const showAutomationStubs = useDevSetting("extraProjectSettings");
+  const updateProject = useMutation(api.projects.core.update);
+  const updateAlias = useMutation(api.projects.core.updateAlias);
+
+  // Alias state (managed separately from form, saved by the same Save)
+  const [alias, setAlias] = useState(project.alias);
+
+  const form = useForm<GeneralFormValues>({
+    resolver: zodResolver(generalFormSchema),
+    defaultValues: {
+      name: project.name,
+      description: project.description ?? "",
+      color: project.color ?? null,
+      showArtifactsCount: project.showArtifactsCount ?? true,
+      ...toDefaultViewFields(project),
+      ...toAutoArchiveFields(project.autoArchiveDays),
+    },
+  });
+
+  // Reset form when project changes
+  useEffect(() => {
+    form.reset({
+      name: project.name,
+      description: project.description ?? "",
+      color: project.color ?? null,
+      showArtifactsCount: project.showArtifactsCount ?? true,
+      ...toDefaultViewFields(project),
+      ...toAutoArchiveFields(project.autoArchiveDays),
+    });
+    setAlias(project.alias);
+  }, [project, form]);
+
+  const handleAliasChange = (value: string) => {
+    const formatted = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    setAlias(formatted.slice(0, 5));
+  };
+
+  const isAliasValid = /^[A-Z][A-Z0-9]{1,4}$/.test(alias);
+  const isAliasDirty = alias !== project.alias;
+
+  const saveFields = async (data: GeneralFormValues) => {
+    const autoArchiveDays = toAutoArchiveDays(data);
+    await updateProject({
+      id: project._id,
+      name: data.name,
+      description: data.description?.trim() || undefined,
+      color: data.color, // null means "clear color", string means "set color"
+      showArtifactsCount: data.showArtifactsCount,
+      defaultViewMode: data.defaultViewMode,
+      defaultListGroupBy: data.defaultListGroupBy,
+      defaultBoardGroupBy: data.defaultBoardGroupBy,
+      defaultBoardRowGroupBy: data.defaultBoardRowGroupBy,
+      // Sent only when changed, so saving another field keeps a newer interval from someone else.
+      ...(autoArchiveDays !== (project.autoArchiveDays ?? null) && { autoArchiveDays }),
+    });
+    toast.success("Project settings updated");
+  };
+
+  // One Save covers the form fields and the project key.
+  const handleSubmit = async (data: GeneralFormValues) => {
+    setIsSubmitting(true);
+    try {
+      if (form.formState.isDirty) {
+        await saveFields(data);
+      }
+      if (isAliasDirty && isAliasValid) {
+        await updateAlias({ id: project._id, alias });
+        toast.success("Project key updated");
+        onAliasChanged?.(alias);
+      }
+      onSaved?.();
+    } catch (error) {
+      console.error("Failed to update project:", error);
+      showConvexErrorToast(error, "Failed to update project settings");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Set while the select closes after Custom was picked, so focus goes to the days field.
+  const customPicked = useRef(false);
   const color = form.watch("color");
   const boardColumns = form.watch("defaultBoardGroupBy");
+  const autoArchiveAfter = form.watch("autoArchiveAfter");
+  const customDaysError = autoArchiveAfter === "custom" ? form.formState.errors.autoArchiveCustomDays?.message : undefined;
 
   return (
     <div className="space-y-6">
@@ -394,6 +434,82 @@ export function GeneralSection({ project, onSaved, onAliasChanged, canEdit = tru
               />
             </div>
 
+            <div className={cn("flex items-start justify-between gap-4", autoArchiveAfter === "custom" && "max-sm:flex-col max-sm:gap-2")}>
+              <div className="space-y-1">
+                <div className="flex items-start gap-1">
+                  <Label>Auto-archive closed tasks after</Label>
+                  {/* Pulled in, so the button adds no height to a 14px label line. */}
+                  <span className="-my-[3px] flex">
+                    <InfoPopover label="About auto-archive">
+                      Tasks that are already closed count too. Some older tasks have no closing date. Archive those by hand.
+                    </InfoPopover>
+                  </span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Moves Done and Canceled tasks to Archived once a day, including any open subtasks.
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1 max-sm:items-start">
+                <div className="flex items-center gap-2">
+                  <FormFieldExt
+                    control={form.control}
+                    name="autoArchiveAfter"
+                    render={({ field }) => (
+                      <Select
+                        value={field.value}
+                        // Typing on the closed select picks without closing a menu.
+                        onOpenChange={(open) => { if (open) customPicked.current = false; }}
+                        onValueChange={(value) => {
+                          customPicked.current = value === "custom";
+                          // Custom starts from the interval it replaces.
+                          if (value === "custom" && field.value !== "custom" && field.value !== "never") {
+                            form.setValue("autoArchiveCustomDays", field.value, { shouldDirty: true });
+                          }
+                          // Hidden days would keep the form dirty.
+                          if (value !== "custom") form.resetField("autoArchiveCustomDays");
+                          field.onChange(value);
+                        }}
+                        disabled={isSubmitting || !canEdit}
+                      >
+                        <SelectTrigger aria-label="Auto-archive closed tasks after" variant="badge">
+                          <SelectValue>{autoArchiveLabel(field.value)}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent
+                          onCloseAutoFocus={(event) => {
+                            if (!customPicked.current) return;
+                            customPicked.current = false;
+                            event.preventDefault();
+                            form.setFocus("autoArchiveCustomDays", { shouldSelect: true });
+                          }}
+                        >
+                          {AUTO_ARCHIVE_OPTIONS.map((option) => (
+                            <SelectItem key={option} value={option}>{autoArchiveLabel(option)}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                  {autoArchiveAfter === "custom" && (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Input
+                        {...form.register("autoArchiveCustomDays")}
+                        aria-label="Days before closed tasks are archived"
+                        aria-invalid={customDaysError !== undefined}
+                        aria-describedby={customDaysError && "auto-archive-days-error"}
+                        inputMode="numeric"
+                        className="h-7 w-16 text-foreground"
+                        disabled={isSubmitting || !canEdit}
+                      />
+                      days
+                    </div>
+                  )}
+                </div>
+                {customDaysError && (
+                  <p id="auto-archive-days-error" role="alert" className="text-xs text-destructive">{customDaysError}</p>
+                )}
+              </div>
+            </div>
+
             {showAutomationStubs && <AutomationStubRows disabled={isSubmitting || !canEdit} />}
           </div>
 
@@ -462,7 +578,6 @@ function AutomationStubRows({ disabled }: { disabled: boolean }) {
   const [closeStale, setCloseStale] = useState(true);
   const [staleAfter, setStaleAfter] = useState("6months");
   const [staleStatus, setStaleStatus] = useState("canceled");
-  const [archiveAfter, setArchiveAfter] = useState("6months");
 
   return (
     <>
@@ -505,26 +620,6 @@ function AutomationStubRows({ disabled }: { disabled: boolean }) {
             className="cursor-pointer"
           />
         </div>
-      </div>
-
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <Label>Auto-archive closed tasks after</Label>
-          <p className="text-sm text-muted-foreground">
-            Archive Done and Canceled tasks once the set time has passed.
-          </p>
-        </div>
-        <Select value={archiveAfter} onValueChange={setArchiveAfter} disabled={disabled}>
-          <SelectTrigger aria-label="Auto-archive closed tasks after" variant="badge">
-            <SelectValue>{archiveAfter === "never" ? "Never" : durationLabel(archiveAfter)}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {DURATION_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-            ))}
-            <SelectItem value="never">Never</SelectItem>
-          </SelectContent>
-        </Select>
       </div>
     </>
   );

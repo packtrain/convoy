@@ -973,6 +973,48 @@ describe("projects", () => {
       });
     });
 
+    // Closest: the display toggles test above, whose fields neither clear with null nor reject values.
+    test("sets, keeps and clears autoArchiveDays, and rejects anything but a positive whole number", async () => {
+      const ctx = createTestContext();
+      const { project, asUser } = await ctx.setupProject();
+      const readDays = async () => (await asUser.query(api.projects.core.getById, { id: project._id }))?.autoArchiveDays;
+      const update = (fields: { autoArchiveDays?: number | null; name?: string }) =>
+        asUser.mutation(api.projects.core.update, { id: project._id, ...fields });
+
+      expect(await readDays()).toBeUndefined();
+      await update({ autoArchiveDays: 45 });
+      await update({ name: "Renamed" });
+      expect(await readDays()).toBe(45);
+
+      for (const invalid of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) {
+        await expect(update({ autoArchiveDays: invalid })).rejects.toThrow(/whole number of days/);
+      }
+      expect(await readDays()).toBe(45);
+
+      await update({ autoArchiveDays: null });
+      expect(await readDays()).toBeUndefined();
+    });
+
+    // Closest: the API key tests under setArchived, another mutation.
+    test("updates with an API key that has the project in scope, and only then", async () => {
+      const ctx = createTestContext();
+      const { org, user, project, asUser, t } = await ctx.setupProject();
+      const other = await ctx.project(org._id, user._id, { name: "Other", alias: "OTHR" });
+      const { key } = await asUser.mutation(api.apiKeys.core.create, {
+        name: "CLI",
+        expiresAt: Date.now() + 86_400_000,
+        scope: { organizationId: org._id, projectIds: [project._id] },
+      });
+
+      await t.mutation(api.projects.core.update, { apiKey: key, id: project._id, autoArchiveDays: 30 });
+      expect((await t.query(api.projects.core.getById, { apiKey: key, id: project._id }))?.autoArchiveDays).toBe(30);
+
+      const error = await t
+        .mutation(api.projects.core.update, { apiKey: key, id: other._id, autoArchiveDays: 30 })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ConvexError);
+    });
+
     test("should reject project colors outside the selected palette", async () => {
       const ctx = createTestContext();
       const { project, asUser } = await ctx.setupProject();

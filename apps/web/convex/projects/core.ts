@@ -111,6 +111,11 @@ function compareProjectsByName(a: ProjectNameSortable, b: ProjectNameSortable): 
 // Alias validation regex: uppercase + numbers, starts with letter, 2-5 chars
 const ALIAS_REGEX = /^[A-Z][A-Z0-9]{1,4}$/;
 
+function validateAutoArchiveDays(days: number): number {
+  ensure(Number.isSafeInteger(days) && days > 0).isTrue(errors.AUTO_ARCHIVE_DAYS_INVALID);
+  return days;
+}
+
 function validateProjectColor(color: string): string {
   ensure(PROJECT_COLOR_PALETTE.some((supported) => supported === color)).isTrue(errors.PROJECT_COLOR_INVALID);
   return color;
@@ -315,6 +320,7 @@ export const create = mutation({
 
 export const update = mutation({
   args: {
+    apiKey: v.optional(v.string()),
     id: v.id("projects"),
     name: v.optional(v.string()),
     description: v.optional(v.string()),
@@ -329,13 +335,15 @@ export const update = mutation({
     showArtifactsCount: v.optional(v.boolean()),
     publishPullRequestChecks: v.optional(v.boolean()),
     showIssues: v.optional(v.boolean()),
+    // null means never.
+    autoArchiveDays: v.optional(v.union(v.number(), v.null())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const user = await getAuthenticatedUser(ctx);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
 
     // Project-admin, or an org admin managing the project from org settings.
-    await requireProjectAdministration(ctx, user._id, args.id, ProjectPermission.PROJECT_UPDATE);
+    await requireProjectAdministration(ctx, principal, args.id, ProjectPermission.PROJECT_UPDATE);
 
     // Only provided fields end up in the patch (updatedAt is stamped by the repo)
     const patch = buildPatch<ProjectUpdatePatch>({
@@ -355,6 +363,7 @@ export const update = mutation({
       showArtifactsCount: args.showArtifactsCount,
       publishPullRequestChecks: args.publishPullRequestChecks,
       showIssues: args.showIssues,
+      autoArchiveDays: clearable(args.autoArchiveDays, validateAutoArchiveDays),
     });
 
     await updateProject(ctx, args.id, patch);

@@ -5,25 +5,10 @@ import { addGlobalOptions } from "../../cli.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { parseId } from "../../lib/id.js";
-import { resolveProjectId, type AccessibleProject } from "../../lib/project-resolution.js";
+import { resolveManagedProjectId, type AccessibleProject } from "../../lib/project-resolution.js";
 
 interface ArchiveProjectOptions extends OutputOptions {
   org?: string;
-}
-
-/**
- * `listAccessible` needs a project membership, but org admins may archive without
- * one, so an unlisted ID goes to the server to decide. Aliases are 2-5 chars.
- */
-function resolveArchiveTarget(projects: AccessibleProject[], projectRef: string, orgRef?: string): string {
-  try {
-    return resolveProjectId({ projects, projectRef, orgRef });
-  } catch (error) {
-    if (projectRef.trim().length <= 5) {
-      throw error;
-    }
-    return projectRef.trim();
-  }
 }
 
 /** `projects archive` and `projects unarchive`. Spec: docs/specs/project-archive.md */
@@ -39,7 +24,7 @@ function setArchivedCommand(name: "archive" | "unarchive", isArchived: boolean) 
     await runOneShotCommand(cmd, async ({ client }) => {
       const outputMode = resolveOutputMode(options);
       const projects = await client.query(api.projects.core.listAccessible, {});
-      const id = parseId<"projects">(resolveArchiveTarget(projects, projectRef, options.org), "projectId");
+      const id = parseId<"projects">(resolveManagedProjectId(projects, projectRef, options.org), "projectId");
       await client.mutation(api.projects.core.setArchived, { id, isArchived });
       // Unarchiving resumes no Recurring task (docs/specs/recurring-tasks.md#archived-project).
       // Undefined when unknown (an older server lacks the query); the line is only a hint.

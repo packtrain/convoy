@@ -253,6 +253,17 @@ convoy projects archive WEB
 convoy projects unarchive WEB --org acme
 ```
 
+### `projects auto-archive`
+
+Show or set how many days a Done or Canceled task waits before Convoy archives
+it. Setting it needs project admin rights.
+
+```bash
+convoy projects auto-archive WEB
+convoy projects auto-archive WEB --after 30
+convoy projects auto-archive WEB --after never
+```
+
 ### `orgs list`
 
 List accessible organizations (derived from accessible projects).

@@ -58,6 +58,19 @@ describe("migrations.runAll", () => {
         await Promise.all(commentIds.map(async (id) => (await c.db.get("artifactComments", id))?.projectId)),
       ]);
 
+    // OS-922: closed tasks get their auto-archive timer from closedAt, unless a restore already set a later one.
+    const known = await ctx.task(project._id, user._id, { status: "Done" });
+    const unknown = await ctx.task(project._id, user._id, { status: "Done" });
+    const restored = await ctx.task(project._id, user._id, { status: "Canceled" });
+    const open = await ctx.task(project._id, user._id, { status: "To Do" });
+    await t.run(async (c) => {
+      await c.db.patch("tasks", known._id, { closedAt: 1_000, autoArchiveFrom: undefined, updatedAt: 1_000 });
+      await c.db.patch("tasks", unknown._id, { closedAt: undefined, autoArchiveFrom: undefined });
+      await c.db.patch("tasks", restored._id, { closedAt: 1_000, autoArchiveFrom: 2_000 });
+    });
+    const readTimers = () =>
+      t.run((c) => Promise.all([known, unknown, restored, open].map(async ({ _id }) => (await c.db.get("tasks", _id))?.autoArchiveFrom ?? null)));
+
     const deploy = async () => {
       await t.mutation(internal.migrations.runAll, {});
       await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -73,8 +86,32 @@ describe("migrations.runAll", () => {
     expect(moved[1]).toMatchObject({ metadata: null, row: { plan: newerPlan } });
     expect(await readArtifactState()).toEqual([artifactIds.map((_, index) => `Ship ${index}`), commentIds.map(() => project._id)]);
 
+    expect(await readTimers()).toEqual([1_000, null, 2_000, null]);
+    expect(await t.run(async (c) => (await c.db.get("tasks", known._id))?.updatedAt)).toBe(1_000);
+
     expect(await deploy()).toEqual(first);
+    expect(await readTimers()).toEqual([1_000, null, 2_000, null]);
     expect(await readState()).toEqual(moved);
+  });
+
+  // Closest: the full run above, whose tasks are small and run without limits.
+  test("the auto-archive backfill finishes over tasks near the document size limit", async () => {
+    const ctx = createTestContext({ transactionLimits: true });
+    const { user, project } = await ctx.setupProject();
+    const ids: Id<"tasks">[] = [];
+    for (let index = 0; index < 20; index++) {
+      const { _id } = await ctx.task(project._id, user._id, { status: "Done" });
+      const text = "x".repeat(520_000);
+      await ctx.t.run((c) => c.db.patch("tasks", _id, { description: text, searchText: text, closedAt: 1_000, autoArchiveFrom: undefined }));
+      ids.push(_id);
+    }
+
+    await ctx.t.mutation(internal.migrations.runAll, {});
+    await ctx.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const status = await ctx.t.query(internal.migrations.runAllStatus, {});
+    expect(status.filter((m) => !m.isDone || m.error)).toEqual([]);
+    for (const id of ids) expect(await ctx.t.run(async (c) => (await c.db.get("tasks", id))?.autoArchiveFrom)).toBe(1_000);
   });
 
   // self-hosted/start.sh waits on this; a migration runAll hasn't reached yet must count as pending.

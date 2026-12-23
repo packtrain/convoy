@@ -10,6 +10,7 @@ export const errors = {
   PROJECT_ALIAS_INVALID: "Alias must be 2-5 characters, start with a letter, and contain only uppercase letters and numbers",
   PROJECT_ALIAS_TAKEN: "A project with this alias already exists in this organization",
   PROJECT_COLOR_INVALID: "Project color must be one of the supported palette colors",
+  AUTO_ARCHIVE_DAYS_INVALID: "Auto-archive needs a whole number of days, 1 or more",
   PROJECT_NOT_FOUND: "Project not found",
   PROJECT_DELETE_FORBIDDEN: "You don't have permission to delete this project. Contact a project admin.",
   TARGET_NOT_ORG_MEMBER: "User is not a member of this organization. Invite them to the organization first.",

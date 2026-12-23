@@ -71,15 +71,21 @@ are the project-wide fallback only: individual Lists can override them from
 the List create/edit dialog, and a List override wins. See
 [task-kanban-status-columns.md](task-kanban-status-columns.md) → Default View.
 
-With the `extraProjectSettings` dev setting on, General also shows two
-placeholder automation rows under the task list toggles: `Auto-close stale
-tasks` (a switch, plus stale-after and target-status badges while it is on) and
-`Auto-archive closed tasks after`. They hold local state only. Save ignores
-them, and nothing runs. The Automations section keeps its own copies.
+`Auto-archive closed tasks after` sets how long Done and Canceled tasks wait
+before the daily run archives them: Never (the default), 30, 90, 180, 365 days,
+or Custom, which shows a field for a whole number of days. Rules are in
+[task-auto-archive.md](task-auto-archive.md).
+
+With the `extraProjectSettings` dev setting on, General also shows a placeholder
+row under it, `Auto-close stale tasks`: a switch, plus stale-after and
+target-status badges while it is on. It holds local state only. Save ignores it,
+and nothing runs.
 
 The General page has one Save row at the bottom. It saves the changed form
 fields and a changed project key together, and stays disabled until something
 changed and the key is valid. A key change then redirects to the new alias.
+`projects.core.update` also accepts a user API key, with the same permission
+check, so the CLI can change these fields.
 
 Project color is UI identity metadata used in project navigation and related
 project surfaces. It does not affect project permissions, task ordering, task

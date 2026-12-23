@@ -398,6 +398,7 @@ import type * as slashCommands_lib_validators from "../slashCommands/lib/validat
 import type * as tasks_activity from "../tasks/activity.js";
 import type * as tasks_agentThreadWork from "../tasks/agentThreadWork.js";
 import type * as tasks_attachments from "../tasks/attachments.js";
+import type * as tasks_autoArchive_core from "../tasks/autoArchive/core.js";
 import type * as tasks_comments from "../tasks/comments.js";
 import type * as tasks_core from "../tasks/core.js";
 import type * as tasks_core_bulk from "../tasks/core/bulk.js";
@@ -872,6 +873,7 @@ declare const fullApi: ApiFromModules<{
   "tasks/activity": typeof tasks_activity;
   "tasks/agentThreadWork": typeof tasks_agentThreadWork;
   "tasks/attachments": typeof tasks_attachments;
+  "tasks/autoArchive/core": typeof tasks_autoArchive_core;
   "tasks/comments": typeof tasks_comments;
   "tasks/core": typeof tasks_core;
   "tasks/core/bulk": typeof tasks_core_bulk;

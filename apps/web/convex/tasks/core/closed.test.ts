@@ -20,6 +20,11 @@ async function readClosedAt(ctx: ReturnType<typeof createTestContext>, id: Id<"t
   return ctx.t.run(async (runCtx) => (await runCtx.db.get("tasks", id))?.closedAt ?? null);
 }
 
+/** The auto-archive timer starts with `closedAt` (docs/specs/task-auto-archive.md#the-timer). */
+async function readAutoArchiveFrom(ctx: ReturnType<typeof createTestContext>, id: Id<"tasks">) {
+  return ctx.t.run(async (runCtx) => (await runCtx.db.get("tasks", id))?.autoArchiveFrom ?? null);
+}
+
 describe("closedAt (docs/specs/task-closed-at.md)", () => {
   test("update stamps on close, keeps on same-status writes, re-stamps on Canceled, clears on reopen", async () => {
     // Setup commits before T0, so convex-test doesn't bump the clock of the close.
@@ -28,23 +33,28 @@ describe("closedAt (docs/specs/task-closed-at.md)", () => {
     const { project, user, asUser } = await ctx.setupProject();
     const task = await ctx.task(project._id, user._id, { status: "To Do" });
     expect(await readClosedAt(ctx, task._id)).toBeNull();
+    expect(await readAutoArchiveFrom(ctx, task._id)).toBeNull();
     vi.setSystemTime(T0);
 
     await asUser.mutation(api.tasks.core.update, { id: task._id, status: "Done" });
     expect(await readClosedAt(ctx, task._id)).toBe(T0);
+    expect(await readAutoArchiveFrom(ctx, task._id)).toBe(T0);
 
     vi.setSystemTime(T0 + DAY - 1000);
     await asUser.mutation(api.tasks.core.update, { id: task._id, name: "Renamed" });
     await asUser.mutation(api.tasks.core.update, { id: task._id, status: "Done" });
     expect(await readClosedAt(ctx, task._id)).toBe(T0);
+    expect(await readAutoArchiveFrom(ctx, task._id)).toBe(T0);
 
     vi.setSystemTime(T0 + DAY);
 
     await asUser.mutation(api.tasks.core.update, { id: task._id, status: "Canceled" });
     expect(await readClosedAt(ctx, task._id)).toBe(T0 + DAY);
+    expect(await readAutoArchiveFrom(ctx, task._id)).toBe(T0 + DAY);
 
     await asUser.mutation(api.tasks.core.update, { id: task._id, status: "In Progress" });
     expect(await readClosedAt(ctx, task._id)).toBeNull();
+    expect(await readAutoArchiveFrom(ctx, task._id)).toBeNull();
   });
 
   test("create with a closed status stamps closedAt", async () => {
@@ -62,6 +72,7 @@ describe("closedAt (docs/specs/task-closed-at.md)", () => {
     });
 
     expect(await readClosedAt(ctx, taskId)).toBe(T0);
+    expect(await readAutoArchiveFrom(ctx, taskId)).toBe(T0);
   });
 
   test("bulk status update stamps closedAt", async () => {
@@ -74,7 +85,73 @@ describe("closedAt (docs/specs/task-closed-at.md)", () => {
     await asUser.mutation(api.tasks.core.bulk.update, { ids: [a._id, b._id], status: "Done" });
 
     expect(await readClosedAt(ctx, a._id)).toBe(T0);
+    expect(await readAutoArchiveFrom(ctx, a._id)).toBe(T0);
     expect(await readClosedAt(ctx, b._id)).toBe(T0);
+    expect(await readAutoArchiveFrom(ctx, b._id)).toBe(T0);
+  });
+
+  // Closest: "update stamps on close…", which never archives.
+  test("unarchive restarts the auto-archive wait for closed tasks and keeps closedAt", async () => {
+    vi.setSystemTime(T0 - 1000);
+    const ctx = createTestContext();
+    const { project, user, asUser } = await ctx.setupProject();
+    const root = await ctx.task(project._id, user._id, { status: "To Do" });
+    const closedChild = await ctx.task(project._id, user._id, { status: "To Do", parentId: root._id });
+    const openChild = await ctx.task(project._id, user._id, { status: "To Do", parentId: root._id });
+    // Closed before closedAt shipped: no known date.
+    const legacy = await ctx.task(project._id, user._id, { status: "To Do" });
+    await ctx.t.run((runCtx) => runCtx.db.patch("tasks", legacy._id, { status: "Done" }));
+    vi.setSystemTime(T0);
+    await asUser.mutation(api.tasks.core.bulk.update, { ids: [root._id, closedChild._id], status: "Done" });
+
+    vi.setSystemTime(T0 + DAY);
+    await asUser.mutation(api.tasks.core.bulk.archive, { ids: [root._id, legacy._id] });
+    expect(await readAutoArchiveFrom(ctx, root._id)).toBe(T0);
+
+    vi.setSystemTime(T0 + 2 * DAY);
+    await asUser.mutation(api.tasks.core.bulk.unarchive, { ids: [root._id, legacy._id] });
+
+    for (const task of [root, closedChild]) {
+      expect(await readAutoArchiveFrom(ctx, task._id)).toBe(T0 + 2 * DAY);
+      expect(await readClosedAt(ctx, task._id)).toBe(T0);
+    }
+    expect(await readAutoArchiveFrom(ctx, openChild._id)).toBeNull();
+    expect(await readAutoArchiveFrom(ctx, legacy._id)).toBe(T0 + 2 * DAY);
+    expect(await readClosedAt(ctx, legacy._id)).toBeNull();
+  });
+
+  // Closest: the unarchive test above, whose tasks are never deleted or moved.
+  test("restore from the trash and promotion to the top level restart the wait, other moves keep it", async () => {
+    vi.setSystemTime(T0 - 1000);
+    const ctx = createTestContext();
+    const { project, user, asUser } = await ctx.setupProject();
+    const parent = await ctx.task(project._id, user._id, { status: "To Do" });
+    const otherParent = await ctx.task(project._id, user._id, { status: "To Do" });
+    const doomedParent = await ctx.task(project._id, user._id, { status: "To Do" });
+    const trashed = await ctx.task(project._id, user._id, { status: "To Do" });
+    const promoted = await ctx.task(project._id, user._id, { status: "To Do", parentId: parent._id });
+    const reparented = await ctx.task(project._id, user._id, { status: "To Do", parentId: parent._id });
+    const orphaned = await ctx.task(project._id, user._id, { status: "To Do", parentId: doomedParent._id });
+    const openChild = await ctx.task(project._id, user._id, { status: "To Do", parentId: doomedParent._id });
+    const closed = [trashed, promoted, reparented, orphaned];
+    vi.setSystemTime(T0);
+    await asUser.mutation(api.tasks.core.bulk.update, { ids: closed.map((task) => task._id), status: "Done" });
+
+    vi.setSystemTime(T0 + DAY);
+    await asUser.mutation(api.tasks.core.remove, { id: trashed._id });
+    expect(await readAutoArchiveFrom(ctx, trashed._id)).toBe(T0);
+
+    vi.setSystemTime(T0 + 2 * DAY);
+    await asUser.mutation(api.tasks.core.restore, { id: trashed._id });
+    await asUser.mutation(api.tasks.core.move.toParent, { id: promoted._id, parentId: null });
+    await asUser.mutation(api.tasks.core.move.toParent, { id: reparented._id, parentId: otherParent._id });
+    await asUser.mutation(api.tasks.core.remove, { id: doomedParent._id, cascadeMode: "keep_children" });
+
+    // Not an exact time: convex-test moves the clock a millisecond between these mutations.
+    for (const task of [trashed, promoted, orphaned]) expect(await readAutoArchiveFrom(ctx, task._id)).toBeGreaterThanOrEqual(T0 + 2 * DAY);
+    expect(await readAutoArchiveFrom(ctx, reparented._id)).toBe(T0);
+    expect(await readAutoArchiveFrom(ctx, openChild._id)).toBeNull();
+    for (const task of closed) expect(await readClosedAt(ctx, task._id)).toBe(T0);
   });
 });
 

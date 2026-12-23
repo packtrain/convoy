@@ -89,7 +89,7 @@ describe("GeneralSection default view", () => {
     }));
   });
 
-  test("automation stubs show only with the Extra project settings dev setting", () => {
+  test("the auto-close stub shows only with the Extra project settings dev setting", () => {
     render(<GeneralSection project={project} />);
     expect(screen.queryByText("Auto-close stale tasks")).toBeNull();
     cleanup();
@@ -97,7 +97,6 @@ describe("GeneralSection default view", () => {
     setStoredDevSetting("extraProjectSettings", true);
     try {
       render(<GeneralSection project={project} />);
-      expect(field("Auto-archive closed tasks after").dataset.value).toBe("6months");
       // Stubs keep local state only: changing one leaves Save disabled.
       fireEvent.click(screen.getByRole("switch", { name: "Auto-close stale tasks" }));
       expect(screen.queryByLabelText("Close stale tasks after")).toBeNull();
@@ -105,6 +104,85 @@ describe("GeneralSection default view", () => {
     } finally {
       setStoredDevSetting("extraProjectSettings", false);
     }
+  });
+
+  // Closest: the default view Save test above, whose selects have no free-form value.
+  describe("auto-archive", () => {
+    const autoArchive = () => field("Auto-archive closed tasks after");
+    const pick = (name: string) => fireEvent.click(within(autoArchive()).getByRole("button", { name }));
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const withDays = (autoArchiveDays?: number) => ({ ...project, autoArchiveDays }) as Doc<"projects">;
+
+    test("shows the saved interval, Never by default", () => {
+      render(<GeneralSection project={project} />);
+      expect(autoArchive().dataset.value).toBe("never");
+      cleanup();
+      render(<GeneralSection project={withDays(90)} />);
+      expect(autoArchive().dataset.value).toBe("90");
+      expect(screen.queryByLabelText("Days before closed tasks are archived")).toBeNull();
+      cleanup();
+      render(<GeneralSection project={withDays(45)} />);
+      expect(autoArchive().dataset.value).toBe("custom");
+      expect(screen.getByLabelText("Days before closed tasks are archived")).toHaveProperty("value", "45");
+    });
+
+    test("saves a preset, and Never as null", async () => {
+      updateProjectMock.mockResolvedValue(null);
+      render(<GeneralSection project={withDays(90)} />);
+      pick("30 days");
+      save();
+      await waitFor(() => expect(updateProjectMock).toHaveBeenCalledWith(expect.objectContaining({ autoArchiveDays: 30 })));
+      pick("Never");
+      save();
+      await waitFor(() => expect(updateProjectMock).toHaveBeenLastCalledWith(expect.objectContaining({ autoArchiveDays: null })));
+    });
+
+    test("Custom starts from the picked interval and saves only a whole number of days", async () => {
+      updateProjectMock.mockResolvedValue(null);
+      render(<GeneralSection project={withDays(90)} />);
+      pick("Custom");
+      const days = screen.getByLabelText("Days before closed tasks are archived");
+      expect(days).toHaveProperty("value", "90");
+
+      for (const invalid of ["", "0", "1.5", "-3", "soon", "99999999999999999999"]) {
+        fireEvent.change(days, { target: { value: invalid } });
+        save();
+        expect(await screen.findByText("Enter a whole number of days, 1 or more.")).toBeTruthy();
+      }
+      expect(updateProjectMock).not.toHaveBeenCalled();
+
+      fireEvent.change(days, { target: { value: "45" } });
+      save();
+      await waitFor(() => expect(updateProjectMock).toHaveBeenCalledWith(expect.objectContaining({ autoArchiveDays: 45 })));
+    });
+
+    // Another admin's newer interval must survive a save of an unrelated field.
+    test("a save that leaves the interval alone does not send it", async () => {
+      updateProjectMock.mockResolvedValue(null);
+      render(<GeneralSection project={withDays(90)} />);
+      fireEvent.change(screen.getByDisplayValue("Project"), { target: { value: "Renamed" } });
+      save();
+      await waitFor(() => expect(updateProjectMock).toHaveBeenCalledWith(expect.objectContaining({ name: "Renamed" })));
+      expect(updateProjectMock.mock.calls[0][0].autoArchiveDays).toBeUndefined();
+    });
+
+    test("Custom and back to the saved interval leaves nothing to save", () => {
+      render(<GeneralSection project={withDays(90)} />);
+      pick("Custom");
+      pick("90 days");
+      expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+      cleanup();
+
+      render(<GeneralSection project={withDays(45)} />);
+      pick("30 days");
+      pick("Custom");
+      expect(screen.getByLabelText("Days before closed tasks are archived")).toHaveProperty("value", "30");
+    });
+
+    test("is read-only without edit rights", () => {
+      render(<GeneralSection project={withDays(45)} canEdit={false} />);
+      expect(screen.getByLabelText("Days before closed tasks are archived")).toHaveProperty("disabled", true);
+    });
   });
 
   test("renders no page heading of its own, since the page shell owns it", () => {

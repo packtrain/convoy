@@ -453,6 +453,9 @@ Deferred:
 
 ## Archived Behavior
 
+A project can also send closed tasks here on a schedule
+([task-auto-archive.md](task-auto-archive.md)).
+
 Archived has special visual and interaction behavior.
 
 Phase 1A:

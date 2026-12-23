@@ -48,6 +48,10 @@ export type GetByRefLookupResult = {
   error?: string;
 };
 
+/** A task's place in the auto-archive index; `creationTime` tells equal timers apart. */
+export const autoArchivePositionValidator = v.object({ autoArchiveFrom: v.number(), creationTime: v.number() });
+export type AutoArchivePosition = Infer<typeof autoArchivePositionValidator>;
+
 export const archiveTasksReturnValidator = v.object({
   archivedRootIds: v.array(v.id("tasks")),
 });

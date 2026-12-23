@@ -1,4 +1,10 @@
-export const TASK_PERMANENT_DELETE_DELAY_MS = 30 * 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
+export const TASK_PERMANENT_DELETE_DELAY_MS = 30 * DAY_MS;
+
+/** Trees one auto-archive transaction takes; each one schedules an activity entry. */
+export const AUTO_ARCHIVE_BATCH_SIZE = 50;
+/** Small enough that a page of the largest possible projects fits in one transaction. */
+export const AUTO_ARCHIVE_PROJECT_PAGE_SIZE = 8;
 
 export const MAX_SEARCH_TERMS = 16;
 export const REF_QUERY_REGEX = /^([A-Z][A-Z0-9]{1,4})-(\d+)$/;

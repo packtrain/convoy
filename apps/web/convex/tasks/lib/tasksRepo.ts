@@ -1,7 +1,7 @@
 import type { GenericDatabaseWriter, PaginationOptions, PaginationResult, WithoutSystemFields } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { DataModel, Doc, Id } from "../../_generated/dataModel";
-import type { TaskSearchFilters } from "./validators";
+import type { AutoArchivePosition, TaskSearchFilters } from "./validators";
 import type { Status } from "@/lib/tasks/status";
 import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { internal } from "../../_generated/api";
@@ -110,6 +110,31 @@ export async function listClosedTasks(
     .take(args.limit);
 }
 
+/**
+ * Live top-level closed tasks whose auto-archive wait began at `cutoff` or before, longest waiting first.
+ * `after` resumes behind one task without reading it or anything before it, also among equal timers.
+ */
+export async function* iterateAutoArchiveDueTasks(
+  ctx: Ctx,
+  projectId: Id<"projects">,
+  cutoff: number,
+  after?: AutoArchivePosition
+): AsyncGenerator<Doc<"tasks">> {
+  if (after) {
+    // The interval grew since the last batch: nothing behind `after` is due any more.
+    if (after.autoArchiveFrom > cutoff) return;
+    yield* ctx.db.query("tasks").withIndex("by_project_deleted_archived_parent_autoArchiveFrom", (q) =>
+      q.eq("projectId", projectId).eq("isDeleted", false).eq("isArchived", false).eq("parentId", undefined)
+        .eq("autoArchiveFrom", after.autoArchiveFrom).gt("_creationTime", after.creationTime)
+    );
+  }
+  // The lower bound also skips tasks without a timer: `undefined` sorts below every number.
+  yield* ctx.db.query("tasks").withIndex("by_project_deleted_archived_parent_autoArchiveFrom", (q) => {
+    const roots = q.eq("projectId", projectId).eq("isDeleted", false).eq("isArchived", false).eq("parentId", undefined);
+    return (after ? roots.gt("autoArchiveFrom", after.autoArchiveFrom) : roots.gte("autoArchiveFrom", 0)).lte("autoArchiveFrom", cutoff);
+  });
+}
+
 /** Active (non-deleted, non-archived) tasks for a project, newest first, paginated. */
 export async function paginateRecentActiveTasksByProject(
   ctx: Ctx,
@@ -125,12 +150,14 @@ export async function paginateRecentActiveTasksByProject(
     .paginate(paginationOpts);
 }
 
+/** `listChildTasks` as a query, for a caller that may stop early. */
+export function queryChildTasks(ctx: Ctx, parentId: Id<"tasks">) {
+  return ctx.db.query("tasks").withIndex("by_parent_and_isDeleted_and_rank", (q) => q.eq("parentId", parentId).eq("isDeleted", false));
+}
+
 /** Direct, non-deleted children of a parent task, sorted by rank via index. */
 export async function listChildTasks(ctx: Ctx, parentId: Id<"tasks">): Promise<Doc<"tasks">[]> {
-  return ctx.db
-    .query("tasks")
-    .withIndex("by_parent_and_isDeleted_and_rank", (q) => q.eq("parentId", parentId).eq("isDeleted", false))
-    .collect();
+  return queryChildTasks(ctx, parentId).collect();
 }
 
 /** First (lowest-ranked) non-deleted child of a parent, or null. */
@@ -290,7 +317,7 @@ export async function deleteTask(ctx: MutationCtx, taskId: Id<"tasks">): Promise
 /**
  * Canonical write chokepoint for the `tasks` table (enforced via eslint
  * `no-restricted-syntax`) so managed fields can't be forgotten: these own
- * `createdAt`/`updatedAt`/`closedAt` and default `isDeleted`/`isArchived`.
+ * `createdAt`/`updatedAt`/`closedAt`/`autoArchiveFrom` and default `isDeleted`/`isArchived`.
  *
  * They take a mutation context in production and still accept the raw database
  * writer used by test setup/builders.
@@ -298,11 +325,11 @@ export async function deleteTask(ctx: MutationCtx, taskId: Id<"tasks">): Promise
 type TaskWriteDb = GenericDatabaseWriter<DataModel>;
 type TaskWriteTarget = MutationCtx | TaskWriteDb;
 
-type TaskInsertFields = Omit<WithoutSystemFields<Doc<"tasks">>, "createdAt" | "updatedAt" | "closedAt" | "isDeleted" | "isArchived"> & {
+type TaskInsertFields = Omit<WithoutSystemFields<Doc<"tasks">>, "createdAt" | "updatedAt" | "closedAt" | "autoArchiveFrom" | "isDeleted" | "isArchived"> & {
   isDeleted?: boolean;
   isArchived?: boolean;
 };
-type TaskPatchFields = Omit<Partial<WithoutSystemFields<Doc<"tasks">>>, "updatedAt" | "closedAt">;
+type TaskPatchFields = Omit<Partial<WithoutSystemFields<Doc<"tasks">>>, "updatedAt" | "closedAt" | "autoArchiveFrom">;
 
 /** Insert a task, stamping `createdAt`/`updatedAt` and defaulting `isDeleted`/`isArchived`. */
 function getTaskWriteDb(target: TaskWriteTarget): TaskWriteDb {
@@ -316,7 +343,7 @@ export async function insertTask(target: TaskWriteTarget, fields: TaskInsertFiel
     ...fields,
     isDeleted: fields.isDeleted ?? false,
     isArchived: fields.isArchived ?? false,
-    ...(isClosedStatus(fields.status) && { closedAt: now }),
+    ...(isClosedStatus(fields.status) && { closedAt: now, autoArchiveFrom: now }),
     createdAt: now,
     updatedAt: now,
   });
@@ -335,21 +362,28 @@ export async function patchTask(
 ): Promise<void> {
   const db = getTaskWriteDb(target);
   const touchesLifecycle =
-    patch.status !== undefined || patch.isDeleted !== undefined || patch.isArchived !== undefined || patch.parentId !== undefined;
+    patch.status !== undefined || patch.isDeleted !== undefined || patch.isArchived !== undefined || "parentId" in patch;
   const current = touchesLifecycle ? await db.get("tasks", id) : null;
   // A Recurring task stays top-level (docs/specs/recurring-tasks.md#recurring-task).
   if (current?.recurrence && patch.parentId !== undefined) throw new ConvexError(errors.RECURRENCE_PARENT);
-  const closedAtPatch = resolveClosedAtPatch(current, patch.status);
-  const fullPatch = { ...patch, ...closedAtPatch };
+  const fullPatch = { ...patch, ...resolveClosedPatch(current, patch) };
   await db.patch("tasks", id, opts?.bumpUpdatedAt === false ? fullPatch : { ...fullPatch, updatedAt: Date.now() });
   if (current?.recurrence) await syncNextFireAt(db, current, { ...current, ...patch });
 }
 
-/** Stamp `closedAt` on a status change into a closed status, clear it on reopen (docs/specs/task-closed-at.md). */
-function resolveClosedAtPatch(current: Doc<"tasks"> | null, status: Status | undefined): { closedAt?: number | undefined } {
-  if (status === undefined) return {};
-  if (current?.status === status) return {};
-  return { closedAt: isClosedStatus(status) ? Date.now() : undefined };
+/**
+ * Stamp `closedAt` and the auto-archive timer on a status change into a closed status, clear both on reopen
+ * (docs/specs/task-closed-at.md). Bringing a closed task back, or to the top level, restarts only the timer (docs/specs/task-auto-archive.md#the-timer).
+ */
+function resolveClosedPatch(current: Doc<"tasks"> | null, patch: TaskPatchFields): Pick<Partial<Doc<"tasks">>, "closedAt" | "autoArchiveFrom"> {
+  if (patch.status !== undefined && patch.status !== current?.status) {
+    const closedAt = isClosedStatus(patch.status) ? Date.now() : undefined;
+    return { closedAt, autoArchiveFrom: closedAt };
+  }
+  if (!current || !isClosedStatus(current.status)) return {};
+  const restored = (current.isArchived && patch.isArchived === false) || (current.isDeleted && patch.isDeleted === false);
+  const promoted = current.parentId !== undefined && "parentId" in patch && patch.parentId === undefined;
+  return restored || promoted ? { autoArchiveFrom: Date.now() } : {};
 }
 
 /**
