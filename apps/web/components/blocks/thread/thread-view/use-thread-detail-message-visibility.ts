@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ConversationHandle } from "@/components/ai-elements/conversation";
 import { holdsRow } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
-import { rendersAsOwnRow } from "@/lib/threads/message-rows";
+import { splitQueueStrip } from "@/lib/threads/message-rows";
 
 /** Live window bounds, in rows a message draws on its own (OS-3176). */
 const LIVE_MIN_ROWS = 10;
@@ -21,6 +21,7 @@ interface ThreadDetailMessageLike {
   role: "user" | "assistant";
   steeredAt?: number;
   processedAt?: number;
+  queueFirst?: boolean;
 }
 
 /** What the transcript looks like right now; `null` before it mounts. */
@@ -337,7 +338,7 @@ export function useThreadDetailMessageVisibility<
   const sizingRef = useRef(initialSizing(threadId));
 
   const ownRows = useMemo(
-    () => messages.filter((message) => rendersAsOwnRow(message, queueInStrip)),
+    () => splitQueueStrip(messages, queueInStrip).rows,
     [messages, queueInStrip]
   );
   const newestId = ownRows.at(-1)?._id ?? null;

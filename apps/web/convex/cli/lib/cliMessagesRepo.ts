@@ -112,6 +112,15 @@ export async function listUnprocessedUserMessages(ctx: Ctx, threadId: Id<"cliThr
 }
 
 /**
+ * What the next run takes from the queue: `queueFirst` messages on their own, else all of it (OS-3288).
+ * Spec: cli-thread-cancel-processing.md → Resuming the failed work.
+ */
+export function selectNextRunMessages(queued: Doc<"cliMessages">[]): Doc<"cliMessages">[] {
+  const first = queued.filter((message) => message.queueFirst);
+  return first.length > 0 ? first : queued;
+}
+
+/**
  * Assistant rows the stranded-tail walk will read before giving up. Sized well
  * past any real thread's unsettled run: healthy history settles within a row or
  * two, and only legacy pre-`continuationId` rows stack up (OS-1672).
@@ -241,13 +250,13 @@ export async function listRunMessages(ctx: Ctx, threadId: Id<"cliThreads">, runI
 }
 
 /**
- * User messages to hand a claiming CLI: the queue, preceded by any stranded
+ * User messages to hand a claiming CLI: the next run's part of the queue, preceded by any stranded
  * runs (OS-1672) so a crashed run's messages stay visible to the
  * agent. Only healed alongside a real queue, which is what keeps re-delivery
  * from looping when a run strands again.
  */
 export async function listDeliverableUserMessages(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliMessages">[]> {
-  const queued = await listUnprocessedUserMessages(ctx, threadId);
+  const queued = selectNextRunMessages(await listUnprocessedUserMessages(ctx, threadId));
   if (queued.length === 0) {
     return queued;
   }
@@ -280,11 +289,21 @@ export async function hasUnprocessedUserMessages(ctx: Ctx, threadId: Id<"cliThre
   return firstUnprocessed !== null;
 }
 
-/** The most recent user message for a thread, or null. */
+/**
+ * The thread's last user message: the newest one waiting, else the newest of the latest run. Not the
+ * newest sent, since a queued message can run after a later `queueFirst` one (OS-3288).
+ */
 export async function getLatestUserMessage(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliMessages"> | null> {
-  return ctx.db
+  const waiting = await ctx.db
     .query("cliMessages")
-    .withIndex("by_thread_and_role_and_createdAt", (q) => q.eq("threadId", threadId).eq("role", "user"))
+    .withIndex("by_thread_and_role_and_processedAt_and_createdAt", (q) =>
+      q.eq("threadId", threadId).eq("role", "user").eq("processedAt", undefined)
+    )
+    .order("desc")
+    .first();
+  return waiting ?? ctx.db
+    .query("cliMessages")
+    .withIndex("by_thread_and_role_and_processedAt_and_createdAt", (q) => q.eq("threadId", threadId).eq("role", "user"))
     .order("desc")
     .first();
 }
@@ -354,6 +373,15 @@ export async function updateCliMessage(
   await ctx.db.patch("cliMessages", messageId, { ...patch, updatedAt: now });
 }
 
+/** Drop stale steer intent from messages a held queue keeps: no run is left to steer into, and Edit/Delete refuse a pending steer. */
+export async function clearSteerRequests(ctx: MutationCtx, messages: Doc<"cliMessages">[], now: number): Promise<void> {
+  await Promise.all(
+    messages
+      .filter((message) => message.steerRequestedAt !== undefined)
+      .map((message) => updateCliMessage(ctx, message._id, { steerRequestedAt: undefined }, now))
+  );
+}
+
 /**
  * Set a message's `nextChunkOrder` without bumping `updatedAt` — used by the
  * send path when chunk insertion advanced the cursor past its initial value.
@@ -370,14 +398,15 @@ export async function deleteCliMessage(ctx: MutationCtx, messageId: Id<"cliMessa
  * Un-stamp a run's processed user messages back into the queue — the single
  * definition of what "un-processing" clears (`retry` and the edit-last rewind
  * both rewind through here, so the field list can't drift between them).
- * `excludeMessageId` skips a message the caller is about to delete anyway.
+ * `excludeMessageId` skips a message the caller is about to delete anyway;
+ * `queueFirst` runs them again before the rest of the queue (OS-3288).
  */
 export async function unstampRunUserMessages(
   ctx: MutationCtx,
   threadId: Id<"cliThreads">,
   runId: string,
   now: number,
-  opts?: { excludeMessageId?: Id<"cliMessages"> }
+  opts?: { excludeMessageId?: Id<"cliMessages">; queueFirst?: true }
 ): Promise<void> {
   const messages = await listRunMessages(ctx, threadId, runId);
   await Promise.all(
@@ -396,6 +425,7 @@ export async function unstampRunUserMessages(
             runId: undefined,
             steerRequestedAt: undefined,
             steeredAt: undefined,
+            ...(opts?.queueFirst ? { queueFirst: true } : {}),
           },
           now
         )

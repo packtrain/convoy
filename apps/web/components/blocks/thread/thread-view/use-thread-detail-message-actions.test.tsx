@@ -34,6 +34,7 @@ function renderActions(overrides?: Partial<Parameters<typeof useThreadDetailMess
       activeCliModel: "haiku",
       activeCliEffort: "low",
       envelopes: [],
+      queueInStrip: false,
       sendMessage,
       retryMessage: vi.fn(),
       steerMessage: vi.fn(),
@@ -181,13 +182,15 @@ describe("useThreadDetailMessageActions", () => {
 
   test("successful failed-session continuation reports that scrolling can start (OS-1339)", async () => {
     const onMessageSent = vi.fn();
-    const { result } = renderActions({ onMessageSent });
+    const { result, sendMessage } = renderActions({ onMessageSent });
 
     await act(async () => {
       await result.current.handleContinueFailedSession(SENT_MESSAGE_ID);
     });
 
     expect(onMessageSent).toHaveBeenCalledWith();
+    // Ahead of the queue the failure held (OS-3288).
+    expect(sendMessage).toHaveBeenCalledWith(THREAD_ID, expect.objectContaining({ content: "continue", queueFirst: true }));
   });
 
   test("Continue now on a key sends the continuation on that key's model and the failed run's effort, and the composer follows (OS-2837)", async () => {
@@ -199,7 +202,7 @@ describe("useThreadDetailMessageActions", () => {
     });
 
     expect(sendMessage).toHaveBeenCalledWith(THREAD_ID, {
-      content: "Continue where you stopped.", cliMode: "agent", cliModel: "opus-5-5@mantle", cliEffort: "high",
+      content: "Continue where you stopped.", queueFirst: true, cliMode: "agent", cliModel: "opus-5-5@mantle", cliEffort: "high",
     });
     // A saved draft selection outranks the last-used one, so it moves too.
     expect(setDraft).toHaveBeenCalledWith({ cliModel: "opus-5-5@mantle", cliEffort: "high" });

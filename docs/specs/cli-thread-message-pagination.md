@@ -197,7 +197,7 @@ or the CLI: each is created after the anchor or is one of the messages above.
 
 The list mounts a window of **own rows** that slides by row at the live end
 (OS-3176). An own row is a message that draws a row of its own
-(`rendersAsOwnRow`): an inline steer rides inside its reply, and a queued or
+(`splitQueueStrip`): an inline steer rides inside its reply, and a queued or
 held message sits in the composer strip while the queue shows there. Neither
 takes a slot, so a steer or a message queued behind the run never moves the
 window. Parts don't count either: one oversized reply is one row, bounded

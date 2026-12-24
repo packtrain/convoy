@@ -71,6 +71,11 @@ steering is supported, Steer sends it into the active run instead of waiting
 for that run to finish. Runtime and transport support determine whether the
 action appears.
 
+If you stop a run or it fails, the messages queued behind it wait. Fix the
+cause, then choose Continue or Retry to finish that work first. The queued
+messages run once it finishes. To skip it, choose Send now on the first queued
+message. Sending another message also runs the queue, with your message last.
+
 ## Sharing with teammates
 
 From a thread's actions menu, choose Share with project team and send the copied

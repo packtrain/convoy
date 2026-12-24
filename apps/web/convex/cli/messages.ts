@@ -82,7 +82,7 @@ import { assertThreadClaimedBySession, isThreadClaimExpired } from "./lib/claims
 import { ENVELOPE_WINDOW_LIMIT, MAX_PROFILE_REPOS, PENDING_UPLOAD_RETENTION_MS, PENDING_UPLOAD_SWEEP_BATCH, STREAM_WATCHDOG_INTERVAL_MS } from "./lib/constants";
 import { hasAwaitingUserInputTool } from "./lib/waitingInput";
 import { isContainerThread } from "./lib/watchStatus";
-import { resolveRunWindDown } from "./lib/parkedWindDown";
+import { isParkedWindDown } from "./lib/parkedWindDown";
 import { emitEvent } from "../lib/events";
 import {
   appendAssistantChunks,
@@ -119,6 +119,7 @@ import { getRuntimeCatalog } from "./lib/cliRuntimeCatalogsRepo";
 import { upsertSlashCommandsFact } from "./lib/cliRuntimeFactsRepo";
 import { getSessionById, sessionSupportsSteeringForCliType } from "./lib/cliSessionsRepo";
 import {
+  clearSteerRequests,
   deleteCliMessage,
   getLatestUserMessage,
   getMessageById,
@@ -433,7 +434,7 @@ export const send = mutation({
     /** Artifacts referenced by ID, not copied (docs/specs/task-artifacts.md, OS-3036). */
     artifactIds: v.optional(v.array(v.id("artifacts"))),
     runtimeCommand: v.optional(v.boolean()),
-    /** Deliver this runtime command before every queued message (OS-2339). */
+    /** Run before the queued messages: a runtime command (OS-2339), or a message that continues a failed run (OS-3288). */
     queueFirst: v.optional(v.boolean()),
     /** Best-effort (OS-1873): mark the message for injection into the target's
      * in-progress run. Ignored when the run cannot consume it — the message
@@ -540,7 +541,7 @@ export const send = mutation({
       content: trimmedContent,
       processedContent,
       runtimeCommand,
-      queueFirst: runtimeCommand && args.queueFirst === true ? true : undefined,
+      queueFirst: args.queueFirst === true && (runtimeCommand || thread.status === "failed") ? true : undefined,
       steerRequestedAt,
       workflowRunStepId: answeredStepId,
       sentBy: args.sentBy,
@@ -751,7 +752,9 @@ export const sendForThreadSubscription = internalMutation({
 export const sendForScheduledMessage = internalMutation({
   args: { threadId: v.id("cliThreads"), content: v.string(), sentBy: v.optional(cliScheduledMessageSenderValidator) },
   returns: v.union(v.id("cliMessages"), v.null()),
-  handler: async (ctx, args) => queueAsThreadOwner(ctx, args.threadId, args.content, args.sentBy),
+  handler: async (ctx, args) =>
+    // An automatic continuation resumes the failed run, so it goes first; a message someone scheduled joins the queue.
+    queueAsThreadOwner(ctx, args.threadId, args.content, args.sentBy, { continuesFailedRun: args.sentBy !== undefined && args.sentBy.kind !== "thread" }),
 });
 
 /** Queue as the owner on the remembered selection; null when the thread is gone, its profile is gone, or the owner lost access. */
@@ -759,7 +762,8 @@ async function queueAsThreadOwner(
   ctx: MutationCtx,
   threadId: Id<"cliThreads">,
   rawContent: string,
-  sentBy: CliMessageSentBy | undefined
+  sentBy: CliMessageSentBy | undefined,
+  opts?: { continuesFailedRun: boolean }
 ): Promise<Id<"cliMessages"> | null> {
   const thread = await getThreadById(ctx, threadId);
   const profile = thread && !thread.isDeleted ? await getCliProfileById(ctx, thread.profileId) : null;
@@ -785,6 +789,7 @@ async function queueAsThreadOwner(
     taskId: thread.associatedTaskId,
     pullRequest: thread.attachedPullRequest,
     content,
+    queueFirst: opts?.continuesFailedRun && thread.status === "failed" ? true : undefined,
     sentBy,
     timestamp: now,
   });
@@ -1377,6 +1382,11 @@ export const listUnprocessedUserMessages = query({
       return [];
     }
 
+    // A CLI asks again right after `fail`, still holding its claim; a held queue offers nothing (OS-3288).
+    if (chat.queueHeldAt !== undefined) {
+      return [];
+    }
+
     const queued = await listDeliverableUserMessages(ctx, args.threadId);
     const history = args.includeInterruptedContext && queued.length > 0
       ? await listInterruptedUserMessages(ctx, args.threadId) : [];
@@ -1693,7 +1703,8 @@ export const editLastResend = mutation({
         errorMessage: undefined,
         processedContent,
         runtimeCommand,
-        queueFirst: runtimeCommand ? message.queueFirst : undefined,
+        // Kept unless a command became prose or the other way round.
+        queueFirst: runtimeCommand === message.runtimeCommand ? message.queueFirst : undefined,
         ...selection,
         taskId,
         pullRequest,
@@ -1712,8 +1723,11 @@ export const editLastResend = mutation({
       if (previous?.runId === chat.forkedFrom?.runId) await retitleInlineFork(ctx, chat._id, { content: trimmedContent, attachments });
     }
 
-    // Resend is the "go" signal: claim cleared, hold released, whole queue
-    // (edited message first, in original order) reruns as the next run.
+    if (chat.status === "failed") {
+      await deletePendingContinuationsForThread(ctx, chat._id);
+    }
+
+    // Resend is the "go" signal: claim cleared, hold released, the queue reruns in its order.
     await reopenThreadForUserTurn(ctx, chat);
     await resetThreadClaim(ctx, chat._id, {
       status: "pending",
@@ -1989,6 +2003,8 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
     const { thread: chat, session, profile } = await requireThreadClaimedBySession(
       ctx, principal, args.threadId, args.sessionId,
     );
+    // After `fail` the session keeps its claim, and may hold IDs it read before the hold (OS-3288).
+    ensure(chat.queueHeldAt).isNull(errors.USER_MESSAGES_NOT_PENDING);
 
     const userMessages = await getMessagesByIds(ctx, args.userMessageIds);
     // Stranded runs are re-deliverable (OS-1672), so the stamp predicate has
@@ -2009,10 +2025,10 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
         validMessages.push(message);
       }
     }
-    // The CLI may have read the queue before a queue-first command landed (OS-2339).
+    // The CLI may have read the queue before a queue-first message landed (OS-2339).
     if (validMessages.some((message) => message.processedAt === undefined && !message.queueFirst)) {
       const [head] = await listUnprocessedUserMessagesRepo(ctx, args.threadId);
-      ensure(head?.queueFirst !== true || args.userMessageIds.includes(head._id)).isTrue(errors.USER_MESSAGES_NOT_PENDING);
+      ensure(head?.queueFirst !== true).isTrue(errors.USER_MESSAGES_NOT_PENDING);
     }
 
     const now = Date.now();
@@ -2613,7 +2629,11 @@ export const fail = mutation({
 
     await cancelStreamWatchdog(ctx, chat.streamWatchdogId);
 
-    const hasRemainingUnprocessed = await hasUnprocessedUserMessages(ctx, message.threadId);
+    // The next run would likely fail the same way, so the queue is held (OS-3288):
+    // docs/specs/cli-thread-cancel-processing.md → Failed runs.
+    const queued = await listUnprocessedUserMessagesRepo(ctx, message.threadId);
+    await clearSteerRequests(ctx, queued, now);
+    const holdsQueue = queued.length > 0;
 
     const cancelledPendingInteractions = await cancelPendingInteractionRequestsForThread(
       ctx,
@@ -2625,18 +2645,19 @@ export const fail = mutation({
     // A run that failed while parked on an approval/question was waiting on
     // the user, not working (OS-1463). The message keeps its failure and
     // error text (the CLI reported a real reason); only the thread softens.
-    const windDown = resolveRunWindDown(cancelledPendingInteractions, hasRemainingUnprocessed);
+    const parked = isParkedWindDown(cancelledPendingInteractions, holdsQueue);
 
     await markThreadStreamEnded(ctx, message.threadId, {
-      status: windDown.threadStatus,
-      hasPendingUserMessages: hasRemainingUnprocessed,
-      processingState: hasRemainingUnprocessed ? "claimed" : "idle",
+      status: parked ? "waiting_input" : "failed",
+      hasPendingUserMessages: holdsQueue,
+      queueHeldAt: holdsQueue ? now : undefined,
+      processingState: "idle",
       lastActivityAt: now,
       runError: args.errorMessage,
     });
 
     // Thread lifecycle event (OS-1243); no actor — CLI acts as the owner.
-    if (windDown.emitFailedEvent) {
+    if (!parked) {
       await recordSubscriptionOutcome(ctx, chat._id, "failed");
       await emitEvent(ctx, {
         type: "thread.failed",
@@ -2696,15 +2717,19 @@ export const retry = mutation({
 /**
  * The retry itself, shared by `retry` and `retryForWorkflowStep`: a failed
  * assistant message is deleted and its run's user messages requeued; a user
- * message is reset to pending. Either way the thread requeues for a fresh run.
+ * message is reset to pending. Either way the thread requeues for a fresh run,
+ * which the messages queued behind the failed one wait for (OS-3288).
  */
 async function retryMessageOnThread(ctx: MutationCtx, thread: Doc<"cliThreads">, message: Doc<"cliMessages">, now: number): Promise<void> {
   await cancelStreamWatchdog(ctx, thread.streamWatchdogId);
+  if (thread.status === "failed") {
+    await deletePendingContinuationsForThread(ctx, thread._id);
+  }
 
   const runId = message.runId;
   if (message.role === "assistant" && runId) {
     // Failed assistant reply: delete it and return its run's user messages to the queue.
-    await unstampRunUserMessages(ctx, message.threadId, runId, now);
+    await unstampRunUserMessages(ctx, message.threadId, runId, now, { queueFirst: true });
 
     await deleteMessageAttachmentRefs(ctx, message._id);
     await deleteAssistantChunkRows(ctx, message.threadId, message._id);
@@ -2725,6 +2750,7 @@ async function retryMessageOnThread(ctx: MutationCtx, thread: Doc<"cliThreads">,
         runId: undefined,
         steerRequestedAt: undefined,
         steeredAt: undefined,
+        queueFirst: true,
       },
       now
     );

@@ -394,7 +394,8 @@ failure (OS-1463):
   Parked and no queued user messages → thread `status: "waiting_input"`
   instead of `failed`, and **no** `thread.failed`/`thread.waiting_input`
   event (request creation already notified the owner). Queued user messages
-  keep precedence (`pending`, requeue). In `failStreamingChat` the active
+  keep precedence: `failStreamingChat` requeues them (`pending`), `messages.fail`
+  holds them (`failed` + `queueHeldAt`, OS-3288). In `failStreamingChat` the active
   assistant message completes with no error; in `messages.fail` the message
   stays `failed` with its error text (the CLI reported a real reason) — only
   the thread status softens.

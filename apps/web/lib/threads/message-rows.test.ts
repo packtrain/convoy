@@ -6,6 +6,7 @@ import {
   findLatestRowMessage,
   findLatestRowUserMessage,
   isInlineSteeredMessage,
+  splitQueueStrip,
 } from "./message-rows";
 
 const id = (value: string) => value as Id<"cliMessages">;
@@ -26,27 +27,57 @@ describe("isInlineSteeredMessage", () => {
 
 describe("findLatestRowMessage", () => {
   test("returns the newest message when nothing was steered", () => {
-    expect(findLatestRowMessage([USER_1, ASSISTANT_1])?._id).toBe("assistant-1");
+    expect(findLatestRowMessage([USER_1, ASSISTANT_1], false)?._id).toBe("assistant-1");
   });
 
   test("skips a steer stored after the run it steered into", () => {
     // The real shape of a steered turn: the user typed mid-stream, so their
     // message is newer than the assistant message it was injected into — but
     // it renders inside that assistant turn, which stays the last visible row.
-    expect(findLatestRowMessage([USER_1, ASSISTANT_1, STEER_1])?._id).toBe("assistant-1");
+    expect(findLatestRowMessage([USER_1, ASSISTANT_1, STEER_1], false)?._id).toBe("assistant-1");
   });
 
   test("skips consecutive steers", () => {
-    expect(findLatestRowMessage([ASSISTANT_1, STEER_1, STEER_2])?._id).toBe("assistant-1");
+    expect(findLatestRowMessage([ASSISTANT_1, STEER_1, STEER_2], false)?._id).toBe("assistant-1");
+  });
+
+  test("skips messages queued behind the run while the strip shows them (OS-3288)", () => {
+    const queued = { _id: id("queued-1"), role: "user" as const };
+    expect(findLatestRowMessage([USER_1, ASSISTANT_1, queued], true)?._id).toBe("assistant-1");
+    // Outside the strip a queued message is an ordinary bubble.
+    expect(findLatestRowMessage([USER_1, ASSISTANT_1, queued], false)?._id).toBe("queued-1");
   });
 
   test("is undefined for an empty thread and for steers only", () => {
-    expect(findLatestRowMessage([])).toBeUndefined();
-    expect(findLatestRowMessage([STEER_1])).toBeUndefined();
+    expect(findLatestRowMessage([], false)).toBeUndefined();
+    expect(findLatestRowMessage([STEER_1], false)).toBeUndefined();
+  });
+});
+
+describe("splitQueueStrip", () => {
+  const queued = { _id: id("queued-1"), role: "user" as const };
+  const resumed = { _id: id("resumed"), role: "user" as const, queueFirst: true };
+  const ids = (split: ReturnType<typeof splitQueueStrip>) => [split.rows, split.strip].map((part) => part.map((message) => message._id));
+
+  test("before the CLI starts a continuation it is a bubble, and the queue behind it stays in the strip (OS-3288)", () => {
+    expect(ids(splitQueueStrip([ASSISTANT_1, queued, resumed], false))).toEqual([["assistant-1", "resumed"], ["queued-1"]]);
+    expect(findLatestRowMessage([ASSISTANT_1, resumed, queued], false)?._id).toBe("resumed");
+  });
+
+  test("behind a live run both wait in the strip; with neither, a queued message is a bubble", () => {
+    expect(ids(splitQueueStrip([ASSISTANT_1, queued, resumed], true))).toEqual([["assistant-1"], ["queued-1", "resumed"]]);
+    expect(ids(splitQueueStrip([ASSISTANT_1, queued, { ...resumed, processedAt: 1 }], false))).toEqual([["assistant-1", "queued-1", "resumed"], []]);
   });
 });
 
 describe("findLatestRowUserMessage", () => {
+  test("goes by when messages ran, as the server does: a queued message can run after a later continuation (OS-3288)", () => {
+    const ran = (name: string, processedAt?: number) => ({ _id: id(name), role: "user" as const, processedAt });
+    expect(findLatestRowUserMessage([ran("queued", 9), ran("continue", 5)])?._id).toBe("queued");
+    expect(findLatestRowUserMessage([ran("first", 9), ran("second", 9)])?._id).toBe("second");
+    expect(findLatestRowUserMessage([ran("waiting"), ran("continue", 5)])?._id).toBe("waiting");
+  });
+
   test("returns the newest user message when nothing was steered", () => {
     expect(findLatestRowUserMessage([USER_1, ASSISTANT_1])?._id).toBe("user-1");
   });

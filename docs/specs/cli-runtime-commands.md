@@ -165,17 +165,18 @@ Generic CLI→server inventory mechanism; slash commands are the first key.
 - The flag is surfaced on message items/envelopes (`listByThread`,
   `listEnvelopesByThread`, `listUnprocessedUserMessages`).
 - `requestSteer` rejects runtime-command messages (`STEER_NOT_AVAILABLE`).
-- `cliMessages.queueFirst?: boolean` (OS-2339) — `send` stores it only on a
-  runtime-command message. `listUnprocessedUserMessages` (the repo read behind
-  the CLI queue and the cancel path) returns `queueFirst` messages first, FIFO
-  among themselves, then the rest of the queue. Stranded-run recovery still
+- `cliMessages.queueFirst?: boolean` (OS-2339) — `send` stores it on a
+  runtime-command message, or on prose that resumes a failed run (OS-3288,
+  [cli-thread-cancel-processing.md](cli-thread-cancel-processing.md#resuming-the-failed-work)).
+  The CLI is offered `queueFirst` messages alone, FIFO among themselves, and the
+  rest of the queue once they ran. Stranded-run recovery still
   leads. The CLI keeps the order it is handed, so this needs no CLI change.
   The queued strip sorts the same way. `startRunResponse` rejects a selection
-  of queued prose while a `queueFirst` command heads the queue
+  of other queued messages while a `queueFirst` one heads the queue
   (`USER_MESSAGES_NOT_PENDING`, which the CLI retries with a fresh read), so a
-  command that lands after the CLI read the queue still runs first. A
-  selection of only stranded messages is accepted. `editLastResend` keeps the
-  flag only while the message stays a runtime command.
+  message that lands after the CLI read the queue still runs first. A
+  selection of only stranded messages is accepted. `editLastResend` drops the
+  flag when a command becomes prose or prose becomes a command.
 - The composer detects command shape at submit (`isRuntimeCommandMessage`:
   first token ∈ advertised list) and passes the flag; the backend re-checks
   only the cheap invariants above, not the inventory.

@@ -87,7 +87,7 @@ import type {
 import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages";
 import { unapprovedWorktreeSetupRepoKey } from "@/lib/cli-stream-ui/runtime-notices";
 import { DiffWorkerPool } from "@/lib/code-highlighting/diff-worker-pool";
-import { rendersAsOwnRow } from "@/lib/threads/message-rows";
+import { splitQueueStrip } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
@@ -733,9 +733,10 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     useState<Id<"cliMessages"> | null>(null);
   const layoutBodyRef = useRef<HTMLDivElement>(null);
   const ownRowIds = useMemo(
-    () => visibleMessages.filter((message) => rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)).map((message) => message._id),
+    () => splitQueueStrip(visibleMessages, isThreadStreaming || isQueueHeld).rows.map((message) => message._id),
     [visibleMessages, isThreadStreaming, isQueueHeld]
   );
+  const ownRowIdSet = useMemo(() => new Set(ownRowIds), [ownRowIds]);
   const { focusRef: cutFocusRef, onBlur: onCutBlur, onActivate: onCutActivate, announcement: cutAnnouncement } = useHistoryCutFocus(
     ownRowIds,
     Boolean(showOlderMessagesPlaceholder),
@@ -814,8 +815,8 @@ export const ThreadMessageList = memo(function ThreadMessageList({
         ))}
       {visibleMessages.map((message, index) => {
         // Steered messages render inline in the assistant stream at their injection position.
-        // Queued (streaming) and held (Stop) messages live in the composer strip instead.
-        if (!rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)) {
+        // Queued and held messages live in the composer strip instead.
+        if (!ownRowIdSet.has(message._id)) {
           return null;
         }
         // A far row keeps its element, empty at its height; an open edit form never goes far.

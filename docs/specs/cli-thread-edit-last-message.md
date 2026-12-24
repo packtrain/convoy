@@ -81,15 +81,19 @@ individually editable/deletable, but the CLI does not pick the thread up.
 - **Set by**:
   - `cliThreads.cancelProcessing` when unprocessed messages remain at Stop
     (see `cli-thread-cancel-processing.md`).
+  - `cliMessages.fail` when unprocessed messages remain behind the failed run
+    (OS-3288, same spec → Failed runs).
 - **Cleared by**:
   - `cliMessages.send` (`markThreadPending`) — a new send is the "go"
-    signal; the messages then run in their original order, with the new message last,
+    signal; the messages then run in their original order, with the new message last.
+    Continue and an automatic continuation run alone first
+    (`cli-thread-cancel-processing.md` → Resuming the failed work),
   - `cliMessages.editLastResend` — resending the edited message releases
     the whole queue,
   - `cliThreads.releaseQueueHold` — the strip's **Send now** action: run the
     held messages as-is without composing anything (see
     `cli-thread-cancel-processing.md`),
-  - `cliMessages.retry` (`requeueThreadForRetry`),
+  - `cliMessages.retry` (`requeueThreadForRetry`); the retried run goes first, alone,
   - the queue emptying via `removeQueued` deletes
     (`setThreadPendingUserMessages` with no remaining unprocessed).
 - `resetThreadClaim` requires an explicit `queueHeldAt` in its patch — every
@@ -102,7 +106,7 @@ individually editable/deletable, but the CLI does not pick the thread up.
 - **Held ⇒ not running**: `deriveThreadWatchStatus` buckets a held
   `pending` thread as `waiting_input`, the thread list's running indicator
   and the task `agentThreadWork` summary apply the same rule.
-- **UI** (OS-2171): a held queue only exists behind a stopped streaming run
+- **UI** (OS-2171): a held queue only exists behind a stopped or failed run
   (a no-run stop fails its run in place instead, OS-1459 — see
   `docs/specs/cli-thread-cancel-processing.md`), so its messages were never
   sent. They render in the queued-messages strip like messages queued behind
@@ -124,7 +128,8 @@ values. Null clears a setting or task, and an empty attachment list removes all
 attachments. Runtime commands require a leading slash and no attachments.
 
 Validations:
-- message is a user message and the thread's newest user message
+- message is a user message and the thread's last one: the newest still
+  waiting, else the newest of the latest run
   (`EDIT_LAST_NOT_LAST_USER_MESSAGE`),
 - trimmed `content` non-empty, unless the edited message carries attachments or a task
   (`MESSAGE_CONTENT_REQUIRED`),
@@ -149,7 +154,8 @@ Behavior (one atomic mutation, thread guaranteed idle by the guard):
    `errorMessage` cleared).
 4. `resetThreadClaim` to `pending` with `hasPendingUserMessages: true` and
    the queue hold cleared — the CLI picks the whole queue up as one run,
-   edited message first in original `createdAt` order.
+   edited message first in original `createdAt` order. An edited Continue
+   message keeps `queueFirst` and still runs alone (OS-3288).
 
 CLI-side note: a mutation that flips a thread back to pending can race the
 thread's worker still draining from a just-stopped run (e.g. resend or

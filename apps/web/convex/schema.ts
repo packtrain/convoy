@@ -1613,7 +1613,8 @@ export default defineSchema({
     // User message is a runtime slash command (e.g. "/compact"): delivered to
     // the agent raw as its own solo run, never expanded or envelope-wrapped.
     runtimeCommand: v.optional(v.boolean()),
-    // Runtime command delivered ahead of the queue (OS-2339). Spec: cli-runtime-commands.md.
+    // Runs before the queue: a runtime command (OS-2339, cli-runtime-commands.md), or the message
+    // resuming a failed run (OS-3288, cli-thread-cancel-processing.md).
     queueFirst: v.optional(v.boolean()),
     // Non-human sender of a user message (OS-1162), written only by MCP
     // `send_thread_message`. Absent means a human sent it from the composer,

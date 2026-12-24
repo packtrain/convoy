@@ -205,6 +205,18 @@ describe("ThreadMessageList queued messages", () => {
     expect(screen.queryByText("fix the bug")).toBeNull();
   });
 
+  // Closest is the held case above, where every waiting message is hidden.
+  test("shows a continuation the CLI has not started, and hides the queue behind it (OS-3288)", () => {
+    const resumed = "resumed-message" as Id<"cliMessages">;
+    renderList({
+      visibleMessages: [createUserMessage({ processedAt: undefined }), createUserMessage({ _id: resumed, processedAt: undefined, queueFirst: true })],
+      userTextById: new Map([[USER_MESSAGE_ID, "then lint"], [resumed, "keep going"]]),
+      isThreadProcessing: true,
+    });
+    expect(screen.getByText("keep going")).toBeDefined();
+    expect(screen.queryByText("then lint")).toBeNull();
+  });
+
   test("still hides unprocessed user messages while streaming", () => {
     renderList({
       visibleMessages: [

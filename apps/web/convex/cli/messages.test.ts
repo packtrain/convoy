@@ -2022,7 +2022,7 @@ describe("cliMessages", () => {
 
     test("a queueFirst runtime command is delivered ahead of the queue (OS-2339)", async () => {
       const ctx = createTestContext();
-      const { user, project, asUser } = await ctx.setupProject();
+      const { user, project, asUser, t } = await ctx.setupProject();
       const profile = await ctx.cliProfile(user._id, project._id);
       const chat = await ctx.cliThread(user._id, project._id, profile._id);
 
@@ -2030,15 +2030,13 @@ describe("cliMessages", () => {
       vi.advanceTimersByTime(1);
       await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "/compact", runtimeCommand: true, queueFirst: true });
       vi.advanceTimersByTime(1);
-      // Only a runtime command may jump the queue.
-      await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "prose", queueFirst: true });
+      // Prose jumps the queue only to continue a failed run (OS-3288), and this thread has none.
+      const proseId = await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "prose", queueFirst: true });
+      expect((await t.run((run) => run.db.get("cliMessages", proseId)))?.queueFirst).toBeUndefined();
 
+      // The rest is offered once the command's run ends.
       const result = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id });
-      expect(result.map((message) => [message.content[0]?.data, message.queueFirst])).toEqual([
-        ["/compact", true],
-        ["first", undefined],
-        ["prose", undefined],
-      ]);
+      expect(result.map((message) => [message.content[0]?.data, message.queueFirst])).toEqual([["/compact", true]]);
     });
 
     test("startRunResponse rejects a stale selection that skips a queue-first command (OS-2339)", async () => {
@@ -5030,6 +5028,158 @@ describe("cliMessages", () => {
       await t.run(async (runCtx) => {
         const updatedChat = await runCtx.db.get("cliThreads", chat._id);
         expect(updatedChat?.streamWatchdogId).toBeUndefined();
+      });
+    });
+
+    // Closest is the watchdog test above, which has nothing queued behind the run.
+    test.each(["the CLI releases its claim", "the CLI disconnects"] as const)(
+      "holds the messages queued behind a failed run until they are released, after %s (OS-3288)",
+      async (ending) => {
+        const ctx = createTestContext();
+        const { user, project, asUser, t } = await ctx.setupProject();
+        const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, {
+          name: "CLI Key",
+          expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        });
+        const profile = await ctx.cliProfile(user._id, project._id);
+        const session = await ctx.cliSession(profile._id, apiKeyId);
+        const chat = await ctx.cliThread(user._id, project._id, profile._id, { hasPendingUserMessages: true, status: "pending" });
+        const sent = await ctx.cliMessage(chat._id, profile._id, { role: "user" });
+        const claim = () =>
+          t.mutation(api.cli.threads.runControl.claimThread, { threadId: chat._id, sessionId: session._id, leaseMs: 60_000, apiKey });
+        const offered = async () =>
+          (await t.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id, apiKey })).map((message) => message._id);
+        const thread = () => t.run((runCtx) => runCtx.db.get("cliThreads", chat._id));
+
+        await claim();
+        const started = await t.mutation(api.cli.messages.startRunResponse, {
+          threadId: chat._id, sessionId: session._id, userMessageIds: [sent._id], apiKey,
+        });
+        // Queued mid-run, with a steer the run never took.
+        const queued = await ctx.cliMessage(chat._id, profile._id, { role: "user", steerRequestedAt: Date.now() });
+
+        await t.mutation(api.cli.messages.fail, {
+          messageId: started.assistantMessageId, sessionId: session._id, errorMessage: "Not logged in", apiKey,
+        });
+
+        const held = { status: "failed", processingState: "idle", hasPendingUserMessages: true, queueHeldAt: expect.any(Number) };
+        expect(await thread()).toMatchObject(held);
+        // The CLI still holds the claim here and asks for the next run's messages.
+        expect(await offered()).toEqual([]);
+        // Nor can it start a run from an ID it read before the failure.
+        const start = () => t.mutation(api.cli.messages.startRunResponse, {
+          threadId: chat._id, sessionId: session._id, userMessageIds: [queued._id], apiKey,
+        });
+        await expect(start()).rejects.toThrow(errors.USER_MESSAGES_NOT_PENDING);
+        const jobs = await t.run((runCtx) => runCtx.db.system.query("_scheduled_functions").collect());
+        expect(JSON.stringify(jobs.map((job) => job.args))).toContain('"type":"thread.failed"');
+
+        if (ending === "the CLI releases its claim") {
+          await t.mutation(api.cli.threads.runControl.releaseClaim, { threadId: chat._id, sessionId: session._id, apiKey });
+        } else {
+          await t.mutation(internal.cli.threads.runControl.reconcileClaimsForSessionDisconnect, { sessionId: session._id, reason: "gone" });
+        }
+        expect(await thread()).toMatchObject(held);
+        expect(await claim()).toBe(false);
+        // Edit and Delete refuse a message whose steer is still open.
+        expect((await t.run((runCtx) => runCtx.db.get("cliMessages", queued._id)))?.steerRequestedAt).toBeUndefined();
+
+        await asUser.mutation(api.cli.threads.runControl.releaseQueueHold, { threadId: chat._id });
+        expect(await claim()).toBe(true);
+        expect(await offered()).toContain(queued._id);
+        await start();
+        expect(await thread()).toMatchObject({ status: "streaming", hasPendingUserMessages: false });
+      }
+    );
+
+    // Closest is the test above, which releases the queue without resuming the failed work.
+    describe("resuming a failed run with messages queued behind it (OS-3288)", () => {
+      async function setupHeldFailure() {
+        const ctx = createTestContext();
+        const { user, project, asUser, t } = await ctx.setupProject();
+        const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI Key", expiresAt: Date.now() + 86_400_000 });
+        const profile = await ctx.cliProfile(user._id, project._id);
+        const session = await ctx.cliSession(profile._id, apiKeyId);
+        const chat = await ctx.cliThread(user._id, project._id, profile._id);
+        const send = (content: string, queueFirst?: boolean) => {
+          vi.advanceTimersByTime(1);
+          return asUser.mutation(api.cli.messages.send, { threadId: chat._id, content, queueFirst });
+        };
+        const run = { threadId: chat._id, sessionId: session._id, apiKey };
+        const start = async (...userMessageIds: Id<"cliMessages">[]) => {
+          await t.mutation(api.cli.threads.runControl.claimThread, { ...run, leaseMs: 60_000 });
+          vi.advanceTimersByTime(1);
+          return (await t.mutation(api.cli.messages.startRunResponse, { ...run, userMessageIds })).assistantMessageId;
+        };
+        // The session is known from its first output, so the failed prompt is not delivered again.
+        const fail = (messageId: Id<"cliMessages">) => t.mutation(api.cli.messages.fail, {
+          messageId, sessionId: session._id, errorMessage: "Connection lost", cliContext: { continuationId: "session-1" }, apiKey,
+        });
+        const complete = (messageId: Id<"cliMessages">) => t.mutation(api.cli.messages.complete, {
+          messageId, sessionId: session._id, cliContext: { continuationId: "session-1" }, apiKey,
+        });
+        const offered = async () =>
+          (await t.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id, apiKey })).map((message) => message._id);
+        const thread = () => t.run((runCtx) => runCtx.db.get("cliThreads", chat._id));
+        const message = (id: Id<"cliMessages">) => t.run((runCtx) => runCtx.db.get("cliMessages", id));
+
+        const failedId = await send("fix the bug");
+        const failedReply = await start(failedId);
+        const queued = [await send("then lint"), await send("then test")];
+        await fail(failedReply);
+        const resume = async (how: "Continue" | "Retry") => {
+          if (how === "Continue") return send("continue", true);
+          await asUser.mutation(api.cli.messages.retry, { messageId: failedReply });
+          return failedId;
+        };
+        return { asUser, chat, queued, resume, start, fail, complete, offered, thread, message, send };
+      }
+
+      test.each(["Continue", "Retry"] as const)("%s runs alone; the queue follows once it finishes", async (how) => {
+        const { resume, start, complete, offered, queued, thread } = await setupHeldFailure();
+        const resumed = await resume(how);
+        expect(await offered()).toEqual([resumed]);
+        // IDs the CLI read before can't slip in, alone or beside it.
+        await expect(start(queued[0]!)).rejects.toThrow(errors.USER_MESSAGES_NOT_PENDING);
+        await expect(start(resumed, queued[0]!)).rejects.toThrow(errors.USER_MESSAGES_NOT_PENDING);
+
+        await complete(await start(resumed));
+        expect(await thread()).toMatchObject({ status: "pending", processingState: "claimed" });
+        expect(await offered()).toEqual(queued);
+      });
+
+      test.each(["Continue", "Retry"] as const)("%s that fails again holds the queue again", async (how) => {
+        const { resume, start, fail, offered, thread, asUser, chat, queued } = await setupHeldFailure();
+        await fail(await start(await resume(how)));
+        expect(await thread()).toMatchObject({ status: "failed", queueHeldAt: expect.any(Number) });
+        expect(await offered()).toEqual([]);
+
+        await asUser.mutation(api.cli.threads.runControl.releaseQueueHold, { threadId: chat._id });
+        expect(await offered()).toEqual(queued);
+      });
+
+      test.each(["Continue", "Retry"] as const)("Stop before the CLI picks up %s ends only that, and holds the queue again", async (how) => {
+        const { resume, asUser, chat, queued, message, thread } = await setupHeldFailure();
+        const resumed = await resume(how);
+        await asUser.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: chat._id });
+
+        expect((await message(resumed))?.processedAt).toEqual(expect.any(Number));
+        expect((await Promise.all(queued.map(message))).map((row) => row?.processedAt)).toEqual([undefined, undefined]);
+        expect(await thread()).toMatchObject({ status: "failed", hasPendingUserMessages: true, queueHeldAt: expect.any(Number) });
+      });
+
+      test("an edited continuation still runs alone, and is no longer the last message once the queue ran", async () => {
+        const { resume, asUser, offered, start, complete, queued } = await setupHeldFailure();
+        const resumed = await resume("Continue");
+        const edit = (messageId: Id<"cliMessages">) => asUser.mutation(api.cli.messages.editLastResend, { messageId, content: "continue, but skip the docs" });
+        await edit(resumed);
+        expect(await offered()).toEqual([resumed]);
+
+        await complete(await start(resumed));
+        await complete(await start(...queued));
+        // Sent before the continuation, but answered after it.
+        await expect(edit(resumed)).rejects.toThrow(errors.EDIT_LAST_NOT_LAST_USER_MESSAGE);
+        await edit(queued[1]!);
       });
     });
   });

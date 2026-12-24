@@ -39,7 +39,7 @@ import { threadChangesRepos } from "@/lib/threads/run-diff-repos";
 import { useThreadMessageAttachmentUpload } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
 import { ImageAnnotationsProvider } from "@/components/blocks/thread/image-annotations";
 import { buildHandleThreadComposerAttachmentsChange } from "@/lib/threads/message-attachments";
-import { deriveUserMessageResponseMap, findLatestRowMessage, findLatestRowUserMessage, forkDividerAnchor, rendersAsOwnRow } from "@/lib/threads/message-rows";
+import { deriveUserMessageResponseMap, findLatestRowMessage, findLatestRowUserMessage, forkDividerAnchor, isQueueInStrip, splitQueueStrip } from "@/lib/threads/message-rows";
 import { hasParkedExitPlanMode } from "@/lib/threads/plan-decision";
 import { isParkedAskUserQuestion } from "@/lib/ai-tools/ask-user-question";
 import { CLI_TYPE_MAP } from "@/lib/threads/types";
@@ -243,10 +243,9 @@ export function ThreadView({
       return envelope && (hiddenRunId === undefined || envelope.runId !== hiddenRunId) ? [envelope] : [];
     });
 
-    // Steered messages join a run whose assistant message was created
-    // earlier, so plain createdAt order would place them below the answer.
-    // Anchor grouped user messages just before their run's assistant
-    // message (stable sort keeps their relative order).
+    // A run's user messages sit just before its reply, whenever they were sent: a steer joins
+    // a run already answering, and a queued message can run after a later continuation (OS-3288).
+    // One still waiting comes last.
     const assistantCreatedAtByRun = new Map<string, number>();
     for (const message of loaded) {
       if (message.role === "assistant" && message.runId) {
@@ -254,15 +253,12 @@ export function ThreadView({
       }
     }
     const sortKey = (message: (typeof loaded)[number]): number => {
-      if (message.role === "user" && message.runId) {
-        const anchor = assistantCreatedAtByRun.get(message.runId);
-        if (anchor !== undefined && anchor < message.createdAt) {
-          return anchor - 0.5;
-        }
-      }
-      return message.createdAt;
+      if (message.role !== "user") return message.createdAt;
+      if (message.processedAt === undefined) return Number.MAX_SAFE_INTEGER;
+      const anchor = message.runId ? assistantCreatedAtByRun.get(message.runId) : undefined;
+      return anchor === undefined ? message.createdAt : anchor - 0.5;
     };
-    return loaded.slice().sort((a, b) => sortKey(a) - sortKey(b));
+    return loaded.slice().sort((a, b) => sortKey(a) - sortKey(b) || a.createdAt - b.createdAt);
   }, [envelopesById, hiddenRunId, visibleMessageIds]);
   // Chunks page newest first, so once the copied run has some, every message of the fork is loaded.
   const hasOlderToShow =
@@ -394,6 +390,7 @@ export function ThreadView({
     (composerControllerRef ?? localControllerRef).current?.focus();
   }, [composerControllerRef]);
 
+  const queueInStrip = isQueueInStrip(chat);
   const {
     continuingFailedMessageId,
     isRetrying,
@@ -423,6 +420,7 @@ export function ThreadView({
     activeCliModel,
     activeCliEffort,
     envelopes,
+    queueInStrip,
     sendMessage,
     retryMessage,
     steerMessage,
@@ -509,7 +507,7 @@ export function ThreadView({
   } = useThreadDetailMessageVisibility({
     threadId,
     messages,
-    queueInStrip: isThreadStreaming || isQueueHeld,
+    queueInStrip,
     loadedChunkCount,
     hasOlderChunks: hasOlderToShow,
     isLoadingOlderChunks,
@@ -524,7 +522,7 @@ export function ThreadView({
     onSlideToLive: releaseHistory,
   });
   // A long answer can fill the first page on its own: read on until the question above it is there.
-  const needsMoreRows = inline && !isLoadingMessages && messages.filter((message) => rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)).length < INLINE_START_ROWS && hasOlderToShow && !olderHistoryPaused;
+  const needsMoreRows = inline && !isLoadingMessages && splitQueueStrip(messages, queueInStrip).rows.length < INLINE_START_ROWS && hasOlderToShow && !olderHistoryPaused;
   useEffect(() => {
     if (needsMoreRows && !isLoadingOlderChunks) loadOlderChunks();
   }, [isLoadingOlderChunks, loadOlderChunks, needsMoreRows]);
@@ -721,17 +719,11 @@ export function ThreadView({
     [removeQueuedMessage]
   );
 
-  // Messages queued behind the streaming run or held by Stop (OS-2171), shown in the composer
-  // strip (hidden from the list) so Steer/Edit/Delete stay stationary.
+  // Messages queued behind a run or held (OS-2171), shown in the composer strip (hidden from
+  // the list) so Steer/Edit/Delete stay stationary.
   const isCliOffline = activeProfile?.isOnline === false;
   const queuedStripMessages = useMemo<QueuedStripMessage[]>(() => {
-    if (!isThreadStreaming && !isQueueHeld) {
-      return [];
-    }
-    return envelopes
-      .filter(
-        (message) => message.role === "user" && message.processedAt === undefined
-      )
+    return splitQueueStrip(envelopes, queueInStrip).strip
       .map((message) => ({
         _id: message._id,
         text: userTextById.get(message._id) ?? "",
@@ -742,7 +734,7 @@ export function ThreadView({
         artifacts: message.artifacts,
         automatedSender: automatedSender(message.sentBy),
       }));
-  }, [envelopes, isQueueHeld, isThreadStreaming, userTextById]);
+  }, [envelopes, queueInStrip, userTextById]);
 
   const chatProfileId = chat.profileId;
   const chatProfileName = chat.profileName;
@@ -941,7 +933,7 @@ export function ThreadView({
       threadKey,
     ]);
 
-  const latestThreadMessageId = findLatestRowMessage(envelopes)?._id;
+  const latestThreadMessageId = findLatestRowMessage(envelopes, queueInStrip)?._id;
 
   // A live gate, orphaned gate, or completed native proposal enables approval.
   // Composer mode alone never does. Viewers cannot submit a decision.
@@ -1216,7 +1208,7 @@ function InlineForkThread({
   ...host
 }: Omit<ThreadViewProps, "chat" | "cliMessages" | "inline"> & { forkId: Id<"cliThreads">; hostPathId: string }) {
   const { thread, isLoading } = useCliThread(forkId);
-  const cliMessages = useCliMessages(forkId, { canWrite: threadCanWrite(thread) });
+  const cliMessages = useCliMessages(forkId, { canWrite: threadCanWrite(thread), queueInStrip: isQueueInStrip(thread) });
   // The first send swaps the draft's composer for this one and takes its focus along. Read once it can take it: a marker
   // click keeps its own focus, and so does an editor the user moved to meanwhile.
   const [takesFocus, setTakesFocus] = useState<boolean>();

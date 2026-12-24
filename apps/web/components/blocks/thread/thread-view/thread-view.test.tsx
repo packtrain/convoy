@@ -33,7 +33,7 @@ const copied = [envelope("ask", "user", "run-copied", 1), envelope("reply", "ass
 const own = [envelope("q1", "user", "run-1", 3), envelope("a1", "assistant", "run-1", 4), envelope("q2", "user", "run-2", 5), envelope("a2", "assistant", "run-2", 6)];
 
 /** `loaded` are the messages whose chunks have been read. */
-function renderInline(loaded: typeof own, overrides: Record<string, unknown> = {}, inline = true) {
+function renderInline(loaded: typeof own, overrides: Record<string, unknown> = {}, inline = true, chatOverrides: Record<string, unknown> = {}) {
   const all = [...new Set([...copied, ...own, ...loaded])];
   const loadOlderChunks = vi.fn();
   const cliMessages = {
@@ -46,6 +46,7 @@ function renderInline(loaded: typeof own, overrides: Record<string, unknown> = {
   const chat = {
     _id: "fork_1", projectId: "project_1", profileId: "profile_1", pathId: "repo", cliType: "claude-code", status: "completed", title: "Why?", inlineForkOf: "thread_1",
     forkedFrom: { threadId: "thread_1", runId: "run-copied", copiesInFlight: 1, runStart: { messageId: "ask", createdAt: 1 }, reply: { messageId: "reply", createdAt: 2 }, continuationId: "s" },
+    ...chatOverrides,
   };
   render(
     <ThreadDraftProvider storageKey="thread-view-test">
@@ -68,6 +69,34 @@ describe("ThreadView inline (docs/specs/cli-thread-fork.md#inline-forks)", () =>
     expect(list.transcriptHeader).toBeUndefined();
     expect(loadOlderChunks).not.toHaveBeenCalled();
     expect(composerProps.mock.lastCall![0] as ComponentProps<typeof ThreadComposer>).toMatchObject({ textareaPlaceholder: "Reply in this fork…", textareaDisabled: false });
+  });
+
+  test("a failed run stays the latest message while the queue behind it is held, so its card shows (OS-3288)", () => {
+    const failed = { ...own[3]!, status: "failed" };
+    const queued = { ...envelope("q3", "user", "", 7), processedAt: undefined as unknown as number };
+    const held = { status: "failed", queueHeldAt: 8, hasPendingUserMessages: true, processingState: "idle" };
+    expect(renderInline([...own.slice(0, 3), failed, queued], {}, false, held).list.latestThreadMessageId).toBe("a2");
+  });
+
+  test("a queued message that ran after a later continuation shows below it; one still waiting stays in the strip (OS-3288)", () => {
+    const resumed = { ...envelope("continue", "user", "run-3", 8), queueFirst: true };
+    const resumedReply = envelope("a3", "assistant", "run-3", 9);
+    // Queued before the continuation was sent.
+    const queued = envelope("q4", "user", "run-4", 7);
+    const waiting = { ...queued, runId: undefined as unknown as string, processedAt: undefined as unknown as number };
+    const pending = { ...resumed, runId: undefined as unknown as string, processedAt: undefined as unknown as number };
+    const userTextById = new Map([["q4", "then lint"], ["continue", "continue"]]);
+    const rows = (...added: typeof own) => renderInline([...own, ...added], { userTextById }).list.visibleMessages.map((row) => row._id).slice(-3);
+
+    // The list skips what the strip shows.
+    expect(rows(waiting, pending)).toEqual(["a2", "q4", "continue"]);
+    const strip = screen.getByRole("list", { name: "Queued and scheduled messages" });
+    expect(strip.textContent).toContain("then lint");
+    expect(strip.textContent).not.toContain("continue");
+    cleanup();
+    // Between the two runs it is an ordinary bubble, still last. An Inline fork opens on two rows.
+    expect(rows(waiting, resumed, resumedReply)).toEqual(["a3", "q4"]);
+    expect(rows(queued, resumed, resumedReply, envelope("a4", "assistant", "run-4", 10))).toEqual(["q4", "a4"]);
   });
 
   test("never shows the copied run, and stops paging where it starts", () => {

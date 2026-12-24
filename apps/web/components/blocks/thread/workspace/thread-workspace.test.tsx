@@ -923,6 +923,7 @@ describe("ThreadWorkspace", () => {
     );
     expect(useCliMessagesMock).toHaveBeenCalledWith(undefined, {
       canWrite: false,
+      queueInStrip: false,
     });
     const heading = screen.getByRole("heading", { level: 1, name: "Thread not found" });
     expect(heading.closest('[data-slot="empty"]')).not.toBeNull();
@@ -3086,6 +3087,7 @@ describe("ThreadWorkspace", () => {
     await vi.waitFor(() => {
       expect(sendMessageMock).toHaveBeenCalledWith("thread_1", {
         content: "continue",
+        queueFirst: true,
         cliMode: "auto",
         cliModel: "default",
         cliEffort: "default",
@@ -3618,6 +3620,7 @@ describe("ThreadWorkspace", () => {
       // lands — the legacy backfill is deferred a render, never skipped.
       expect(useCliMessagesMock).toHaveBeenCalledWith("thread_2", {
         canWrite: false,
+        queueInStrip: false,
       });
       // Only the transcript reloads.
       expect(screen.queryByRole("button", { name: "Composer submit" })).toBeNull();
@@ -5594,6 +5597,7 @@ describe("ThreadWorkspace", () => {
       renderWorkspace();
       expect(useCliMessagesMock).toHaveBeenCalledWith("thread_1", {
         canWrite: true,
+        queueInStrip: false,
       });
       cleanup();
       useCliMessagesMock.mockClear();
@@ -5603,9 +5607,11 @@ describe("ThreadWorkspace", () => {
 
       expect(useCliMessagesMock).toHaveBeenCalledWith("thread_1", {
         canWrite: false,
+        queueInStrip: false,
       });
       expect(useCliMessagesMock).not.toHaveBeenCalledWith("thread_1", {
         canWrite: true,
+        queueInStrip: false,
       });
     });
   });
@@ -5675,6 +5681,7 @@ describe("ThreadWorkspace", () => {
 
       expect(useCliMessagesMock).toHaveBeenCalledWith("thread_2", {
         canWrite: false,
+        queueInStrip: false,
       });
       expect(screen.queryByRole("button", { name: "Composer submit" })).toBeNull();
     });

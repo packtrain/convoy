@@ -299,8 +299,9 @@ describe("usage-limit continuation (OS-2662)", () => {
       await claimThread();
       await t.mutation(api.cli.messages.complete, { messageId: message._id, sessionId: session._id, apiKey });
     };
+    const releaseClaim = () => t.mutation(api.cli.threads.runControl.releaseClaim, { threadId: thread._id, sessionId: session._id, apiKey });
     const keyUsageLimits = async () => (await asUser.query(api.cli.profiles.get, { profileId: profile._id }))?.keyUsageLimits;
-    return { ...base, fail, startRun, complete, keyUsageLimits };
+    return { ...base, fail, startRun, complete, releaseClaim, keyUsageLimits };
   }
 
   test("with the setting off (the default), a usage-limit failure schedules nothing; the message keeps the reason (OS-2837)", async () => {
@@ -392,6 +393,25 @@ describe("usage-limit continuation (OS-2662)", () => {
     expect((await userMessages()).map((message) => message.sentBy)).toEqual([{ kind: "usageLimit" }]);
   });
 
+  // Closest is the test above, whose thread has nothing queued behind the failed run.
+  test("a continuation that fires runs before the queue its failed run held (OS-3288)", async () => {
+    const { ctx, fail, drain, userMessages, asUser, t, thread, profile, releaseClaim } = await setupFailingThread({ continueAfterUsageLimit: true });
+    const queued = await ctx.cliMessage(thread._id, profile._id, { role: "user" });
+    await fail({ reason: "usageLimit", resetsAt: Date.now() + HOUR });
+    await releaseClaim();
+    const read = () => t.run((run) => run.db.get("cliThreads", thread._id));
+    // `fire` drops the continuation of a thread that is no longer failed.
+    expect(await read()).toMatchObject({ status: "failed", queueHeldAt: expect.any(Number) });
+
+    await drain();
+    expect(await read()).toMatchObject({ status: "pending", hasPendingUserMessages: true });
+    expect((await read())?.queueHeldAt).toBeUndefined();
+    const waiting = (await userMessages()).filter((message) => message.processedAt === undefined);
+    expect(waiting.map((message) => message._id === queued._id ? "queued" : message.sentBy?.kind)).toEqual(["queued", "usageLimit"]);
+    const offered = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: thread._id });
+    expect(offered.map((message) => message.sentBy?.kind)).toEqual(["usageLimit"]);
+  });
+
   test("without a reset time it waits an hour; a reset already past waits only the 5 minutes", async () => {
     const { fail, pending, asUser } = await setupFailingThread({ continueAfterUsageLimit: true });
     await fail({ reason: "usageLimit" });
@@ -464,6 +484,23 @@ describe("usage-limit continuation (OS-2662)", () => {
     const resetsAt = Date.now() + 3 * HOUR;
     await fail({ reason: "usageLimit", resetsAt });
     expect((await pending()).find((row) => row.sentBy?.kind === "usageLimit")?.sendAt).toBe(resetsAt + 5 * 60_000);
+  });
+
+  // Closest is the send above; these resume the thread without sending. An old timer left behind
+  // would release the hold of a later failure that asked for no continuation.
+  test.each(["Send now", "Retry", "Edit and resend"] as const)("%s on a failed thread drops its pending continuations too (OS-3288)", async (action) => {
+    const { ctx, fail, pending, asUser, thread, profile, schedule, t } = await setupFailingThread({ continueAfterApiError: true });
+    const message = await ctx.cliMessage(thread._id, profile._id, { role: "user", ...(action === "Send now" ? {} : { processedAt: Date.now(), runId: "run-1" }) });
+    const failedId = await fail({ reason: "apiError" });
+    await schedule({ content: "check usage" });
+    expect((await pending()).map((row) => row.sentBy?.kind)).toEqual(["apiError", undefined]);
+
+    if (action === "Send now") await asUser.mutation(api.cli.threads.runControl.releaseQueueHold, { threadId: thread._id });
+    else if (action === "Retry") await asUser.mutation(api.cli.messages.retry, { messageId: failedId });
+    else await asUser.mutation(api.cli.messages.editLastResend, { messageId: message._id, content: "again" });
+
+    expect((await t.run((run) => run.db.get("cliThreads", thread._id)))?.status).toBe("pending");
+    expect((await pending()).map((row) => row.content)).toEqual(["check usage"]);
   });
 
   test("a failure without the usage-limit reason schedules nothing, even with the setting on", async () => {

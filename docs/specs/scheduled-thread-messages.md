@@ -63,8 +63,11 @@ continuation cap.
   normal queued message from then on: the queued strip shows it, and the thread
   runs. The row gets `sentAt`.
 - **A fire is a send.** Like any send and the Pull request watch, it releases a
-  queue held by Stop (`queueHeldAt`, OS-1374) and dismisses a plan waiting for
+  queue held by Stop or a failed run (`queueHeldAt`, OS-1374, OS-3288) and dismisses a plan waiting for
   approval. Whoever scheduled it asked for the thread to run at that time.
+  An automatic continuation runs alone before that queue
+  ([cli-thread-cancel-processing.md](cli-thread-cancel-processing.md#resuming-the-failed-work));
+  any other scheduled message joins its end.
 - **A self-scheduled message** shows a `CalendarClock` badge ("Scheduled by this
   thread's agent") with no link, instead of the "another thread's agent" link
   ([cli-thread-agent-sent-messages.md](cli-thread-agent-sent-messages.md#badge)).
@@ -128,7 +131,7 @@ where you stopped." for after the reset, if the thread's owner turned it on.
   24 hours, fired or pending. A row the user deleted, or one dropped at fire
   time, does not count. Past the cap the thread stays failed.
 - **Dropped at fire time when the thread is no longer `failed`** (decided
-  2026-11-30). The user resumed it by hand, or a queued message is running, so
+  2026-11-30). The user resumed it by hand or released its held queue, so
   "Continue where you stopped." would buy a run with nothing left to do, maybe
   days later on a weekly limit. `fire` reads the thread anyway, so this costs
   no extra read. Send now still sends, since the user asked. Rows a person or
@@ -148,7 +151,9 @@ where you stopped." for after the reset, if the thread's owner turned it on.
   `failed` thread deletes its pending `usageLimit` and `apiError` rows and
   cancels their jobs, whoever sends and whichever key the message names. A
   row timed for the old key's reset would otherwise fire on the new key, and
-  a new usage limit there would find a row pending and schedule nothing. The
+  a new usage limit there would find a row pending and schedule nothing. Send
+  now on a held queue, Retry, and edit-and-resend drop them too (OS-3288): a
+  timer from the earlier failure could otherwise release a later hold. The
   read happens only on failed threads. Rows a person or an agent scheduled
   stay.
 - No CLI command or MCP tool: the switch is a user setting, and an agent has
