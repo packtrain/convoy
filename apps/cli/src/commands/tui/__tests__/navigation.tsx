@@ -198,6 +198,8 @@ try {
     assert(gapBefore("Credentials") && gapBefore("Service disconnected. Reconnect before using this control."), "Sections and the hint are set apart while they fit: " + panel());
   } else if (scenario === "error") {
     browser.start(); await settle(80);
+    // Its 3 s reconnect would overwrite the state set below on a slow machine (OS-2987).
+    clearTimeout((browser as unknown as { retry: NodeJS.Timeout }).retry);
     assert(panel().includes("offline"), panel());
     assert(panel().includes("[f] Retry"), panel());
     // The connection banner is set off from the panel below it, and its hints only show where they work.
