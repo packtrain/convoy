@@ -2,25 +2,26 @@
 
 import { useState } from "react";
 import {
-  Archive,
   ArrowLeft,
   Bell,
+  Bot,
   BotMessageSquare,
   Check,
   CheckCheck,
   ChevronsUpDown,
-  Circle,
-  CircleDashed,
+  FileText,
   GitPullRequest,
+  Github,
   Hash,
-  Keyboard,
+  Inbox,
   LogOut,
   Plus,
   Settings,
   TowerControl,
   UserCog,
+  Zap,
 } from "lucide-react";
-import { KeyboardShortcutsDialog } from "@/components/blocks/sidebar/keyboard-shortcuts-dialog";
+import { TaskListIdentity } from "@/components/blocks/project/task-lists/task-list-identity";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,14 +40,15 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
-  SidebarSeparator,
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
@@ -156,18 +158,21 @@ const ORG_NOTIFICATIONS: OrgNotification[] = [
 
 // Every page is per project and exists in every project, so switching keeps you on the same page.
 const PROJECT_PAGES = [
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "watch-tower", label: "Watch Tower", icon: TowerControl },
+  { id: "inbox", label: "Inbox", icon: Inbox },
+  { id: "assistants", label: "Assistants", icon: Bot },
   { id: "threads", label: "Threads", icon: BotMessageSquare },
-  { id: "pulls", label: "Pull requests", icon: GitPullRequest },
-  { id: "settings", label: "Project settings", icon: Settings },
+  { id: "artifacts", label: "Artifacts", icon: FileText },
 ] as const;
 
-// Every project has these; Inbox is the default persisted List, the other two are system Lists.
+const DEVELOPER_PAGES = [
+  { id: "pulls", label: "Pull Requests", icon: GitPullRequest },
+  { id: "issues", label: "Issues", icon: Github },
+] as const;
+
+// Lists that every project has, shown above its own.
 const BUILT_IN_LISTS = [
-  { id: "backlog", label: "Backlog", icon: CircleDashed },
-  { id: "archived", label: "Archived", icon: Archive },
-  { id: "inbox", label: "Inbox", icon: Circle },
+  { id: "list-inbox", label: "Inbox", type: "list" },
+  { id: "list-backlog", label: "Backlog", type: "system" },
 ] as const;
 
 const ORG_PAGES = [
@@ -175,14 +180,20 @@ const ORG_PAGES = [
   { id: "org-watch-tower", label: "Watch Tower" },
 ];
 
-const FIXED_PAGES = [...PROJECT_PAGES, ...BUILT_IN_LISTS, ...ORG_PAGES];
+// Project pages that sit in the footer.
+const FOOTER_PAGES = [
+  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "automations", label: "Automations", icon: Zap },
+  { id: "settings", label: "Settings", icon: Settings },
+] as const;
+
+const FIXED_PAGES = [...PROJECT_PAGES, ...DEVELOPER_PAGES, ...FOOTER_PAGES, ...BUILT_IN_LISTS, ...ORG_PAGES];
 
 /** One project in the sidebar at a time, picked from a selector at the top (OS-1755). */
 export default function SingleProjectSidebarPlaygroundPage() {
   const [projectId, setProjectId] = useState("os");
   const [page, setPage] = useState("inbox");
   const [orgNotificationsOpen, setOrgNotificationsOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const project = ALL_PROJECTS.find((candidate) => candidate.id === projectId)!;
   const organization = ORGANIZATIONS.find((candidate) => candidate.projects.includes(project))!;
 
@@ -201,6 +212,15 @@ export default function SingleProjectSidebarPlaygroundPage() {
     notifications: project.notifications,
     threads: project.unreadThreads,
   };
+  const renderPage = (item: (typeof PROJECT_PAGES | typeof DEVELOPER_PAGES | typeof FOOTER_PAGES)[number]) => (
+    <SidebarMenuItem key={item.id}>
+      <SidebarMenuButton className="cursor-pointer" isActive={page === item.id} onClick={() => setPage(item.id)}>
+        <item.icon className="size-4" />
+        <span>{item.label}</span>
+      </SidebarMenuButton>
+      <UnreadBadge count={badges[item.id] ?? 0} />
+    </SidebarMenuItem>
+  );
 
   return (
     <SidebarProvider>
@@ -229,43 +249,30 @@ export default function SingleProjectSidebarPlaygroundPage() {
             <SidebarContent>
               <SidebarGroup>
                 <SidebarMenu>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton className="cursor-pointer font-medium">
-                      <Plus className="size-4" />
-                      <span>Add task</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  {PROJECT_PAGES.map((item) => (
-                    <SidebarMenuItem key={item.id}>
-                      <SidebarMenuButton className="cursor-pointer" isActive={page === item.id} onClick={() => setPage(item.id)}>
-                        <item.icon className="size-4" />
-                        <span>{item.label}</span>
-                      </SidebarMenuButton>
-                      <UnreadBadge count={badges[item.id] ?? 0} />
-                    </SidebarMenuItem>
-                  ))}
+                  {PROJECT_PAGES.map(renderPage)}
                 </SidebarMenu>
               </SidebarGroup>
               <SidebarGroup>
+                <SidebarGroupLabel>Developer</SidebarGroupLabel>
+                <SidebarMenu>{DEVELOPER_PAGES.map(renderPage)}</SidebarMenu>
+              </SidebarGroup>
+              <SidebarGroup>
                 <SidebarGroupLabel>Lists</SidebarGroupLabel>
+                <SidebarGroupAction aria-label="Create list" title="Create list" className="top-2.5 cursor-pointer text-muted-foreground">
+                  <Plus />
+                </SidebarGroupAction>
                 <SidebarMenu>
-                  {BUILT_IN_LISTS.map((list) => (
+                  {[
+                    ...BUILT_IN_LISTS.map((list) => ({ id: list.id, type: list.type, name: list.label, color: null })),
+                    ...project.lists.map((list) => ({ ...list, type: "list" as const })),
+                  ].map((list) => (
                     <SidebarMenuItem key={list.id}>
                       <SidebarMenuButton className="cursor-pointer" isActive={page === list.id} onClick={() => setPage(list.id)}>
-                        <list.icon className="size-3.5 text-muted-foreground" />
-                        <span>{list.label}</span>
+                        <TaskListIdentity list={list} size="compact" />
                       </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-                {project.lists.length > 0 && <SidebarSeparator className="my-2" style={{ width: "calc(100% - 1rem)" }} />}
-                <SidebarMenu>
-                  {project.lists.map((list) => (
-                    <SidebarMenuItem key={list.id}>
-                      <SidebarMenuButton className="cursor-pointer" isActive={page === list.id} onClick={() => setPage(list.id)}>
-                        <Circle className="size-3.5" style={{ color: list.color }} />
-                        <span>{list.name}</span>
-                      </SidebarMenuButton>
+                      <SidebarMenuAction showOnHover aria-label={`Add task to ${list.name}`} title={`Add task to ${list.name}`}>
+                        <Plus />
+                      </SidebarMenuAction>
                     </SidebarMenuItem>
                   ))}
                 </SidebarMenu>
@@ -273,14 +280,8 @@ export default function SingleProjectSidebarPlaygroundPage() {
             </SidebarContent>
             <SidebarFooter>
               <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton onClick={() => setShortcutsOpen(true)} tooltip="Keyboard shortcuts" className="cursor-pointer" size="sm">
-                    <Keyboard className="size-4" />
-                    <span>Keyboard shortcuts</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+                {FOOTER_PAGES.map(renderPage)}
               </SidebarMenu>
-              <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
               <SidebarMenu>
                 <SidebarMenuItem>
                   <UserMenu organization={organization} />
