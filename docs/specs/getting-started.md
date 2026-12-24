@@ -14,8 +14,9 @@ Guide design.
 ## Card
 
 - Sits at the bottom of the expanded sidebar, above Organization settings. The
-  collapsed icon rail hides it. On mobile it is at the bottom of the menu
-  panel.
+  collapsed icon rail hides it. On mobile, a single row above Organization settings
+  opens the guide. It keeps the dismiss button and omits the harbor and
+  description so more projects fit on screen.
 - Shows for a user who created at least one project in the organization and
   has not dismissed it. It stays while they switch projects. A member who only
   joined projects opens the popup from Help & resources instead.

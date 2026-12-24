@@ -28,7 +28,7 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
      ([read-only-viewer-ux.md](read-only-viewer-ux.md#task-create-affordances-slice-3-os-1539)).
   4. **Search** (`Search`) — opens the task search sheet (task-only for v1).
   5. **Menu** (`Menu`) — opens the app menu panel (nav, projects,
-     notifications, the Getting started card, organization settings,
+     notifications, the Getting started row, organization settings,
      [Help & resources](getting-started.md#help--resources), user).
 - Outside a project (org settings, watch-tower, org root), the Tasks/Threads
   targets resolve through the remembered last project

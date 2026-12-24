@@ -55,7 +55,7 @@ export function MobileMenuPanel({
         />
       </div>
       <div className="border-t border-border p-2">
-        <GettingStartedCard organizationId={organizationId} organizationSlug={organizationSlug} />
+        <GettingStartedCard compact organizationId={organizationId} organizationSlug={organizationSlug} />
         <div>
           <button
             type="button"

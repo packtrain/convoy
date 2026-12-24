@@ -20,7 +20,7 @@ vi.mock("@/components/blocks/sidebar/help-menu", () => ({
 }));
 
 vi.mock("@/components/blocks/getting-started", () => ({
-  GettingStartedCard: () => <div>Getting started card</div>,
+  GettingStartedCard: ({ compact }: { compact?: boolean }) => <div>Getting started {compact ? "row" : "card"}</div>,
 }));
 
 vi.mock("@/components/blocks/sidebar/nav-user", () => ({
@@ -83,7 +83,7 @@ describe("MobileMenuPanel", () => {
     expect(screen.queryByRole("link", { name: "General" })).toBeNull();
     // Help & resources sits above the profile, as in the desktop sidebar (OS-3228).
     const footer = screen.getByText("User nav").parentElement?.textContent;
-    expect(footer).toMatch(/^Getting started card.*Help menuUser nav$/);
+    expect(footer).toMatch(/^Getting started row.*Help menuUser nav$/);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Organization settings" })
