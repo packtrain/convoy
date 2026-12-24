@@ -172,7 +172,6 @@ vi.mock("@/components/ui/sidebar", () => ({
   SidebarHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  SidebarSeparator: () => <hr />,
   SidebarRail: () => <div>Rail</div>,
   SidebarGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarGroupContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,

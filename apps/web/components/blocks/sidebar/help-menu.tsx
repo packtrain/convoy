@@ -23,7 +23,7 @@ const RESOURCES = [
 
 type HelpDialog = "getting-started" | "shortcuts";
 
-/** Help & resources, above the profile in the sidebar and the mobile menu (docs/specs/getting-started.md#help--resources). */
+/** Help & resources, above Organization settings in the sidebar and the mobile menu (docs/specs/getting-started.md#help--resources). */
 export function HelpMenu({ organizationId, organizationSlug }: { organizationId: Id<"organizations">; organizationSlug: string }) {
   const { isMobile } = useSidebar();
   const project = useGettingStartedProject(organizationId, organizationSlug);

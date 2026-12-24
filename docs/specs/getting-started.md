@@ -13,8 +13,8 @@ Guide design.
 
 ## Card
 
-- Sits at the bottom of the expanded sidebar, above Organization settings. The
-  collapsed icon rail hides it. On mobile, a single row above Organization settings
+- Sits at the bottom of the expanded sidebar, above Help & resources. The
+  collapsed icon rail hides it. On mobile, a single row above Help & resources
   opens the guide. It keeps the dismiss button and omits the harbor and
   description so more projects fit on screen.
 - Shows for a user who created at least one project in the organization and
@@ -83,9 +83,9 @@ It includes the renderer and timelines. The reference clips are
 
 ## Help & resources
 
-- A row above the profile in the sidebar, replacing the Keyboard shortcuts
-  row, and the same row in the mobile menu panel. The task list header has no
-  help control.
+- A row above Organization settings in the sidebar, with no divider between
+  them, replacing the Keyboard shortcuts row. The mobile menu panel uses the
+  same order. The task list header has no help control.
 - The menu opens to the right on desktop and upward on mobile: Getting
   started, Keyboard shortcuts, then Documentation, Send feedback and What's new
   in a new tab.

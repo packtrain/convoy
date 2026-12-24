@@ -81,9 +81,9 @@ describe("MobileMenuPanel", () => {
     );
 
     expect(screen.queryByRole("link", { name: "General" })).toBeNull();
-    // Help & resources sits above the profile, as in the desktop sidebar (OS-3228).
+    // Help & resources sits above Organization settings, as in the desktop sidebar (OS-3228).
     const footer = screen.getByText("User nav").parentElement?.textContent;
-    expect(footer).toMatch(/^Getting started row.*Help menuUser nav$/);
+    expect(footer).toMatch(/^Getting started rowHelp menuOrganization settingsUser nav$/);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Organization settings" })

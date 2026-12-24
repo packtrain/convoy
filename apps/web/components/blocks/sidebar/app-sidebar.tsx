@@ -35,7 +35,6 @@ import {
   SidebarFooter,
   SidebarHeader,
   SidebarRail,
-  SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar"
 
@@ -258,15 +257,13 @@ function AppSidebarMain({
       <SidebarFooter>
         <EnvironmentNotice />
         <GettingStartedCard organizationId={organizationId} organizationSlug={organizationSlug} />
-        <WorkspaceFooterActions
-          organizationSlug={organizationSlug}
-          settingsActive={settingsActive}
-        />
-        <SidebarSeparator
-          className="my-0"
-          style={{ width: "calc(100% - 1rem)" }}
-        />
-        <HelpMenu organizationId={organizationId} organizationSlug={organizationSlug} />
+        <div>
+          <HelpMenu organizationId={organizationId} organizationSlug={organizationSlug} />
+          <WorkspaceFooterActions
+            organizationSlug={organizationSlug}
+            settingsActive={settingsActive}
+          />
+        </div>
         <NavUser currentOrgId={organizationId} />
       </SidebarFooter>
     </>
