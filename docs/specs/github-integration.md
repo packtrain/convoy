@@ -1034,7 +1034,10 @@ Name the external wiring before implementation:
 - The project PR route mounts `PullRequestsPage`; the existing sidebar
   navigation adds a "Pull Requests" item with a pull request icon (GitHub is
   only one possible source) right after the project's Watch Tower item,
-  using the route helper.
+  using the route helper. The [sidebar](project-sidebar-pinned-lists.md)
+  uses the project navigation row's `hasActiveRepository` flag to hide the
+  item when no repository is connected. This only changes navigation, so
+  direct links and CLI commands stay the same.
 - The user settings dialog mounts `ConnectedAccountsSection` from the same
   entry as its Connected accounts section.
 - Existing thread PR badges (`ThreadPrBadge`, so every thread surface),

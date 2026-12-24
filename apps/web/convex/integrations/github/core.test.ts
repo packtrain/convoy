@@ -33,8 +33,14 @@ describe("integrations.core", () => {
 
   test("disconnect hides the project's PRs and keeps the retained metadata for reconnect", async () => {
     const { project, asUser, repositoryLinkId, repositoryId, t } = await connectedProject();
+    const navRow = async () => {
+      const rows = await asUser.query(api.projects.core.listByOrganization, { organizationId: project.organizationId });
+      return rows.find((row) => row._id === project._id);
+    };
+    expect((await navRow())?.hasActiveRepository).toBe(true);
     await asUser.mutation(api.integrations.github.core.disconnect, { projectId: project._id, repositoryLinkId });
 
+    expect((await navRow())?.hasActiveRepository).toBe(false);
     expect(await listTitles(asUser, project._id)).toEqual([]);
     expect(await asUser.query(api.integrations.github.pullRequests.get, { projectId: project._id, repositoryId, number: 1 })).toBeNull();
     const status = await asUser.query(api.integrations.github.core.get, { projectId: project._id });
@@ -44,6 +50,7 @@ describe("integrations.core", () => {
     const setupId = await authorizedSetup(asUser, project._id);
     const relinked = (await asUser.action(api.integrations.github.setup.saveRepositories, { setupId, providerRepositoryIds: [1], removeRepositoryLinkIds: [] }))[0];
     expect(relinked).toBe(repositoryLinkId);
+    expect((await navRow())?.hasActiveRepository).toBe(true);
     expect(await listTitles(asUser, project._id)).toEqual(["PR 2", "PR 1"]);
     await drain(t, 5000);
     const link = await t.run((run) => run.db.get("integrationRepositoryLinks", repositoryLinkId));

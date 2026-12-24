@@ -18,12 +18,13 @@ export const MAX_PROJECT_REPOSITORIES = 100;
 
 export async function listActiveRepositoryLinksForProject(
   ctx: Ctx,
-  projectId: Id<"projects">
+  projectId: Id<"projects">,
+  limit = MAX_PROJECT_REPOSITORIES
 ): Promise<Doc<"integrationRepositoryLinks">[]> {
   return ctx.db
     .query("integrationRepositoryLinks")
     .withIndex("by_projectId_and_status_and_disconnectedAt", (q) => q.eq("projectId", projectId).eq("status", "active"))
-    .take(MAX_PROJECT_REPOSITORIES);
+    .take(limit);
 }
 
 /** Active links across the organization's projects, for resolving PR links. */

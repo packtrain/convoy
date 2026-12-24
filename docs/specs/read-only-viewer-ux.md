@@ -196,7 +196,7 @@ panel and rail, worktree changes view, shared-threads view) is unreachable.
 |---|---|
 | `/threads` and `/threads/<id>`, deep links included | The threads layout waits for the role, then replaces the route with the project task view. Nothing under it mounts |
 | `N` (new thread) | Not registered (`enabled: canUseThreads`) |
-| Sidebar project Threads and Watch Tower rows, and their collapsed-sidebar menu items | Hidden per project from the row's `myRole`. The Pull Requests row stays, since viewers read connected pull requests, so the project keeps its expand toggle and collapsed-sidebar menu |
+| Sidebar project Threads and Watch Tower rows, and their collapsed-sidebar menu items | Hidden per project from the row's `myRole`. Viewers see Pull Requests [when a repository is connected](project-sidebar-pinned-lists.md). They always see Artifacts and keep the expand toggle and collapsed-sidebar menu |
 | Sidebar Watch Tower (desktop and mobile menu) | Hidden when no project in the org allows threads, and while the list loads. Its query already drops projects without `CLI_THREAD`, so a deep link shows the empty state |
 | Mobile nav bar Threads tab | Hidden when the resolved project lacks `CLI_THREAD`. With no resolved project, shown only if some project allows threads. Hidden while projects load |
 | Task table Runs column | Badges only, not a button. The cell opens no popover or drawer, so no thread list, mini preview, or composer. `TaskTable` reads `canUseThreads` once and puts it on the table meta |

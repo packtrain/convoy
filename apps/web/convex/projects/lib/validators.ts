@@ -60,6 +60,7 @@ export type ProjectWithRole = Infer<typeof projectWithRoleValidator>;
  * back to the project default. Absent when the default List inherits.
  */
 export const projectNavRowValidator = v.object({
+  hasActiveRepository: v.boolean(),
   ...projectValidator.fields,
   myRole: projectRoleValidator,
   defaultListView: v.optional(

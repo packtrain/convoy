@@ -1,6 +1,7 @@
 import { mutation, query } from "../_generated/server";
 import { listAutomationsByProject, patchAutomation, pauseByHand } from "../automations/lib/automationsRepo";
 import { internal } from "../_generated/api";
+import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { deleteConnection, listConnections, purgeAuditBatch } from "../integrations/lib/connectorConnectionsRepo";
 import { v } from "convex/values";
 import type { Id, Doc } from "../_generated/dataModel";
@@ -153,15 +154,17 @@ export const listByOrganization = query({
     // List, so nav rows carry that List's own default-view override (OS-1566).
     return Promise.all(
       accessibleProjects.sort(compareProjectsByName).map(async (project): Promise<ProjectNavRow> => {
-        const defaultList = project.defaultListId
-          ? await getTaskListById(ctx, project.defaultListId)
-          : null;
+        const [defaultList, links] = await Promise.all([
+          project.defaultListId ? getTaskListById(ctx, project.defaultListId) : null,
+          listActiveRepositoryLinksForProject(ctx, project._id, 1),
+        ]);
+        const row = { ...project, hasActiveRepository: links.length > 0 };
         if (!defaultList?.defaultViewMode) {
-          return project;
+          return row;
         }
 
         return {
-          ...project,
+          ...row,
           defaultListView: {
             defaultViewMode: defaultList.defaultViewMode,
             ...(defaultList.defaultListGroupBy === undefined ? {} : { defaultListGroupBy: defaultList.defaultListGroupBy }),

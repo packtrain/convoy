@@ -86,10 +86,11 @@ a List without going through the project's default view.
 - **Pull Requests** follows Watch Tower in both layouts (OS-2178), with a
   pull request icon (GitHub is only one possible source),
   linking to `/o/{org}/{alias}/pull-requests` through
-  `appRoute.projectPullRequests`. It shows for every member, viewers included,
-  since connected pull requests are readable by the whole project
-  ([github-integration.md](github-integration.md)). It is active on that route
-  and is not a drop target. Every project therefore has at least one sub-item.
+  `appRoute.projectPullRequests`. It appears for all members, including viewers,
+  only while the project has at least one active GitHub repository link.
+  Disconnecting the last repository hides the item even while Convoy retains
+  its data for [reconnection](github-integration.md). The item is active on
+  that route and is not a drop target. Artifacts remains available to everyone.
 - Every project exposes a project-row expand/collapse button. On
   desktop hover or focus, the button appears in the project icon slot in place
   of the `#` icon; it shows `ChevronDown` when the Lists are expanded and

@@ -425,7 +425,7 @@ function ProjectPinnedListsDropdown({
   threadsHref: string | null;
   artifactsHref: string;
   watchTowerHref: string | null;
-  pullRequestsHref: string;
+  pullRequestsHref: string | null;
   issuesHref: string | null;
   getListEntryHref: (list: PinnedSidebarList) => string;
   pinnedLists: PinnedSidebarList[];
@@ -488,12 +488,14 @@ function ProjectPinnedListsDropdown({
             </AppLink>
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem asChild className="cursor-pointer gap-2">
-          <AppLink href={pullRequestsHref}>
-            <GitPullRequest className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate">Pull Requests</span>
-          </AppLink>
-        </DropdownMenuItem>
+        {pullRequestsHref ? (
+          <DropdownMenuItem asChild className="cursor-pointer gap-2">
+            <AppLink href={pullRequestsHref}>
+              <GitPullRequest className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate">Pull Requests</span>
+            </AppLink>
+          </DropdownMenuItem>
+        ) : null}
         {issuesHref ? (
           <DropdownMenuItem asChild className="cursor-pointer gap-2">
             <AppLink href={issuesHref}>
@@ -532,6 +534,7 @@ interface ProjectItemProps {
     defaultBoardGroupBy?: BoardGroupBy;
     defaultBoardRowGroupBy?: BoardRowGroupBy;
     defaultListGroupBy?: ListGroupBy;
+    hasActiveRepository: boolean;
     showIssues?: boolean;
     /** The project default List's own default-view override, if it has one. */
     defaultListView?: DefaultViewSettings;
@@ -624,7 +627,9 @@ const ProjectItem = memo(
     const artifactsDrop = useArtifactMoveDrop({ projectId: canMoveArtifacts ? project._id : undefined, to: "project" });
     const getArtifactHref = (artifactId: Id<"artifacts">) => href(appRoute.projectArtifact(organizationSlug, project.alias, artifactId));
     // Every member reads PRs, viewers included (docs/specs/github-integration.md).
-    const pullRequestsHref = href(appRoute.projectPullRequests(organizationSlug, project.alias));
+    const pullRequestsHref = project.hasActiveRepository
+      ? href(appRoute.projectPullRequests(organizationSlug, project.alias))
+      : null;
     // Off until an admin turns Issues on (docs/specs/github-issues.md#turning-issues-on).
     const issuesHref = project.showIssues ? href(appRoute.projectIssues(organizationSlug, project.alias)) : null;
     const getListEntryHref = (list: PinnedSidebarList) =>
@@ -790,24 +795,26 @@ const ProjectItem = memo(
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
               ) : null}
-              <SidebarMenuSubItem
-                className={isPullRequestsActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}
-              >
-                <SidebarMenuSubButton
-                  asChild
-                  isActive={isPullRequestsActive}
-                  className={SUB_ITEM_BUTTON_CLASS}
+              {pullRequestsHref ? (
+                <SidebarMenuSubItem
+                  className={isPullRequestsActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}
                 >
-                  <AppLink
-                    href={pullRequestsHref}
-                    aria-current={isPullRequestsActive ? "page" : undefined}
-                    className="cursor-pointer"
+                  <SidebarMenuSubButton
+                    asChild
+                    isActive={isPullRequestsActive}
+                    className={SUB_ITEM_BUTTON_CLASS}
                   >
-                    <GitPullRequest className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">Pull Requests</span>
-                  </AppLink>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
+                    <AppLink
+                      href={pullRequestsHref}
+                      aria-current={isPullRequestsActive ? "page" : undefined}
+                      className="cursor-pointer"
+                    >
+                      <GitPullRequest className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">Pull Requests</span>
+                    </AppLink>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              ) : null}
               {issuesHref ? (
                 <SidebarMenuSubItem className={isIssuesActive ? SUB_ITEM_ACTIVE_RULE_CLASS : SUB_ITEM_HOVER_RULE_CLASS}>
                   <SidebarMenuSubButton asChild isActive={isIssuesActive} className={SUB_ITEM_BUTTON_CLASS}>
@@ -844,6 +851,7 @@ const ProjectItem = memo(
     prevProps.project.defaultBoardGroupBy === nextProps.project.defaultBoardGroupBy &&
     prevProps.project.defaultBoardRowGroupBy === nextProps.project.defaultBoardRowGroupBy &&
     prevProps.project.defaultListGroupBy === nextProps.project.defaultListGroupBy &&
+    prevProps.project.hasActiveRepository === nextProps.project.hasActiveRepository &&
     prevProps.project.showIssues === nextProps.project.showIssues &&
     prevProps.project.defaultListView?.defaultViewMode ===
       nextProps.project.defaultListView?.defaultViewMode &&

@@ -292,7 +292,7 @@ describe("NavProjects", () => {
       switch (getFunctionName(fn)) {
         case getFunctionName(api.projects.core.listByOrganization):
           return [
-            { _id: "project_abc", name: "Alpha", alias: "ABC", myRole: "member", showIssues: true },
+            { _id: "project_abc", name: "Alpha", alias: "ABC", myRole: "member", hasActiveRepository: true, showIssues: true },
             { _id: "project_xyz", name: "Beta", alias: "XYZ", myRole: "member" },
           ];
         case getFunctionName(api.tasks.lists.listPinnedForOrganization):
@@ -314,7 +314,7 @@ describe("NavProjects", () => {
     expect(screen.getAllByRole("link", { name: "Watch Tower" }).map((link) => link.getAttribute("href")))
       .toEqual(["/o/org/ABC/watch-tower", "/o/org/XYZ/watch-tower"]);
     const prLinks = screen.getAllByRole("link", { name: "Pull Requests" });
-    expect(prLinks.map((link) => link.getAttribute("href"))).toEqual(["/o/org/ABC/pull-requests", "/o/org/XYZ/pull-requests"]);
+    expect(prLinks.map((link) => link.getAttribute("href"))).toEqual(["/o/org/ABC/pull-requests"]);
     // A provider-neutral pull request icon: GitHub is one possible source.
     expect(prLinks[0].querySelector(".lucide-git-pull-request")).not.toBeNull();
     // Issues sit right under Pull requests, for every member, in projects that turned them on.
@@ -386,15 +386,15 @@ describe("NavProjects", () => {
     }
   );
 
-  test.each(["expanded", "collapsed"] as const)(
-    "a viewer project with no pinned Lists still lists Pull Requests (%s sidebar)",
-    (state) => {
+  test.each([["expanded", true], ["collapsed", true], ["expanded", false], ["collapsed", false]] as const)(
+    "viewer sees Pull Requests only with an active repository (%s sidebar, connected %s)",
+    (state, hasActiveRepository) => {
       sidebarState = state;
       usePathnameMock.mockReturnValue("/o/org/ABC");
       useQueryMock.mockImplementation((fn: Parameters<typeof getFunctionName>[0]) => {
         switch (getFunctionName(fn)) {
           case getFunctionName(api.projects.core.listByOrganization):
-            return [{ _id: "project_abc", name: "Alpha", alias: "ABC", myRole: "viewer" }];
+            return [{ _id: "project_abc", name: "Alpha", alias: "ABC", myRole: "viewer", hasActiveRepository }];
           case getFunctionName(api.tasks.lists.listPinnedForOrganization):
             return [];
           default: return undefined;
@@ -412,7 +412,9 @@ describe("NavProjects", () => {
       if (state === "collapsed") {
         fireEvent.click(screen.getByRole("button", { name: "Open lists for Alpha" }));
       }
-      expect(screen.getByRole("link", { name: "Pull Requests" }).getAttribute("href")).toBe("/o/org/ABC/pull-requests");
+      expect(screen.queryByRole("link", { name: "Pull Requests" })?.getAttribute("href")).toBe(
+        hasActiveRepository ? "/o/org/ABC/pull-requests" : undefined
+      );
       expect(screen.queryByRole("link", { name: "Threads" })).toBeNull();
     }
   );
