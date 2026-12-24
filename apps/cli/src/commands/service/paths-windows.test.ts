@@ -25,17 +25,19 @@ vi.mock("node:fs", async (original) => {
   }) as typeof fs.mkdirSync;
   const realpathSync = Object.assign((...args: Parameters<typeof fs.realpathSync>) => fs.realpathSync(...args), {
     native: (path: string) => { if (path === native.fail) throw Object.assign(new Error("UNKNOWN"), { code: "UNKNOWN" }); return fs.realpathSync.native(path); } });
-  // OS-2783 CR1 #8: a rename that fails once.
+  // OS-2783 CR1 #8: a rename that fails once. OS-2987: or one that fails while another program holds the target.
   // OS-2784 CR1 #1: runs `before` once, before the store's own lookup of `path` (the call without options).
   const lstatSync = ((path: string, ...rest: unknown[]) => {
     if (lookup.before && path === lookup.path && !rest.length) { const before = lookup.before; lookup.before = undefined; before(); }
     return (fs.lstatSync as (...args: unknown[]) => unknown)(path, ...rest);
   }) as typeof fs.lstatSync;
-  const renameSync = ((from: string, to: string) => { if (fault.rename) { fault.rename = false; throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); } return fs.renameSync(from, to); }) as typeof fs.renameSync;
+  const renameSync = ((from: string, to: string) => { if (fault.rename) { fault.rename = false; throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); }
+    if (to === fault.held && fault.failures-- > 0) throw Object.assign(new Error("EPERM: rename"), { code: "EPERM" });
+    return fs.renameSync(from, to); }) as typeof fs.renameSync;
   return { ...fs, default: { ...fs, mkdirSync, realpathSync, renameSync, lstatSync }, mkdirSync, realpathSync, renameSync, lstatSync };
 });
 const lookup = vi.hoisted(() => ({ path: undefined as string | undefined, before: undefined as (() => void) | undefined }));
-const fault = vi.hoisted(() => ({ rename: false }));
+const fault = vi.hoisted(() => ({ rename: false, held: undefined as string | undefined, failures: 0 }));
 // OS-2783: a fake launcher build and registry script, so their failures run on any host.
 const registry = vi.hoisted(() => ({ on: false, run: new Map<string, string>(), approved: new Set<string>(), denied: false, built: 0 }));
 vi.mock("node:child_process", async (original) => {
@@ -117,6 +119,23 @@ it("keeps saved remotes in a checked record, and reads nothing when there is non
   reader.refuse.add(join(shared, ".convoy"));
   expect(() => saveRemotes(remotes, shared)).toThrow("grants access to Users (S-1-5-32-545)");
   expect(readdirSync(join(shared, ".convoy"))).toEqual([]);
+});
+
+it.each(["environment.json", "remotes.json"])("keeps trying for about 5 s to save %s, then fails with the old file kept", (name) => {
+  const dir = home(), convoy = join(dir, ".convoy"), file = join(convoy, name), url = "https://a.convex.cloud";
+  const save = (value: string) => name === "remotes.json" ? saveRemotes([{ name: value, host: "vm" }], dir)
+    : updateEnrollment(dir, "shared", url, () => ({ url, environmentId: "env", apiKey: value }));
+  save("first");
+  let waited = 0;
+  vi.spyOn(Atomics, "wait").mockImplementation((...args: unknown[]) => { waited += args[3] as number; return "timed-out"; });
+  Object.assign(fault, { held: file, failures: 8 }); save("second");
+  expect(waited).toBe(2550);
+  waited = 0; fault.failures = 1000;
+  expect(() => save("third")).toThrow("EPERM: rename");
+  expect(waited).toBe(5110);
+  expect(readFileSync(file, "utf8")).toContain("second");
+  expect(readdirSync(convoy).filter(entry => entry.endsWith(".tmp"))).toEqual([]);
+  fault.held = undefined;
 });
 
 // CR1 #5: a lease's folder holds lock files, so it is checked before the first lease path is handed out.

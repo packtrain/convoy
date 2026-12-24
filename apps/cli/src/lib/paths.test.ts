@@ -35,7 +35,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 import { stubPlatform } from "../__tests__/test-helpers.js";
-import { darwinAclProblem, makePrivateTempDir, publishFile, readWindowsSecurity, removeStaleTempDirs, replaceFile, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
+import { COMMAND_FILE_WAIT, darwinAclProblem, makePrivateTempDir, publishFile, readWindowsSecurity, removeStaleTempDirs, replaceFile, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
 
 const USER = "S-1-5-21-1-2-3-1002";
 const OTHER = "S-1-5-21-1-2-3-1003";
@@ -320,7 +320,7 @@ describe("replaceFile", () => {
     from = join(folder, "new"); to = join(folder, "record.json");
     writeFileSync(from, "new"); writeFileSync(to, "old");
   });
-  afterEach(() => { renameHook.failures = 0; renameHook.held = false; rmSync(folder, { recursive: true, force: true }); });
+  afterEach(() => { vi.restoreAllMocks(); renameHook.failures = 0; renameHook.held = false; rmSync(folder, { recursive: true, force: true }); });
   const fail = (failures: number, code = "EPERM") => Object.assign(renameHook, { failures, code, calls: 0 });
 
   it.each(["EPERM", "EACCES", "EBUSY"])("on Windows, waits out a program that holds the file (%s)", (code) => {
@@ -330,13 +330,21 @@ describe("replaceFile", () => {
     expect(readFileSync(to, "utf8")).toBe("new");
     expect(renameHook.calls).toBe(4);
   });
-  it("on Windows, gives up after about a second and keeps the old file", () => {
+  it("on Windows, gives up after 1.3 s, or 5.1 s for a file only commands write, and keeps the old file", () => {
     stubPlatform("win32");
-    fail(1000);
-    const start = Date.now();
-    expect(() => replaceFile(from, to)).toThrow("EPERM");
-    expect(Date.now() - start).toBeLessThan(5_000);
-    expect(readFileSync(to, "utf8")).toBe("old");
+    let waited = 0;
+    vi.spyOn(Atomics, "wait").mockImplementation((...args: unknown[]) => { waited += args[3] as number; return "timed-out"; });
+    for (const [longest, total] of [[undefined, 1270], [COMMAND_FILE_WAIT, 5110]] as const) {
+      waited = 0; fail(1000);
+      expect(() => replaceFile(from, to, longest)).toThrow("EPERM: rename");
+      expect(waited).toBe(total);
+      expect(readFileSync(to, "utf8")).toBe("old");
+    }
+    // Held for 2.55 s, then released.
+    waited = 0; fail(8);
+    replaceFile(from, to, COMMAND_FILE_WAIT);
+    expect(waited).toBe(2550);
+    expect(readFileSync(to, "utf8")).toBe("new");
   });
   it("publishes a file whole, and says why it couldn't even when its copy can't be deleted either", () => {
     publishFile(to, "newer");

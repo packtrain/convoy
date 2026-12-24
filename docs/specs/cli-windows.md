@@ -925,6 +925,20 @@ sign-in launcher's files use it, most through `publishFile`, which also deletes
 the temp file after a failure. If that delete is refused too, the temp file stays in
 the same private folder, the error names the failed write, and no lock is kept.
 
+The enrollment record and `remotes.json` get about 5.1 seconds instead
+(`COMMAND_FILE_WAIT`): only commands replace them, and their lock waits longer
+than that. The other files keep 1.3 seconds, because the wait blocks the process
+and the running service writes most of them:
+
+- A client gives up on a new connection after 10 seconds. A save can wait 5
+  seconds for the config lock first, so 5.1 more would pass that limit before any
+  access check. Measured: with the service blocked for 7.3 seconds a client
+  connects; at 10.4 seconds it reports a failed pipe authentication.
+- The config lock is held during the save, and other commands wait 5 seconds for
+  it. A save that takes longer makes them fail with "Config is locked".
+
+Before giving another file the longer wait, check that the service never writes it.
+
 The wait must not overwrite a newer save. `config.toml` and the credentials store
 already hold a lock from the read to the rename. On every platform the enrollment
 record and `remotes.json` do as well (`withRecordLock`, waiting up to 10 seconds

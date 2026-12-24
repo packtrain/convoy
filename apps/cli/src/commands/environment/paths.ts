@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { verifyPrivateRecord, withRecordLock } from "../service/paths.js";
-import { discard, publishFile } from "../../lib/paths.js";
+import { COMMAND_FILE_WAIT, discard, publishFile } from "../../lib/paths.js";
 import { windowsUnsupported } from "../../lib/config/toml.js";
 import { IMAGE_RECORD, environmentName, environmentSchema, imageRecordSchema, isolatedMounts, localEnvironmentSchema, sharedMounts, type Enrollment, type Environment, type EnvironmentMode, type LocalEnvironment } from "./validators.js";
 
@@ -147,7 +147,7 @@ export function updateEnrollment(home: string, mode: EnvironmentMode, url: strin
     const updated = update(enrollments.find(item => item.url === url));
     const others = enrollments.filter(item => item.url !== url);
     const next = !updated ? others : others.length < enrollments.length ? enrollments.map(item => item.url === url ? updated : item) : [...enrollments, updated];
-    publishFile(file, JSON.stringify(localEnvironmentSchema.parse({ schema: 1, mode: current?.mode ?? mode, enrollments: next })) + "\n");
+    publishFile(file, JSON.stringify(localEnvironmentSchema.parse({ schema: 1, mode: current?.mode ?? mode, enrollments: next })) + "\n", 0o600, COMMAND_FILE_WAIT);
   });
 }
 

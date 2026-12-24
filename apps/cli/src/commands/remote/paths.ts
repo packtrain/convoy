@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { publishFile } from "../../lib/paths.js";
+import { COMMAND_FILE_WAIT, publishFile } from "../../lib/paths.js";
 import { present, verifyPrivateRecord, withRecordLock } from "../service/paths.js";
 import { remotesSchema, type Remote } from "./validators.js";
 
@@ -33,7 +33,7 @@ export function saveRemotes(change: Remote[] | ((saved: Remote[]) => Remote[]), 
   if (process.platform === "win32") verifyPrivateRecord(file, home, { fresh: true });
   withRecordLock(file, () => {
     const remotes = typeof change === "function" ? change(readRemotes(home)) : change;
-    publishFile(file, JSON.stringify(remotesSchema.parse({ schema: 1, remotes })) + "\n");
+    publishFile(file, JSON.stringify(remotesSchema.parse({ schema: 1, remotes })) + "\n", 0o600, COMMAND_FILE_WAIT);
   });
 }
 

@@ -20,14 +20,16 @@ export function canonicalPath(target: string): string {
 }
 
 const HELD_ERRORS = new Set(["EPERM", "EACCES", "EBUSY"]);
+/** `longestWait` for a file the running service never writes: 5.1 s in all. Spec: docs/specs/cli-windows.md#private-records */
+export const COMMAND_FILE_WAIT = 2560;
 /**
  * Renames a finished temp file over a settings file. Windows refuses while another program, such as a virus
- * scanner, holds either one, so it tries for about a second. Spec: docs/specs/cli-windows.md#private-records
+ * scanner, holds either one, so it tries for 1.3 s; longer would block the service past its clients' deadlines.
  */
-export function replaceFile(from: string, to: string): void {
+export function replaceFile(from: string, to: string, longestWait = 640): void {
   for (let wait = 10; ; wait *= 2) {
     try { return renameSync(from, to); } catch (error) {
-      if (process.platform !== "win32" || wait > 640 || !HELD_ERRORS.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      if (process.platform !== "win32" || wait > longestWait || !HELD_ERRORS.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
   }
@@ -38,11 +40,11 @@ export function discard(file: string): void {
   try { rmSync(file, { force: true }); } catch { /* left behind, as private as the file it was for */ }
 }
 /** Writes a settings file whole: readers see the old content or the new, and a failure keeps the old. */
-export function publishFile(file: string, content: string, mode = 0o600): void {
+export function publishFile(file: string, content: string, mode = 0o600, longestWait?: number): void {
   const temporary = `${file}.${randomUUID()}.tmp`, fd = openSync(temporary, "wx", mode);
   try {
     try { writeFileSync(fd, content); fsyncSync(fd); } finally { closeSync(fd); }
-    replaceFile(temporary, file);
+    replaceFile(temporary, file, longestWait);
   } catch (error) { discard(temporary); throw error; }
 }
 
