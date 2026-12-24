@@ -93,6 +93,12 @@ This installs the restricted launcher, its sudo rule, and
 it detected. A failed check does not stop the installation; it prints the cause
 and the fix. Projects do not start until the check passes. After fixing it,
 reload the projects; no reinstall is needed.
+It also prints the memory cap. On a VM with systemd and cgroup v2, all projects
+together can use the VM's memory minus 4 GB, or 75% of it if that is more. The
+rest is left for the Convoy service, SSH and anything else on the VM. Every
+project start sets the cap again. If the installer prints `No agent memory cap`,
+the VM can't set one and projects run without it.
+
 When updating Convoy, rerun this installer with the same arguments to update
 the installed launcher too. Updating the npm package alone does not replace
 `/usr/local/libexec/convoy-project-launcher`.
@@ -433,6 +439,10 @@ Project a
 - **`Project preparation failed inside the Linux boundary`:** check AppArmor
   logs and namespace support first. Keep the retained state and retry the same
   registration after fixing the environment.
+- **A run failed with `Out of memory`:** the VM ran short of memory for
+  agents and the system ended that run. The projects share one memory cap, so
+  the cause can be another project. Retry with fewer runs at once, or give the
+  VM more memory and restart the service.
 - **`git clone failed`:** check the URL. A private repository needs a login
   inside the project shell, or for a web setup a connection to the project in
   Integrations settings. Nothing was kept, so retry with any URL.

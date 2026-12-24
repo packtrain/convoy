@@ -226,6 +226,14 @@ policy for nested bubblewrap, and a host-only root lifecycle helper. See
 for setup, runtime login, updates, recovery and acceptance commands.
 The manual Dev Containers workflow above remains available.
 
+## Upgrading to CLI 0.266.0
+
+The launcher caps the memory of all projects together on a VM with systemd and
+cgroup v2, at the VM's memory minus 4 GB, or 75% of it if that is more. A run
+the kernel kills there fails with "Out of memory". On a VM, install the new CLI,
+rerun `install.py` with the same arguments, which prints the cap, and restart
+the service. Managed Docker environments get no cap; limit the container instead.
+
 ## Upgrading to CLI 0.225.0
 
 The launcher delivers extra Claude Code keys a message can pick

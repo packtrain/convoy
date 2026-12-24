@@ -7,7 +7,7 @@
  */
 
 /** Fixed failure codes; supervisors render their own text for them. */
-export type ConnectFailureReason = "runtime-missing" | "auth-rejected" | "backend-unreachable" | "project-active" | "sandbox-failed";
+export type ConnectFailureReason = "runtime-missing" | "auth-rejected" | "backend-unreachable" | "project-active" | "sandbox-failed" | "out-of-memory";
 
 /** OS-779 per-profile status vocabulary. */
 export type ConnectStatus = "connecting" | "online" | "retrying" | "blocked" | "failed";

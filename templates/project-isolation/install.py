@@ -22,12 +22,15 @@ def load_launcher():
 
 def diagnose(launcher, config):
     """Report the boundary check and detected runtimes; the gate itself stays at launch."""
+    cap = launcher.cap_memory()
     try:
-        launcher.check_boundary(config)
+        launcher.check_boundary(config, bool(cap))
         print("Sandbox check passed.")
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"{error if isinstance(error, ValueError) else f'Sandbox check could not run: {error}.'} Projects will not start until this passes. "
               "After fixing it, reload the projects; no reinstall is needed.")
+    print(f"Agent memory cap: {cap / launcher.GIB:.1f} GiB for all projects together." if cap else
+          "No agent memory cap: it needs systemd and cgroup v2, and systemctl to accept it.")
     runtimes = launcher.detect_runtimes(config)
     print(f"Detected runtimes: {', '.join(runtimes)}." if runtimes else
           "No runtime detected. Install codex, claude, cursor-agent, opencode or agy root-owned, for example under /usr/local/bin, then reload the projects.")

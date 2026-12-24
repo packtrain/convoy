@@ -271,6 +271,49 @@ it.each([
   await serviceRequest(p.socket, { op: "stop" });
 });
 
+it("restarts a worker the kernel ended for memory, though its exit code is not a retryable one", async () => {
+  const p = paths(); const { config, environment } = snapshot();
+  let starts = 0;
+  const service = await runService(p, serviceSnapshot(config, environment), () => spawn(process.execPath, ["-e", starts++ ? `
+    console.log(JSON.stringify({v:1,event:'status',status:'online'}));
+    process.stdin.resume(); process.stdin.on('end',()=>process.exit(0));` : `
+    console.log(JSON.stringify({v:1,event:'status',status:'failed',reason:'out-of-memory'})); process.exit(137);`]), 10); services.push(service);
+  await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
+  expect(starts).toBe(2);
+  expect(JSON.stringify(await serviceRequest(p.socket, { op: "logs" }))).toContain("This project's worker ran out of memory. All projects on this machine share one memory limit for agents. If it stays stopped, run service reload --profile a.");
+  await serviceRequest(p.socket, { op: "stop" });
+});
+
+// Each run dies of memory after `online` seconds connected and 270 seconds reconnecting.
+it.each([[35, 4], [301, 6]])("counts only time online towards a fresh retry budget (%i s online)", async (online, expected) => {
+  const p = paths(); const { config, environment } = snapshot(); const desired = serviceSnapshot(config, environment);
+  let starts = 0;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const service = await runService(p, desired, () => {
+      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true });
+      child.stdin.on("finish", () => child.emit("close", 0));
+      const say = (status: string, reason?: string) => { child.stdout.emit("data", Buffer.from(JSON.stringify({ v: 1, event: "status", status, reason }) + "\n")); };
+      if (++starts <= expected) setImmediate(() => {
+        say("online"); vi.setSystemTime(Date.now() + online * 1000);
+        say("retrying"); vi.setSystemTime(Date.now() + 270_000);
+        say("failed", "out-of-memory"); child.emit("close", 137);
+      });
+      return child as unknown as ChildProcessWithoutNullStreams;
+    }, 1, undefined, { snapshot: () => desired }); services.push(service);
+    if (online < 300) {
+      await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "failed");
+      expect(starts).toBe(expected);
+      // The warning's own advice: a plain targeted reload starts the failed worker again.
+      await serviceRequest(p.socket, { op: "reconcile", profile: "a" });
+    }
+    await until(async () => starts === expected + 1);
+    await serviceRequest(p.socket, { op: "stop" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("keeps a runtime notice while the project is online", async () => {
   const p = paths(); const { config, environment } = snapshot();
   const service = await runService(p, serviceSnapshot(config, environment), () => spawn(process.execPath, ["-e", `
@@ -637,6 +680,24 @@ it("saves a project's concurrency and applies it to a running worker only on int
   // An alias collapses into the worker's profile key, so its own value would never apply.
   await expect(serviceRequest(p.socket, { op: "project.configure", profile: "b", concurrency: 8, interrupt: true })).rejects.toThrow("Unknown service profile");
   expect(saved).toHaveLength(3);
+});
+
+it("retries only the failed worker when a live one still holds the same profile key", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const live = serviceSnapshot(config, environment)[0];
+  const replacement = { ...live, identity: "b".repeat(64) };
+  let desired = [live]; const launches: string[] = [];
+  const service = await runService(p, desired, (entry) => {
+    launches.push(entry.identity);
+    return spawn(process.execPath, ["-e", entry.identity === live.identity ? "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))" : "process.exit(1)"]);
+  }, 1, 35000, { snapshot: () => desired }); services.push(service);
+  desired = [replacement];
+  const failed = async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.some(({ identity, status }) => identity === replacement.identity && status === "failed") ?? false;
+  await serviceRequest(p.socket, { op: "reconcile" });
+  await until(failed);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "a" });
+  await until(failed);
+  expect(launches).toHaveLength(9);
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.find(({ identity }) => identity === live.identity)).toMatchObject({ pending: true, attempts: 1 });
 });
 
 it("keeps status responsive while a registration snapshot is waiting", async () => {

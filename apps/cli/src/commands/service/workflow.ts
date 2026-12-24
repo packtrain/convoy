@@ -17,6 +17,7 @@ import { FRAME_LIMIT, runtimeLoginsSchema, runtimeVersionsSchema, statusSchema, 
 
 type Snapshot = ServiceProfile[];
 const RUNTIMES: readonly string[] = loginRuntimeSchema.options;
+const HEALTHY_MS = 300_000;
 
 export async function runService(
   paths: { directory: string; socket: string }, snapshot: Snapshot,
@@ -79,6 +80,13 @@ export async function runService(
     children.add(child);
     let buffer = "";
     let discarding = false;
+    let outOfMemory = false;
+    // The retry limit is for a worker that can't stay up, so HEALTHY_MS connected without a break starts it over.
+    let onlineAt: number | undefined;
+    const leaveOnline = () => {
+      if (onlineAt !== undefined && Date.now() - onlineAt >= HEALTHY_MS) state.attempts = 1;
+      onlineAt = undefined;
+    };
     child.stdout?.on("data", (chunk: Buffer) => {
       for (const piece of chunk.toString("utf8").split(/(?<=\n)/)) {
         if (!discarding) buffer += piece;
@@ -92,6 +100,8 @@ export async function runService(
               if (status.success && state.status !== status.data) {
                 state.status = status.data;
                 logs.add(state.profile, status.data);
+                leaveOnline();
+                if (status.data === "online") onlineAt = Date.now();
                 if (status.data === "online" && !worker.notice) delete state.warning;
               }
               const known = (value: unknown): string[] => Array.isArray(value) ? value.filter((name: unknown) => RUNTIMES.includes(name as string)) : [];
@@ -107,6 +117,7 @@ export async function runService(
               const failure = event.status === "failed" ? failureWarning({ reason: event.reason, holder: event.holder,
                 runtimes: known(event.runtimes), untrusted: known(event.untrusted) }, state.profile) : undefined;
               if (failure) warn(state, failure);
+              if (event.status === "failed" && event.reason === "out-of-memory") outOfMemory = true;
               if (event.status === "failed" && event.reason === "auth-rejected") { worker.rejected = true; renewRejected(); }
             } else if (event.v === 1 && event.event === "auth" && event.runtime === "codex") {
               const result = authResultSchema.safeParse({result:event.result,at:Date.now()});
@@ -136,12 +147,13 @@ export async function runService(
       worker.child = undefined;
       worker.runs.clear(); state.activeRuns = 0;
       state.exitCode = code ?? 1;
+      leaveOnline();
       state.status = stopping || worker.disabled || code === 0 ? "stopped" : code === 3 ? "blocked" : "failed";
       if (state.status === "stopped") delete state.warning;
       if (code === 3) warn(state, "Session taken over by another connection. Reload the project to reconnect.", false);
       logs.add(state.profile, code === 3 ? "kicked; restart explicitly to reconnect" :
         `worker exited ${code ?? "by signal"}; ${state.status}`);
-      if (!stopping && !worker.disabled && !state.pending && code === 1 && state.attempts <= 3) {
+      if (!stopping && !worker.disabled && !state.pending && (code === 1 || outOfMemory) && state.attempts <= 3) {
         state.status = "retrying";
         const delay = retryMs * 2 ** (state.attempts - 1);
         logs.add(state.profile, `retry in ${delay}ms`);
@@ -194,7 +206,8 @@ export async function runService(
     });
   }
 
-  async function reconcile(interruptProfile?: string) {
+  /** `profile` starts its failed worker again; stopping a live one takes `interrupt`. */
+  async function reconcile(profile?: string, interrupt = false) {
     if (!management || stopping) throw new Error("Service is stopping or does not support live registration.");
     renewRejected();
     let desired: Snapshot;
@@ -213,9 +226,10 @@ export async function runService(
     for (const [identity, worker] of workers) {
       const next = desired.find((entry) => entry.identity === identity);
       worker.state.desiredAuth = next?.auth;
+      const chosen = worker.state.profile === profile && (interrupt || (worker.state.status === "failed" && !worker.child));
       const sameConfig = next && JSON.stringify(next.auth) === JSON.stringify(worker.entry.auth) && next.path === worker.entry.path &&
         JSON.stringify({ ...next.config, profileKey: undefined }) === JSON.stringify({ ...worker.entry.config, profileKey: undefined });
-      if ((sameConfig || (worker.state.paused && next)) && worker.state.profile !== interruptProfile) {
+      if ((sameConfig || (worker.state.paused && next)) && !chosen) {
         worker.entry = next; worker.state.profile = next.key; worker.state.displayName = next.displayName; worker.state.pending = false;
         if (worker.state.paused) worker.state.auth = undefined;
         continue;
@@ -223,7 +237,7 @@ export async function runService(
       // A key-only change (enroll adopting the registration) restarts the worker once it is idle.
       const idleKeyChange = next && !worker.state.activeRuns && JSON.stringify(next.auth) === JSON.stringify(worker.entry.auth) && next.path === worker.entry.path &&
         JSON.stringify({ ...next.config, profileKey: undefined, apiKey: undefined }) === JSON.stringify({ ...worker.entry.config, profileKey: undefined, apiKey: undefined });
-      if (worker.child && worker.state.profile !== interruptProfile && !management.revoked?.(worker.entry) && !idleKeyChange) { worker.state.pending = true; continue; }
+      if (worker.child && !chosen && !management.revoked?.(worker.entry) && !idleKeyChange) { worker.state.pending = true; continue; }
       await halt(worker); workers.delete(identity);
     }
     for (const entry of desired) {
@@ -269,7 +283,7 @@ export async function runService(
       // An alias shares its worker, which reads the first key's settings; only that key may change them.
       if (![...workers.values()].some((worker) => worker.state.profile === request.profile)) throw new Error("Unknown service profile. Use the project key that service status lists.");
       await management.configure(request.profile, request.concurrency);
-      return { applied: await reconcile(request.interrupt ? request.profile : undefined) };
+      return { applied: await reconcile(request.profile, request.interrupt) };
     }
     if (request.profile && request.interrupt && ![...workers.values()].some((worker) => worker.state.profile === request.profile)) {
       throw new Error("No isolated service connection with that profile key. Inspect service status.");
@@ -283,7 +297,7 @@ export async function runService(
       return { applied: true };
     }
     if (request.interrupt && !request.profile) throw new Error("Missing --profile for targeted interruption.");
-    return { applied: await reconcile(request.interrupt ? request.profile : undefined) };
+    return { applied: await reconcile(request.profile, request.interrupt) };
   }
 
   // Windows: a new pipe name and key each start, published in the private record at `paths.socket`. Spec: docs/specs/cli-windows.md#service-control

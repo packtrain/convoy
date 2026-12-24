@@ -387,7 +387,9 @@ and Chrome that way).
 - At start on Linux the worker writes `300` to `/proc/self/oom_score_adj`
   (best effort, no privileges needed to raise it). Every runtime and tool
   inherits it, so under memory pressure the kernel kills agents before the
-  service or sshd.
+  service or sshd. An isolated Linux host also caps all projects together, and
+  a run killed there fails with "Out of memory"
+  ([memory cap](cli-project-isolation.md#memory-cap-cli-02660-os-2679)).
 - Out of scope: the shared OpenCode server carries no thread tag, so its tool
   processes can't be attributed to one thread.
 

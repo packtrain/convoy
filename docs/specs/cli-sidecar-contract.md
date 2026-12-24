@@ -77,10 +77,11 @@ for each code and never retains worker text.
 | `backend-unreachable` | worker | The registration request failed or timed out before any response |
 | `project-active` | launcher | The project lease is held; `holder` names by whom |
 | `sandbox-failed` | launcher | bubblewrap exited before the worker command started |
+| `out-of-memory` | launcher | The kernel killed the worker for memory ([memory cap](cli-project-isolation.md#memory-cap-cli-02660-os-2679)) |
 
 `holder` is one of `service`, `connect`, `shell`, `login`, `registration` or
 `unknown` ([cli-project-isolation.md](cli-project-isolation.md#failure-reasons-and-project-check-cli-01110-os-2161-os-2162)).
-The launcher writes its two codes on the same stdout as the worker, and only for a
+The launcher writes its three codes on the same stdout as the worker, and only for a
 service-started connection.
 
 `runtime-missing` lists the runtimes the launcher detected

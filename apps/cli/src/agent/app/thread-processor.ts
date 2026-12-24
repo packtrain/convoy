@@ -28,7 +28,7 @@ import { restoreNoticeMessage } from "./worktree-cleanup.js";
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
 import { emitConnectEvent } from "../../lib/connect-events.js";
-import { killThreadProcesses } from "../sdk/runtime/process-group.js";
+import { killThreadProcesses, oomKills } from "../sdk/runtime/process-group.js";
 import { formatWorkspaceNotice, resolveRunWorkspace } from "./workspace-resolution.js";
 import { resolveExecutionWorkspace, workingDirectoryExists } from "../../lib/git/worktrees.js";
 import { ENV_THREAD_CONTEXT } from "../../lib/constants.js";
@@ -44,6 +44,7 @@ class ClaimLeaseLostError extends Error {
 const CLAIM_HEARTBEAT_MS = 30_000;
 const ATTACHMENT_CACHE_GC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const CLI_SHUTDOWN_REASON = "CLI stopped during response generation";
+const OUT_OF_MEMORY = "Out of memory. This machine had no memory left for agents, so the system ended this run. Retry it, or run fewer tasks at once.";
 
 /** A single pending chat from the listPendingThreads query */
 export type PendingChat = FunctionReturnType<typeof api.cli.threads.lists.listPendingThreads>[number];
@@ -561,6 +562,7 @@ export function createMessageHandler(
         let claimHeartbeatTimer: NodeJS.Timeout | null = null;
         let unsubscribeClaim: (() => void) | null = null;
         let flushBuffer: ChunkFlushBuffer | null = null;
+        const oomKillsBefore = oomKills();
         let unsubscribeSteer: (() => void) | null = null;
         // Serializes steer handling; every link catches, so awaiting it never throws.
         let steerChain: Promise<void> = Promise.resolve();
@@ -1130,7 +1132,13 @@ export function createMessageHandler(
           // mutation and flipping the message back to "streaming".
           flushBuffer?.stop();
 
-          const errorMessage = flushBuffer?.failure?.message ?? (error instanceof Error ? error.message : String(error));
+          let errorMessage = flushBuffer?.failure?.message ?? (error instanceof Error ? error.message : String(error));
+          let diagnostics = error instanceof RunnerExecutionError ? error.diagnostics : undefined;
+          // Every runner names the signal that ended its runtime in its first clause, before any stderr. Spec: docs/specs/cli-project-isolation.md#memory-cap-cli-02660-os-2679
+          if (/^[^.:]*signal SIGKILL/.test(errorMessage) && oomKills() > oomKillsBefore) {
+            diagnostics ??= errorMessage;
+            errorMessage = OUT_OF_MEMORY;
+          }
           if (flushBuffer?.failure) await execution?.return({}).catch(() => undefined);
 
           // A refused renewal is the server's lease check; the claim query reads no lease (OS-2615).
@@ -1153,7 +1161,6 @@ export function createMessageHandler(
             break;
           }
 
-          const diagnostics = error instanceof RunnerExecutionError ? error.diagnostics : undefined;
           console.error(chalk.red(`[Failed] chat ${shortId}: ${errorMessage}${diagnostics ? ` (${diagnostics})` : ""}`));
           emitConnectEvent({ event: "thread", phase: "failed", threadId: chat._id as string, error: errorMessage });
           abortRun();

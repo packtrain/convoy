@@ -143,6 +143,8 @@ machine's next heartbeat reports the environment deleted. Files stay.
     network that need no login, and a cloud provider's metadata endpoint.
   - Hooks and config an agent writes stay in that workspace and can affect
     later runs there.
+  - On a Linux host with systemd and cgroup v2, all workspaces share one
+    [memory cap](cli-project-isolation.md#memory-cap-cli-02660-os-2679).
 
 Submitting creates the environment, then shows the command:
 

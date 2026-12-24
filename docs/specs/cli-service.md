@@ -63,8 +63,10 @@ Readiness acknowledges the owner and control socket, not backend connectivity;
 inspect profile status for connection failures.
 
 Workers retain exit semantics: 0 stops, 3 means kicked and stops, 1 retries three
-times with 1/2/4 second backoff, then remains failed. Other exits fail without
-retry. Attempts reset on explicit targeted reload, relevant configuration changes or service restart. Explicit stop and foreground
+times with 1/2/4 second backoff, then remains failed. A worker
+killed for memory (`out-of-memory`) retries the same way. Other exits fail without
+retry. Attempts reset after five minutes online without a break (CLI 0.266.0), on explicit targeted
+reload, relevant configuration changes or service restart. Explicit stop and foreground
 Ctrl+C close all launcher pipes, allowing their existing 30-second drain/kill.
 Supervisor death also closes those pipes; the launcher retains parent-death cleanup
 for its sandbox. Background startup terminal loss and closing a log viewer detach
@@ -121,7 +123,8 @@ The service tracks workers by project identity. Repeated identical registration
 and alias changes preserve the existing worker. Changed or externally removed
 live connections report pending and remain running until explicit interruption.
 Use service reload --profile <key> --interrupt to replace that connection or apply
-its removal. The same command retries a failed/kicked registration explicitly.
+its removal. The same command retries a kicked registration explicitly. A failed
+one has nothing to interrupt, so `--profile` alone retries it (CLI 0.266.0).
 Unchanged siblings continue. Exited connections and additions reconcile without
 interruption; obsolete retries are cancelled. Retained live identities count
 against the 128-worker limit, so replacement additions may wait for removal.
@@ -293,6 +296,9 @@ cause and the fix:
   private shell, runtime login, registration) and to stop it.
 - `sandbox-failed`: the sandbox did not start; run `project check <profile>` for
   the cause.
+- `out-of-memory`: the worker was killed for memory. It restarts by itself like
+  an exit with code 1, under the same retry limit, and says to reload only if it
+  stays stopped.
 - `auth-rejected`: the project key was rejected and may be revoked or expired;
   renew it with `project add <folder> --profile-key <key>`.
 - `backend-unreachable`: check the host's network, DNS and proxy.

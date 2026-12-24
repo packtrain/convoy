@@ -268,6 +268,73 @@ older launcher answers "Unsupported operation"; the CLI says to rerun
 `install.py` rejects a Node under `/home`, `/root` or an `.nvm` folder, since
 the sandbox cannot see it. It suggests a system Node and `--node /usr/bin/node`.
 
+## Memory cap, CLI 0.266.0 (OS-2679)
+
+On a Linux host with systemd as PID 1 and cgroup v2, all project sandboxes
+together stay under one memory cap, which leaves room for the Convoy service
+and sshd when an agent runs away. Other processes on the host aren't capped, so
+they can still use up that room.
+The cap is shared: when it is reached the kernel can pick a process in any
+project, so another project can lose one. Service workspaces count too.
+
+- The launcher starts every worker, project shell and login in its own scope,
+  `convoy-project-<uid>-<launcher pid>.scope`, with `systemd-run --scope`.
+  systemd-run makes the scope as root, then `setpriv` drops to the project's
+  UID and execs bubblewrap, which stays the launcher's child, so
+  `--die-with-parent` works as before.
+- The cap is `MemoryMax` on the parent, `convoy-projects.slice`:
+  max(total - 4 GB, 75% of total). The launcher sets it with `systemctl
+  set-property --runtime` on every worker, shell and login start, and runs without a
+  scope if that fails. There is no setting. `install.py` sets it too and prints
+  the value, or that it couldn't.
+- No `MemoryHigh`. On a VM with 512 MB of swap, a runaway under
+  max(total - 6 GB, 50%) filled swap, was throttled about 9,000 times and was
+  still running after 45 seconds. The slice is shared, so every project would
+  have stalled with it. `MemoryMax` alone killed it after 11 seconds.
+- Swap isn't capped, so the kill waits until swap is full. With 4 GB of swap on
+  a slow emulated disk a runaway was still running after 3 minutes, while
+  another project's process stalled 1.5 seconds at most.
+- `setpriv` reads an ID as a name first, so the launcher refuses to start a
+  project when an account or group is named like its UID.
+- `Delegate=yes` keeps a sandbox running when the kernel kills one process in
+  it. Without it systemd 252 stops the whole scope on the first kill, which
+  ends every thread in the workspace. `OOMPolicy=continue` does the same, but
+  systemd 249 (Ubuntu 22.04) refuses it on a scope.
+- `Before=user@<control uid>.service` makes a shutdown stop the user service
+  first, so workers stop through their pipe. Otherwise systemd signals every
+  process in the scope at once.
+- A host without systemd, on cgroup v1, or in managed Docker gets no scope and
+  behaves as before. The same goes for a host where setting the cap fails.
+- Repository clones and account checks run outside the slice. They are short
+  and time-limited. The boundary check in `project check` and `install.py` runs
+  in a scope, so it tests the path a worker takes. `project check` never sets
+  the cap, because a check must not change running projects.
+- systemd-oomd watches `user@.service` on Ubuntu, not this slice, so it never
+  picks a project's scope.
+
+**A killed run.** The launcher mounts the scope's `memory.events` read-only at
+`/run/convoy-memory.events`. The worker reads `oom_kill` when a run starts and
+again when it fails. If the runtime ended with SIGKILL and the count rose, the
+run fails with "Out of memory" (the counter also rises when the whole host runs
+out, so the message doesn't name the cap), and the runtime's own message goes to
+Diagnostics. A tool killed inside a run that continues is the agent's to
+handle. A Bash step or setup script still reports exit code 137.
+
+**A killed worker.** The launcher watches the same file from
+the moment the sandbox is up, and when the worker
+itself is killed it writes a `failed` event with `out-of-memory`. Only a kill in
+the last 5 seconds before the exit counts, because an older one took a tool. The
+service restarts that worker under its usual limit of three retries.
+
+**Per-project load.** Each scope has `memory.current` and `cpu.stat`, world
+readable under `/sys/fs/cgroup/convoy.slice/convoy-projects.slice/`. A
+project's load is the sum of its members' scopes, matched by UID (OS-2672).
+
+Checked on 2026-12-23 in emulated arm64 VMs: Debian 12 (systemd 252), Ubuntu
+22.04 (249), Ubuntu 24.04 (255), and AlmaLinux 8 (239, cgroup v1) for the
+fallback. Per-run scopes are out, because a worker inside bubblewrap has no
+systemd or writable cgroupfs to make one with.
+
 ## Browser automation, OS-1992
 
 See [Project browser automation](cli-browser-automation.md) for the authoritative

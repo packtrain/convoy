@@ -71,6 +71,7 @@ export function failureWarning(event: { reason: unknown; holder?: unknown; runti
       : event.runtimes.length ? guidance.notStarted(event.runtimes, profile) : guidance.missing()} Then run ${reload}`;
     case "project-active": return `Project is in use by ${guidance.holder(typeof event.holder === "string" ? event.holder : "unknown")}. Stop it, then run ${reload}`;
     case "sandbox-failed": return `${guidance.sandbox(profile)} Then run ${reload}`;
+    case "out-of-memory": return `This project's worker ran out of memory. All projects on this machine share one memory limit for agents. If it stays stopped, run ${reload}`;
     case "auth-rejected": return `${guidance.authRejected(profile)} Then run ${reload}`;
     case "backend-unreachable": return `${guidance.unreachable()} Then run ${reload}`;
   }

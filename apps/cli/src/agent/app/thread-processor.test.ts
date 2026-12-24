@@ -26,7 +26,7 @@ import { captureRunBaseline, captureRunChanges, getCurrentBranch, readRepoBranch
 import { createWorktree, inspectWorktreeMoveTarget, resolveExecutionWorkspace, saveWorktreeChanges } from "../../lib/git/worktrees.js";
 import type { ConvoyClient } from "../../lib/config/convex-client.js";
 import { lookupRepoPullRequests } from "../../lib/pull-requests.js";
-import { killThreadProcesses } from "../sdk/runtime/process-group.js";
+import { killThreadProcesses, oomKills } from "../sdk/runtime/process-group.js";
 import { hasScriptShell, isRunning } from "../../__tests__/test-helpers.js";
 
 // Setup scripts run in Git Bash on Windows, which MinGit lacks; tests that run one skip there (OS-2985).
@@ -60,6 +60,7 @@ vi.mock("../../lib/git/index.js", async (importOriginal) => {
 vi.mock("../sdk/runtime/process-group.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../sdk/runtime/process-group.js")>(),
   killThreadProcesses: vi.fn().mockResolvedValue(undefined),
+  oomKills: vi.fn().mockReturnValue(0),
 }));
 
 vi.mock("../../lib/pull-requests.js", async (importOriginal) => {
@@ -317,6 +318,31 @@ describe("message-handler", () => {
     } finally {
       await handler.shutdown();
       vi.mocked(getCurrentBranch).mockResolvedValue("feat/test");
+    }
+  });
+
+  it.each([
+    ["a SIGKILL with a new OOM kill", "Claude Code process terminated by signal SIGKILL", 1, true],
+    ["a SIGKILL the kernel's OOM killer did not send", "Claude Code process terminated by signal SIGKILL", 0, false],
+    ["another failure while a tool was OOM-killed", "Codex exited with exit code 1. Stderr: child ended by signal SIGKILL", 1, false],
+  ])("names out of memory only for %s", async (_, message, newKills, outOfMemory) => {
+    vi.mocked(oomKills).mockReturnValueOnce(4).mockReturnValue(4 + newKills);
+    vi.mocked(mockRunner.execute).mockImplementationOnce(async function* () {
+      yield { type: "assistant", data: "Working" };
+      throw new RunnerExecutionError(message, { continuationId: "session-old" });
+    });
+    setQueryResponses({ pendingRuns: [[makeUserMessage()]] });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    try {
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
+      const failed = mockMutation.mock.calls.find(([, args]) => "errorMessage" in args)?.[1];
+      expect(failed.errorMessage).toMatch(outOfMemory ? /^Out of memory\./ : message);
+      expect(failed.diagnostics).toBe(outOfMemory ? message : undefined);
+      expect(failed.cliContext).toEqual({ continuationId: "session-old" });
+    } finally {
+      vi.mocked(oomKills).mockReset().mockReturnValue(0);
+      await handler.shutdown();
     }
   });
 
