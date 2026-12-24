@@ -442,17 +442,17 @@ describe("extra Claude Code keys a message can pick (OS-2835)", () => {
     expect(store.read().claudeKeys).toBeUndefined();
   });
   it("refuses a name a model value cannot carry or the sign-in key's, and caps a project at 16 without refusing a repeat", () => {
-    for (const name of ["k".repeat(64), "k".repeat(65), "claude-subscription"])
-      mutateCredentials({ action: "add", name, secret: "first", aws }, keysEnvironment, store);
-    extra("k".repeat(64));
+    const longest = "k".repeat(64), names = Array.from({ length: 16 }, (_, i) => `k${i + 1}`);
+    mutateCredentials({ action: "add", name: longest, secret: "first", aws }, keysEnvironment, store);
+    // One write for the project's first 15 keys and the other entries: on Windows each write takes over a second.
+    store.mutate((data) => {
+      for (const name of [...names, "k".repeat(65), "claude-subscription"]) data.entries[name] = structuredClone(data.entries[longest]);
+      data.claudeKeys = { [identity]: names.slice(0, 15) };
+    });
     expect(() => extra("k".repeat(65))).toThrow("at most 64 characters");
     expect(() => extra("claude-subscription")).toThrow("claude-subscription is reserved");
-    for (let i = 1; i < 16; i++) {
-      mutateCredentials({ action: "add", name: `k${i}`, secret: "first", aws }, keysEnvironment, store);
-      extra(`k${i}`);
-    }
+    extra(longest);
     extra("k1");
-    mutateCredentials({ action: "add", name: "k16", secret: "first", aws }, keysEnvironment, store);
     expect(() => extra("k16")).toThrow("at most 16");
     expect(store.read().claudeKeys?.[identity]).toHaveLength(16);
   });
