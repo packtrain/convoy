@@ -1,6 +1,6 @@
 import { hasProjectPermission, ProjectPermission } from "@/lib/authz/permissions";
 import type { ProjectRole } from "@/lib/authz/roles";
-import { appRoute, buildProjectRouteTarget, normalizeProjectParams, type RouteTarget } from "@/lib/navigation";
+import { appRoute, type RouteTarget } from "@/lib/navigation";
 
 /** What is already set up; it decides the machine and GitHub actions. */
 export interface ProjectSetup {
@@ -9,14 +9,14 @@ export interface ProjectSetup {
   github: "connect" | "link" | null;
 }
 
-export type SetupActionId = "invite" | "machine" | "github" | "agent" | "automation" | "sections" | "board" | "repeat";
+export type Walkthrough = "sections" | "board" | "repeat";
+export type SetupActionId = "invite" | "machine" | "github" | "agent" | "automation" | Walkthrough;
 
 export interface SetupAction {
   id: SetupActionId;
   title: string;
   description: string;
-  /** User settings has no route, so its Environments section is named instead of linked. */
-  target: RouteTarget | "environments";
+  target: RouteTarget | "environments" | Walkthrough;
 }
 
 export interface SetupGroup {
@@ -37,19 +37,14 @@ export function buildSetupGroups({
   organizationSlug,
   projectAlias,
   role,
-  listRef,
   setup,
 }: {
   organizationSlug: string;
   projectAlias: string;
   role: ProjectRole | null;
-  /** The List on screen, kept by the task view actions. */
-  listRef: string | null;
   setup: ProjectSetup;
 }): SetupGroup[] {
   const can = (permission: ProjectPermission) => hasProjectPermission(role, permission);
-  const list = appRoute.project(organizationSlug, projectAlias).pathname;
-  const board = appRoute.projectBoard(organizationSlug, projectAlias).pathname;
   const github = appRoute.projectGithubIntegration(organizationSlug, projectAlias);
 
   const setUp: (SetupAction | false)[] = [
@@ -100,19 +95,19 @@ export function buildSetupGroups({
       id: "sections",
       title: "Task sections",
       description: "Group related tasks in your list.",
-      target: buildProjectRouteTarget(list, normalizeProjectParams({ list: listRef, listGroupBy: "section" })),
+      target: "sections",
     },
     {
       id: "board",
       title: "Board view",
-      description: "See your tasks organized by status.",
-      target: buildProjectRouteTarget(board, normalizeProjectParams({ list: listRef })),
+      description: "Group tasks into columns and rows.",
+      target: "board",
     },
     can(ProjectPermission.TASK_UPDATE) && {
       id: "repeat",
       title: "Recurring tasks",
-      description: "Open a task and set Repeat to put it on a schedule.",
-      target: buildProjectRouteTarget(list, normalizeProjectParams({ list: listRef })),
+      description: "Schedule a task and run an agent each time.",
+      target: "repeat",
     },
   ];
 

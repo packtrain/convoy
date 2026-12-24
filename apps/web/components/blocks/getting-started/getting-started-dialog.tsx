@@ -8,8 +8,9 @@ import { UserSettingsDialog, type UserSettingsSectionId } from "@/components/blo
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildSetupGroups, resolveGithubSetup, type SetupAction, type SetupActionId, type SetupGroup } from "@/lib/getting-started/actions";
-import { AppLink, parseProjectParams, useNavigationLocation, useRouteParams } from "@/lib/navigation";
+import { AppLink } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { OrganizeWalkthrough } from "./organize-walkthrough";
 import { Harbor } from "./harbor";
 import type { GettingStartedProject } from "./use-getting-started-project";
 
@@ -31,7 +32,6 @@ interface GettingStartedDialogProps {
   project: GettingStartedProject;
 }
 
-/** The setup popup. Every action closes it and opens the page that completes the action. */
 export function GettingStartedDialog({ open, onOpenChange, organizationSlug, project }: GettingStartedDialogProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<UserSettingsSectionId>("environments");
@@ -39,7 +39,7 @@ export function GettingStartedDialog({ open, onOpenChange, organizationSlug, pro
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
-          className="top-auto bottom-(--mobile-nav-clearance) left-3 block max-h-[calc(100dvh-var(--mobile-nav-clearance)-1rem)] w-[calc(100vw-1.5rem)] max-w-[490px] origin-bottom-left translate-x-0 translate-y-0 overflow-y-auto p-0 shadow-2xl sm:max-w-[490px] md:bottom-16 md:max-h-[calc(100dvh-5rem)]"
+          className="has-[button[aria-haspopup=dialog][aria-expanded=true]]:opacity-0 top-auto bottom-(--mobile-nav-clearance) left-3 block max-h-[calc(100dvh-var(--mobile-nav-clearance)-1rem)] w-[calc(100vw-1.5rem)] max-w-[490px] origin-bottom-left translate-x-0 translate-y-0 overflow-y-auto p-0 shadow-2xl sm:max-w-[490px] md:bottom-16 md:max-h-[calc(100dvh-5rem)]"
           closeButtonClassName="cursor-pointer bg-background/85 shadow-sm hover:bg-background"
         >
           {/* Mounted only while open, so a closed popup subscribes to nothing. */}
@@ -70,20 +70,16 @@ function SetupGuide({
   onClose: () => void;
   onOpenEnvironments: () => void;
 }) {
-  const { projectAlias } = useRouteParams<{ projectAlias?: string }>();
-  const { search } = useNavigationLocation();
   const profiles = useQuery(api.cli.profiles.listByProject, { projectId: project._id });
   const github = useQuery(api.integrations.github.core.get, { projectId: project._id });
   const accounts = useQuery(api.integrations.github.accounts.listMine, {});
   const loading = profiles === undefined || github === undefined || accounts === undefined;
 
-  const view = projectAlias === project.alias ? parseProjectParams(new URLSearchParams(search)) : null;
   const account = accounts?.organizations.find(({ organizationId }) => organizationId === project.organizationId)?.account;
   const groups = buildSetupGroups({
     organizationSlug,
     projectAlias: project.alias,
     role: project.myRole,
-    listRef: view?.archived ? null : (view?.list ?? null),
     setup: { hasMachine: Boolean(profiles?.length), github: loading ? null : resolveGithubSetup(github, account?.status) },
   });
   const [selected, setSelected] = useState<SetupGroup["title"] | null>(null);
@@ -145,6 +141,13 @@ function ActionRow({ action, onSelect }: { action: SetupAction; onSelect: () => 
       <ChevronRight className="size-4 shrink-0 self-center text-muted-foreground" aria-hidden="true" />
     </>
   );
+  if (typeof action.target === "string" && action.target !== "environments") {
+    return (
+      <OrganizeWalkthrough topic={action.target} title={action.title}>
+        <button type="button" className={className}>{content}</button>
+      </OrganizeWalkthrough>
+    );
+  }
   return action.target === "environments" ? (
     <button type="button" className={className} onClick={onSelect}>
       {content}

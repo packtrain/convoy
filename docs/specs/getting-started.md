@@ -2,9 +2,8 @@
 
 OS-3228. Setup that a user can continue from inside a project, after or without
 the [first-run wizard](onboarding.md). A card in the sidebar and an entry under
-Help & resources open the same popup. Each of its actions closes the popup and
-opens the page where the user completes it. The popup itself has no forms or
-nested screens.
+Help & resources open the same popup. Set up and Delegate open the relevant page or settings dialog.
+Organize opens a walkthrough over the popup.
 
 Code: `components/blocks/getting-started/` (card, popup, project lookup),
 `lib/getting-started/actions.ts` (which actions a user gets, and where they
@@ -47,18 +46,39 @@ Guide design.
 | Set up | Link your GitHub account | An active repository, no active linked account | The same page, which has the account row |
 | Delegate | Project agents | `AGENTS_MANAGE` | Project settings → Agents |
 | Delegate | Automations | `CLI_THREAD` | Project settings → Automations |
-| Organize | Task sections | `LIST_MANAGE` | The List grouped by section, with its "Add section..." row |
-| Organize | Board view | Everyone | The List as a board |
-| Organize | Recurring tasks | `TASK_UPDATE` | The List; Repeat is set on a task |
+| Organize | Task sections | `LIST_MANAGE` | Create a section and change Group by |
+| Organize | Board view | Everyone | Group board cards into columns and rows |
+| Organize | Recurring tasks | `TASK_UPDATE` | Schedule a task and set up an agent thread |
 
 - GitHub actions are hidden when the deployment has no GitHub App, and once
   the repository and the user's account are both connected.
 - A group with no actions is hidden.
-- The three Organize actions keep the List on screen. The archived page opens
-  the default List.
+- Each Organize row opens a centered animation with sample tasks. Closing it
+  returns focus to the row. Watching never navigates or changes project data.
+  The examples follow the current theme and start paused with reduced motion.
+  Use footage of the desktop app with sample tasks. Crop and zoom to the
+  relevant controls. Keep the harbor in the guide only. Load the matching
+  light or dark clip when a lesson opens. A theme change keeps the same step.
+  Play resumes from a paused position in any step, including the last one.
+  Replay appears only when playback finishes. When a control moves or its
+  label changes, recapture both clips and check the caption timings.
+  The last frame stays visible until the user replays or closes the walkthrough.
+  - Task sections shows `#`, Space, a name and Enter in Add task, then the
+    new section, View settings and the same tasks grouped by status.
+  - Board view switches from List to Board, groups columns by Priority and
+    rows by Status, then swaps the two and returns to List.
+    See [Board rows](task-board-rows.md).
+  - Recurring tasks opens a top-level task and clicks Does not repeat beside Repeat
+    to open the schedule editor. It selects days and turns on Start a thread
+    for every occurrence. The composer shows a sample CLI profile, working
+    directory, Codex with GPT-6.3 Astra selected and a prompt. The clip stops at Make recurring.
 - Set up shows skeleton rows until CLI profiles and GitHub status load. Those
   queries run only while the popup is open.
 - User settings has no route, so Add another machine opens the dialog in place.
+
+For new recordings, load the Convoy project skill `convoy-walkthroughs`.
+It includes the renderer and timelines. The reference clips are
+`apps/web/public/walkthroughs/sections-{light,dark}.mp4`.
 
 ## Help & resources
 
@@ -76,5 +96,5 @@ Guide design.
 
 ## CLI
 
-No `convoy` command. The popup only links to pages, and the CLI already covers
+No `convoy` command. The walkthroughs are visual examples. The CLI already covers
 the actions behind them that agents need.
