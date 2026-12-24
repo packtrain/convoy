@@ -331,7 +331,9 @@ admin who is only an org member.
   [project-archive.md](project-archive.md).
 - **Delete project** opens a confirmation dialog naming the project. Confirming
   calls `projects.core.remove`, the mutation the org Projects section and the
-  sidebar row menu use, then replaces the route with the organization home,
+  sidebar row menu use. Deleting also
+  [disconnects its team environments](cli-team-environments.md#disconnecting-a-project).
+  The page then replaces the route with the organization home,
   which redirects to a remaining project or shows the empty state. Back does not
   return to the deleted project's settings. The dialog keeps the project name
   while the delete runs. A failed delete shows the error toast and stays on the

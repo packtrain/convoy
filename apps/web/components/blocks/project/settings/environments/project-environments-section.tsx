@@ -1,17 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { Check } from "lucide-react";
+import { toast } from "sonner";
+import { Check, Loader2, MoreHorizontal, Unplug } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { showConvexErrorToast } from "@/lib/errors";
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { cn } from "@/lib/utils";
-import { EnvironmentList, SpacesDialog } from "@/components/blocks/organization/settings/environments";
+import { DisconnectDialog, EnvironmentList, SpacesDialog } from "@/components/blocks/organization/settings/environments";
 import { PROJECT_SETTINGS_SECTION_DESCRIPTIONS } from "@/components/blocks/project/settings/project-settings-config";
 
 type AllowedEnvironment = FunctionReturnType<typeof api.cli.environments.listForProject>[number];
@@ -22,7 +24,15 @@ function presence({ enrolled, isOnline, lastSeenAt }: AllowedEnvironment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-function EnvironmentRow({ environment, onConnect, onSpaces, connecting }: { environment: AllowedEnvironment; onConnect: () => void; onSpaces: () => void; connecting: boolean }) {
+function EnvironmentRow({ environment, onConnect, onDisconnect, onSpaces, connecting, checking }: {
+  environment: AllowedEnvironment;
+  onConnect: () => void;
+  onDisconnect: () => void;
+  onSpaces: () => void;
+  connecting: boolean;
+  /** Counting its running threads before the disconnect prompt opens. */
+  checking: boolean;
+}) {
   const { online, label } = presence(environment);
   return (
     <div className="flex min-w-0 items-center gap-3 px-4 py-3">
@@ -38,7 +48,15 @@ function EnvironmentRow({ environment, onConnect, onSpaces, connecting }: { envi
       {environment.connected ? (
         <>
           {environment.enrolled && <Button variant="ghost" size="sm" className="shrink-0 cursor-pointer" onClick={onSpaces}>Workspaces</Button>}
-          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden />Connected</span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden /><span className="max-sm:sr-only">Connected</span></span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`} aria-busy={checking}>{checking ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem variant="destructive" onSelect={onDisconnect}><Unplug className="size-3.5" />Disconnect</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </>
       ) : (
         <Button variant="secondary" size="sm" className="shrink-0 cursor-pointer" disabled={connecting} onClick={onConnect}>Connect</Button>
@@ -63,6 +81,13 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
   const [connecting, setConnecting] = useState<Id<"environments"> | null>(null);
   // By id, so an open Workspaces follows a rename and closes when the environment goes.
   const [spacesId, setSpacesId] = useState<Id<"environments"> | null>(null);
+  const convex = useConvex();
+  const disconnect = useMutation(api.cli.environments.disconnectProject);
+  const [toDisconnect, setToDisconnect] = useState<{ _id: Id<"environments">; projectId: Id<"projects">; running: number | null } | null>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const disconnectRow = environments?.find((environment) => environment._id === toDisconnect?._id && toDisconnect.projectId === projectId && environment.connected);
+  // The prompt, or its count on the way, goes with the project's connection, so a reconnected one is asked about again.
+  if (toDisconnect && !disconnectRow) setToDisconnect(null);
   const spaces = environments?.find((environment) => environment._id === spacesId && environment.connected && environment.enrolled);
 
   return (
@@ -81,6 +106,18 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
             environment={environment}
             connecting={connecting === environment._id}
             onSpaces={() => setSpacesId(environment._id)}
+            checking={toDisconnect?._id === environment._id && toDisconnect.running === null}
+            onDisconnect={() => {
+              if (toDisconnect) return;
+              const asked = { _id: environment._id, projectId, running: null };
+              setToDisconnect(asked);
+              convex.query(api.cli.environments.countRunningThreads, { environmentId: environment._id, projectId })
+                .then((counts) => setToDisconnect((current) => current === asked ? { ...asked, running: counts[0]?.running ?? 0 } : current))
+                .catch((error: unknown) => {
+                  showConvexErrorToast(error, "Failed to check for running threads. Nothing was disconnected.");
+                  setToDisconnect((current) => current === asked ? null : current);
+                });
+            }}
             onConnect={() => {
               setConnecting(environment._id);
               connect({ environmentId: environment._id, projectId })
@@ -94,6 +131,22 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
         <p className="pt-2 text-xs text-muted-foreground">
           Each project on a machine gets its own workspaces, but network access isn&apos;t isolated: runs can reach services on the machine&apos;s network.
         </p>
+      )}
+      {disconnectRow && toDisconnect && toDisconnect.running !== null && projectId && (
+        <DisconnectDialog
+          title={`Disconnect ${disconnectRow.name}`}
+          subject="Members of this project can no longer run agents on it."
+          running={toDisconnect.running}
+          busy={disconnecting}
+          onConfirm={() => {
+            setDisconnecting(true);
+            disconnect({ environmentId: disconnectRow._id, projectId })
+              .then(() => { toast.success(`${disconnectRow.name} disconnected`); setToDisconnect((current) => current?._id === disconnectRow._id ? null : current); })
+              .catch((error: unknown) => showConvexErrorToast(error, "Failed to disconnect"))
+              .finally(() => setDisconnecting(false));
+          }}
+          onClose={() => setToDisconnect(null)}
+        />
       )}
       {spaces && projectId && <SpacesDialog key={spaces._id} environment={spaces} projectId={projectId} onClose={() => setSpacesId(null)} />}
     </section>

@@ -6,7 +6,7 @@ import { buildPathEntry, createTestContext } from "../../convex-testing";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { MIN_SUPPORTED_CLI_VERSION } from "../lib/http/registerBody";
 import { errors } from "./errors";
-import { ONLINE_THRESHOLD_MS, STREAM_SPACE_REMOVED_REASON } from "./lib/constants";
+import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, STREAM_SPACE_REMOVED_REASON } from "./lib/constants";
 import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
 import { insertAutomationRun } from "../automations/lib/automationRunsRepo";
 import { patchAutomation } from "../automations/lib/automationsRepo";
@@ -41,6 +41,15 @@ async function keyIdOf(t: T, apiKey: string): Promise<Id<"apiKeys">> {
   const auth = await t.query(internal.apiKeys.core.validateByKey, { apiKey, bridge: true });
   if (!auth) throw new Error("key invalid");
   return auth.apiKeyId;
+}
+
+/** Runs the jobs just scheduled and those they schedule, not the ones due later: a removal's turns and Guides fail there. */
+async function runScheduled(t: T) {
+  for (let pass = 0; pass < 3; pass++) {
+    if (vi.isFakeTimers()) vi.advanceTimersByTime(1);
+    else await new Promise((resolve) => setTimeout(resolve, 5));
+    await t.finishInProgressScheduledFunctions();
+  }
 }
 
 describe("cli/environments", () => {
@@ -233,6 +242,7 @@ describe("cli/environments", () => {
     await asUser.mutation(api.cli.environments.remove, { environmentId });
 
     expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey })).toBeNull();
+    await runScheduled(t);
     await t.run(async (db) => {
       expect(await db.db.get("cliSessions", sessionId)).toBeNull();
       expect(await db.db.get("cliMessages", message._id)).toMatchObject({ status: "failed", errorMessage: "Environment deleted" });
@@ -254,6 +264,7 @@ describe("cli/environments", () => {
     expect(await t.mutation(api.cli.environments.removeByKey, { apiKey })).toEqual({ status: "ok" });
 
     expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey })).toBeNull();
+    await runScheduled(t);
     await t.run(async (db) => {
       expect(await db.db.get("cliSessions", sessionId)).toBeNull();
       expect((await db.db.get("cliProfiles", profileId))?.isDeleted).toBe(true);
@@ -836,6 +847,7 @@ describe("team environments slice 2: connect once, a private workspace per membe
 
       // Deleting the environment fails the run and removes both workspaces' profiles.
       await asUser.mutation(api.cli.environments.remove, { environmentId });
+      await runScheduled(t);
       await t.run(async (db) => {
         expect(await db.db.get("cliMessages", started.assistantMessageId)).toMatchObject({ status: "failed", errorMessage: "Environment deleted" });
         expect((await db.db.query("cliProfiles").collect()).every((profile) => profile.isDeleted)).toBe(true);
@@ -1124,6 +1136,7 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       // A member can't remove a teammate's Space.
       await expect(bob.asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: alice.user._id })).rejects.toThrow(errors.SPACES_MANAGE_REQUIRED);
       await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: alice.user._id });
+      await runScheduled(t);
 
       await t.run(async (db) => {
         expect(await db.db.get("cliMessages", aliceSpace.run.assistantMessageId)).toMatchObject({ status: "failed", errorMessage: STREAM_SPACE_REMOVED_REASON });
@@ -1198,6 +1211,7 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       await asUser.mutation(api.projects.members.remove, { projectId: project._id, userId: bob.user._id });
       await settle();
       expect(await heartbeat(bobSpace)).toBe("unauthorized");
+      await runScheduled(t);
       expect(await run(bobSpace)).toMatchObject({ status: "failed", errorMessage: STREAM_SPACE_REMOVED_REASON });
       expect(await t.run(async (db) => db.db.get("cliProfiles", bobSpace.profileId))).toMatchObject({ isDeleted: true });
       expect(await heartbeat(aliceSpace)).toBe("ok");
@@ -1224,6 +1238,7 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       await settle();
       expect(await heartbeat(aliceSpace)).toBe("unauthorized");
       expect(await heartbeat(aliceSecond)).toBe("unauthorized");
+      await runScheduled(t);
       expect(await run(aliceSpace)).toMatchObject({ status: "failed", errorMessage: STREAM_SPACE_REMOVED_REASON });
       expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: pendingKey.key, bridge: true })).toBeNull();
       expect(await t.run(async (db) => db.db.get("setupRequests", pending))).toBeNull();
@@ -1314,6 +1329,7 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
     const { asUser, t, org, project, user, environmentId, machineKey } = await connectedTeamEnvironment(ctx);
     const first = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
     await asUser.mutation(api.cli.environments.remove, { environmentId });
+    await runScheduled(t);
     const added = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Build box", projects: [project._id] });
     if ((await exchange(t, added.enrollment.token)).status !== "approved") throw new Error("not enrolled");
     await asUser.mutation(api.cli.environments.connectProject, { environmentId: added.environmentId, projectId: project._id });
@@ -1346,11 +1362,207 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       const ctx = createTestContext();
       const { asUser, t, project, environmentId, alice, aliceSpace } = await twoRunningSpaces(ctx);
       await t.run(async (db) => db.db.patch("cliSessions", aliceSpace.sessionId, { isOnline: false }));
+      // A disconnect's prompt counts it with Bob's online one (CR OS-2691 round 2 #3).
+      expect(await asUser.query(api.cli.environments.countRunningThreads, { environmentId })).toEqual([{ projectId: project._id, running: 2 }]);
       await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: alice.user._id });
       // Only the cleanup removal schedules, not the lease's watchdog.
       vi.advanceTimersByTime(1);
       await t.finishInProgressScheduledFunctions();
       expect(await t.run(async (db) => db.db.get("cliMessages", aliceSpace.run.assistantMessageId))).toMatchObject({ status: "failed", errorMessage: STREAM_SPACE_REMOVED_REASON });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  /** twoRunningSpaces with a second connected project WEB, where Bob has a Space too, and Carol's setup in OS waiting with its key minted. */
+  async function twoConnectedProjects(ctx: Ctx) {
+    const setup = await twoRunningSpaces(ctx);
+    const { asUser, t, org, project, user, environmentId, machineKey, bob } = setup;
+    const web = await ctx.project(org._id, user._id, { alias: "WEB" });
+    await asUser.mutation(api.cli.environments.setProjects, { environmentId, projects: [project._id, web._id], disconnect: [] });
+    await asUser.mutation(api.cli.environments.connectProject, { environmentId, projectId: web._id });
+    await ctx.projectMember(web._id, bob.user._id, "member");
+    const bobWeb = await registerWorkspace(t, machineKey, await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: web._id }), bob.user._id, web._id);
+    const carol = await ctx.setupUser();
+    await ctx.orgMember(org._id, carol.user._id, "member");
+    await ctx.projectMember(project._id, carol.user._id, "member");
+    const pending = await carol.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    const pendingKey = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: pending });
+    const heartbeat = (space: { sessionId: Id<"cliSessions">; worker: { key: string } }) => t.mutation(api.cli.sessions.heartbeatByKey, { sessionId: space.sessionId, apiKey: space.worker.key });
+    const turn = (space: { run: { assistantMessageId: Id<"cliMessages"> } }) => t.run((db) => db.db.get("cliMessages", space.run.assistantMessageId));
+    const environment = () => t.run(async (db) => {
+      const row = await db.db.get("environments", environmentId);
+      return row?.scope === "team" ? { allowed: row.projectIds, connected: row.connectedProjectIds } : null;
+    });
+    return { ...setup, web, bobWeb, carol, pending, pendingKey, heartbeat, turn, environment };
+  }
+
+  /** `copies` more of this Space's profile and session, each running `turns` turns, with a profile row near the 1 MiB cap, as a long worktree list makes it. */
+  async function copyBusySpace(t: T, space: { profileId: Id<"cliProfiles">; sessionId: Id<"cliSessions">; thread: { _id: Id<"cliThreads"> }; run: { assistantMessageId: Id<"cliMessages"> } }, copies: number, turns: number) {
+    const bare = <D extends { _id: unknown; _creationTime: number }>(row: D | null) => {
+      const { _id: _, _creationTime: __, ...rest } = row!;
+      void _; void __;
+      return rest;
+    };
+    for (let copy = 0; copy < copies; copy++) {
+      await t.run(async ({ db }) => {
+        const [profile, session, thread, message] = [bare(await db.get("cliProfiles", space.profileId)), bare(await db.get("cliSessions", space.sessionId)),
+          bare(await db.get("cliThreads", space.thread._id)), bare(await db.get("cliMessages", space.run.assistantMessageId))];
+        const profileId = await db.insert("cliProfiles", { ...profile, profileKey: `busy-${copy}`, hostname: "x".repeat(900_000) });
+        const sessionId = await db.insert("cliSessions", { ...session, profileId, instanceId: `busy-${copy}` });
+        for (let turn = 0; turn < turns; turn++) {
+          const threadId = await db.insert("cliThreads", { ...thread, profileId, claimedBySessionId: sessionId, streamWatchdogId: undefined });
+          await db.patch("cliThreads", threadId, { activeAssistantMessageId: await db.insert("cliMessages", { ...message, threadId, claimedBySessionId: sessionId }) });
+        }
+      });
+    }
+  }
+
+  // Closest is the member-removal test above; it removes one member's Spaces, this every member's in one project (OS-2691).
+  test("a project admin disconnects their project: every Space, key and setup there goes, another project keeps working, and reconnecting gives each member their own folder back", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, project, web, environmentId, machineKey, alice, aliceSpace, bob, bobSpace, bobWeb, carol, pending, pendingKey, heartbeat, turn, environment } = await twoConnectedProjects(ctx);
+      const target = { environmentId, projectId: project._id };
+      // Carol runs WEB as its admin: no right over OS here.
+      await ctx.projectMember(web._id, carol.user._id, "project-admin");
+      await expect(carol.asUser.mutation(api.cli.environments.disconnectProject, target)).rejects.toThrow(errors.PROJECT_ENVIRONMENTS_MANAGE_REQUIRED);
+      await expect(carol.asUser.query(api.cli.environments.countRunningThreads, target)).rejects.toThrow(errors.SPACES_MANAGE_REQUIRED);
+      await expect(carol.asUser.query(api.cli.environments.countRunningThreads, { environmentId })).rejects.toThrow(errors.SPACES_MANAGE_REQUIRED);
+
+      await setProjectRole(t, project._id, bob.user._id, "project-admin");
+      expect(await bob.asUser.query(api.cli.environments.countRunningThreads, target)).toEqual([{ projectId: project._id, running: 2 }]);
+      // Bob's agent waits for his answer: a disconnect ends that turn without failing it, so it isn't counted (CR round 1 #7).
+      await t.mutation(api.cli.interactionRequests.create, {
+        threadId: bobSpace.thread._id, messageId: bobSpace.run.assistantMessageId, sessionId: bobSpace.sessionId, apiKey: bobSpace.worker.key,
+        requestId: "q1", kind: "question", payloadJson: JSON.stringify({ question: "Which branch?" }), expiresAt: Date.now() + 60_000,
+      });
+      expect(await asUser.query(api.cli.environments.countRunningThreads, { environmentId })).toEqual([{ projectId: project._id, running: 1 }]);
+      await bob.asUser.mutation(api.cli.environments.disconnectProject, target);
+      // Refused at once, before any job ran.
+      expect(await heartbeat(aliceSpace)).toBe("unauthorized");
+      await runScheduled(t);
+
+      expect(await turn(aliceSpace)).toMatchObject({ status: "failed", errorMessage: STREAM_ENVIRONMENT_DELETED_REASON });
+      expect(await turn(bobSpace)).toMatchObject({ status: "completed" });
+      for (const space of [aliceSpace, bobSpace]) {
+        expect(await heartbeat(space)).toBe("unauthorized");
+        expect(await t.run((db) => db.db.get("cliProfiles", space.profileId))).toMatchObject({ isDeleted: true, deletedBy: bob.user._id });
+      }
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: pendingKey.key, bridge: true })).toBeNull();
+      expect(await t.run((db) => db.db.get("setupRequests", pending))).toBeNull();
+      expect(await heartbeat(bobWeb)).toBe("ok");
+      expect(await environment()).toEqual({ allowed: [project._id, web._id], connected: [web._id] });
+      expect(await bob.asUser.query(api.cli.environments.countRunningThreads, target)).toEqual([]);
+
+      // Nothing starts there until a project admin connects again.
+      await expect(alice.asUser.mutation(api.cli.setupRequests.createTeam, target)).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+      expect((await alice.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([]);
+      expect((await bob.asUser.query(api.cli.setupRequests.listOffered, { projectId: web._id })).environments).toEqual([]);
+      await bob.asUser.mutation(api.cli.environments.disconnectProject, target);
+
+      await bob.asUser.mutation(api.cli.environments.connectProject, target);
+      expect(await asUser.query(api.cli.environments.listSpaces, target)).toEqual([]);
+      const again = await registerWorkspace(t, machineKey, await alice.asUser.mutation(api.cli.setupRequests.createTeam, target), alice.user._id, project._id);
+      expect(again.profileKey).toBe(aliceSpace.profileKey);
+      expect(again.profileId).not.toBe(aliceSpace.profileId);
+      expect(await heartbeat(aliceSpace)).toBe("unauthorized");
+      const bobAgain = await registerWorkspace(t, machineKey, await bob.asUser.mutation(api.cli.setupRequests.createTeam, target), bob.user._id, project._id);
+      expect(bobAgain.profileKey).toBe(bobSpace.profileKey);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Closest is the disconnect test above; this changes the allowed list, as the org admin only.
+  test("Edit projects allows more without connecting them, disconnects a connected one left out, and never stores an empty selection", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, org, user, project, web, environmentId, aliceSpace, bob, bobWeb, heartbeat, turn, environment } = await twoConnectedProjects(ctx);
+      const set = (projects: "all" | Id<"projects">[], as = asUser, disconnect: Id<"projects">[] = []) => as.mutation(api.cli.environments.setProjects, { environmentId, projects, disconnect });
+      await setProjectRole(t, project._id, bob.user._id, "project-admin");
+      await expect(set("all", bob.asUser)).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
+      const stranger = await ctx.setupProject();
+      await expect(set("all", stranger.asUser)).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+      await expect(set([])).rejects.toThrow(errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+      await expect(set([project._id, stranger.project._id])).rejects.toThrow(errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+      const personal = await enroll(t, asUser);
+      await expect(asUser.mutation(api.cli.environments.setProjects, { environmentId: personal.environmentId as Id<"environments">, projects: "all", disconnect: [] })).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+
+      // All keeps every connection; an archived project stays allowed but is never added.
+      const docs = await ctx.project(org._id, user._id, { alias: "DOCS" });
+      await set("all");
+      expect(await environment()).toEqual({ allowed: [], connected: [project._id, web._id] });
+      await t.run((db) => db.db.patch("projects", docs._id, { isArchived: true }));
+      await expect(set([project._id, docs._id])).rejects.toThrow(errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+      await t.run((db) => db.db.patch("projects", web._id, { isArchived: true }));
+
+      // Back to a selection without OS: refused until the admin confirmed losing OS (CR round 1 #3), then WEB is untouched.
+      await expect(set([web._id], asUser, [web._id])).rejects.toThrow(errors.TEAM_ENVIRONMENT_CONNECTIONS_CHANGED);
+      expect(await environment()).toEqual({ allowed: [], connected: [project._id, web._id] });
+      await set([web._id, web._id], asUser, [project._id]);
+      await runScheduled(t);
+      expect(await environment()).toEqual({ allowed: [web._id], connected: [web._id] });
+      expect(await turn(aliceSpace)).toMatchObject({ status: "failed", errorMessage: STREAM_ENVIRONMENT_DELETED_REASON });
+      expect(await heartbeat(aliceSpace)).toBe("unauthorized");
+      expect(await heartbeat(bobWeb)).toBe("ok");
+      expect(await asUser.query(api.cli.environments.listForProject, { projectId: project._id })).toEqual([]);
+
+      // Allowed again, it waits for its project admin.
+      await set([project._id, web._id]);
+      expect(await environment()).toEqual({ allowed: [project._id, web._id], connected: [web._id] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Closest is the disconnect test above; here the project mutation schedules it, for each environment.
+  test("archiving or deleting a project disconnects it from every environment; unarchiving reconnects none", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    vi.useFakeTimers();
+    try {
+      const ctx = createTestContext({ transactionLimits: true });
+      const { asUser, t, org, project, web, environmentId, aliceSpace, bobWeb, heartbeat, turn, environment } = await twoConnectedProjects(ctx);
+      const other = await asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "Second box", projects: "all" });
+      for (const projectId of [project._id, web._id]) await asUser.mutation(api.cli.environments.connectProject, { environmentId: other.environmentId, projectId });
+      const second = () => t.run(async (db) => (await db.db.get("environments", other.environmentId) as { connectedProjectIds?: string[] }).connectedProjectIds);
+      const pass = async () => { vi.advanceTimersByTime(1); await t.finishInProgressScheduledFunctions(); };
+      const settle = async () => { for (let i = 0; i < 10; i++) await pass(); };
+      // A busy machine: reading every profile, or settling every turn, in the disconnect's own transaction would pass
+      // Convex's limits and undo it (CR round 2 #1), for the small project on it too (CR round 3 #1).
+      await copyBusySpace(t, aliceSpace, 20, 20);
+      expect(await asUser.query(api.cli.environments.countRunningThreads, { environmentId })).toEqual([{ projectId: project._id, running: 402 }]);
+
+      // Each environment goes on its own: a connection made after its pass stays (CR round 1 #2).
+      await asUser.mutation(api.projects.core.setArchived, { id: web._id, isArchived: true });
+      await pass();
+      expect(await heartbeat(bobWeb)).toBe("unauthorized");
+      await asUser.mutation(api.cli.environments.connectProject, { environmentId, projectId: web._id });
+      await settle();
+      expect(await environment()).toMatchObject({ connected: [project._id, web._id] });
+      expect(await second()).toEqual([project._id]);
+
+      // Unarchived at once: still disconnected everywhere, never on some machines only.
+      await asUser.mutation(api.projects.core.setArchived, { id: web._id, isArchived: false });
+      await asUser.mutation(api.projects.core.setArchived, { id: web._id, isArchived: true });
+      await asUser.mutation(api.projects.core.setArchived, { id: web._id, isArchived: false });
+      await settle();
+      expect(await environment()).toEqual({ allowed: [project._id, web._id], connected: [project._id] });
+      expect(await heartbeat(aliceSpace)).toBe("ok");
+
+      await asUser.mutation(api.projects.core.remove, { id: project._id });
+      await pass();
+      expect(await heartbeat(aliceSpace)).toBe("unauthorized");
+      await settle();
+      expect(await turn(aliceSpace)).toMatchObject({ status: "failed", errorMessage: STREAM_ENVIRONMENT_DELETED_REASON });
+      expect(await t.run(async (db) => (await db.db.query("cliMessages").collect()).filter((message) => message.status === "streaming"))).toEqual([]);
+      // Still listed as allowed: dropping a deleted project could empty the list, which means every project.
+      expect(await environment()).toEqual({ allowed: [project._id, web._id], connected: [] });
+      expect(await second()).toEqual([]);
+      expect(await t.run(async (db) => (await Promise.all((await db.db.query("cliSessions").collect()).map((session) => db.db.get("cliProfiles", session.profileId)))).filter((profile) => profile?.projectId === project._id))).toEqual([]);
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();
@@ -1628,7 +1840,8 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
       const workerKeyId = await keyIdOf(team.t, worker.key);
       const root = `/srv/convoy-projects/${request.profileKey}`;
       const session = await team.t.mutation(internal.cli.sessions.register, {
-        instanceId: "project-space", userId: account._id, apiKeyId: workerKeyId, projectId: team.project._id, profileKey: request.profileKey,
+        // A worker's own per process, so a new Space's never matches the removed one's.
+        instanceId: `project-space-${request._id}`, userId: account._id, apiKeyId: workerKeyId, projectId: team.project._id, profileKey: request.profileKey,
         paths: [{ path: root, ...(remote ? { gitRemoteUrl: remote } : {}) }],
       });
       return { ...session, request, worker, root };
@@ -2088,6 +2301,7 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
       const [guide] = await t.run((db) => db.db.query("integrationPullRequestGuides").collect());
       expect(guide.status).toBe("writing");
       await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: account._id });
+      await runScheduled(t);
       expect((await t.run((db) => db.db.get("integrationPullRequestGuides", guide._id)))).toMatchObject({ status: "failed", failureReason: "Workspace removed by an admin" });
 
       await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
@@ -2111,6 +2325,67 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
       expect((await runs()).find((row) => row.aboutLabel.includes("#5"))).toMatchObject({ outcome: "skipped" });
       expect((await runs()).find((row) => row.aboutLabel.includes("#6"))).toMatchObject({ outcome: "queued" });
       expect((await t.run((db) => db.db.get("automations", automationId)))?.lastRun?.outcome).toBe("queued");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Closest are the removal tests above; they remove the one Space, so the environment stays connected (OS-2691).
+  test("disconnecting the project skips queued events, fails its unclaimed Guide and leaves no service request to start; a reconnect replays nothing", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const { t, asUser, project, environmentId, machineKey, openPull, runs, registerSpace } = await projectRunSetup();
+      const target = { environmentId, projectId: project._id };
+      const pull = async (number: number) => (await runs()).find((row) => row.aboutLabel.includes(`#${number}`));
+      await openPull(3);
+      const [stale] = await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey });
+      await asUser.mutation(api.cli.environments.disconnectProject, target);
+      await drain(t, 1_000);
+      expect(await pull(3)).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "workspace" });
+      expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual([]);
+      await expect(t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: stale._id })).rejects.toThrow(errors.SETUP_REQUEST_NOT_FOUND);
+      await openPull(4);
+      expect(await pull(4)).toMatchObject({ outcome: "skipped", missing: "workspace" });
+      await expect(asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id })).rejects.toThrow("Run as Project needs a team environment");
+
+      const reconnect = async () => {
+        await asUser.mutation(api.cli.environments.connectProject, target);
+        await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
+      };
+      // Queued for a Space that registers, then disconnected and set up again before the event's run started (CR round 1 #1).
+      await reconnect();
+      await openPull(6);
+      expect(await pull(6)).toMatchObject({ outcome: "queued" });
+      await registerSpace();
+      await t.mutation(internal.automations.runs.dispatchQueued, { projectId: project._id });
+      expect(await pull(6)).toBeUndefined();
+      await asUser.mutation(api.cli.environments.disconnectProject, target);
+      // The disconnect's own job, ahead of the event's run.
+      await t.mutation(internal.cli.profiles.endEnvironmentProfiles, { environmentId, projectIds: [project._id], before: Date.now() + 1_000, reason: STREAM_ENVIRONMENT_DELETED_REASON });
+      vi.setSystemTime(Date.now() + 1_000);
+      await reconnect();
+      const space = await registerSpace();
+      await drain(t, 20_000);
+      expect(await t.run((db) => db.db.query("cliThreads").collect())).toEqual([]);
+      expect(await pull(6)).toMatchObject({ outcome: "skipped", reason: "unavailable", missing: "workspace" });
+      await openPull(5);
+      const [guide] = await t.run((db) => db.db.query("integrationPullRequestGuides").collect());
+      expect(guide.status).toBe("writing");
+      // Another Guide's agent waits for an answer: no worker can resume it, so it fails too (CR round 2 #2).
+      await openPull(7);
+      const parked = (await t.run((db) => db.db.query("integrationPullRequestGuides").collect())).find((row) => row.number === 7)!;
+      const run = (await startTurn(t, space, parked.threadId))!;
+      await t.mutation(api.cli.interactionRequests.create, { threadId: parked.threadId, messageId: run.assistantMessageId, sessionId: space.sessionId, apiKey: space.worker.key,
+        requestId: "q1", kind: "question", payloadJson: JSON.stringify({ question: "Which base?" }), expiresAt: Date.now() + 600_000 });
+      await asUser.mutation(api.cli.environments.disconnectProject, target);
+      await drain(t, 2_000);
+      for (const { _id } of [guide, parked]) {
+        expect(await t.run((db) => db.db.get("integrationPullRequestGuides", _id))).toMatchObject({ status: "failed", failureReason: STREAM_ENVIRONMENT_DELETED_REASON });
+      }
+      expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: space.worker.key, bridge: true })).toBeNull();
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();

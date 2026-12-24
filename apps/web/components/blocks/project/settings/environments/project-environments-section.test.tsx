@@ -9,8 +9,11 @@ import { ProjectEnvironmentsSection } from "./index";
 const queries = vi.hoisted(() => ({ role: "member", projectsLoaded: false, environments: [] as unknown[], spaces: [] as unknown[] }));
 const connect = vi.hoisted(() => vi.fn(async () => null));
 const removeSpace = vi.hoisted(() => vi.fn(async () => null));
+const disconnect = vi.hoisted(() => vi.fn(async () => null));
+const countRunning = vi.hoisted(() => vi.fn(async () => [] as { projectId: string; running: number }[]));
 const listSpacesArgs = vi.hoisted(() => [] as unknown[]);
 vi.mock("convex/react", () => ({
+  useConvex: () => ({ query: countRunning }),
   useQuery: (name: string, args: unknown) => {
     if (args === "skip") return undefined;
     if (name === "role") return (args as { organizationId: string }).organizationId === "org1" ? queries.role : null;
@@ -18,10 +21,11 @@ vi.mock("convex/react", () => ({
     if (name === "listSpaces") { listSpacesArgs.push(args); return queries.spaces; }
     return queries.environments;
   },
-  useMutation: (name: string) => (name === "removeSpace" ? removeSpace : connect),
+  useMutation: (name: string) => (name === "removeSpace" ? removeSpace : name === "disconnectProject" ? disconnect : connect),
 }));
 vi.mock("@/convex/_generated/api", () => ({ api: { organizations: { members: { getMyRole: "role" } }, projects: { core: { listAllForOrganization: "projects" } }, cli: { environments: {
-  listForProject: "listForProject", connectProject: "connectProject", listSpaces: "listSpaces", removeSpace: "removeSpace" } } } }));
+  listForProject: "listForProject", connectProject: "connectProject", listSpaces: "listSpaces", removeSpace: "removeSpace",
+  disconnectProject: "disconnectProject", countRunningThreads: "countRunningThreads" } } } }));
 
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 const organizationId = "org1" as Id<"organizations">;
@@ -81,4 +85,58 @@ test("a connected, enrolled environment's Workspaces lists and removes this proj
   queries.environments = [];
   view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
   expect(screen.queryByText("Workspaces on Build box")).toBeNull();
+});
+
+// Closest is the Connect test above; its rows have no confirmation.
+test("Disconnect says how many running threads fail, then disconnects this project only (OS-2691)", async () => {
+  queries.environments = [row, { ...row, _id: "e2", name: "GPU box", connected: true }];
+  countRunning.mockResolvedValue([{ projectId: "p1", running: 1 }]);
+  const view = render(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  // Not connected: nothing to disconnect.
+  expect(screen.queryByRole("button", { name: "Environment options for Build box" })).toBeNull();
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for GPU box" }), { button: 0, ctrlKey: false });
+  await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect" })); });
+  expect(countRunning).toHaveBeenCalledWith("countRunningThreads", { environmentId: "e2", projectId: "p1" });
+  expect(screen.getByRole("dialog", { name: "Disconnect GPU box" }).textContent).toContain("1 running thread will fail.");
+  expect(disconnect).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Disconnect" })); });
+  expect(disconnect).toHaveBeenCalledWith({ environmentId: "e2", projectId: "p1" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  // A prompt whose connection went is gone for good: a reconnect doesn't bring it back (CR round 1 #6).
+  const ask = async () => {
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for GPU box" }), { button: 0, ctrlKey: false });
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect" })); });
+  };
+  await ask();
+  expect(screen.getByRole("dialog", { name: "Disconnect GPU box" })).toBeTruthy();
+  const connected = queries.environments;
+  queries.environments = [row, { ...row, _id: "e2", name: "GPU box", connected: false }];
+  view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  queries.environments = connected;
+  view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  // While the count loads, the row says so and a second request can't start.
+  let counted = () => {};
+  countRunning.mockImplementationOnce(() => new Promise((resolve) => { counted = () => resolve([]); }));
+  await ask();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Environment options for GPU box" }).getAttribute("aria-busy")).toBe("true");
+  const calls = countRunning.mock.calls.length;
+  await ask();
+  expect(countRunning).toHaveBeenCalledTimes(calls);
+  // Reconnected meanwhile, a late count opens nothing (CR round 2 #4).
+  queries.environments = [row];
+  view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  queries.environments = connected;
+  view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  await act(async () => counted());
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  // Another project's settings, on the same machine, never take over this one's count (CR round 3 #3).
+  countRunning.mockImplementationOnce(() => new Promise((resolve) => { counted = () => resolve([{ projectId: "p1", running: 3 }]); }));
+  await ask();
+  view.rerender(<ProjectEnvironmentsSection projectId={"p2" as Id<"projects">} organizationSlug="acme" organizationId={organizationId} />);
+  await act(async () => counted());
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

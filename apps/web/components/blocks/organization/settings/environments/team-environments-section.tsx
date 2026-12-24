@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { Eraser, MoreHorizontal, Pencil, Terminal, Unplug, Users } from "lucide-react";
+import { Eraser, FolderCog, MoreHorizontal, Pencil, Terminal, Unplug, Users } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { CLI_TYPE_MAP } from "@/lib/cli-runtime-ui/registry";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { EnvironmentList } from "./environment-list";
-import { EnrollCommandDialog, type Enrollment } from "./team-environment-dialogs";
+import { EditProjectsDialog, EnrollCommandDialog, type Enrollment } from "./team-environment-dialogs";
 import { SpacesDialog } from "./spaces-dialog";
 
 type TeamEnvironment = FunctionReturnType<typeof api.cli.environments.listTeam>[number];
@@ -44,11 +44,12 @@ function keyState({ teamKeyRuntimes }: TeamEnvironment) {
   return `Team default key for ${teamKeyRuntimes.map((runtime) => CLI_TYPE_MAP[runtime as keyof typeof CLI_TYPE_MAP] ?? runtime).join(", ")}`;
 }
 
-function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, onRename, onCleanup, onDelete }: {
+function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, onProjects, onRename, onCleanup, onDelete }: {
   environment: TeamEnvironment;
   menuButton: (element: HTMLButtonElement | null) => void;
   onNewCommand: () => void;
   onSpaces: () => void;
+  onProjects: () => void;
   onRename: () => void;
   onCleanup: () => void;
   onDelete: () => void;
@@ -81,6 +82,7 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
         <DropdownMenuContent align="end" className="w-44">
           {!environment.connected && <DropdownMenuItem onSelect={onNewCommand}><Terminal className="size-3.5" />New command</DropdownMenuItem>}
           {environment.enrolled && <DropdownMenuItem onSelect={onSpaces}><Users className="size-3.5" />Workspaces</DropdownMenuItem>}
+          <DropdownMenuItem onSelect={onProjects}><FolderCog className="size-3.5" />Edit projects</DropdownMenuItem>
           <DropdownMenuItem onSelect={onRename}><Pencil className="size-3.5" />Rename</DropdownMenuItem>
           <DropdownMenuItem onSelect={onCleanup}><Eraser className="size-3.5" />Worktree cleanup</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={onDelete}><Unplug className="size-3.5" />Deregister</DropdownMenuItem>
@@ -102,7 +104,10 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
   // By id too, so an open Workspaces follows a rename and closes when the environment goes.
   const [spacesId, setSpacesId] = useState<Id<"environments"> | null>(null);
   const spaces = environments?.find((environment) => environment._id === spacesId);
-  // Each row's menu button, so closing Workspaces, opened from its menu, focuses it again.
+  // A new object each time it opens, so a save that ends late never closes a later one.
+  const [editing, setEditing] = useState<{ _id: Id<"environments"> } | null>(null);
+  const toEdit = environments?.find((environment) => environment._id === editing?._id);
+  // Each row's menu button, so closing Workspaces or Edit projects, opened from its menu, focuses it again.
   const menuButtons = useRef(new Map<Id<"environments">, HTMLButtonElement>());
   // By id, so an open Deregister dialog shows the live row and closes when it goes.
   const [toDeleteId, setToDeleteId] = useState<Id<"environments"> | null>(null);
@@ -135,6 +140,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
             menuButton={(element) => { if (element) menuButtons.current.set(environment._id, element); else menuButtons.current.delete(environment._id); }}
             onNewCommand={() => void newCommand(environment)}
             onSpaces={() => setSpacesId(environment._id)}
+            onProjects={() => setEditing({ _id: environment._id })}
             onRename={() => setToRename(environment)}
             onCleanup={() => setToClean(environment)}
             onDelete={() => setToDeleteId(environment._id)}
@@ -143,6 +149,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
       </EnvironmentList>
       <EnrollCommandDialog enrollment={enrollment} onClose={() => setEnrollment(null)} />
       {spaces && <SpacesDialog key={spaces._id} environment={spaces} returnFocus={() => menuButtons.current.get(spaces._id)} onClose={() => setSpacesId(null)} />}
+      {toEdit && <EditProjectsDialog key={toEdit._id} organizationId={organizationId} environment={toEdit} returnFocus={() => menuButtons.current.get(toEdit._id)} onClose={() => setEditing((current) => current === editing ? null : current)} />}
       <RenameEnvironmentDialog environment={toRename} onClose={() => setToRename(null)} />
       <WorktreeCleanupDialog environment={toClean} onClose={() => setToClean(null)} />
       {/* Keyed and unmounted with its row, so a typed confirmation never carries over to another row. */}

@@ -39,8 +39,10 @@ import { disconnectSession } from "./lib/disconnectSession";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
-import { getEnvironmentById } from "./lib/environmentsRepo";
-import { deleteProfile } from "./lib/profiles/lifecycle";
+import { getEnvironmentById, paginateActiveProfilesByEnvironment } from "./lib/environmentsRepo";
+import { deleteProfile, endProfile } from "./lib/profiles/lifecycle";
+import { paginateThreadsByProfile } from "./threads/lib/cliThreadsRepo";
+import { settleGuideRun } from "../integrations/github/lib/integrationPullRequestGuidesRepo";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
 
@@ -457,6 +459,46 @@ export const cleanupDeletedProfileSessions = internalMutation({
       });
     }
 
+    return null;
+  },
+});
+
+/**
+ * Ends the profiles of a disconnected or deleted environment, a few at a time since each can near 1 MiB. Their keys are
+ * gone already (docs/specs/cli-team-environments.md#disconnecting-a-project).
+ */
+export const endEnvironmentProfiles = internalMutation({
+  args: {
+    environmentId: v.id("environments"),
+    // Absent: every project's.
+    projectIds: v.optional(v.array(v.id("projects"))),
+    before: v.number(),
+    reason: v.string(),
+    deletedBy: v.optional(v.id("users")),
+    cursor: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { cursor, ...args }) => {
+    const page = await paginateActiveProfilesByEnvironment(ctx, args.environmentId, args.before, { cursor: cursor ?? null, numItems: 5 });
+    for (const profile of page.page) {
+      if (!args.projectIds || args.projectIds.includes(profile.projectId)) await endProfile(ctx, profile, args.deletedBy ?? profile.userId, args.reason);
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.cli.profiles.endEnvironmentProfiles, { ...args, cursor: page.continueCursor });
+    return null;
+  },
+});
+
+/**
+ * A project's Space went: its Guides still being written fail, the unclaimed and the waiting ones too, as no worker
+ * takes them up now. Spec: docs/specs/cli-team-environments.md#disconnecting-a-project
+ */
+export const settleDeletedProfileGuides = internalMutation({
+  args: { profileId: v.id("cliProfiles"), reason: v.string(), cursor: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { cursor, ...args }) => {
+    const page = await paginateThreadsByProfile(ctx, args.profileId, { cursor: cursor ?? null, numItems: PROFILE_SESSION_CLEANUP_BATCH_SIZE });
+    for (const thread of page.page) await settleGuideRun(ctx, thread, args.reason);
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.cli.profiles.settleDeletedProfileGuides, { ...args, cursor: page.continueCursor });
     return null;
   },
 });

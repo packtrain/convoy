@@ -10,20 +10,23 @@ const queries = vi.hoisted(() => ({ role: "admin" as string | null, environments
 const removeSpace = vi.hoisted(() => vi.fn(async () => null));
 const createToken = vi.hoisted(() => vi.fn(async () => ({ token: "chal.ver", expiresAt: 0 })));
 const createTeam = vi.hoisted(() => vi.fn());
+const setProjects = vi.hoisted(() => vi.fn(async () => null));
+const countRunning = vi.hoisted(() => vi.fn(async () => [] as { projectId: string; running: number }[]));
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
 const projects = vi.hoisted(() => ({ list: [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }] as { _id: string; name: string; alias?: string; isArchived: boolean }[] }));
 vi.mock("convex/react", () => ({
+  useConvex: () => ({ query: countRunning }),
   useQuery: (name: string, args: unknown) => args === "skip" ? undefined : name === "getMyRole" ? queries.role : name === "listTeam" ? queries.environments
     : name === "listAllForOrganization" ? projects.list : name === "listSpaces" ? queries.spaces : [],
-  useMutation: (name: string) => name === "createEnrollmentToken" ? createToken : name === "createTeam" ? createTeam : name === "removeSpace" ? removeSpace : vi.fn(),
+  useMutation: (name: string) => name === "createEnrollmentToken" ? createToken : name === "createTeam" ? createTeam : name === "removeSpace" ? removeSpace : name === "setProjects" ? setProjects : vi.fn(),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     organizations: { members: { getMyRole: "getMyRole" } },
     projects: { core: { listAllForOrganization: "listAllForOrganization" } },
     cli: { environments: { listTeam: "listTeam", createTeam: "createTeam", createEnrollmentToken: "createEnrollmentToken", rename: "rename", remove: "remove",
-      listSpaces: "listSpaces", removeSpace: "removeSpace" } },
+      listSpaces: "listSpaces", removeSpace: "removeSpace", setProjects: "setProjects", countRunningThreads: "countRunningThreads" } },
   },
 }));
 
@@ -393,4 +396,107 @@ test("Workspaces lists each member's Space with its setup state, tells same-name
   queries.environments = [row];
   view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
   expect(screen.queryByText("Workspaces on Old box")).toBeNull();
+});
+
+// Closest is "Add allows several projects": it starts empty and has no connection to lose.
+test("Edit projects saves at once when no connection is lost, and otherwise asks first, with the running threads it fails (OS-2691)", async () => {
+  projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }, { _id: "p2", name: "API", alias: "API", isArchived: false },
+    { _id: "p3", name: "Old", alias: "OLD", isArchived: true }, { _id: "p4", name: "Gone", alias: "GONE", isArchived: true }];
+  queries.environments = [{ ...row, enrolled: true, connected: true, projects: [{ _id: "p1", name: "Web", alias: "WEB", connected: true }, { _id: "p3", name: "Old", alias: "OLD", connected: false }] }];
+  countRunning.mockResolvedValue([{ projectId: "p1", running: 2 }, { projectId: "p2", running: 5 }]);
+  const view = render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  const open = () => { openMenu("Build box"); fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" })); };
+  // The name still holds the spinner's for a moment after a busy spell.
+  const save = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Save/ })); });
+  open();
+  // An archived project already allowed stays pickable; another one isn't offered.
+  expect(screen.getByRole("checkbox", { name: "Old OLD · Archived" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("checkbox", { name: /Gone/ })).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "API API" }));
+  await save();
+  expect(countRunning).not.toHaveBeenCalled();
+  expect(setProjects).toHaveBeenLastCalledWith({ environmentId: "e1", projects: ["p1", "p2", "p3"], disconnect: [] });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // The menu item is gone, so focus goes back to the row's menu button.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Environment options for Build box" })));
+
+  open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  // The pick can't change while its count loads (CR round 1 #3).
+  let counted: (counts: { projectId: string; running: number }[]) => void = () => {};
+  countRunning.mockImplementationOnce(() => new Promise((resolve) => { counted = resolve; }));
+  await save();
+  expect(screen.getByRole<HTMLFieldSetElement>("group", { name: "Projects" }).disabled).toBe(true);
+  await act(async () => counted([{ projectId: "p1", running: 2 }, { projectId: "p2", running: 5 }]));
+  expect(setProjects).toHaveBeenCalledTimes(1);
+  const confirmation = screen.getByRole("dialog", { name: "Disconnect 1 project" });
+  expect(confirmation.textContent).toContain("2 running threads will fail.");
+  expect(within(confirmation).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Web (WEB)"]);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Disconnect" })); });
+  expect(setProjects).toHaveBeenLastCalledWith({ environmentId: "e1", projects: ["p3"], disconnect: ["p1"] });
+
+  // A prompt, or a count on its way, goes with the connection it was about: reconnected, it asks again (CR round 2 #4).
+  const connected = queries.environments;
+  const reconnect = () => {
+    queries.environments = [{ ...row, enrolled: true, connected: true, projects: [{ _id: "p1", name: "Web", alias: "WEB", connected: false }, { _id: "p3", name: "Old", alias: "OLD", connected: false }] }];
+    view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+    queries.environments = connected;
+    view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  };
+  const prompt = () => screen.queryByRole("dialog", { name: "Disconnect 1 project" });
+  open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  await save();
+  expect(prompt()).not.toBeNull();
+  reconnect();
+  expect(prompt()).toBeNull();
+  countRunning.mockImplementationOnce(() => new Promise((resolve) => { counted = resolve; }));
+  await save();
+  reconnect();
+  await act(async () => counted([]));
+  expect(prompt()).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  // A save that ends after its dialog was dismissed leaves another environment's open (CR round 2 #5).
+  queries.environments = [...connected, { ...row, _id: "e2", name: "GPU box" }];
+  view.rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  let saved = () => {};
+  setProjects.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(null); }));
+  open();
+  await save();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  openMenu("GPU box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" }));
+  await act(async () => saved());
+  expect(screen.getByRole("dialog", { name: "Projects on GPU box" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  // Nor does it close a new draft for the same environment (CR round 3 #4).
+  setProjects.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(null); }));
+  open();
+  await save();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "API API" }));
+  await act(async () => saved());
+  expect(screen.getByRole("checkbox", { name: "API API" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  // Nothing ticked can't be saved: stored empty, it would allow every project.
+  open();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Old OLD · Archived" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+});
+
+test("switching from all projects to a selection starts with the connected ones ticked (OS-2691)", async () => {
+  projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }, { _id: "p2", name: "API", alias: "API", isArchived: false }];
+  queries.environments = [{ ...row, allProjects: true, projects: [{ _id: "p2", name: "API", alias: "API", connected: true }] }];
+  render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  openMenu("Build box");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "All projects, including ones added later" }));
+  expect(screen.getByRole("checkbox", { name: "API API" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("checkbox", { name: "Web WEB" }).getAttribute("aria-checked")).toBe("false");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+  expect(setProjects).toHaveBeenCalledWith({ environmentId: "e1", projects: ["p2"], disconnect: [] });
 });

@@ -114,6 +114,13 @@ export async function deleteMemberWorkerKeys(ctx: MutationCtx, sourceKeyId: Id<"
   return kept;
 }
 
+/** Revoke a team machine's worker keys for these projects, every member's and one minted for an unfinished setup. */
+export async function deleteProjectWorkerKeys(ctx: MutationCtx, sourceKeyId: Id<"apiKeys">, projectIds: ReadonlySet<Id<"projects">>): Promise<void> {
+  for (const key of await takeWorkerKeysOfSource(ctx, sourceKeyId, MAX_MACHINE_WORKER_KEYS + 1)) {
+    if (key.scope?.projectIds?.some((projectId) => projectIds.has(projectId))) await deleteApiKey(ctx, key._id);
+  }
+}
+
 /**
  * Stamp `lastUsedAt` unless it was already stamped within `minIntervalMs`
  * (usage recording is high-frequency; staleness gating bounds the writes).

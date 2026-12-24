@@ -790,15 +790,19 @@ to 100, never dropping itself. Each run is scheduled with what it was
 accepted as, from the fan-out on. A run that comes back after a switch to Me
 is dropped as `unavailable` with `grant` and names no one: it ran as
 neither. A failed setup turns the project's queued runs into `unavailable`
-skips with `workspace` and the machine's error. Removing the Space, or
-deleting its environment, does the same without the error, and fails the
-Guides its threads had not started, since no worker claims them now. A
+skips with `workspace` and the machine's error. Removing the Space,
+disconnecting the project from its environment, or deleting that environment
+does the same without the error, and fails the
+Guides its threads were still writing, not started or waiting for an answer
+included, since no worker takes them up now. A
 removal changes nothing unless it removed the project's Space on the
 environment the project stores. Either skips only what queued before it, so
 an event queued after a Retry waits for the new setup. Each new setup stamps
 `serviceSpaceRequestedAt` on the project; the replay skips, rather than runs,
 a queued run from before the stamp, so a replacement Space never runs what
-waited for the one removed. A run that finds the setup failed or the environment gone is
+waited for the one removed. A replayed run carries when it was queued
+(`queuedAt`) and checks the stamp again when it starts, since reading the
+review threads can take minutes. A run that finds the setup failed or the environment gone is
 skipped as `unavailable` with `workspace`; one whose grant rows are missing is
 skipped with `grant`.
 

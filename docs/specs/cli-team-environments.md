@@ -63,9 +63,10 @@ setupRequests  index by_environmentId_and_projectId gains userId: one request
 
 `projectIds` lists the projects allowed to use the environment. Empty allows
 every project of the organization, including ones added later: the same
-convention as an API key's project scope (OS-2690). Slice 8 (OS-2691) changes
-them after creation, and must never empty a selection by removing its last
-project, since that would allow all. Allowing a project makes the environment
+convention as an API key's project scope (OS-2690). Edit projects
+([below](#edit-projects)) changes them after creation. Nothing empties a
+selection by removing its last project, since that would allow all: an empty
+pick is refused, and a deleted project's id stays in the list. Allowing a project makes the environment
 connectable there, and nothing else. `allowsProject` compares the project's
 organization itself, so an empty list never reaches another organization's
 project.
@@ -169,12 +170,37 @@ Team tokens do not count against the 500-request cap on browser logins
 (`/api/cli/login/start`), so one organization's tokens never block another
 tenant's `convoy login`.
 
+### Edit projects
+
+OS-2691. **Edit projects**, in the row's menu, opens the Add form's project
+picker for an environment that exists. `cli/environments.setProjects` takes the
+same `projects: "all" | Id[]` and the same people as Rename: organization
+owners and admins. It refuses what Add refuses, with one exception: an archived
+project that is already listed or connected shows as "Archived" and may stay.
+Under all projects none is listed, so only a connected one may.
+
+- A project added is only allowed. Its row reads "not connected" until its
+  project admin connects it.
+- A connected project left out is
+  [disconnected](#disconnecting-a-project). The dialog asks first, naming the
+  projects and how many running threads will fail. It saves the pick it asked
+  about, and sends those projects as `disconnect`. When the save would drop
+  another connection, made since the form loaded, the server refuses it and
+  the admin checks the list again. The prompt closes when a project it names is
+  disconnected meanwhile, so a reconnected one is counted and asked about again.
+- Switching to all projects disconnects nothing. Switching back to a selection
+  starts with the connected projects ticked, and disconnects the ones left out.
+
+Two admins editing at once: the last save wins, except that it never drops a
+connection its admin wasn't asked about.
+
 ### Creating has no CLI command
 
 Rule 19 asks for a `convoy` command for every action. Creating a team
 environment is web first by the plan's decision: the admin needs the project
 list and the risks above in front of them, and the command that comes out has
-to run on a different machine anyway. Rename and Deregister are web actions as for
+to run on a different machine anyway. Edit projects needs the same list, and a
+confirmation of the threads it fails. Rename and Deregister are web actions as for
 user environments; `convoy environment unenroll` deletes from the machine.
 
 ## Enrolling the machine
@@ -293,8 +319,56 @@ not allow the project: "This environment isn't allowed in this project. An
 organization admin allows projects in Organization settings → Environments."
 Connecting twice changes nothing. Below the list, a line says each project on
 a machine gets its own workspaces but network access isn't isolated. An environment whose machine has not
-enrolled can be connected; members see it once it has a key. Disconnecting is
-slice 8 (OS-2691), and only org admins rename or delete the environment.
+enrolled can be connected; members see it once it has a key. Only org admins
+rename or delete the environment.
+
+### Disconnecting a project
+
+OS-2691. A connected row's menu has **Disconnect**, for the people who may
+connect it. It always asks for confirmation, because it removes every member's
+workspace, and says how many running threads will fail when there are any. The
+count (`countRunningThreads`) is read once, when the admin asks. It includes a
+turn whose worker went offline and leaves out one that waits for its user's
+answer, since that one ends without failing. The prompt closes with the
+connection it is about.
+Organization settings and Project settings share the prompt, `DisconnectDialog`,
+so the organization folder's `index.ts` has four exports, one over rule 15.
+
+`disconnectProjects` in `cli/lib/profiles/lifecycle.ts` ends access in one
+transaction: the connection, the keys and the setup requests. It reads no
+profile, thread or Guide, since a busy machine's would pass a transaction's
+limits, and the rollback would leave the keys working. Jobs do the rest moments
+later. `endEnvironmentProfiles` ends the profiles five at a time, only those
+from before the disconnect, and each one's running turns and unfinished Guides
+fail in jobs of its own. Someone who connects again and picks the environment
+before those jobs finish gets the old profile, which then goes, and picks it
+again. Deregister works the same way through `endSpaces`. Remove ends its one
+profile at once and leaves the turns to the same jobs. It is [Remove](#inspecting-and-removing-spaces) for every Space of
+the project on that environment, plus the connection:
+
+- The project leaves `connectedProjectIds`, so members are no longer offered
+  the environment and no setup, claim or registration passes for it.
+- Every worker key for the project goes, including one minted for a setup that
+  never finished, with the profiles and setup requests.
+- The workers' next call is refused, and they stop. Running threads fail with
+  "Environment deleted", the text Deregister uses.
+- The project's own Space goes too: events queued for it are skipped with
+  `workspace`, one already on its way to a run included, and Guides still being
+  written fail, also one no worker had started or one waiting for an answer. Run as Project
+  Automations skip until a save or **Retry** finds a connected environment.
+- Other projects on the machine keep working.
+
+Four things disconnect a project: Disconnect, Edit projects leaving it out,
+archiving it, and deleting it. Archive and delete schedule one
+`disconnectGoneProject` per connected environment, so a failure on one leaves
+the others disconnected. Unarchiving reconnects nothing, even right away, as it
+resumes no Automation. A project admin may connect an archived project again.
+
+The machine keeps what it keeps after Remove: each member's files, registration
+and launcher identity, so disconnecting frees no slot on a full machine.
+Connecting again sets nothing up. Each member's next first use checks their
+access, then gets the profile key their Space had, so only they get that folder
+back. Threads queued on a removed Space stay queued, as after Remove.
 
 ## Spaces
 
@@ -510,8 +584,8 @@ claims it. `claimThread`, and every claimed-session call through
 require the team environment to be live, allowed and connected in the project
 ("This environment isn't connected to this project."). That is one point read
 of the environment, for an environment's session only. `complete`, `fail` and
-`releaseClaim` skip it, so a turn still finishes after the project is
-disconnected. They still need `CLI_THREAD`, as on any environment: a member
+`releaseClaim` skip it, but disconnecting ends the session and fails the turn
+first, so nothing is left to finish. They still need `CLI_THREAD`, as on any environment: a member
 who loses it mid-turn loses that turn's result. Claim renewal doesn't check
 it, so the worker runs the turn to its end on the organization's key, as a
 personal environment does; only the result is refused. Only the starter stops a run or answers its questions and
@@ -1001,8 +1075,8 @@ differences:
 
 ### No CLI commands
 
-Rule 19 asks for a `convoy` command for every action. Connect is a one-time
-admin step next to the project's other settings, as allowing a project is in
+Rule 19 asks for a `convoy` command for every action. Connect and Disconnect are
+admin steps next to the project's other settings, as allowing a project is in
 Organization settings. A Space starts from the web's thread starters, the
 first time a member picks the environment, and the machine's side runs in the
 service with no one at its keyboard. Once a Space exists, `convoy threads`
@@ -1031,7 +1105,6 @@ setup with "This member's workspace for this project is already on this
 machine as <key>"; an admin removes it on the machine first. The worker checks
 its key's project scope at start, not its member: the service writes both
 from one checked mint, and anyone who can swap them can already read the key.
-Disconnecting is OS-2691.
 A repository linked after a member's setup isn't cloned into their Space.
 `convoy project add <folder>` in a Space, to register a folder cloned with a
 login made there, is OS-3047. Until then, with two or more linked repositories
@@ -1123,6 +1196,16 @@ check by a project admin reads the project once. A heartbeat reads nothing new;
 the machine's key report writes the environment row only when its runtimes
 change, which re-runs Settings → Environments.
 
+Slice 8: no new subscription. A disconnect reads the environment's setup
+requests and the machine's worker keys (at most 128 each) once. Its job reads
+the machine's active profiles once, five at a time, and the user of each it
+ends. Each ended Space's job then reads its sessions and the threads they hold,
+and the project's own Space's job reads its threads, 100 at a time, with each
+Guide. Edit projects reads each picked project once. The running count reads the
+environment's sessions (at most 512) and the threads the project's hold,
+once per confirmation. Archiving or deleting a project reads the organization's
+team environments once.
+
 ## Delivery
 
 Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
@@ -1138,5 +1221,7 @@ Slice 5 (OS-2688): a member's run pushes as the App's bot. Slice 6 (OS-2689):
 the agent opens a PR as the member, and Environments shows without a
 developer setting. Slice 7 (OS-2690): one machine serves several projects, or
 all of them, each connected on its own, and Settings shows each project's
-connection and the machine's organization keys. The rest follows the list in the
+connection and the machine's organization keys. Slice 8 (OS-2691): an org admin
+edits the allowed projects, and a project is disconnected by its admin, by
+leaving the list, by archive or by delete. The rest follows the list in the
 OS-2648 plan.

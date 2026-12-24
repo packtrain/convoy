@@ -1,6 +1,7 @@
-import { mutation, query } from "../_generated/server";
+import { type MutationCtx, mutation, query } from "../_generated/server";
 import { listAutomationsByProject, patchAutomation, pauseByHand } from "../automations/lib/automationsRepo";
 import { internal } from "../_generated/api";
+import { listActiveEnvironmentsByOrganization } from "../cli/lib/environmentsRepo";
 import { deleteConnection, listConnections, purgeAuditBatch } from "../integrations/lib/connectorConnectionsRepo";
 import { v } from "convex/values";
 import type { Id, Doc } from "../_generated/dataModel";
@@ -411,6 +412,14 @@ export const updateAlias = mutation({
   },
 });
 
+/** Disconnects an archived or deleted project from each team environment on its own, so one failure leaves the rest done. */
+async function scheduleEnvironmentDisconnects(ctx: MutationCtx, project: Doc<"projects">, disconnectedBy: Id<"users">): Promise<void> {
+  for (const environment of await listActiveEnvironmentsByOrganization(ctx, project.organizationId)) {
+    if (!environment.connectedProjectIds?.includes(project._id)) continue;
+    await ctx.scheduler.runAfter(0, internal.cli.environments.disconnectGoneProject, { environmentId: environment._id, projectId: project._id, disconnectedBy });
+  }
+}
+
 /** Spec: docs/specs/project-archive.md */
 export const setArchived = mutation({
   args: { apiKey: v.optional(v.string()), id: v.id("projects"), isArchived: v.boolean() },
@@ -432,6 +441,8 @@ export const setArchived = mutation({
         const patch = pauseByHand(row);
         if (patch) await patchAutomation(ctx, row._id, patch);
       }
+      // Unarchiving reconnects none (docs/specs/cli-team-environments.md#disconnecting-a-project).
+      await scheduleEnvironmentDisconnects(ctx, project, principal.userId);
     }
     return null;
   },
@@ -490,6 +501,7 @@ export const remove = mutation({
     }
     await ctx.scheduler.runAfter(0, internal.integrations.github.core.disconnectProject, { projectId: args.id });
     await ctx.scheduler.runAfter(0, internal.automations.core.removeProject, { projectId: args.id });
+    await scheduleEnvironmentDisconnects(ctx, project, user._id);
 
     return null;
   },

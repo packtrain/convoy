@@ -31,7 +31,7 @@ function setArchivedCommand(name: "archive" | "unarchive", isArchived: boolean) 
   return addGlobalOptions(
     addOutputOptions(
       new Command(name)
-        .description(isArchived ? "Hide a project from the sidebar and project pickers" : "Show an archived project again")
+        .description(isArchived ? "Hide a project from the sidebar and project pickers, and disconnect its team environments, which fails threads running there" : "Show an archived project again; its team environments stay disconnected")
         .argument("<project>", "Project ID or alias")
         .option("--org <org>", "Organization ID or slug, when the alias exists in several")
     )

@@ -24,6 +24,7 @@ export const errors = {
     "Team environments need an isolated machine. On Linux, run the isolation installer (install.py); on a Mac, use a managed Docker environment (--env <name>).",
   TEAM_ENVIRONMENT_PROJECT_INVALID: "Pick active projects in this organization.",
   TEAM_ENVIRONMENT_PROJECTS_LIMIT: "Pick at most 100 projects, or allow all projects.",
+  TEAM_ENVIRONMENT_CONNECTIONS_CHANGED: "A project you left out was connected meanwhile. Check the list, then save again.",
   TEAM_ENVIRONMENT_ENROLLED: "This environment's machine has already connected. To move it to another machine, delete it and add it again.",
   TEAM_ENVIRONMENTS_LIMIT: "An organization can have at most 100 team environments. Delete one first.",
   SPACES_MANAGE_REQUIRED: "Only organization admins, and project admins in their project, can manage members' workspaces.",

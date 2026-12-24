@@ -7,7 +7,7 @@ import { API_KEY_USAGE_MIN_INTERVAL_MS, hashApiKey } from "../lib/access/apiKeys
 import { hasOrgPermission, hasProjectAccess, requireAuthorizedProject, requireOrgPermission } from "../lib/access/permissions";
 import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
 import { getProjectById, getProjectsByIds } from "../projects/lib/projectsRepo";
-import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
+import { getUsersByIds } from "../users/lib/usersRepo";
 import { generateEnrollmentToken } from "./lib/login/codes";
 import { CLI_LOGIN_CLEANUP_GRACE_MS, TEAM_ENROLLMENT_TOKEN_TTL_MS } from "./lib/login/constants";
 import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnrollmentRequests } from "./lib/login/requestsRepo";
@@ -19,11 +19,9 @@ import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo
 import { findValidAgentKey } from "./lib/permissions";
 import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, WORKTREE_CLEANUP_MAX_IDLE_DAYS } from "./lib/constants";
 import { errors } from "./errors";
-import { deleteRuntimeCatalogsByProfile } from "./lib/cliRuntimeCatalogsRepo";
-import { deleteSetupRequest, listSetupRequestsByEnvironment, listSetupRequestsByStatus } from "./lib/setupRequestsRepo";
-import { removeMemberSpaces as removeMemberSpacesInProject, removeSpace as removeMemberSpace, settleRemovedProjectSpace, skipQueuedForRemovedSpace } from "./lib/profiles/lifecycle";
-import { softDeleteCliProfile } from "./lib/cliProfilesRepo";
-import { disconnectSession } from "./lib/disconnectSession";
+import { listSetupRequestsByEnvironment, listSetupRequestsByStatus } from "./lib/setupRequestsRepo";
+import { disconnectProjects, endSpaces, removeMemberSpaces as removeMemberSpacesInProject, removeSpace as removeMemberSpace } from "./lib/profiles/lifecycle";
+import { listThreadsClaimedBySession } from "./threads/lib/cliThreadsRepo";
 import {
   allowsProject,
   findEnvironmentByApiKeyId,
@@ -34,6 +32,7 @@ import {
   listActiveEnvironmentsByUser,
   listActiveProfilesByEnvironment,
   listSessionsByEnvironment,
+  listsProject,
   patchEnvironment,
   softDeleteEnvironment,
   touchEnvironmentHeartbeat,
@@ -174,19 +173,7 @@ export const removeByKey = mutation({
 
 /** Spec: docs/specs/cli-user-environments.md#deleting */
 async function deleteEnvironment(ctx: MutationCtx, environment: Doc<"environments">) {
-  for (const session of await listSessionsByEnvironment(ctx, environment._id)) {
-    await disconnectSession(ctx, session._id, STREAM_ENVIRONMENT_DELETED_REASON);
-  }
-  for (const profile of await listActiveProfilesByEnvironment(ctx, environment._id)) {
-    if ((await getUserById(ctx, profile.userId))?.serviceProjectId === profile.projectId) await settleRemovedProjectSpace(ctx, profile, STREAM_ENVIRONMENT_DELETED_REASON);
-    await deleteRuntimeCatalogsByProfile(ctx, profile._id);
-    await softDeleteCliProfile(ctx, profile._id, profile.userId);
-    await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: profile._id });
-  }
-  for (const request of await listSetupRequestsByEnvironment(ctx, environment._id)) {
-    await deleteSetupRequest(ctx, request._id);
-    if (request.executionKind === "project") await skipQueuedForRemovedSpace(ctx, request.projectId, environment._id);
-  }
+  await endSpaces(ctx, environment, "all", STREAM_ENVIRONMENT_DELETED_REASON);
   await revokeEnrollmentTokens(ctx, environment._id);
   // A team environment whose machine never enrolled has no key; its unused tokens die with it.
   if (environment.apiKeyId) {
@@ -299,6 +286,58 @@ export const connectProject = mutation({
     const connected = environment.connectedProjectIds ?? [];
     if (!connected.includes(project._id)) await patchEnvironment(ctx, environment._id, { connectedProjectIds: [...connected, project._id] });
     return null;
+  },
+});
+
+/** Disconnect: every Space of the project on it goes, and members no longer see it there. Spec: docs/specs/cli-team-environments.md#disconnecting-a-project */
+export const disconnectProject = mutation({
+  args: { environmentId: v.id("environments"), projectId: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    await requireProjectEnvironmentsManage(ctx, user._id, args.projectId);
+    await disconnectOne(ctx, args, user._id);
+    return null;
+  },
+});
+
+/** Not connected, twice disconnected, or another organization's: nothing to do. A machine still to enroll can be connected. */
+async function disconnectOne(ctx: MutationCtx, { environmentId, projectId }: { environmentId: Id<"environments">; projectId: Id<"projects"> }, disconnectedBy: Id<"users">): Promise<void> {
+  const environment = await getEnvironmentById(ctx, environmentId);
+  if (environment?.scope !== "team" || environment.isDeleted || !environment.connectedProjectIds?.includes(projectId)) return;
+  await disconnectProjects(ctx, environment, new Set([projectId]), disconnectedBy);
+}
+
+/** One environment of an archived or deleted project, scheduled by projects/core.ts. Unarchived meanwhile, it still goes: unarchiving reconnects none. */
+export const disconnectGoneProject = internalMutation({
+  args: { environmentId: v.id("environments"), projectId: v.id("projects"), disconnectedBy: v.id("users") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await disconnectOne(ctx, args, args.disconnectedBy);
+    return null;
+  },
+});
+
+/** A turn waiting for its user ends without failing, unless a message is queued behind it (resolveRunWindDown). */
+function failsOnDisconnect(thread: Doc<"cliThreads">): boolean {
+  return !thread.isDeleted && thread.processingState === "streaming" && thread.activeAssistantMessageId !== undefined && (!thread.hasPendingInteraction || thread.hasPendingUserMessages);
+}
+
+/** Running threads by project, which a disconnect fails, for its confirmation: the web reads it once, when the admin asks. */
+export const countRunningThreads = query({
+  args: { environmentId: v.id("environments"), projectId: v.optional(v.id("projects")) },
+  returns: v.array(v.object({ projectId: v.id("projects"), running: v.number() })),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const environment = await requireSpacesManage(ctx, user._id, args.environmentId, args.projectId);
+    const counts = new Map<Id<"projects">, number>();
+    // By session, not profile: a profile's worktree list can be large, and an offline session may still hold a turn.
+    for (const { _id, projectId } of await listSessionsByEnvironment(ctx, environment._id)) {
+      if (!projectId || (args.projectId !== undefined && projectId !== args.projectId)) continue;
+      const running = (await listThreadsClaimedBySession(ctx, _id)).filter(failsOnDisconnect).length;
+      if (running > 0) counts.set(projectId, (counts.get(projectId) ?? 0) + running);
+    }
+    return [...counts].map(([projectId, running]) => ({ projectId, running }));
   },
 });
 
@@ -424,28 +463,57 @@ async function issueEnrollmentToken(ctx: MutationCtx, environmentId: Id<"environ
   return { token, expiresAt };
 }
 
+/** "all" allows every project of the organization, including ones added later (OS-2690). */
+const projectSelectionValidator = v.union(v.literal("all"), v.array(v.id("projects")));
+
+/**
+ * The `projectIds` to store. All is stored empty, the same convention as an API key's scope, so an empty selection is
+ * refused. A project in `current` may stay while archived; no archived one is added.
+ */
+async function requireProjectSelection(ctx: MutationCtx, organizationId: Id<"organizations">, projects: Infer<typeof projectSelectionValidator>, current: Id<"projects">[] = []): Promise<Id<"projects">[]> {
+  if (projects === "all") return [];
+  const projectIds = [...new Set(projects)];
+  ensure(projectIds.length).gt(0, errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+  ensure(projectIds.length).lte(MAX_TEAM_ENVIRONMENT_PROJECTS, errors.TEAM_ENVIRONMENT_PROJECTS_LIMIT);
+  for (const project of await getProjectsByIds(ctx, projectIds)) {
+    const allowed = project !== null && !project.isDeleted && project.organizationId === organizationId && (!project.isArchived || current.includes(project._id));
+    ensure(allowed).isTrue(errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
+  }
+  return projectIds;
+}
+
 /** Add environment: the row exists from here, so a lost token costs a new command, not a new environment. */
 export const createTeam = mutation({
-  // "all" allows every project of the organization, including ones added later (OS-2690).
-  args: { organizationId: v.id("organizations"), name: v.string(), projects: v.union(v.literal("all"), v.array(v.id("projects"))) },
+  args: { organizationId: v.id("organizations"), name: v.string(), projects: projectSelectionValidator },
   returns: v.object({ environmentId: v.id("environments"), enrollment: enrollmentTokenValidator }),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
     await requireEnvironmentsManage(ctx, user._id, args.organizationId);
     const name = normalizeName(args.name);
-    const projectIds = args.projects === "all" ? [] : [...new Set(args.projects)];
-    if (args.projects !== "all") {
-      ensure(projectIds.length).gt(0, errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
-      ensure(projectIds.length).lte(MAX_TEAM_ENVIRONMENT_PROJECTS, errors.TEAM_ENVIRONMENT_PROJECTS_LIMIT);
-      for (const project of await getProjectsByIds(ctx, projectIds)) {
-        ensure(project !== null && !project.isDeleted && !project.isArchived && project.organizationId === args.organizationId).isTrue(errors.TEAM_ENVIRONMENT_PROJECT_INVALID);
-      }
-    }
+    const projectIds = await requireProjectSelection(ctx, args.organizationId, args.projects);
     const existing = await listActiveEnvironmentsByOrganization(ctx, args.organizationId);
     ensure(existing.length).lt(MAX_TEAM_ENVIRONMENTS, errors.TEAM_ENVIRONMENTS_LIMIT);
-    // Stored empty: the same "every project" convention as an API key's scope.
     const environmentId = await insertTeamEnvironment(ctx, { organizationId: args.organizationId, projectIds, createdBy: user._id, name });
     return { environmentId, enrollment: await issueEnrollmentToken(ctx, environmentId, user._id) };
+  },
+});
+
+/** Edit projects: allowing one only lets its admin connect it; a connected project left out is disconnected. */
+export const setProjects = mutation({
+  // The connections the admin confirmed losing: one made since the form loaded is never dropped unasked.
+  args: { environmentId: v.id("environments"), projects: projectSelectionValidator, disconnect: v.array(v.id("projects")) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const environment = await requireManageableEnvironment(ctx, user._id, args.environmentId);
+    if (environment.scope !== "team") throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
+    const connected = environment.connectedProjectIds ?? [];
+    const projectIds = await requireProjectSelection(ctx, environment.organizationId, args.projects, [...environment.projectIds, ...connected]);
+    const dropped = new Set(connected.filter((projectId) => !listsProject({ projectIds }, projectId)));
+    ensure([...dropped].every((projectId) => args.disconnect.includes(projectId))).isTrue(errors.TEAM_ENVIRONMENT_CONNECTIONS_CHANGED);
+    await patchEnvironment(ctx, environment._id, { projectIds });
+    if (dropped.size > 0) await disconnectProjects(ctx, environment, dropped, user._id);
+    return null;
   },
 });
 

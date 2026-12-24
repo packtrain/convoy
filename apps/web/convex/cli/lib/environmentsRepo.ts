@@ -1,3 +1,4 @@
+import type { PaginationResult } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { EnvironmentMode } from "../../lib/contracts/validators";
@@ -15,7 +16,8 @@ export function allowsProject(environment: TeamEnvironment, project: Pick<Doc<"p
   return project.organizationId === environment.organizationId && listsProject(environment, project._id);
 }
 
-function listsProject(environment: TeamEnvironment, projectId: Id<"projects">): boolean {
+/** `projectIds` holds this project, or is empty and holds every one. */
+export function listsProject(environment: Pick<TeamEnvironment, "projectIds">, projectId: Id<"projects">): boolean {
   return environment.projectIds.length === 0 || environment.projectIds.includes(projectId);
 }
 
@@ -77,6 +79,14 @@ export async function listActiveProfilesByEnvironment(ctx: Ctx, environmentId: I
     .take(MAX_ENVIRONMENT_FANOUT);
 }
 
+/** The environment's active profiles created before `before`, a page at a time. */
+export async function paginateActiveProfilesByEnvironment(ctx: Ctx, environmentId: Id<"environments">, before: number, opts: { cursor: string | null; numItems: number }): Promise<PaginationResult<Doc<"cliProfiles">>> {
+  return ctx.db
+    .query("cliProfiles")
+    .withIndex("by_environmentId_and_isDeleted", (q) => q.eq("environmentId", environmentId).eq("isDeleted", false).lt("_creationTime", before))
+    .paginate(opts);
+}
+
 /**
  * A removed profile with this key on the environment that isn't this member's in this project: a team machine keeps its
  * registration, so the key stays taken (OS-2690). Four indexed point lookups around the caller's own rows.
@@ -130,7 +140,7 @@ export async function insertTeamEnvironment(
 export async function patchEnvironment(
   ctx: MutationCtx,
   environmentId: Id<"environments">,
-  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId" | "worktreeCleanup">> | Partial<Pick<TeamEnvironment, "connectedProjectIds" | "teamKeyRuntimes">>
+  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId" | "worktreeCleanup">> | Partial<Pick<TeamEnvironment, "projectIds" | "connectedProjectIds" | "teamKeyRuntimes">>
 ): Promise<void> {
   await ctx.db.patch("environments", environmentId, patch);
 }

@@ -476,8 +476,8 @@ worktree revert uses. Under the field it shows the `convoy environment unenroll`
 command, because only unenroll also cleans up the machine. For a managed
 environment it adds `--env <name>`, read from the `<host>/<name>` hostname
 `enroll --env` registers, and says to run it on the host. One mutation then deletes the environment key and the
-worker keys sourced from it, ends the environment's sessions, fails its
-streaming messages with "Environment deleted", and soft-deletes its profiles.
+worker keys sourced from it. Moments later, jobs soft-delete its profiles, end
+their sessions and fail their streaming messages with "Environment deleted".
 Files stay on the machine.
 
 On the machine the claim subscription flips first, so a running turn stops
