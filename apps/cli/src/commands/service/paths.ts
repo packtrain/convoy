@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { readWindowsSecuritySync, replaceFile, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
+import { readWindowsSecuritySync, publishFile, replaceFile, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
 import { runPowerShellSync } from "../../agent/sdk/runtime/process-group.js";
 import { pipeEndpointSchema, type PipeEndpoint } from "./validators.js";
 
@@ -208,16 +208,12 @@ export const loginJobPath = (home = homedir(), platform = process.platform) => p
   : platform === "win32" ? join(home, ".convoy", "service", "login.txt")
   : join(home, "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);
 
-/** Writes the login job when its content differs, through this call's own renamed copy; with `refresh`, only one that already exists. */
+/** Writes the login job when its content differs; with `refresh`, only one that already exists. */
 export function writeLoginJob(content: string, refresh = false, file = loginJobPath()): boolean {
   const current = existsSync(file) ? readFileSync(file, "utf8") : undefined;
   if (current === content || (refresh && current === undefined)) return false;
   mkdirSync(dirname(file), { recursive: true });
-  const staged = `${file}.${randomBytes(4).toString("hex")}.new`;
-  try {
-    writeFileSync(staged, content, { mode: 0o644, flag: "wx" });
-    replaceFile(staged, file);
-  } finally { rmSync(staged, { force: true }); }
+  publishFile(file, content, 0o644);
   return true;
 }
 
@@ -328,7 +324,7 @@ export function removeLoginJob(file = loginJobPath()): boolean {
   return true;
 }
 
-export type LockHolder = "service" | "connect" | "shell" | "login" | "acp";
+export type LockHolder = "service" | "connect" | "shell" | "login" | "acp" | "settings";
 export class LockHeldError extends Error {
   constructor(readonly holder: string) { super(`Lock held by ${holder}.`); }
 }
@@ -474,11 +470,26 @@ export function acquireLock(file: string, holder: LockHolder): () => void {
   throw new LockHeldError("unknown");
 }
 
+/**
+ * Runs one read-change-write of a settings file, waiting out another command's, so neither loses the other's change.
+ * The caller has checked the folder. Spec: docs/specs/cli-windows.md#private-records
+ */
+export function withRecordLock<T>(file: string, action: () => T): T {
+  let release: (() => void) | undefined;
+  for (const deadline = Date.now() + 10_000; !release;) {
+    try { release = acquireLock(`${file}.lock`, "settings"); }
+    catch (error) {
+      if (!(error instanceof LockHeldError)) throw error;
+      if (Date.now() >= deadline) throw new Error(`Another convoy command is still saving ${file}. Wait for it to finish, then retry.`);
+      pause(25);
+    }
+  }
+  try { return action(); } finally { release(); }
+}
+
 /** Windows: writes the pipe's endpoint record whole, then checks it, so a reader never sees half of one. */
 export function writePipeEndpoint(file: string, endpoint: PipeEndpoint): void {
-  const temporary = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-  writeFileSync(temporary, JSON.stringify(endpoint) + "\n", { flag: "wx" });
-  try { replaceFile(temporary, file); } catch (error) { unlinkSync(temporary); throw error; }
+  publishFile(file, JSON.stringify(endpoint) + "\n");
   validatePrivateFile(file);
 }
 

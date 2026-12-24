@@ -39,8 +39,8 @@ export function windowsServiceMode(home = homedir()): EnvironmentMode {
   return environmentMode(home);
 }
 
-/** Shared mode keeps the starting PATH for its workers; isolated mode uses a fixed one. `warn`: the TUI holds the console. Spec: docs/specs/cli-shared-environments.md#execution */
-export async function startService(background: boolean, quiet = false, warn: (line: string) => void = line => console.warn(line)): Promise<void> {
+/** Shared mode keeps the starting PATH for its workers; isolated mode uses a fixed one. `warn`: the TUI holds the console; `unsure` when the service may run after a failed start. Spec: docs/specs/cli-shared-environments.md#execution */
+export async function startService(background: boolean, quiet = false, warn: (line: string, unsure?: true) => void = line => console.warn(line)): Promise<void> {
   const windows = process.platform === "win32";
   if (process.getuid?.() === 0) throw new Error("Run convoy service start as your own account, not root.");
   const mode = windows ? windowsServiceMode() : recordEnvironmentMode();
@@ -77,11 +77,11 @@ export async function startService(background: boolean, quiet = false, warn: (li
     if (outside && servicePid === undefined) {
       child.kill(); await reportedPid;
       // Killed between creating the service and printing its PID.
-      if (servicePid === undefined && alive()) warn("Convoy can't tell whether the service started. Check convoy service status, and stop it if it is running.");
+      if (servicePid === undefined && alive()) warn("Convoy can't tell whether the service started. Check convoy service status, and stop it if it is running.", true);
     }
     if (!servicePid || !alive()) return true;
     const pid = servicePid;
-    return killWindowsTree(pid, Date.now()).then(() => true, () => { warn(`Service process ${pid} may still be running. End it in Task Manager.`); return false; });
+    return killWindowsTree(pid, Date.now()).then(() => true, () => { warn(`Service process ${pid} may still be running. End it in Task Manager.`, true); return false; });
   };
   // Lets go of a child the CLI could not end, so Node can exit.
   const release = () => { child.stdout!.destroy(); child.stderr!.destroy(); child.unref(); };

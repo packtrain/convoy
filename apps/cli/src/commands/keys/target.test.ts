@@ -13,7 +13,7 @@ afterEach(() => { setTargetEnvironment(); setTargetRemote(); vi.clearAllMocks();
 const target = { schema: 1 as const, name: "demo", owner: "00000000-0000-4000-8000-000000000000", daemon: "engine", version: "0.75.0", deployment: "demo", domains: "" };
 it("mutates credentials through the selected service without reading or writing host profiles", async () => {
   setTargetEnvironment(target); mocks.config.mockReturnValue({ key: "host-profile" }); mocks.request.mockResolvedValue({ registered: true, applied: false });
-  expect(managedProfile("a")).toBe("a");
+  expect(managedProfile("a")).toEqual({ profile: "a" });
   await expect(changeCredentials({ action: "add", name: "work", secret: "private-fixture-key" })).resolves.toMatchObject({ registered: true });
   expect(mocks.request).toHaveBeenCalledWith("target-bridge", { op: "credentials.mutate", credentials: { action: "add", name: "work", secret: "private-fixture-key" } });
   expect(mocks.config).not.toHaveBeenCalled(); expect(mocks.local).not.toHaveBeenCalled();

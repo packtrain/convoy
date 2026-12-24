@@ -276,3 +276,9 @@ export function fitHints(hints: [string, string][], tail: [string, string][], wi
 export function terminalJson(json: string): string {
   return json.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
+
+/** What a reload left undone, one line each; empty once every project reloaded. */
+export const unreloaded = ({ changed, pending }: { changed: string[]; pending: string[] }) => [
+  ...(changed.length ? [`Not reloaded, registration changed: ${changed.join(", ")}.`] : []),
+  ...(pending.length ? [`Not confirmed, still pending: ${pending.join(", ")}. Inspect service status.`] : []),
+];

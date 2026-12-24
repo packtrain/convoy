@@ -147,9 +147,10 @@ to allow the deployment host if outbound access is restricted.
 The Credentials tab reads status with `convoy keys status --json` over SSH and
 validates it with the shared schema. Changes use `credentials.mutate` over the
 bridge, as before. An AWS key's Region endpoint is not allowed automatically; the
-review says to allowlist it on that host. Native login from the Credentials editor
-hands over to the runtime login Action, which runs through the existing `ssh -t`
-shell handoff.
+review says to allowlist it on that host. On an isolated target, Native login from the
+Credentials editor hands over to the runtime login Action, which runs through the
+existing `ssh -t` shell handoff. A shared target already uses its account's login, so
+there the project only reloads.
 
 Since CLI 0.122.0, applied registration opens the optional
 [runtime access step](cli-tui.md#runtime-access-after-registration-cli-01220-os-2167).
@@ -159,6 +160,11 @@ credential mutation. Pending application shows the service-start guidance instea
 
 Errors from a transport that failed before hello carry no request ID or epoch,
 because no request reached the service.
+
+A one-shot command (`service start`, saved logs, status) prints a marker before it
+runs. If the connection ends after the marker without the command's own exit status
+(a timeout, a dropped or killed ssh, more output than the CLI reads), the outcome is
+unknown and the TUI says so instead of marking a failure.
 
 ## Tailscale targets, CLI 0.233.0 (OS-2786)
 

@@ -38,8 +38,12 @@ function runCli(args: string[], signal?: AbortSignal) {
 /** Starts this machine's service; its warnings come back as text, or join the error, since Ink holds the console. */
 async function startLocal(): Promise<string> {
   const warnings: string[] = [];
-  try { await startService(true, true, line => warnings.push(line)); }
-  catch (error) { throw new Error([error instanceof Error ? error.message : "Service start failed.", ...warnings].join(" ")); }
+  let running = false; // It may be, whatever the error says.
+  try { await startService(true, true, (line, unsure) => { warnings.push(line); running ||= Boolean(unsure); }); }
+  catch (error) {
+    const message = [error instanceof Error ? error.message : "Service start failed.", ...warnings].join(" ");
+    throw running ? new ServiceReplyLostError(message) : new Error(message);
+  }
   return warnings.join(" ");
 }
 
@@ -88,9 +92,9 @@ export const unreached = (target: Pick<Connection, "transport">, { health, failu
 export const credentialBlock = (target: Pick<Connection, "name">, { health, failure }: Observation) => health === "connected" ? undefined
   : failure === "stopped" ? "Start the service to change credentials." : `Credentials can't be changed until ${target.name} connects.`;
 /** A service too old for this target's credentials, and how to replace it: Restart and Update CLI exist only on managed targets. */
-export const outdatedCredentials = (target: Pick<Connection, "transport" | "name" | "maintenance">, shared: boolean) =>
-  `${shared ? "This service predates shared-environment credentials." : "This service cannot change managed credentials."} ${target.maintenance
-    ? shared ? "Restart it with [t] Restart service in environment Actions." : "Update its CLI from environment Actions."
+export const outdatedCredentials = (target: Pick<Connection, "transport" | "name" | "maintenance">, missing?: "shared" | "identity") =>
+  `${missing === "shared" ? "This service predates shared-environment credentials." : missing ? "This service can't check which project a key goes to." : "This service cannot change managed credentials."} ${target.maintenance
+    ? missing === "shared" ? "Restart it with [t] Restart service in environment Actions." : "Update its CLI from environment Actions."
     : isSsh(target) ? `Update Convoy on ${target.name}, then stop and start its service from environment Actions.` : "Stop and start it from environment Actions."}`;
 
 export function connections(selected?: string, home = homedir()): { targets: Connection[]; selected: number; warnings: string[] } {

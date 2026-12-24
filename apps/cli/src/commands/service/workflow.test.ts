@@ -629,6 +629,39 @@ it("defers live config changes until targeted interruption and leaves other work
   expect(launches).toEqual(["a", "b", "a", "b", "b"]);
 });
 
+// Aliases a and z of one project, a removed while its worker runs, then a names another project (OS-2981).
+it("acts only on the confirmed registration when its old name now belongs to another project", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const x = serviceSnapshot(config, environment)[0];
+  const y = { ...x, key: "a", identity: "b".repeat(64) };
+  let desired = [x]; const launches: string[] = [], removed: string[] = [], saved: unknown[] = [];
+  const service = await runService(p, desired, (entry) => {
+    launches.push(`${entry.key}:${entry.identity === x.identity ? "x" : "y"}`);
+    return spawn(process.execPath, ["-e", "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]);
+  }, 1000, 35000, { snapshot: () => desired, removal: () => ({ identity: y.identity, last: true }), remove: (profile) => { removed.push(profile); },
+    configure: (profile, concurrency, identity) => { saved.push([profile, concurrency, identity]); } }); services.push(service);
+  const target = { profile: "a", identity: x.identity, interrupt: true };
+  const workers = async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.map(w => [w.profile, w.identity === x.identity ? "x" : "y", w.pending ?? false]);
+  // x left the config and still runs, so both workers answer to "a".
+  desired = [y]; expect((await serviceRequest(p.socket, { op: "reconcile" })).applied).toBe(false);
+  expect(await workers()).toEqual([["a", "x", true], ["a", "y", false]]);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "a", identity: y.identity, interrupt: true });
+  expect(launches).toEqual(["a:x", "a:y", "a:y"]); expect(await workers()).toEqual([["a", "x", true], ["a", "y", false]]);
+  await expect(serviceRequest(p.socket, { op: "project.remove", ...target })).rejects.toThrow("Project registration changed.");
+  expect(removed).toEqual([]);
+  // With its alias back, x waits for its new settings under the name it has now.
+  desired = [{ ...x, key: "z", config: { ...x.config, concurrency: 5 } }, y];
+  expect((await serviceRequest(p.socket, { op: "reconcile" })).applied).toBe(false);
+  expect(await workers()).toEqual([["z", "x", true], ["a", "y", false]]);
+  for (const request of [{ op: "reconcile" as const }, { op: "reconcile" as const, pause: true }, { op: "project.configure" as const, concurrency: 9 }]) {
+    await expect(serviceRequest(p.socket, { ...request, ...target })).rejects.toThrow("Project registration changed.");
+  }
+  expect(saved).toEqual([]);
+  await serviceRequest(p.socket, { op: "project.configure", profile: "a", identity: y.identity, concurrency: 9 });
+  expect(saved).toEqual([["a", 9, y.identity]]);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "z", identity: x.identity, interrupt: true });
+  expect(launches).toEqual(["a:x", "a:y", "a:y", "z:x"]);
+});
+
 it("saves a project's concurrency and applies it to a running worker only on interrupt (OS-2612)", async () => {
   const p = paths(); const { config, environment } = snapshot(); const a = serviceSnapshot(config, environment)[0];
   let desired = [a]; const launches: (number | undefined)[] = []; const saved: [string, number | null][] = [];

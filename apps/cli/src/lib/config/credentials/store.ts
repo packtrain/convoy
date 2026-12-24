@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { dirname, join, parse, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { getConfigPath } from "../toml.js";
-import { replaceFile } from "../../paths.js";
+import { discard, replaceFile } from "../../paths.js";
 import { present, realFolder, verifyPrivateRecord } from "../../../commands/service/paths.js";
 import { ServiceStartupError } from "../../../commands/service/errors.js";
 import { credentialStoreSchema, type CredentialData } from "./validators.js";
@@ -154,10 +154,10 @@ export class CredentialStore {
       }
       return result;
     } finally {
+      discard(temp);
       try {
         if (createdMarker && !committed) fs.unlinkSync(marker);
       } finally {
-        fs.rmSync(temp, { force: true });
         fs.rmdirSync(lock);
       }
     }

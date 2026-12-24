@@ -12,7 +12,7 @@ import { gateInput, settle } from "./test-helpers.js";
 import { serviceServer } from "../../service/server.js";
 import { listenTestService, testServiceKey } from "../../../__tests__/test-service.js";
 import { ServiceClient } from "../../service/client.js";
-import { RemoteServiceUnavailableError } from "../../service/errors.js";
+import { REGISTRATION_CHANGED, RemoteServiceUnavailableError } from "../../service/errors.js";
 import type { Binding, CredentialMutation, ManagedCredentialStatus } from "../../../lib/config/credentials/validators.js";
 
 const scenario = process.argv[2];
@@ -56,17 +56,20 @@ const status = async (): Promise<ManagedCredentialStatus> => {
   if (failStatus) { failStatus = false; throw new Error("Permission denied reading credentials-v1.json"); }
   return { service: !down, compatible: scenario !== "shared-stale", configurationError: false,
     entries: Object.entries(stored).map(([name, e]) => ({ name, provider: e.provider, ...(e.region ? { region: e.region } : {}), auth: e.auth ?? "api-key", billing: "API usage", enabled: e.enabled, revision: e.revision, retainedRevisions: e.retained })),
-    projects: ["a", "b"].map(profile => ({ identity: profile.repeat(64), profiles: [profile], state: "online", verified: false,
+    projects: ["a", "b"].map(profile => ({ identity: identities[profile], profiles: [profile], state: "online", verified: false,
       desired: auth(bindings, profile), applied: auth(applied, profile), pending: JSON.stringify(auth(bindings, profile)) !== JSON.stringify(auth(applied, profile)) })) };
 };
 const identities: Record<string, string> = { a: "a".repeat(64), b: "b".repeat(64) };
-const snapshot = () => ({ pid: process.pid, stopping: false, profiles: ["a", "b"].map(profile => ({ profile, identity: identities[profile], status: "online" as const, attempts: 1, activeRuns: 0,
+const failed = new Map<string, string>(); // Projects whose connection failed, with the reason.
+const pending = new Set<string>(); // Projects whose reload the service hasn't applied.
+const snapshot = () => ({ pid: process.pid, stopping: false, profiles: ["a", "b"].map(profile => ({ profile, identity: identities[profile], status: failed.has(profile) ? "failed" as const : "online" as const, ...(failed.has(profile) ? { warning: failed.get(profile) } : {}), attempts: 1, activeRuns: 0, ...(pending.has(profile) ? { pending: true } : {}),
   // Runtime rows in Details (OS-2502).
   ...(scenario.startsWith("details") ? { versions: { codex: "0.142.3", "claude-code": "2.1.4" }, logins: { codex: "signed-in" as const, "claude-code": "signed-out" as const }, desiredAuth: auth(bindings, profile) } : {}) })) });
 const serviceKey = testServiceKey();
 const control = serviceServer(snapshot, async request => {
   if (request.op === "status") return snapshot();
   if (request.op === "inspect") return { result: { nodeVersion: process.version, profiles: [] } };
+  if (request.op === "reconcile" && request.identity !== identities[request.profile!]) throw new Error(REGISTRATION_CHANGED);
   if (request.op === "reconcile") { reconciles.push({ profile: request.profile, interrupt: request.interrupt }); return { registered: true, applied: true }; }
   if (request.op !== "credentials.mutate" || !request.credentials) return { result: { page: [], isDone: true, continueCursor: "" } };
   const change = request.credentials;
@@ -144,10 +147,13 @@ try {
     const y = screen.split("\n").findIndex(line => line.includes("[l] Sign in")), x = screen.split("\n")[y].indexOf("[l] Sign in") + 1;
     await key(`\u001b[<0;${x + 1};${y + 1}M\u001b[<0;${x + 1};${y + 1}m`); await until("Sign in to Codex once for every project in Fixture?");
     assert(frame.includes("2 projects reload") && frame.includes("[ Sign in ]"), frame);
+    failed.set("b", "Old failure."); control.publish(); await until("! b: Old failure.");
     await key(TAB, ENTER); await until("Signed in to Codex. Reloaded 2 projects in Fixture;");
     // The result stands alone: an older notice or the toolbar would compete with it.
-    browser.getSnapshot().observations[0].profiles[1] = { ...browser.getSnapshot().observations[0].profiles[1], status: "failed" }; stdout.emit("resize"); await settle(80);
-    assert(!frame.includes("[s] Inspect status") && !frame.includes("[w] all notices"), screen);
+    assert(!frame.includes("[s] Inspect status") && !frame.includes("[w] all notices") && !frame.includes("Old failure."), screen);
+    // A failure after it is news, and w opens it.
+    failed.set("a", "New failure."); control.publish(); await until("! a: New failure."); assert(frame.includes("[w] all notices") && !frame.includes("Old failure.") && frame.includes("Signed in to Codex."), screen);
+    await key("w"); await until("Warning details"); assert(frame.includes("New failure.") && frame.includes("Old failure."), screen); await key(ESC); await until("Signed in to Codex.");
     assert.deepEqual(shells, [["a", "a".repeat(64), "codex"]]);
     assert.deepEqual(reconciles, [{ profile: "a", interrupt: true }, { profile: "b", interrupt: true }]);
     browser.select({ connection: 0, profile: "a", details: false }); browser.showActions(true); await settle(100);
@@ -197,6 +203,12 @@ try {
     await drop(); identities.a = "c".repeat(64); await restore();
     await until("! a: the registration changed, so its unsaved changes were dropped."); assert(!frame.includes("unsaved · "), screen);
     await key(TAB, TAB, TAB, TAB, ENTER); await settle(100); assert.equal(requests.length, 1, "Nothing is saved for the replacement");
+    // Nor does an open list's choice, though its row is still on the screen; the keys shown are the new project's.
+    await key(TAB, TAB, ENTER); await until("Codex credential");
+    identities.a = "d".repeat(64); delete bindings.codex.a; control.publish();
+    await until("! a: the registration changed."); assert(!frame.includes("Codex credential"), screen); await until("[ Native login (private shell) ▾ ]");
+    await key(ESC); await settle(80); assert.equal(requests.length, 1); if (!frame.includes("Credentials · a")) await key("c");
+    await until("[ Native login (private shell) ▾ ]"); assert(!frame.includes("the registration changed"), "Only the editor that was open says so: " + screen);
     // Runtime access reads accounts and credentials, so it waits for the connection too.
     await key(ESC); await drop(); browser.showActions(true); await settle(80);
     await key("t"); await settle(80); assert.equal(browser.getSnapshot().onboarding, undefined, screen);
@@ -322,6 +334,9 @@ try {
       for (const hint of ["[Enter] Assign projects", "[b] Roll back", "[x] Disable", "[Del] Delete", "[n] Add", "[f] Refresh"]) assert(frame.includes(hint), screen);
       await key(ENTER); await until("[ Save changes ]"); assert(frame.includes("Enter activate · Esc back"), screen);
       await key(ESC); stdout.columns = 110; stdout.emit("resize"); await until("[Del] Delete");
+      // Too short a panel shows only the resize notice, so its footer names no list key.
+      stdout.rows = 18; stdout.emit("resize"); await until("Resize to 45×12"); assert(!frame.includes("[Enter] open") && !frame.includes("[↑/↓] select"), screen);
+      stdout.rows = 34; stdout.emit("resize"); await until("[Del] Delete");
       await key("o"); await until("Affected assignments");
       stdin.write(SECRET); await settle(60);
       stdout.columns = 44; stdout.emit("resize"); await until("Resize");
@@ -561,6 +576,11 @@ try {
       await key("u"); await until("Reload a?");
       await key(RIGHT, ENTER); await until("✓ Reload requested for a.");
       assert.deepEqual(reconciles, [{ profile: "a", interrupt: true }]);
+      // A reload the service hasn't applied, or refused for a replaced project, isn't reported as done (OS-2981).
+      await settle(100); pending.add("a"); await key("u"); await until("Reload a?"); await key(RIGHT, ENTER);
+      await until("! Not confirmed, still pending: a."); assert(!frame.includes("✓"), screen); await settle(100);
+      await key("u"); await until("Reload a?"); identities.a = "c".repeat(64); await key(RIGHT, ENTER);
+      await until("! Not reloaded, registration changed: a."); assert(!frame.includes("✓"), screen); assert.equal(reconciles.length, 2);
     } else if (scenario === "environment-reload") {
       applied.codex.a = { mode: "native" };
       await key("f", DOWN); await until("a (Codex): pending reconnect · [u] Reload project");

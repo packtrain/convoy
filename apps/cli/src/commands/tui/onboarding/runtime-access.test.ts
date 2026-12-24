@@ -12,7 +12,7 @@ const renderer = (scenario: string, env: Record<string, string> = {}) =>
   promisify(execFile)(process.execPath, ["--import", "tsx", fixture("runtime-access.tsx"), scenario], { timeout: DRIVER_MS, env: { ...process.env, ...env } });
 const terminal = (scenario: string) => promisify(execFile)("python3", [fixture("access-terminal.py"), scenario], { timeout: DRIVER_MS });
 
-it.each(["layout", "account-error", "account", "delayed", "lost", "retained", "reload-native", "narrow", "loading", "skip", "save", "partial", "old", "unknown", "login", "shared", "replaced"])("runtime access renderer: %s", async scenario => {
+it.each(["layout", "account-error", "account", "delayed", "lost", "retained", "reload-native", "narrow", "loading", "skip", "save", "partial", "old", "unknown", "login", "shared", "replaced", "unreachable", "reload-pending"])("runtime access renderer: %s", async scenario => {
   const result = await renderer(scenario);
   expect(result.stdout).toContain("Runtime access passed");
 });

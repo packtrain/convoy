@@ -211,6 +211,13 @@ it("tells a start whose reply was lost from one that never reached the target (O
   const lost = "Connection to vm closed by remote host.";
   fakeSsh(`say("convoy-bridge-ready-1"); fail("${lost}");`);
   await expect(remoteTarget(remote()).start()).rejects.toBeInstanceOf(ServiceReplyLostError);
+  // However the connection ended, once the command had begun.
+  fakeSsh(`say("convoy-bridge-ready-1"); process.stdout.write("x".repeat(1100000)); setInterval(() => {}, 1000);`);
+  await expect(remoteTarget(remote()).start()).rejects.toBeInstanceOf(ServiceReplyLostError);
+  if (!windows) {
+    fakeSsh(`process.stdout.write("convoy-bridge-ready-1\\n", () => process.kill(process.pid, "SIGKILL"));`);
+    await expect(remoteTarget(remote()).start()).rejects.toBeInstanceOf(ServiceReplyLostError);
+  }
   fakeSsh(`fail("Permission denied (publickey).");`);
   const refused = await remoteTarget(remote()).start().catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(ServiceTransportError); expect(refused).not.toBeInstanceOf(ServiceReplyLostError);

@@ -1027,7 +1027,9 @@ hosts explain why and point to `convoy keys`. Changes need a live connection who
 The entry list shows each name, its provider (OpenAI, Anthropic, AWS Bedrock /
 Mantle with its Region, Cursor account key or Gemini) and API key auth, enabled
 state, saved assignment count and current revision, in that order. A long name is
-cut first, then the revision goes; the assignment editor's heading has the whole name. A Cursor entry omits "API key"; it bills
+cut first, and the revision goes. Where that isn't enough, the assignment count goes,
+"instance role" becomes "role", then the Region goes, so the state always shows. The
+assignment editor's heading has the whole name. A Cursor entry omits "API key"; it bills
 its Cursor account (OS-2017). A keyless instance-role entry has no revision and
 shows "instance role" after its provider:
 `team-role · AWS Bedrock us-east-1 instance role · enabled · 0 assigned`.
@@ -1102,7 +1104,8 @@ clicked row; on a dirty draft it asks the leave prompt first (see
 [Leaving editors](#leaving-editors-and-panel-spacing-cli-01681)).
 Esc on a dirty draft asks Keep editing (selected), Discard and continue, or Save and
 continue. Below 45×12 the panel asks for a resize. The draft, the add form and popups
-keep their input, and only Esc works until the terminal is large enough again.
+keep their input, and only Esc works, and f in the list and editor, until the
+terminal is large enough again.
 
 Delivery comes from `keys status`, per runtime. A failed or blocked worker shows its
 connection state and an unobserved worker shows applied unknown. Otherwise a row is
@@ -1114,7 +1117,8 @@ a dirty draft first. Every save that does not hand over to a native login ends i
 same popup, `Saved N changes for <projects>.`, with Close (selected) and Reload
 project (`Reload N projects` for several). Reload sends an interrupting reconcile per
 project, keeps the panel open, rereads status and reports the request; Close leaves
-the rows pending. The service records authentication results for Codex only, so only Codex
+the rows pending. A project the service reports as pending, or whose registration
+changed, is named with `!` instead, and Runtime access stays open with Save and reload. The service records authentication results for Codex only, so only Codex
 rows show `failed: <result>` or request succeeded. A save never claims application.
 
 The list panel stacks a header, notices, keys, the selected key's assignments and key
@@ -1123,7 +1127,8 @@ color, results ✓ in the success color, refusals ! in the warning color, progre
 accent color.
 
 A failed status read stays in the panel with f Retry; on this tab f rereads status
-and does not touch the service connection, which reconnects by itself. A service rejection keeps the
+and does not touch the service connection, which reconnects by itself (an SSH target that
+failed to connect is the exception: there f retries the connection). A service rejection keeps the
 draft and shows its reason as the dialog's first line, marked ✗ in the danger color. The
 service passes credential refusals (`Managed …`, `Claude Code needs …`, `Codex needs …`, `Cursor needs …`) and
 key-store or registry failures (`Unsafe credential directory: <path> …`) through verbatim; other exception text stays generic. A lost response reports an unknown outcome and asks for a refresh before
@@ -1138,7 +1143,8 @@ remotes run `convoy keys status --json` through `remoteTarget`.
 ### Request cost
 
 This adds no Convex calls, subscriptions or polling. One status read happens when the
-tab or editor opens, once per new connection, on f, and after each change or save batch.
+tab or editor opens, once per new connection, on f, after each change or save batch, and
+when another registration takes a listed name.
 An SSH target that just failed to connect isn't read; there f retries the connection. Local reads the store
 and config files and sends one status request to the local service. Docker runs the
 three existing container checks (daemon info, list, inspect), then one `docker exec`
@@ -1753,7 +1759,8 @@ Rendering and selection make no requests. Versions and logins ride on events the
 worker already sends, at most a few hundred bytes per project per start, and the
 service pushes them in its existing snapshots; heartbeats stay unchanged. Update
 costs what Agent runtimes costs. A shared Sign in sends the preflight status, a status read after the
-login, one interrupting reconcile per project and one status refresh. Each reloaded worker
+login, one interrupting reconcile per project and one status refresh. A service without
+`project-identity-v1` adds one status read before each reconcile. Each reloaded worker
 then registers again, which costs the backend one registration per project, as
 any reload does. No Convex query, subscription or polling is added.
 
@@ -2024,11 +2031,16 @@ target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
   A project that registers during the login isn't reloaded. Neither is another one
   that takes a confirmed name, even between two reloads: each change names the
   registration it was confirmed for (`identity` on `reconcile`, `project.remove`,
-  `project.configure` and a credential `bind`), and the service or the credential
-  store compares it in the same step as the change. A service without
-  `project-identity-v1` can't, so the TUI reads its status right before each
-  reload, which leaves a gap of one request. Changes that stay pending are
-  reported, without `✓`.
+  `project.configure` and a credential `bind` or `extra`), and the service or the
+  credential store compares it in the same step as the change. The service then
+  acts on that registration only, even while another one waits under the same
+  name. A service without `project-identity-v1` can't compare, so the TUI reads
+  its status right before each change, sign-ins in one project included, which
+  leaves a gap of one request. It refuses to assign a key through such a service,
+  because the key would stay with the wrong project; so does `convoy keys`
+  ([Provider keys](cli-provider-keys.md)). Projects that stay pending are named,
+  without `✓`. The confirmation always says that the reload stops active work, since
+  a run can start during the login.
 - Actions lists Start, Stop, Service logs, Enroll and Unenroll, with the same
   keys as before. Until the user moves the selection, it sits on Start while
   Start works, and otherwise on Service logs. Running Start doesn't count as
@@ -2038,8 +2050,9 @@ target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
   An unavailable action is muted and names its reason when selected.
 - Start and the first credential read draw a frame before they run, because their
   access checks block the screen on Windows. During a start only `[q]` works, and
-  the footer says the start still finishes. The connection error hides until
-  the start and its result are closed, since the result is newer.
+  the footer says the start still finishes. The connection error hides during the
+  start, and its result clears it. If the service answers before the start is
+  sent, nothing is started.
 - Credentials shows the connection's reason once, in the banner. It reads the
   status on open and once per new connection, and only the latest read shows its
   result. An error of its own, such as an unreadable store, still shows in full.
@@ -2049,8 +2062,12 @@ target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
   and delete don't open, and neither does a project's editor: the service makes
   those changes, so it would refuse them after the user typed a key. An editor
   that is already open keeps its draft and saves once the service is back. If its
-  project's registration changed meanwhile, those choices are dropped with a note.
-  Runtime access follows the same rule: it doesn't open without a connection.
+  project's registration changed meanwhile, those choices are dropped with a note,
+  and an open list closes. Saved assignments are matched to a project by its
+  registration, never by its name, so a replacement doesn't show the old one's keys.
+  Runtime access follows the same rules: it doesn't open without a connection,
+  and drops its choices and a pending reload when the registration changed. It
+  checks accounts only after its status loaded, and Refresh starts with that.
 - A service too old for credentials names the step this target has: `[t] Restart
   service` or Update CLI on managed Docker, an update of the host's CLI plus Stop
   and Start on SSH, Stop and Start on Local.
@@ -2075,10 +2092,13 @@ target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
   from Docker, says to inspect the status first. A finished change shows `✓`
   in the success color, unless a warning follows.
 - The footer names Enter only where it does something: not on an unavailable
-  action, an empty Runs page, nor in Credentials before the list is read. Saved
-  logs name their own keys: `[↑/↓] scroll`, `[n] next`, `[Esc] back`.
-- While an action's result is open, Details' toolbar and the project notice line
-  hide, so an older notice can't contradict it. Back brings them up again.
+  action, an empty Runs page, nor in Credentials before the list is read or while
+  it asks for a resize. Saved logs name their own keys while they have focus:
+  `[↑/↓] scroll`, `[n] next`, `[Esc] back`.
+- While an action's result is open, Details' toolbar and the notices it opened
+  over hide, so an older notice can't contradict it. Back brings them up again. A
+  project or connection that fails after the result shows beside it, and `w`
+  opens the notices. The banner names no key then, since the result owns them.
 - Behind a confirmation the footer names only `[q] detach`; the popup names its
   own keys.
 - A saved credential's keys wrap to a second line where they don't fit, so Disable

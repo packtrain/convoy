@@ -107,7 +107,8 @@ it("keeps saved remotes in a checked record, and reads nothing when there is non
   saveRemotes(saved => [...saved, { name: "b", host: "b" }], dir);
   expect(reader.calls.length).toBeGreaterThan(seen);
   expect(readRemotes(dir).map(remote => remote.name)).toEqual(["vm", "b"]);
-  expect(readdirSync(convoy)).toEqual(["remotes.json"]);
+  // The lock files stay, as a lease's do.
+  expect(readdirSync(convoy).sort()).toEqual(["remotes.json", "remotes.json.lock", "remotes.json.lock.holder"]);
   reader.refuse.add(file); expect(() => saveRemotes(remotes, dir)).toThrow(`${file} grants access to Users (S-1-5-32-545)`);
   reader.refuse.clear();
   reader.refuse.add(file); renameSync(file, `${file}.old`); writeFileSync(file, readFileSync(`${file}.old`));

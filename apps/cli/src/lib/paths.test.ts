@@ -19,7 +19,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 /** Fails the next `failures` renames with `code`, as Windows does while another program holds the target. */
-const renameHook = vi.hoisted(() => ({ failures: 0, code: "EPERM", calls: 0 }));
+const renameHook = vi.hoisted(() => ({ failures: 0, code: "EPERM", calls: 0, held: false }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   const renameSync: typeof actual.renameSync = (from, to) => {
@@ -27,11 +27,15 @@ vi.mock("node:fs", async (importOriginal) => {
     if (renameHook.failures-- > 0) throw Object.assign(new Error(`${renameHook.code}: rename`), { code: renameHook.code });
     actual.renameSync(from, to);
   };
-  return { ...actual, default: { ...actual, renameSync }, renameSync };
+  const rmSync: typeof actual.rmSync = (...args) => {
+    if (renameHook.held) throw Object.assign(new Error("EBUSY: unlink"), { code: "EBUSY" });
+    actual.rmSync(...args);
+  };
+  return { ...actual, default: { ...actual, renameSync, rmSync }, renameSync, rmSync };
 });
 
 import { stubPlatform } from "../__tests__/test-helpers.js";
-import { darwinAclProblem, makePrivateTempDir, readWindowsSecurity, removeStaleTempDirs, replaceFile, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
+import { darwinAclProblem, makePrivateTempDir, publishFile, readWindowsSecurity, removeStaleTempDirs, replaceFile, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
 
 const USER = "S-1-5-21-1-2-3-1002";
 const OTHER = "S-1-5-21-1-2-3-1003";
@@ -316,7 +320,7 @@ describe("replaceFile", () => {
     from = join(folder, "new"); to = join(folder, "record.json");
     writeFileSync(from, "new"); writeFileSync(to, "old");
   });
-  afterEach(() => { renameHook.failures = 0; rmSync(folder, { recursive: true, force: true }); });
+  afterEach(() => { renameHook.failures = 0; renameHook.held = false; rmSync(folder, { recursive: true, force: true }); });
   const fail = (failures: number, code = "EPERM") => Object.assign(renameHook, { failures, code, calls: 0 });
 
   it.each(["EPERM", "EACCES", "EBUSY"])("on Windows, waits out a program that holds the file (%s)", (code) => {
@@ -333,6 +337,18 @@ describe("replaceFile", () => {
     expect(() => replaceFile(from, to)).toThrow("EPERM");
     expect(Date.now() - start).toBeLessThan(5_000);
     expect(readFileSync(to, "utf8")).toBe("old");
+  });
+  it("publishes a file whole, and says why it couldn't even when its copy can't be deleted either", () => {
+    publishFile(to, "newer");
+    expect(readFileSync(to, "utf8")).toBe("newer");
+    expect(readdirSync(folder).sort()).toEqual(["new", "record.json"]);
+    if (process.platform !== "win32") expect(lstatSync(to).mode & 0o777).toBe(0o600);
+    fail(1, "ENOSPC");
+    expect(() => publishFile(to, "lost")).toThrow("ENOSPC");
+    expect(readdirSync(folder).sort()).toEqual(["new", "record.json"]);
+    fail(1, "ENOSPC"); renameHook.held = true;
+    expect(() => publishFile(to, "lost")).toThrow("ENOSPC");
+    expect(readFileSync(to, "utf8")).toBe("newer");
   });
   it("fails at once for any other error, and on any other system", () => {
     stubPlatform("win32");

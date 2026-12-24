@@ -1,8 +1,8 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { replaceFile } from "../../lib/paths.js";
-import { present, verifyPrivateRecord } from "../service/paths.js";
+import { publishFile } from "../../lib/paths.js";
+import { present, verifyPrivateRecord, withRecordLock } from "../service/paths.js";
 import { remotesSchema, type Remote } from "./validators.js";
 
 function remotesFile(home: string, create = false) {
@@ -26,16 +26,15 @@ export function readRemotes(home = homedir()): Remote[] {
   return remotesSchema.parse(JSON.parse(readFileSync(file, "utf8"))).remotes;
 }
 
-/** Saves the list `change` makes from the current one. ponytail: read-then-rename, so of two saves at once one can be lost; lock it if that happens. */
+/** Saves the list `change` makes from the current one. */
 export function saveRemotes(change: Remote[] | ((saved: Remote[]) => Remote[]), home = homedir()) {
-  const file = remotesFile(home, true), temporary = `${file}.${process.pid}.tmp`;
-  // The renamed copy inherits the folder's rules, so they are checked first, and before the slow check can age what is read.
+  const file = remotesFile(home, true);
+  // The saved copy inherits the folder's rules, so they are checked first, and before the slow check can age what is read.
   if (process.platform === "win32") verifyPrivateRecord(file, home, { fresh: true });
-  const remotes = typeof change === "function" ? change(readRemotes(home)) : change;
-  try {
-    writeFileSync(temporary, JSON.stringify(remotesSchema.parse({ schema: 1, remotes })) + "\n", { mode: 0o600, flag: "wx" });
-    replaceFile(temporary, file);
-  } finally { rmSync(temporary, { force: true }); }
+  withRecordLock(file, () => {
+    const remotes = typeof change === "function" ? change(readRemotes(home)) : change;
+    publishFile(file, JSON.stringify(remotesSchema.parse({ schema: 1, remotes })) + "\n");
+  });
 }
 
 export function readRemote(name: string, home = homedir()): Remote {

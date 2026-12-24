@@ -132,8 +132,8 @@ export interface ServiceManagement {
   register?(registration: ProjectRegistration): void | Promise<void>;
   removal?(profile: string): { identity: string; last: boolean };
   remove?(profile: string, identity: string): void;
-  /** Writes `profiles.<key>.concurrency`; null clears it. */
-  configure?(profile: string, concurrency: number | null): void | Promise<void>;
+  /** Writes `profiles.<key>.concurrency`; null clears it. `identity` refuses another registration under that key. */
+  configure?(profile: string, concurrency: number | null, identity?: string): void | Promise<void>;
   /** Reported by status and subscribe. */
   enrollments?(): EnrollmentStatus[];
   /** A worker whose environment was deleted or is in use elsewhere stops now, not when idle. */

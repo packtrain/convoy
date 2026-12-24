@@ -194,7 +194,7 @@ export async function runService(
     });
   }
 
-  async function reconcile(interruptProfile?: string) {
+  async function reconcile(interrupts?: (worker: Worker) => boolean) {
     if (!management || stopping) throw new Error("Service is stopping or does not support live registration.");
     renewRejected();
     let desired: Snapshot;
@@ -213,17 +213,20 @@ export async function runService(
     for (const [identity, worker] of workers) {
       const next = desired.find((entry) => entry.identity === identity);
       worker.state.desiredAuth = next?.auth;
+      const interrupted = interrupts?.(worker);
+      // Also while its change waits: its old name may belong to another project by now.
+      if (next) { worker.entry = { ...worker.entry, key: next.key }; worker.state.profile = next.key; worker.state.displayName = next.displayName; }
       const sameConfig = next && JSON.stringify(next.auth) === JSON.stringify(worker.entry.auth) && next.path === worker.entry.path &&
         JSON.stringify({ ...next.config, profileKey: undefined }) === JSON.stringify({ ...worker.entry.config, profileKey: undefined });
-      if ((sameConfig || (worker.state.paused && next)) && worker.state.profile !== interruptProfile) {
-        worker.entry = next; worker.state.profile = next.key; worker.state.displayName = next.displayName; worker.state.pending = false;
+      if ((sameConfig || (worker.state.paused && next)) && !interrupted) {
+        worker.entry = next; worker.state.pending = false;
         if (worker.state.paused) worker.state.auth = undefined;
         continue;
       }
       // A key-only change (enroll adopting the registration) restarts the worker once it is idle.
       const idleKeyChange = next && !worker.state.activeRuns && JSON.stringify(next.auth) === JSON.stringify(worker.entry.auth) && next.path === worker.entry.path &&
         JSON.stringify({ ...next.config, profileKey: undefined, apiKey: undefined }) === JSON.stringify({ ...worker.entry.config, profileKey: undefined, apiKey: undefined });
-      if (worker.child && worker.state.profile !== interruptProfile && !management.revoked?.(worker.entry) && !idleKeyChange) { worker.state.pending = true; continue; }
+      if (worker.child && !interrupted && !management.revoked?.(worker.entry) && !idleKeyChange) { worker.state.pending = true; continue; }
       await halt(worker); workers.delete(identity);
     }
     for (const entry of desired) {
@@ -235,7 +238,10 @@ export async function runService(
 
   async function mutate(request: ServiceRequest) {
     if (!management || stopping) throw new Error("Service is stopping or does not support live registration.");
-    if (request.identity && [...workers.values()].find((worker) => worker.state.profile === request.profile)?.state.identity !== request.identity) throw new Error(REGISTRATION_CHANGED);
+    // The confirmed worker itself, since two can answer to one name while a removed registration still runs.
+    const selected = (worker: Worker) => worker.state.profile === request.profile && (!request.identity || worker.state.identity === request.identity);
+    const worker = [...workers.values()].find(selected);
+    if (request.identity && !worker) throw new Error(REGISTRATION_CHANGED);
     if (request.op === "credentials.mutate") {
       if (!request.credentials || !management.credentials) throw new Error("Missing managed credential capability.");
       const change = request.credentials;
@@ -254,11 +260,12 @@ export async function runService(
     if (request.op === "project.remove") {
       if (!request.profile || !management.removal || !management.remove) throw new Error("Missing project profile.");
       const target = management.removal(request.profile);
-      const worker = workers.get(target.identity);
-      if (target.last && worker) {
-        if (worker.child && !request.interrupt) throw new Error(
-          `Project connection is running with ${worker.state.activeRuns ?? 0} observed active runs. Use --interrupt to stop it before removal.`);
-        await halt(worker);
+      if (request.identity && request.identity !== target.identity) throw new Error(REGISTRATION_CHANGED);
+      const running = workers.get(target.identity);
+      if (target.last && running) {
+        if (running.child && !request.interrupt) throw new Error(
+          `Project connection is running with ${running.state.activeRuns ?? 0} observed active runs. Use --interrupt to stop it before removal.`);
+        await halt(running);
       }
       management.remove(request.profile, target.identity);
       if (target.last) workers.delete(target.identity);
@@ -268,23 +275,22 @@ export async function runService(
     if (request.op === "project.configure") {
       if (!request.profile || request.concurrency === undefined || !management.configure) throw new Error("Missing concurrency or project profile.");
       // An alias shares its worker, which reads the first key's settings; only that key may change them.
-      if (![...workers.values()].some((worker) => worker.state.profile === request.profile)) throw new Error("Unknown service profile. Use the project key that service status lists.");
-      await management.configure(request.profile, request.concurrency);
-      return { applied: await reconcile(request.interrupt ? request.profile : undefined) };
+      if (!worker) throw new Error("Unknown service profile. Use the project key that service status lists.");
+      await management.configure(request.profile, request.concurrency, request.identity);
+      return { applied: await reconcile(request.interrupt ? selected : undefined) };
     }
-    if (request.profile && request.interrupt && ![...workers.values()].some((worker) => worker.state.profile === request.profile)) {
+    if (request.profile && request.interrupt && !worker) {
       throw new Error("No isolated service connection with that profile key. Inspect service status.");
     }
     if (request.pause) {
       if (!request.profile || !request.interrupt) throw new Error("Missing --profile or --interrupt for pause.");
-      const worker = [...workers.values()].find((item) => item.state.profile === request.profile);
       if (!worker) throw new Error("No isolated service connection with that profile key. Inspect service status.");
       await halt(worker);
       worker.state.status = "stopped"; worker.state.paused = true;
       return { applied: true };
     }
     if (request.interrupt && !request.profile) throw new Error("Missing --profile for targeted interruption.");
-    return { applied: await reconcile(request.interrupt ? request.profile : undefined) };
+    return { applied: await reconcile(request.interrupt ? selected : undefined) };
   }
 
   // Windows: a new pipe name and key each start, published in the private record at `paths.socket`. Spec: docs/specs/cli-windows.md#service-control
@@ -351,7 +357,7 @@ export async function runService(
     const poll = management ? setInterval(() => {
       if (stopping || polling) return;
       polling = true;
-      void serialize(reconcile).catch(() => {}).finally(() => { polling = false; });
+      void serialize(() => reconcile()).catch(() => {}).finally(() => { polling = false; });
     }, 2000) : undefined;
     void done.then(() => { if (poll) clearInterval(poll); });
     return { done, stop: async () => { await stop(); finish?.(); }, close: async () => {

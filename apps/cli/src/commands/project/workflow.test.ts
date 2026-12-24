@@ -163,6 +163,9 @@ describe("local project workflow", () => {
     await expect(setProjectConcurrency("a", 8, false, false)).rejects.toThrow("offline");
     expect(mocks.state.config.profiles.a).not.toHaveProperty("concurrency");
     expect(() => configureProject("missing", 3)).toThrow("Unknown service profile");
+    // The registration the user confirmed, not whichever has its key by now (OS-2981).
+    expect(() => configureProject("a", 3, "another")).toThrow("Project registration changed.");
+    expect(mocks.state.config.profiles.a).not.toHaveProperty("concurrency");
   });
   it("reports a running project's saved concurrency as pending until reload (OS-2612)", async () => {
     mocks.service.mockResolvedValueOnce({ applied: false }).mockResolvedValueOnce({ applied: true });

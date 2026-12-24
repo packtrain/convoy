@@ -99,11 +99,10 @@ export function sshRun(remote: Remote, args: string[], timeout = 30_000, input?:
     child.once("close", code => {
       clearTimeout(timer);
       const start = stdout.indexOf(MARKER + "\n");
-      if (ended) reject(ended);
-      else if (code === 0 && start >= 0) resolve(stdout.slice(start + MARKER.length + 1).trim());
-      // The command had begun, so what it did is unknown.
-      else if (exitStatus(code) === 255 && start >= 0) reject(new ServiceReplyLostError(failure(remote, 255, stderr).message));
-      else reject(code === 0 ? new ServiceTransportError(`Remote ${remote.name} returned no output.`) : failure(remote, exitStatus(code), stderr));
+      if (!ended && code === 0 && start >= 0) { resolve(stdout.slice(start + MARKER.length + 1).trim()); return; }
+      const error = ended ?? (code === 0 ? new ServiceTransportError(`Remote ${remote.name} returned no output.`) : failure(remote, exitStatus(code), stderr));
+      // Once the command had begun, only its own exit status says what it did.
+      reject(start >= 0 && (ended || code === null || exitStatus(code) === 255) ? new ServiceReplyLostError(error.message) : error);
     });
   });
 }

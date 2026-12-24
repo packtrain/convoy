@@ -419,6 +419,8 @@ describe("extra Claude Code keys a message can pick (OS-2835)", () => {
     mutateCredentials({ action: "add", name: "work", secret: "first", aws }, keysEnvironment, store);
     mutateCredentials({ action: "add", name: "team", secret: "second", aws: { provider: "mantle", region: "us-east-1" } }, keysEnvironment, store);
     mutateCredentials({ action: "bind", profile: "a", runtime: "claude-code", binding: { mode: "managed", name: "work" } }, keysEnvironment, store);
+    // Nor for another registration under this key (OS-2981).
+    expect(() => mutateCredentials({ action: "extra", profile: "a", identity: "0".repeat(64), name: "team" }, keysEnvironment, store)).toThrow("Project registration changed.");
     extra("team");
     extra("team");
     expect(store.read().claudeKeys).toEqual({ [identity]: ["team"] });

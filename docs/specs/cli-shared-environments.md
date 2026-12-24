@@ -468,7 +468,9 @@ without one, the CLI writes the store directly. Either way, a running project
 picks up the change after `service reload --profile <profile> --interrupt` or
 TUI Reload. The service advertises `credentials-shared-v1`. A shared service
 started by an older CLI lacks it, so `keys` and the TUI refuse the change and
-say to restart the service.
+say to restart the service. `keys use` and `keys unassign` refuse a service without
+`project-identity-v1` the same way
+([why](cli-provider-keys.md#managed-openai-keys-for-isolated-codex-os-2015)).
 
 The service reads the store with the registrations. Each shared worker's launch
 frame carries only its own assignment, delivered as in isolated mode: Codex

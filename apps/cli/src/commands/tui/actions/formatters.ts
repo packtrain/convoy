@@ -19,7 +19,7 @@ export function confirmationLines(state: BrowseState, target: string, width?: nu
       ? `This project needs to be paused before entering its shell. Pause and stop its active work, then open the shell? ${impact} Other projects stay connected. Exit the shell and reload to resume this project.`
       : "Open the project shell for native runtime login or diagnostics? Exit the shell to return here, then reload to resume this project's connection. Activity locks still apply."; break;
     case "login-codex": case "login-claude-code": case "login-antigravity": question = action.environment
-      ? `${action.changed ? "The projects changed since you were asked. " : ""}Sign in to ${loginRuntimeLabels[loginRuntime(action.kind)!]} once for every project in ${target}? Afterwards its ${covered.length === 1 ? "project reloads" : `${covered.length} projects reload`}${runs ? `, which stops ${runs} active run${runs === 1 ? "" : "s"}` : ""}.`
+      ? `${action.changed ? "The projects changed since you were asked. " : ""}Sign in to ${loginRuntimeLabels[loginRuntime(action.kind)!]} once for every project in ${target}? Afterwards its ${covered.length === 1 ? "project reloads" : `${covered.length} projects reload`}, which stops ${covered.length === 1 ? "its" : "their"} active work${runs ? ` (${runs} active run${runs === 1 ? "" : "s"} now)` : ""}.`
       : `${action.pauseBeforeShell ? `Pause this project connection and stop its active work? ${impact} Other projects stay connected. Then r` : "R"}un only ${loginRuntimeLabels[loginRuntime(action.kind)!]}'s own login in the project shell, and reload the project when it finishes.`; break;
     case "concurrency": {
       // Inspection reports the applied value; no entry means the service never reported it.

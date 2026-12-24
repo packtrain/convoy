@@ -1,5 +1,6 @@
-import { existsSync, realpathSync, renameSync, type BigIntStats, type Stats } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats, type Stats } from "node:fs";
 import { lstat, mkdtemp, readdir, realpath, rename, rm, rmdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { tmpdir, userInfo } from "node:os";
 import { promisify } from "node:util";
@@ -30,6 +31,19 @@ export function replaceFile(from: string, to: string): void {
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
   }
+}
+
+/** Deletes a temp file. A program that holds it keeps it, which must never hide why the write failed. */
+export function discard(file: string): void {
+  try { rmSync(file, { force: true }); } catch { /* left behind, as private as the file it was for */ }
+}
+/** Writes a settings file whole: readers see the old content or the new, and a failure keeps the old. */
+export function publishFile(file: string, content: string, mode = 0o600): void {
+  const temporary = `${file}.${randomUUID()}.tmp`, fd = openSync(temporary, "wx", mode);
+  try {
+    try { writeFileSync(fd, content); fsyncSync(fd); } finally { closeSync(fd); }
+    replaceFile(temporary, file);
+  } catch (error) { discard(temporary); throw error; }
 }
 
 /** A security descriptor as Windows reports it: full SIDs and every DACL entry with its AceFlags and AccessMask; `dacl` null when there is none. */

@@ -155,6 +155,8 @@ export const opencodeAuthSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("disabled") }).strict(),
 ]);
 export type OpencodeAuth = z.infer<typeof opencodeAuthSchema>;
+/** The registration a choice was made for; another one under its key refuses it. Older services reject the field. */
+const expectedIdentitySchema = z.string().min(1).max(200).optional();
 export const credentialMutationSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("add"), name: keyNameSchema, secret: secretSchema.optional(), aws: awsTargetSchema.optional(), provider: entryProviderSchema.optional(),
@@ -166,14 +168,13 @@ export const credentialMutationSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), name: keyNameSchema }).strict(),
   z.object({
     action: z.literal("bind"), profile: z.string().min(1).max(80), runtime: keyRuntimeSchema.optional(), binding: bindingSchema,
-    /** The registration the choice was made for; another one under this key refuses it. Older services reject the field. */
-    identity: z.string().min(1).max(200).optional(),
+    identity: expectedIdentitySchema,
   }).strict(),
   /** A team environment's default key for one runtime, or with `remove` none; applies to every member workspace (OS-2685). */
   z.object({ action: z.literal("team-bind"), runtime: managedRuntimeSchema, name: keyNameSchema.optional(), remove: z.literal(true).optional() }).strict()
     .refine((r) => !r.name !== !r.remove, { message: "Name a key, or remove the default." }),
   /** Offers, or with `remove` withdraws, one more Claude Code key per message (OS-2835). */
-  z.object({ action: z.literal("extra"), profile: z.string().min(1).max(80), name: keyNameSchema, remove: z.literal(true).optional() }).strict(),
+  z.object({ action: z.literal("extra"), profile: z.string().min(1).max(80), identity: expectedIdentitySchema, name: keyNameSchema, remove: z.literal(true).optional() }).strict(),
 ]);
 export type CredentialMutation = z.infer<typeof credentialMutationSchema>;
 

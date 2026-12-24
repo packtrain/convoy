@@ -2,14 +2,14 @@ import type { OnboardingSession } from "./onboarding/index.js";
 import type { EnvironmentProposal, EnvironmentForm, EnvironmentProgress } from "../environment/validators.js";
 import { ActionWorkflow } from "./actions/index.js";
 import type { Action } from "./actions/validators.js";
-import { RemoteServiceUnavailableError, ServiceCompatibilityError, ServiceEndpointError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
+import { REGISTRATION_CHANGED, RemoteServiceUnavailableError, ServiceCompatibilityError, ServiceEndpointError, ServiceRejectedError, ServiceUnavailableError } from "../service/errors.js";
 import { codexAwsHost } from "../../agent/runtimes/codex/auth.js";
 import type { CredentialMutation } from "../../lib/config/credentials/validators.js";
 import type { LoginRuntime } from "../project/validators.js";
 import { getCliVersion } from "../../lib/version.js";
 import { prepareEnvironment, createConnection, connections, credentialBlock, observedMode, outdatedCredentials, type Connection } from "./resolution.js";
 import { serviceInspectionSchema } from "../service/validators.js";
-import type { ServiceClient } from "../service/client.js";
+import type { ConfirmedProject, ServiceClient } from "../service/client.js";
 import type { ServiceResponse, ServiceRequest } from "../service/validators.js";
 import { runPageSchema, threadPageSchema, type BrowseState, type PagePosition, type Row, type Scope } from "./validators.js";
 
@@ -246,25 +246,26 @@ export class Browser {
   editCredentials(editing: boolean) {
     if (this.state.credentials && this.state.scope.details) this.set({ credentials: editing ? "editing" : "view" });
   }
-  /** Reloads each project so its worker reconnects with the saved credentials, interrupting its active work. */
-  async reloadProjects(projects: { profile: string; identity?: string }[]) {
+  /** Reloads each project so its worker reconnects with the saved credentials, interrupting its active work. Names those not reloaded or not confirmed. */
+  async reloadProjects(projects: ConfirmedProject[]) {
     const client = this.client;
     if (!client || client.isClosed) throw new Error("Service disconnected. Retry once the environment shows connected.");
     if (!client.hello?.capabilities?.includes("host-cli-v1")) throw new Error("Update the service for project maintenance.");
-    for (const { profile, identity } of projects) await client.request({ op: "reconcile", profile, interrupt: true, ...client.confirmed(identity) });
-    this.event(await client.request({ op: "status" }));
+    const { status, ...result } = await client.reload(projects);
+    this.event(status);
+    return result;
   }
   /** Sends one managed credential change through this connection's service; Docker AWS keys first open their endpoint. */
   async mutateCredentials(request: CredentialMutation) {
     const client = this.client;
     if (!client || client.isClosed) throw new Error("Service disconnected. Retry once the environment shows connected.");
     const target = this.targets[this.state.scope.connection], capabilities = client.hello?.capabilities ?? [];
-    if (!capabilities.includes("credentials-v1")) throw new Error(outdatedCredentials(target, false));
-    if (observedMode(target, this.state.observations[this.state.scope.connection]) === "shared" && !capabilities.includes("credentials-shared-v1")) throw new Error(outdatedCredentials(target, true));
-    if (request.action === "bind" && request.identity) {
-      const { profile, identity } = request, observed = this.state.observations[this.state.scope.connection].profiles.find(p => p.profile === profile);
-      if (observed?.identity !== identity) throw new Error("Project registration changed. Review its credentials again.");
-      request = { ...request, identity: client.confirmed(identity).identity };
+    if (!capabilities.includes("credentials-v1")) throw new Error(outdatedCredentials(target));
+    if (observedMode(target, this.state.observations[this.state.scope.connection]) === "shared" && !capabilities.includes("credentials-shared-v1")) throw new Error(outdatedCredentials(target, "shared"));
+    if (request.action === "bind") {
+      // A name alone could give the key to a project that took it, so an older service is refused.
+      if (!client.checksIdentity) throw new Error(outdatedCredentials(target, "identity"));
+      if (!request.identity) throw new Error(REGISTRATION_CHANGED);
     }
     if (request.action === "add" && request.aws) await target.credentials?.allowDomain?.(codexAwsHost(request.aws));
     try { return (await client.request({ op: "credentials.mutate", credentials: request })).applied === true; }
@@ -330,6 +331,8 @@ export class Browser {
       const client = await this.targets[this.state.scope.connection].open(abort.signal);
       if (this.disposed || generation !== this.generation) { client.close(); return; }
       this.client = client;
+      // It answered, so it isn't stopped, and a start offered for that is off.
+      this.observe({ failure: undefined });
       if (!client.hello?.capabilities?.includes("runs-v1")) throw new ServiceCompatibilityError("Service lacks run browsing support.");
       void client.closed.then(() => {
         if (this.disposed || generation !== this.generation || this.client !== client) return;

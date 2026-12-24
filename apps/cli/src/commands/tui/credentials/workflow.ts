@@ -1,4 +1,5 @@
 import { managedRuntimeSchema, runtimeDescriptor, type Binding, type CredentialMutation, type ManagedCredentialStatus } from "../../../lib/config/credentials/validators.js";
+import type { ConfirmedProject } from "../../service/client.js";
 import type { WorkerState } from "../../service/validators.js";
 import type { BindingRow, Draft, Entry, Runtime } from "./validators.js";
 
@@ -17,7 +18,8 @@ function toBinding(descriptor?: { mode: string; name?: string }): Binding {
 /** Saved bindings of the observed projects, one row per project and runtime. */
 export function bindingRows(status: ManagedCredentialStatus, profiles: WorkerState[], only: readonly Runtime[] = managedRuntimeSchema.options): BindingRow[] {
   return profiles.flatMap(worker => {
-    const project = status.projects.find(p => (worker.identity && p.identity === worker.identity) || p.profiles.includes(worker.profile));
+    // By name only without an identity: the status may still describe the project that had this name before.
+    const project = status.projects.find(p => worker.identity ? p.identity === worker.identity : p.profiles.includes(worker.profile));
     // With the identity, so a draft never moves to another registration that takes the name.
     return only.map(runtime => ({ key: `${worker.profile}:${runtime}${worker.identity ? `:${worker.identity}` : ""}`, profile: worker.profile, identity: worker.identity, runtime, project,
       saved: toBinding(runtimeDescriptor(runtime, project?.desired)) }));
@@ -45,8 +47,10 @@ export function draftMutations(rows: BindingRow[], draft: Draft) {
 
 /** Saved assignments of one entry, which rotation, rollback and disabling affect. */
 export const assignedRows = (rows: BindingRow[], name: string) => rows.filter(row => sameBinding(row.saved, { mode: "managed", name }));
-/** Profiles whose worker reports an applied descriptor other than the saved one for a row's runtime. */
-export const pendingProfiles = (rows: BindingRow[]) => [...new Set(rows.filter(({ project, runtime }) => project?.pending !== undefined && !["failed", "blocked"].includes(project.state)
-  && JSON.stringify(runtimeDescriptor(runtime, project.applied) ?? null) !== JSON.stringify(runtimeDescriptor(runtime, project.desired) ?? null)).map(row => row.profile))];
+/** The rows' projects, each once. */
+export const rowProjects = (rows: BindingRow[]): ConfirmedProject[] => [...new Map(rows.map(({ profile, identity }) => [profile, { profile, identity }])).values()];
+/** Projects whose worker reports an applied descriptor other than the saved one for a row's runtime. */
+export const pendingProfiles = (rows: BindingRow[]) => rowProjects(rows.filter(({ project, runtime }) => project?.pending !== undefined && !["failed", "blocked"].includes(project.state)
+  && JSON.stringify(runtimeDescriptor(runtime, project.applied) ?? null) !== JSON.stringify(runtimeDescriptor(runtime, project.desired) ?? null)));
 
 export const rollbackRevision = (entry: Entry) => Math.max(0, ...entry.retainedRevisions.filter(revision => revision < entry.revision)) || undefined;

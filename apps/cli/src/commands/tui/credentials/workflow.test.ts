@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ManagedCredentialStatus } from "../../../lib/config/credentials/validators.js";
-import { assignedRows, bindingRows, choices, draftMutations, entryRuntimes, rollbackRevision } from "./workflow.js";
+import { assignedRows, bindingRows, choices, draftMutations, entryRuntimes, pendingProfiles, rollbackRevision } from "./workflow.js";
 import { bindingLabel, delivery, draftNote, entryLine, providerLabel } from "./formatters.js";
 
 const openai = { name: "work-openai", provider: "openai", auth: "api-key", billing: "API usage", enabled: true, revision: 3, retainedRevisions: [1, 3] };
@@ -22,6 +22,14 @@ it("derives saved bindings per project and runtime, matching by identity or prof
     ["c:codex", { mode: "native" }], ["c:claude-code", { mode: "native" }], ["c:cursor", { mode: "native" }], ["c:antigravity", { mode: "native" }],
   ]);
   expect(assignedRows(rows, "work-mantle").map(row => row.key)).toEqual([`a:claude-code:${A}`]);
+});
+
+it("shows another registration's keys to no project that took its name, and reloads the one it read (OS-2981)", () => {
+  const replaced = [{ ...workers[0], identity: "c".repeat(64) }];
+  expect(bindingRows(status, replaced).map(row => [row.saved, row.project])).toEqual(Array(4).fill([{ mode: "native" }, undefined]));
+  const pending = { ...status, projects: [{ ...status.projects[0], pending: true, applied: undefined }] };
+  expect(pendingProfiles(bindingRows(pending, workers.slice(0, 1)))).toEqual([{ profile: "a", identity: A }]);
+  expect(pendingProfiles(bindingRows(pending, replaced))).toEqual([]);
 });
 
 it("reports service delivery per runtime instead of inferring it from a save", () => {
@@ -65,6 +73,10 @@ it("offers an instance-role entry to Codex and Claude Code and labels it (OS-273
   const long = entryLine({ ...role, name: "n".repeat(80) }, 2, 76);
   expect(long).toMatch(/^n+… · AWS Bedrock us-east-1 instance role · enabled · 2 assigned$/); expect(long).toHaveLength(76);
   // The revision goes whole when the row is too narrow for it (OS-2981).
+  // Then the count goes and the role's name shortens, so the state is never cut (OS-2981).
+  expect(entryLine({ ...role, enabled: false }, 2, 54)).toBe("work-mantle · AWS Bedrock us-east-1 role · disabled");
+  // A longer provider gives up its Region last.
+  expect(entryLine({ ...role, provider: "mantle", enabled: false }, 2, 54)).toBe("work-mantle · AWS Bedrock (Mantle) role · disabled");
   const key = { ...role, name: "team", provider: "anthropic" as const, region: undefined, auth: "api-key" as const, revision: 12 };
   expect(entryLine(key, 0, 54)).toBe("team · Anthropic key · enabled · 0 assigned · rev 12");
   expect(entryLine(key, 0, 51)).toBe("team · Anthropic key · enabled · 0 assigned");

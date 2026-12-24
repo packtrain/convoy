@@ -921,7 +921,18 @@ as a virus scanner or the search indexer, holds either file without delete
 sharing. `replaceFile` (`lib/paths.ts`) then tries again for about 1.3 seconds
 and fails if the file is still held; the previous file stays. The two records,
 the credentials store, `remotes.json`, the service's `control.json` and the
-sign-in launcher's files use it.
+sign-in launcher's files use it, most through `publishFile`, which also deletes
+the temp file after a failure. If that delete is refused too, the temp file stays in
+the same private folder, the error names the failed write, and no lock is kept.
+
+The wait must not overwrite a newer save. `config.toml` and the credentials store
+already hold a lock from the read to the rename. On every platform the enrollment
+record and `remotes.json` do as well (`withRecordLock`, waiting up to 10 seconds
+for another command); the lock ends with its process. On Windows the empty
+`<file>.lock` and `<file>.lock.holder` stay beside the record, as a lease's do.
+The mode record is only ever created, by a link that never replaces a file, under
+the same lock. The login job has no lock: it is rebuilt from the installed CLI, not
+merged with what was read, and without the Run value a recreated one starts nothing.
 
 `readImageRecord` reads nothing off Linux. There `/etc/convoy-environment.json`
 resolves to `C:\etc\…`, which any authenticated account can create, and a
@@ -1104,7 +1115,8 @@ the ones above.
   error above three lines shows two and "[d] Details has the full message". The error and the stale marker stay while you switch
   between Local's views, until the new connection's first snapshot is in, and `f` replaces an
   attempt that hangs before that, except in Credentials and Agent runtimes, where
-  it refreshes their own list. The snapshot
+  it refreshes their own list (Credentials on an SSH target that failed to connect
+  retries the connection). The snapshot
   also clears "Service disconnected" from an inspection made while offline.
 - A project's shell reads "Project shell", not "Private project shell", on every
   shared target, SSH ones included: it runs as this account, with its logins.

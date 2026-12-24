@@ -316,9 +316,10 @@ it("on Windows, a -b that fails after the helper reported its PID stops that ser
     expect(mocks.tree).toHaveBeenCalledWith(456, expect.any(Number));
     const silent = child();
     mocks.outside.mockImplementationOnce(() => ({ helper: silent, stdout: silent.stdout, pid: Promise.resolve(undefined), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
-    const second = expect(startService(true)).rejects.toThrow("timed out");
+    // The caller learns that it may have started (OS-2981).
+    const told = vi.fn(), second = expect(startService(true, true, told)).rejects.toThrow("timed out");
     await vi.advanceTimersByTimeAsync(61000); await second;
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("convoy service status"));
+    expect(told).toHaveBeenCalledWith(expect.stringContaining("convoy service status"), true); expect(warn).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); restore(); }
 });
 it("on Windows, a -b whose service is ready succeeds even if the helper's report is lost", async () => {

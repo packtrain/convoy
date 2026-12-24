@@ -5,11 +5,12 @@ import type { Browser } from "../workflow.js";
 import type { BrowseState } from "../validators.js";
 import { credentialBlock, observedMode, outdatedCredentials, unreached, type Connection } from "../resolution.js";
 import { Caret, Clickable, Dialog, editText } from "../dialog/index.js";
-import { masked, palette, plain, wrapLines } from "../formatters.js";
+import { masked, palette, plain, unreloaded, wrapLines } from "../formatters.js";
 import { codexAwsHost } from "../../../agent/runtimes/codex/auth.js";
-import { MANAGED_RUNTIME_LABELS, awsRegionSchema, entryProviderSchema, keyNameSchema, secretSchema, type CredentialMutation, type ManagedCredentialStatus, type ManagedRuntime } from "../../../lib/config/credentials/validators.js";
-import { assignedRows, bindingRows, choices, draftMutations, entryRuntimes, pendingProfiles, rollbackRevision, sameBinding } from "./workflow.js";
-import type { Draft, Entry } from "./validators.js";
+import { MANAGED_RUNTIME_LABELS, awsRegionSchema, entryProviderSchema, keyNameSchema, secretSchema, type Binding, type CredentialMutation, type ManagedCredentialStatus, type ManagedRuntime } from "../../../lib/config/credentials/validators.js";
+import { assignedRows, bindingRows, choices, draftMutations, entryRuntimes, pendingProfiles, rollbackRevision, rowProjects, sameBinding } from "./workflow.js";
+import type { ConfirmedProject } from "../../service/client.js";
+import type { BindingRow, Draft, Entry } from "./validators.js";
 import { assignmentNames, bindingLabel, delivery, draftNote, entryLine, providerLabel } from "./formatters.js";
 import type { Action } from "../actions/validators.js";
 
@@ -26,7 +27,7 @@ const TONE = { ok: "success", error: "danger", warn: "warning", busy: "accent" }
 const keyless = (entry: Entry) => entry.auth === "iam";
 // The editor ignores o, so its note leads back to the list first.
 const reEnable = (entry: Entry, editor = false) => keyless(entry) ? `Press ${editor ? "Esc, then " : ""}o to enable it.` : "Rotate it to re-enable.";
-type Popup = { kind: "rotate" | "rollback" | "disable" | "remove" | "enable"; entry: Entry } | { kind: "leave"; then?: () => void } | { kind: "reload"; projects: { profile: string; identity?: string }[]; saved?: number; then?: () => void };
+type Popup = { kind: "rotate" | "rollback" | "disable" | "remove" | "enable"; entry: Entry } | { kind: "leave"; then?: () => void } | { kind: "reload"; projects: ConfirmedProject[]; saved?: number; then?: () => void };
 
 /** Environment Credentials tab, or one project's runtime assignments. Spec: docs/specs/cli-tui.md#runtime-credentials-cli-01070 */
 export function Credentials({ browser, state, leave, active, onContent, onRead, width, height }: { browser: Browser; state: BrowseState; leave: LeaveRef; active: boolean; onContent(): void; onRead(read: boolean): void; width: number; height: number }) {
@@ -46,28 +47,31 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
   const [editing, setEditing] = useState<string>();
   const [draft, setDraft] = useState<Draft>({});
   const [focus, setFocus] = useState(0);
-  const [open, setOpen] = useState<number>(); // Highlighted choice of the project editor's dropdown.
+  // The project editor's dropdown: the row and choices it opened with, so Enter never picks for another project.
+  const [open, setOpen] = useState<{ key: string; options: Binding[]; at: number }>();
   const [popup, setPopup] = useState<Popup>();
   const [adding, setAdding] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
-  useEffect(() => { onRead(Boolean(status)); return () => onRead(false); }, [Boolean(status)]);
   const [focusRequest] = useState(() => { const request = project ? browser.credentialFocus : undefined; browser.credentialFocus = undefined; return request; });
   const entries = status?.entries ?? [];
   const rows = status ? bindingRows(status, state.observations[state.scope.connection].profiles) : [];
   const entry = entries.find(value => value.name === editing);
   const editorRows = project ? rows.filter(row => row.profile === project) : entry && status ? bindingRows(status, state.observations[state.scope.connection].profiles, entryRuntimes(entry)) : undefined;
   const dirty = draftMutations(editorRows ?? [], draft).length > 0;
-  // Names each project as registered now, so the confirmed reload can't reach another one.
-  const registered = (profiles: string[]) => [...new Set(profiles)].map(profile => ({ profile, identity: observation.profiles.find(p => p.profile === profile)?.identity }));
-  const replaced = editorRows ? Object.keys(draft).filter(key => !editorRows.some(row => row.key === key)) : [];
+  // A row that leaves an open editor belonged to a registration that is gone, so its draft goes with it.
+  const editor = project ?? editing, shown = useRef<{ editor?: string; rows: BindingRow[] }>({ rows: [] });
   useEffect(() => {
-    if (!replaced.length) return;
-    setDraft(old => Object.fromEntries(Object.entries(old).filter(([key]) => !replaced.includes(key)))); setOpen(undefined);
-    setMessage(note("warn", `${[...new Set(replaced.map(key => key.split(":")[0]))].join(", ")}: the registration changed, so its unsaved changes were dropped.`));
-  }, [replaced.join()]);
+    const gone = shown.current.editor === editor ? shown.current.rows.filter(old => !editorRows?.some(row => row.key === old.key)) : [];
+    shown.current = { editor, rows: editorRows ?? [] };
+    if (!gone.length || !editorRows) return;
+    setDraft(old => Object.fromEntries(Object.entries(old).filter(([key]) => !gone.some(row => row.key === key)))); setOpen(undefined);
+    setMessage(note("warn", `${rowProjects(gone).map(row => row.profile).join(", ")}: the registration changed${gone.some(row => draft[row.key]) ? ", so its unsaved changes were dropped" : ""}.`));
+  }, [editor, editorRows?.map(row => row.key).join()]);
   const locked = Boolean(editorRows || popup || adding || busy);
   const small = width < 45 || height < 12;
+  const usable = Boolean(status) && !small;
+  useEffect(() => { onRead(usable); return () => onRead(false); }, [usable]);
   useEffect(() => { browser.editCredentials(locked); }, [locked]);
   // Opened from a Details runtime row: focus that runtime once its row loads.
   useEffect(() => {
@@ -88,6 +92,13 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
   const refresh = () => { if (unreadable) browser.retryNow(); else void load(); };
   // Reads on open and once per new connection; otherwise only after a change or f. The delay draws "Loading status…" first: on Windows the access checks block the screen.
   useEffect(() => { if (!connected && reads.current) return; const timer = setTimeout(() => void load(), 50); return () => clearTimeout(timer); }, [connected, unreadable]);
+  // The status describes the registrations it read, so a replaced one needs a new read.
+  const known = useRef(new Map<string, string | undefined>());
+  useEffect(() => {
+    const changed = observation.profiles.some(p => known.current.has(p.profile) && known.current.get(p.profile) !== p.identity);
+    known.current = new Map(observation.profiles.map(p => [p.profile, p.identity]));
+    if (changed && connected && reads.current) void load();
+  }, [observation.profiles.map(p => `${p.profile}:${p.identity}`).join()]);
   // Unlocks at once, so a sidebar click continuing after close can navigate.
   const close = () => { setDraft({}); setFocus(0); setOpen(undefined); setMessage(undefined); if (project) browser.showCredentials(false); else { setEditing(undefined); browser.editCredentials(false); } };
   useLeave(leave, editorRows && !popup && !adding && !busy ? then => { if (dirty) setPopup({ kind: "leave", then }); else { close(); then(); } } : undefined);
@@ -107,7 +118,7 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
       if (project && login && !browser.unavailable(login)) { browser.showCredentials(false); browser.beginAction(login); return; }
       if (alive.current) {
         setDraft({});
-        if (!native) { setPopup({ kind: "reload", projects: registered(changes.map(change => change.row.profile)), saved: done, then }); then = undefined; }
+        if (!native) { setPopup({ kind: "reload", projects: rowProjects(changes.map(change => change.row)), saved: done, then }); then = undefined; }
         else setMessage(note("ok", `Saved ${done} change${done === 1 ? "" : "s"}. Rows show service-reported delivery; pending rows apply after [u] Reload project. Running agents were not restarted.`,
           !login ? `Native login: run convoy project login ${restored!.profile} --runtime ${native} in a terminal.`
             : "Native login: select the project, then choose [i] Log in to Codex, [o] Log in to Claude Code or [y] Log in to Antigravity from its Actions."));
@@ -158,13 +169,13 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
   };
   useInput((input, key) => {
     if (popup || adding || busy || (!locked && !active)) return;
-    if (open !== undefined && editorRows?.[focus]) {
-      const row = editorRows[focus], options = choices(row, entries);
+    if (open) {
+      const { key: row, options, at } = open;
       if (key.escape || key.tab) { setOpen(undefined); return; }
       if (key.ctrl || key.meta || small) return;
-      if (key.upArrow || input === "k") setOpen(Math.max(0, open - 1));
-      if (key.downArrow || input === "j") setOpen(Math.min(options.length - 1, open + 1));
-      if (key.return) { setDraft(old => ({ ...old, [row.key]: options[open] })); setOpen(undefined); }
+      if (key.upArrow || input === "k") setOpen({ ...open, at: Math.max(0, at - 1) });
+      if (key.downArrow || input === "j") setOpen({ ...open, at: Math.min(options.length - 1, at + 1) });
+      if (key.return) { setDraft(old => ({ ...old, [row]: options[at] })); setOpen(undefined); }
       return;
     }
     if (editorRows && key.escape) { if (dirty) setPopup({ kind: "leave" }); else close(); return; }
@@ -175,7 +186,7 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
       const chosen = entries[selected - 1];
       const profiles = pendingProfiles(editorRows ?? (chosen ? assignedRows(rows, chosen.name) : rows));
       if (dirty) setMessage(note("warn", "Save or discard the draft before [u] Reload project."));
-      else if (profiles.length) setPopup({ kind: "reload", projects: registered(profiles) });
+      else if (profiles.length) setPopup({ kind: "reload", projects: profiles });
       else setMessage(note("warn", `No project ${editorRows || !chosen ? "here" : `using ${chosen.name}`} has pending credential changes.`));
       return;
     }
@@ -192,7 +203,7 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
       const row = editorRows[focus];
       const options = choices(row, entries, entry);
       const index = options.findIndex(option => sameBinding(option, draft[row.key] ?? row.saved));
-      if (project) { setOpen(Math.max(0, index)); return; }
+      if (project) { setOpen({ key: row.key, options, at: Math.max(0, index) }); return; }
       if (options.length === 1) { setMessage(note("warn", `${entry!.name} is disabled and cannot gain assignments. ${reEnable(entry!, true)}`)); return; }
       setDraft(old => ({ ...old, [row.key]: options[(index + 1) % options.length] }));
       return;
@@ -219,7 +230,7 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
     const close = () => { setPopup(undefined); popup.then?.(); };
     const reload = async () => {
       close(); setBusy(true); setMessage(note("busy", `Reloading ${names}…`));
-      try { await browser.reloadProjects(popup.projects); if (alive.current) setMessage(note("ok", `Reload requested for ${names}. Rows show applied once ${many ? "each project reconnects" : "it reconnects"}; f refreshes.`)); }
+      try { const issues = unreloaded(await browser.reloadProjects(popup.projects)); if (alive.current) setMessage(issues.length ? note("warn", ...issues) : note("ok", `Reload requested for ${names}. Rows show applied once ${many ? "each project reconnects" : "it reconnects"}; f refreshes.`)); }
       catch (cause) { if (alive.current) setMessage(note("error", `Not reloaded: ${failure(cause)}`)); }
       await load();
       if (alive.current) setBusy(false);
@@ -264,7 +275,7 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
     // The view's own banner already gives a connection's reason.
     ...(error || unreadable && !status ? [unreadable || !connected && state.error?.includes(error!.replace(/\.$/, "")) ? note("warn", `Credentials can't be read until ${target.name} connects.`)
       : note("error", `Cannot read credential status: ${error} Press f to retry.`)] : []),
-    ...(status && !status.compatible ? [note("error", outdatedCredentials(target, shared))] : []),
+    ...(status && !status.compatible ? [note("error", outdatedCredentials(target, shared ? "shared" : undefined))] : []),
     ...(editorRows && block ? [note("warn", block)] : []),
     ...(status?.configurationError ? [note("error", "Service configuration error: running workers kept their previous credentials.")] : []),
     ...(message ? [message] : []),
@@ -278,14 +289,14 @@ export function Credentials({ browser, state, leave, active, onContent, onRead, 
     const capacity = Math.max(1, height - 5 - wrapLines(heading, width).length - (notices.length && notices.length + 1));
     const start = Math.max(0, Math.min(focus, editorRows.length - 1) - capacity + 1);
     const title = <Text bold color={palette.text}>{heading}</Text>;
-    const row = editorRows[focus];
-    if (open !== undefined && row) {
-      const options = choices(row, entries), first = Math.max(0, open - capacity + 1);
+    const row = editorRows.find(row => row.key === open?.key);
+    if (open && row) {
+      const { options, at } = open, first = Math.max(0, at - capacity + 1);
       return <>
         {title}
         {hints("↑/↓ select · Enter choose · Esc cancel")}
         <Text bold color={palette.text}>{MANAGED_RUNTIME_LABELS[row.runtime]} credential</Text>
-        {options.slice(first, first + capacity).map((option, i) => <Text key={i} wrap="truncate" color={first + i === open ? palette.accent : palette.text}>{first + i === open ? "> " : "  "}{plain(bindingLabel(option, entries, mode))}</Text>)}
+        {options.slice(first, first + capacity).map((option, i) => <Text key={i} wrap="truncate" color={first + i === at ? palette.accent : palette.text}>{first + i === at ? "> " : "  "}{plain(bindingLabel(option, entries, mode))}</Text>)}
       </>;
     }
     return <>

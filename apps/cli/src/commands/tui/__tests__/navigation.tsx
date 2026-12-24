@@ -174,7 +174,9 @@ try {
     await key("\u001b[C");
     // Saved logs name their own keys.
     await key("a"); (browser as unknown as { set(patch: object): void }).set({ action: { kind: "logs", message: "Saved.", entries: [] } }); await settle(80);
-    assert(/\[↑\/↓\] scroll\s+\[n\] next\s+\[Esc\] back/.test(plain(frame)) && !plain(frame).includes("[Enter] choose"), plain(frame)); await key("\u001b");
+    assert(/\[↑\/↓\] scroll\s+\[n\] next\s+\[Esc\] back/.test(plain(frame)) && !plain(frame).includes("[Enter] choose"), plain(frame));
+    // From the sidebar those keys move the sidebar, so it names its own.
+    await key("\u001b[D"); assert(!plain(frame).includes("[n] next") && plain(frame).includes("[Enter] open"), plain(frame)); await key("\u001b[C"); await key("\u001b");
     // Agent runtimes has its own keys, not a line of Actions'.
     (browser as unknown as { set(patch: object): void }).set({ runtimes: "view" }); await settle(80);
     assert(!plain(frame).includes("[Enter] choose"), plain(frame)); (browser as unknown as { set(patch: object): void }).set({ runtimes: undefined }); await key("d");
@@ -236,6 +238,11 @@ try {
     assert(plain(frame).includes("[Enter] back") && !plain(frame).includes("[Enter] choose") && !plain(frame).includes("scroll"), plain(frame));
     // The connection error is older than the result, and its key does nothing here.
     assert(!plain(frame).includes("isn't running"), plain(frame));
+    // One that came after the result shows, without a key that waits for Back.
+    const older = browser.getSnapshot().error;
+    (browser as unknown as { set(patch: object): void }).set({ error: "Cannot attach: Service unavailable." }); await settle(80);
+    assert(panel().replace(/\s+/g, " ").includes("The service isn't running, so projects can't run. Retrying…") && plain(frame).includes("Service started."), panel());
+    (browser as unknown as { set(patch: object): void }).set({ error: older }); await settle(80);
     // Nor does a stale snapshot's retry key, until Back.
     browser.getSnapshot().observations[0].snapshot = { v: 1, id: "s", ok: true, pid: 1, profiles: [] } as never; browser.getSnapshot().stale = true;
     (browser as unknown as { set(patch: object): void }).set({ action: { kind: "stop", message: "Service stopped.", outcome: "done" } }); await settle(80);

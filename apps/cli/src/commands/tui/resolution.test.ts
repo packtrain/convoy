@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { connections } from "./resolution.js";
 import { EnvironmentController } from "../environment/workflow.js";
 import { ServiceClient } from "../service/client.js";
-import { ServiceEndpointError } from "../service/errors.js";
+import { ServiceEndpointError, ServiceReplyLostError } from "../service/errors.js";
 import { targetCommands } from "../environment/index.js";
 import { withEnvironmentLock, environmentDirectory } from "../environment/paths.js";
 import { bridge, docker } from "../environment/docker.js";
@@ -201,8 +201,11 @@ it("returns what a Local start warns about, and adds it to a failed start's erro
   const start = connections(undefined, root).targets[0].start!;
   startService.mockImplementationOnce(async (_background, _quiet, warn) => { warn("The service stops when the terminal closes."); });
   await expect(start()).resolves.toBe("The service stops when the terminal closes.");
-  startService.mockImplementationOnce(async (_background, _quiet, warn) => { warn("Service process 42 may still be running."); throw new Error("Service startup timed out."); });
-  await expect(start()).rejects.toThrow("Service startup timed out. Service process 42 may still be running.");
+  startService.mockImplementationOnce(async (_background, _quiet, warn) => { warn("Service process 42 may still be running.", true); throw new Error("Service startup timed out."); });
+  const unsure = await start().catch((error: unknown) => error as Error);
+  expect((unsure as Error).message).toBe("Service startup timed out. Service process 42 may still be running."); expect(unsure).toBeInstanceOf(ServiceReplyLostError);
+  startService.mockImplementationOnce(async (_background, _quiet, warn) => { warn("The service stops when the terminal closes."); throw new Error("Service startup failed."); });
+  expect(await start().catch((error: unknown) => error)).not.toBeInstanceOf(ServiceReplyLostError);
 });
 it("offers Add project, Start, Check, shell, account and credentials on a shared Local target (OS-2248)", () => {
   const root = home(); vi.stubEnv("HOME", root);

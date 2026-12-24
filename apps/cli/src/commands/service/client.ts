@@ -1,4 +1,4 @@
-import { ServiceCompatibilityError, ServiceEndpointError, ServiceUnavailableError, ServiceRejectedError, ServiceTransportError } from "./errors.js";
+import { REGISTRATION_CHANGED, ServiceCompatibilityError, ServiceEndpointError, ServiceUnavailableError, ServiceRejectedError, ServiceTransportError } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
@@ -16,6 +16,8 @@ export function localEndpoint(home?: string): string {
 export const serviceEndpoint = (): string | Duplex => transport ? transport() : localEndpoint();
 
 type Operation = Omit<ServiceRequest, "v" | "id">;
+/** A project as the user saw it when they confirmed a change to it. */
+export type ConfirmedProject = { profile: string; identity?: string };
 
 const UNAVAILABLE = "Service unavailable. Run convoy service start -b.";
 
@@ -136,8 +138,29 @@ export class ServiceClient {
   }
 
   get isClosed() { return this.ended; }
-  /** The identity to send with a project's change, so the service refuses it for another registration; empty for an older service. */
-  confirmed(identity?: string) { return identity && this.hello?.capabilities?.includes("project-identity-v1") ? { identity } : {}; }
+  /** Whether the service refuses a change meant for another registration under the same key. */
+  get checksIdentity() { return Boolean(this.hello?.capabilities?.includes("project-identity-v1")); }
+  /**
+   * The project fields of a change, for the registration the user confirmed; rejects when another one has its key.
+   * An older service can only be asked right before the change, which leaves a gap of one request.
+   */
+  async confirmed({ profile, identity }: ConfirmedProject): Promise<Pick<Operation, "profile" | "identity">> {
+    if (identity && this.checksIdentity) return { profile, identity };
+    const named = identity ? (await this.request({ op: "status" })).profiles?.filter(p => p.profile === profile) : undefined;
+    if (!named?.length || named.some(p => p.identity !== identity)) throw new ServiceRejectedError(REGISTRATION_CHANGED);
+    return { profile };
+  }
+  /** Reloads each confirmed project, stopping its work. Returns those another registration replaced, those still pending, and the status after. */
+  async reload(projects: ConfirmedProject[]): Promise<{ changed: string[]; pending: string[]; status: ServiceResponse }> {
+    const changed: string[] = [], reloaded: ConfirmedProject[] = [];
+    for (const project of projects) {
+      try { await this.request({ op: "reconcile", interrupt: true, ...await this.confirmed(project) }); reloaded.push(project); }
+      catch (error) { if (!(error instanceof ServiceRejectedError) || error.message !== REGISTRATION_CHANGED) throw error; changed.push(project.profile); }
+    }
+    const status = await this.request({ op: "status" });
+    const pending = reloaded.filter(({ identity }) => !status.profiles?.some(p => p.identity === identity && !p.pending)).map(p => p.profile);
+    return { changed, pending, status };
+  }
 
   close(error?: Error) { this.fail(error); }
   private watchHeartbeat() {

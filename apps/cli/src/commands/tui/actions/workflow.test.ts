@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { serviceServer } from "../../service/server.js";
 import { ServiceClient } from "../../service/client.js";
 import type { EnrollmentStatus, ServiceInspection, ServiceRequest, WorkerState } from "../../service/validators.js";
-import { REGISTRATION_CHANGED, RemoteServiceUnavailableError, ServiceCompatibilityError, ServiceReplyLostError, ServiceTransportError } from "../../service/errors.js";
+import { REGISTRATION_CHANGED, RemoteServiceUnavailableError, ServiceCompatibilityError, ServiceReplyLostError, ServiceTransportError, ServiceUnavailableError } from "../../service/errors.js";
 import { Browser } from "../workflow.js";
 import { confirmationLines } from "./formatters.js";
 import { listenTestService, testServiceKey } from "../../../__tests__/test-helpers.js";
@@ -159,9 +159,9 @@ it("reloads after a shared Sign in only the projects still registered as confirm
   const f = await fixture(vi.fn(async () => { f.projects[1].identity = "replacement"; }));
   Object.assign(f.connection, { mode: "shared" });
   f.browser.select({ connection: 0, details: true });
-  f.requests.length = 0;
+  const reloaded: string[] = []; f.hooks.afterReload = profile => { reloaded.push(profile); };
   f.browser.beginAction("login-codex"); f.browser.confirmAction(); await settle(f.browser);
-  expect(f.requests.filter(r => r.op === "reconcile").map(r => r.profile)).toEqual(["a"]);
+  expect(reloaded).toEqual(["a"]);
   expect(f.browser.getSnapshot().action?.message).toBe("Signed in to Codex. Reloaded 1 project in Fixture; each reconnects with the new login. Not reloaded, registration changed during sign in: b. Reload it from its Actions.");
 });
 
@@ -179,12 +179,41 @@ it.each(["this", "an older"])("never reloads a registration that takes a confirm
   expect(f.browser.getSnapshot().action?.message).toContain("Not reloaded, registration changed during sign in: b.");
 });
 
-it("says when a shared Sign in's reloads left changes pending (OS-2981)", async () => {
+// A login takes minutes, so its reload checks the registration again (OS-2981).
+it.each(["this", "an older"])("never reloads a project that took the name during an isolated login, with %s service", async age => {
+  const f = await fixture(vi.fn(async () => { f.projects[0].identity = "replacement"; }));
+  const { hello } = (f.browser as unknown as { client: ServiceClient }).client;
+  if (age === "an older") hello!.capabilities = hello!.capabilities!.filter(name => name !== "project-identity-v1");
+  const reloaded: string[] = []; f.hooks.afterReload = profile => { reloaded.push(profile); };
+  f.browser.beginAction("login-codex"); f.browser.confirmAction(); await settle(f.browser);
+  expect(reloaded).toEqual(["a"]); // The pause before the login.
+  expect(f.browser.getSnapshot().action).toMatchObject({ outcome: "failed", message: expect.stringContaining("Project registration changed.") });
+});
+
+// A name alone could give the key, or the reload, to a project that took it (OS-2981).
+it("binds no key through a service that can't check the project, and reloads only what it still shows as confirmed", async () => {
+  const f = await fixture(), { hello } = (f.browser as unknown as { client: ServiceClient }).client, identity = "a";
+  Object.assign(f.connection, { transport: "ssh", name: "vm" });
+  const sent = (op: string) => f.requests.filter(r => r.op === op).length;
+  const bind = { action: "bind", profile: "a", identity, binding: { mode: "native" } } as const, current = [...hello!.capabilities!];
+  hello!.capabilities = current.filter(name => name !== "project-identity-v1");
+  await expect(f.browser.mutateCredentials(bind)).rejects.toThrow("This service can't check which project a key goes to. Update Convoy on vm, then stop and start its service from environment Actions.");
+  expect(await f.browser.reloadProjects([{ profile: "a", identity }])).toEqual({ changed: [], pending: [] });
+  f.projects[0].identity = "replacement";
+  expect(await f.browser.reloadProjects([{ profile: "a", identity }, { profile: "a", identity: undefined }])).toEqual({ changed: ["a", "a"], pending: [] });
+  expect(sent("reconcile")).toBe(1); expect(sent("credentials.mutate")).toBe(0);
+  hello!.capabilities = current;
+  await expect(f.browser.mutateCredentials({ ...bind, identity: undefined })).rejects.toThrow("Project registration changed.");
+  await f.browser.mutateCredentials(bind); expect(sent("credentials.mutate")).toBe(1);
+});
+
+it("says which of a shared Sign in's projects still wait for their reload (OS-2981)", async () => {
   const f = await fixture();
   Object.assign(f.connection, { mode: "shared" }); f.hooks.applied = false;
+  f.hooks.afterReload = profile => { f.projects.find(p => p.profile === profile)!.pending = profile === "b"; };
   f.browser.select({ connection: 0, details: true });
   f.browser.beginAction("login-codex"); f.browser.confirmAction(); await settle(f.browser);
-  expect(f.browser.getSnapshot().action).toMatchObject({ outcome: undefined, message: expect.stringContaining("Some registration changes remain pending. Inspect service status.") });
+  expect(f.browser.getSnapshot().action).toMatchObject({ outcome: undefined, message: "Signed in to Codex. Reloaded 1 project in Fixture; each reconnects with the new login. Not confirmed, still pending: b. Inspect service status." });
 });
 
 it("asks again when projects changed since a shared Sign in's confirmation, and reloads only those (OS-2981)", async () => {
@@ -193,14 +222,18 @@ it("asks again when projects changed since a shared Sign in's confirmation, and 
   f.browser.select({ connection: 0, details: true });
   f.requests.length = 0;
   const text = () => confirmationLines(f.browser.getSnapshot(), "Fixture").join("\n");
-  f.browser.beginAction("login-codex"); expect(text()).toContain("Afterwards its 2 projects reload, which stops 2 active runs.");
+  f.browser.beginAction("login-codex"); expect(text()).toContain("Afterwards its 2 projects reload, which stops their active work (2 active runs now).");
   f.projects.push({ profile: "c", identity: "c", status: "online", attempts: 1, activeRuns: 2 });
   f.browser.confirmAction(); await vi.waitFor(() => expect(f.requests.some(r => r.op === "status")).toBe(true));
   await vi.waitFor(() => expect(f.browser.getSnapshot().action).toMatchObject({ pending: true }));
   expect(f.shell).not.toHaveBeenCalled(); expect(f.requests.some(r => r.op === "reconcile")).toBe(false);
-  expect(text()).toContain("The projects changed since you were asked."); expect(text()).toContain("its 3 projects reload, which stops 4 active runs.");
+  expect(text()).toContain("The projects changed since you were asked."); expect(text()).toContain("its 3 projects reload, which stops their active work (4 active runs now).");
   f.browser.confirmAction(); await settle(f.browser);
   expect(f.requests.filter(r => r.op === "reconcile").map(r => r.profile)).toEqual(["a", "b", "c"]);
+  // A run can start during the login, so none now is no promise (OS-2981).
+  for (const project of f.projects) project.activeRuns = 0;
+  await vi.waitFor(() => expect(f.browser.getSnapshot().observations[0].profiles.every(p => !p.activeRuns)).toBe(true));
+  f.browser.dismissAction(); f.browser.beginAction("login-codex"); expect(text()).toContain("projects reload, which stops their active work.");
 });
 
 it("leaves a shared environment's Sign in out of project Actions (OS-2502)", async () => {
@@ -465,6 +498,21 @@ it("offers an SSH target's start and saved logs only once this connection found 
   await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
   expect(browser.unavailable("start")).toBe("Service already running.");
   client.close(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("reconnecting")); offered(reason);
+  // A service that answered isn't stopped, though its view is still loading.
+  open = stopped; browser.retryNow(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("stopped"));
+  open = async () => { const opened = await f.connection.open(new AbortController().signal); opened.subscribe = () => new Promise(() => {}); return opened; };
+  browser.retryNow(); await vi.waitFor(() => expect(browser.unavailable("start")).toBe(reason));
+});
+
+// The busy view draws first, and the service can answer in that moment (OS-2981).
+it("starts nothing when the service comes back just before the start is sent", async () => {
+  const f = await fixture(), start = vi.fn(async () => {}); let up = false;
+  const browser = new Browser([{ ...f.connection, start, open: signal => up ? f.connection.open(signal) : Promise.reject(new ServiceUnavailableError("Service unavailable.")) }]);
+  cleanups.push(() => browser.dispose()); browser.start();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("stopped"));
+  browser.beginAction("start"); browser.confirmAction(); expect(browser.getSnapshot().action?.busy).toBe(true);
+  up = true; browser.retryNow(); await settle(browser);
+  expect(start).not.toHaveBeenCalled(); expect(browser.getSnapshot().action).toMatchObject({ message: "Service already running.", outcome: "failed" });
 });
 
 // A Windows job that keeps the service: said in the result, since the TUI holds the console (OS-2785).
@@ -474,8 +522,11 @@ it("shows what a service start warned about", async () => {
   cleanups.push(() => browser.dispose());
   browser.beginAction("start"); browser.confirmAction(); await settle(browser);
   expect(browser.getSnapshot().action).toMatchObject({ message: "Service started. The service stops when the terminal closes.", outcome: undefined });
-  browser.dismissAction(); browser.beginAction("start"); browser.confirmAction(); await settle(browser);
-  expect(browser.getSnapshot().action).toMatchObject({ message: "Service started.", outcome: "done" });
+  // The error it answered goes with the result, so one that follows is a new one.
+  await vi.waitFor(() => expect(browser.getSnapshot().error).toBeTruthy());
+  let error: string | undefined = "none seen"; const stop = browser.subscribe(() => { if (error === "none seen" && browser.getSnapshot().action?.outcome) error = browser.getSnapshot().error; });
+  browser.dismissAction(); browser.beginAction("start"); browser.confirmAction(); await settle(browser); stop();
+  expect(browser.getSnapshot().action).toMatchObject({ message: "Service started.", outcome: "done" }); expect(error).toBeUndefined();
   browser.dismissAction(); browser.beginAction("start"); browser.confirmAction(); await settle(browser);
   expect(browser.getSnapshot().action).toMatchObject({ message: "Service start failed.", outcome: "failed" });
   expect(browser.starting).toBeUndefined();

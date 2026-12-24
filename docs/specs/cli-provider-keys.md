@@ -633,6 +633,14 @@ Mixed old/new execution is unsupported. New clients require service and launcher
 credential capabilities before mutation or delivery. Old binaries cannot enforce
 new bindings. Upgrade the service and installed privileged launcher together.
 
+On this machine `keys use`, `keys unassign` and `--extra` send the registration the
+profile name meant when the command read it, and the store refuses the change when
+another one has the name by then (OS-2981). A running service without
+`project-identity-v1` can't pass that on, so the command stops and says to restart
+it; the TUI refuses too. After a CLI update, assigning keys needs a service restart.
+With `--env` or `--remote` the name is the user's explicit `--profile`, and the
+target resolves it in the same step as the change.
+
 From another machine, `--env <name>` ([cli-environments.md](cli-environments.md))
 or `--remote <name>` ([cli-remote.md](cli-remote.md#managed-credentials-cli-01190-os-2020))
 manages the target's store through its service, never host storage.

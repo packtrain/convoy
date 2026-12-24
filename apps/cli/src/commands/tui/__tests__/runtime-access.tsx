@@ -19,20 +19,24 @@ const entries: ManagedCredentialStatus["entries"] = [
   { name: "aws-key", provider: "bedrock", enabled: true },
   { name: "disabled-key", provider: "openai", enabled: false },
 ].map(entry => ({ ...entry, auth: "api-key", billing: "api", revision: 1, retainedRevisions: [] }));
+let identity = "identity";
 let reads = 0, preparations = 0, accountReads = 0;
 let desired: string | undefined = scenario === "retained" ? "openai-key" : undefined;
 const longError = "Cannot change runtime access because the service connection was lost. Reconnect to the environment and refresh credential status before retrying.";
 const browser = new Browser([{ id: "fixture", name: "Fixture", transport: "unix", endpoint: "/socket", open: async () => { throw new Error(); },
   account: async () => { accountReads++; if ((scenario === "account-error" || scenario === "layout") && accountReads === 1) throw new Error("private diagnostic"); return ({ codex: { status: scenario === "account" ? "signed-in" : "signed-out", method: "ChatGPT" }, "claude-code": { status: scenario === "shared" ? "unknown" : "signed-out" } }); },
-  shell: async () => {}, credentials: { status: async () => { reads++; return ({ service: true, compatible: scenario !== "old", configurationError: false, entries: ["account", "layout"].includes(scenario) ? [] : entries, projects: [{ identity: "identity", profiles: ["new"], desired: desired ? { mode: "managed", name: desired } : { mode: "native" }, state: "online", verified: false }] }); } },
+  shell: async () => {}, credentials: { status: async () => { reads++; return ({ service: true, compatible: scenario !== "old", configurationError: false, entries: ["account", "layout"].includes(scenario) ? [] : entries, projects: [{ identity, pending: false, profiles: ["new"], desired: desired ? { mode: "managed", name: desired } : { mode: "native" }, state: "online", verified: false }] }); } },
 }]);
 const mutations: CredentialMutation[] = [];
 browser.prepareOnboardingAccess = async () => {
   preparations++;
-  return scenario === "loading" ? new Promise(() => {}) : { profile: "new", identity: "identity", status: scenario === "delayed" ? "connecting" : "online", attempts: 1,
+  if (scenario === "unreachable") throw new Error("SSH to dev@box failed: Connection refused.");
+  return scenario === "loading" ? new Promise(() => {}) : { profile: "new", identity, status: scenario === "delayed" ? "connecting" : "online", attempts: 1,
     runtimes: ["unknown", "delayed"].includes(scenario) ? undefined : ["codex", "claude-code", "cursor"] };
 };
 let observation = browser.getSnapshot();
+// The service lists the project before this screen has checked the connection.
+if (scenario === "unreachable") observation = { ...observation, observations: [{ ...observation.observations[0], health: "connected", profiles: [{ profile: "new", identity: "identity", status: "online", attempts: 1, runtimes: ["codex"] }] }] };
 // The service's own report: an SSH target has no record of its mode (OS-2981).
 if (scenario === "shared") observation = { ...observation, observations: [{ ...observation.observations[0], snapshot: { v: 1, id: "s", ok: true, mode: "shared" } }] };
 const listeners = new Set<() => void>();
@@ -46,9 +50,9 @@ browser.mutateCredentials = async request => { mutations.push(request);
   if (scenario === "partial" && mutations.length === 2) throw new Error("Second assignment failed");
   return true;
 };
-browser.reloadProjects = async profiles => { assert.deepEqual(profiles, [{ profile: "new", identity: "identity" }]); reloads++; if (scenario === "reload-native" && reloads <= 2) throw new Error("Reload failed"); };
+browser.reloadProjects = async profiles => { assert.deepEqual(profiles, [{ profile: "new", identity: "identity" }]); reloads++; if (scenario === "reload-native" && reloads <= 2) throw new Error("Reload failed"); return { changed: [], pending: scenario === "reload-pending" && reloads === 1 ? ["new"] : [] }; };
 if (scenario === "replaced") browser.onboardingSession = { profile: "new", message: "", step: "access",
-  access: { draft: { codex: { mode: "managed", name: "openai-key" } }, saved: {}, reloadPending: false, identity: "another" } };
+  access: { draft: { codex: { mode: "managed", name: "openai-key" } }, saved: {}, reloadPending: true, identity: "another" } };
 let login: string | undefined;
 browser.beginAction = kind => { login = kind; };
 const instance = render(<RuntimeAccess browser={browser} profile="new" width={scenario === "narrow" ? 48 : scenario === "layout" ? 120 : 90} height={scenario === "narrow" ? 17 : scenario === "layout" ? 32 : 24} onDone={() => { finished = true; }} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, stderr: new PassThrough() as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
@@ -60,7 +64,7 @@ async function choose(label: string) {
   assert(frame.includes(`> ${label}`), frame); await key("\r");
 }
 try {
-  await wait(() => frame.includes(scenario === "loading" ? "Skip" : "Registration is complete"));
+  await wait(() => frame.includes(scenario === "loading" ? "Skip" : scenario === "unreachable" ? "Connection refused" : "Registration is complete"));
   assert(!frame.includes("Cursor:"));
   if (["skip", "loading"].includes(scenario)) { await choose("Skip"); assert(finished); }
   else if (scenario === "layout") {
@@ -105,7 +109,22 @@ try {
     assert(!frame.includes("Sign in to ") && frame.includes("To sign in, open Fixture's Details and press l on a runtime."), frame); assert.equal(login, undefined);
   }
   // Choices kept for the project that had this name before don't move to its replacement (OS-2981).
-  else if (scenario === "replaced") { assert(frame.includes("Codex authentication: Native account") && !frame.includes("Save and reload"), frame); }
+  else if (scenario === "replaced") {
+    const told = "The registration of new changed, so its unsaved choices were dropped.";
+    const fresh = () => frame.includes(told) && frame.includes("Codex authentication: Native account") && !frame.includes("Save and reload") && !frame.includes("Save reloads");
+    assert(fresh(), frame);
+    // Nor when it is replaced while the screen is open, with a choice made and a list open.
+    await choose("Refresh"); await wait(() => reads === 2 && !frame.includes(told) && frame.includes("> Refresh"));
+    await choose("Codex authentication: Native account"); await choose("openai-key"); await choose("Claude Code authentication: Native account"); assert(frame.includes("Claude Code access"), frame);
+    identity = "third"; observation = { ...observation, observations: [{ ...observation.observations[0], profiles: [{ profile: "new", identity, status: "online", attempts: 1, runtimes: ["codex", "claude-code"] }] }] };
+    for (const listener of listeners) listener();
+    await wait(() => reads === 3 && fresh()); assert.equal(mutations.length, 0);
+  }
+  // Nothing opens its own connection for the account while there is none (OS-2981).
+  else if (scenario === "unreachable") {
+    await idle(); assert.equal(accountReads, 0, frame); assert(!frame.includes("Checking account"), frame);
+    await choose("Refresh"); await wait(() => preparations === 2 && frame.includes("Connection refused")); assert.equal(accountReads, 0); assert.equal(reads, 0);
+  }
   else if (scenario === "login") { await choose("Sign in to Claude Code"); assert.equal(login, "login-claude-code"); }
   else if (scenario === "retained") {
     assert(frame.includes("Codex authentication: openai-key"), frame);
@@ -134,7 +153,10 @@ try {
       await choose("Save and reload");
       assert.equal(mutations.length, 2);
     }
-    if (scenario === "narrow") {
+    if (scenario === "reload-pending") {
+      await wait(() => frame.includes("Not confirmed, still pending: new.")); assert(!finished);
+      await choose("Save and reload"); await wait(() => finished); assert.equal(reloads, 2); assert.equal(mutations.length, 1);
+    } else if (scenario === "narrow") {
       for (let i = 0; i < 8; i++) await key("\u001b[6~");
       assert(output.replace(/\s+/g, "").includes("refreshcredentialstatusbeforeretrying."), output);
     } else {

@@ -11,12 +11,17 @@ export const assignmentNames = (rows: BindingRow[]) => rows.map(row => `${row.pr
 
 export function entryLine(entry: Entry, assigned: number, width = Infinity) {
   const iam = entry.auth === "iam";
-  const rest = ` · ${providerLabel(entry)}${iam ? " instance role" : entry.provider === "cursor" ? "" : " key"} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned`;
+  const kind = entry.provider === "cursor" ? "" : " key";
+  const rest = (label: string, of: Pick<Entry, "provider" | "region"> = entry) => ` · ${providerLabel(of)}${label} · ${entry.enabled ? "enabled" : "disabled"}`;
+  const full = rest(iam ? " instance role" : kind), count = ` · ${assigned} assigned`;
   // The revision ends the row, and goes whole where it doesn't fit. A keyless entry has only one.
-  const revision = iam ? "" : ` · rev ${entry.revision}`;
-  // A long name gives way to the provider and state; the editor's heading has it whole.
-  const room = Math.max(8, width - stringWidth(rest)), line = (stringWidth(entry.name) > room ? `${entry.name.slice(0, room - 1)}…` : entry.name) + rest;
-  return stringWidth(line + revision) <= width ? line + revision : line;
+  const all = `${entry.name}${full}${count} · rev ${entry.revision}`;
+  if (!iam && stringWidth(all) <= width) return all;
+  // A long name gives way next, then the count, "instance" and the Region, so the state always shows. The editor's heading has the name whole.
+  const label = iam ? " role" : kind, room = (text: string) => width - stringWidth(text);
+  const tail = [full + count, full, rest(label)].find(text => room(text) >= Math.min(8, stringWidth(entry.name))) ?? rest(label, { provider: entry.provider });
+  const space = Math.max(8, room(tail));
+  return (stringWidth(entry.name) > space ? `${entry.name.slice(0, space - 1)}…` : entry.name) + tail;
 }
 
 export function bindingLabel(binding: Binding, entries: Entry[], mode?: EnvironmentMode) {
