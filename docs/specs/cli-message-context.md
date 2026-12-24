@@ -212,6 +212,10 @@ that a model will never choose to restart a job based on a new user request.
   continuation below the stranded tail, or `null`.
 - `cliMessages.getResumeHandleForThread` sets `forkTurnId` only for a fork's
   copied Codex reply or its Codex seed; the fork's own replies resume plainly.
+- `cliMessages.listUnprocessedUserMessages` returns nothing while the queue is
+  held (`cli-thread-cancel-processing.md` → Failed runs).
+- While a `queueFirst` message waits, `cliMessages.listUnprocessedUserMessages`
+  counts only those as the queue (same spec → Resuming the failed work).
 - `cliMessages.listUnprocessedUserMessages` prepends stranded user messages when
   the queue is non-empty, and returns only the queue when it is not.
 - Message completion and chat status transitions are unchanged.

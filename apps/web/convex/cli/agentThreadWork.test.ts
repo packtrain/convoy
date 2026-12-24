@@ -193,7 +193,7 @@ describe("agentThreadWork sync", () => {
     expect(await issueStatus()).toEqual(["waiting_input"]);
   });
 
-  test("a follow-up queued mid-stream keeps the entry streaming", async () => {
+  test("a follow-up queued mid-stream keeps the entry streaming; held behind a failed run, the entry reads failed (OS-3288)", async () => {
     const ctx = createTestContext();
     const { asUser, t, profile, task } = await setupThreadFixture(ctx);
     const apiKeyResult = await asUser.mutation(api.apiKeys.core.create, {
@@ -223,7 +223,7 @@ describe("agentThreadWork sync", () => {
         .collect();
       return messages.filter((m) => m.role === "user" && !m.processedAt).map((m) => m._id);
     });
-    await t.mutation(api.cli.messages.startRunResponse, {
+    const started = await t.mutation(api.cli.messages.startRunResponse, {
       threadId,
       sessionId: session._id,
       userMessageIds,
@@ -234,6 +234,14 @@ describe("agentThreadWork sync", () => {
 
     const entries = await getAgentThreadWork(asUser, task._id);
     expect(entries?.[0]?.status).toBe("streaming");
+
+    await t.mutation(api.cli.messages.fail, {
+      messageId: started.assistantMessageId,
+      sessionId: session._id,
+      errorMessage: "Not logged in",
+      apiKey: apiKeyResult.key,
+    });
+    expect((await getAgentThreadWork(asUser, task._id))?.[0]?.status).toBe("failed");
   });
 
   test("a mid-run pending interaction surfaces as waiting_input (OS-1287)", async () => {

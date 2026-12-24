@@ -31,6 +31,10 @@ surface as the app-refresh banner — no thread-local red styling.
 - Failed `claude-code` assistant messages render a `Continue` button.
 - Clicking `Continue` sends a normal new user message with content:
   - `continue`
+- It is sent with `queueFirst`, so it runs alone before the messages the failure
+  held, which follow once it finishes
+  ([cli-thread-cancel-processing.md](cli-thread-cancel-processing.md#resuming-the-failed-work)).
+  Continue on and Retry work the same way.
 - The follow-up message uses the active thread mode and active CLI model selection.
 - Failed-message actions are only shown on the latest thread message.
 - Once `Continue` is clicked, failed-message actions hide immediately and stay

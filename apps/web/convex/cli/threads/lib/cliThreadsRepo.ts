@@ -1270,6 +1270,8 @@ type ThreadStreamingEndPatch = {
   preserveProposedPlan?: boolean;
   status: Doc<"cliThreads">["status"];
   hasPendingUserMessages: boolean;
+  /** Set by the fail path: hold the messages queued behind the failed run (OS-3288). */
+  queueHeldAt?: number;
   processingState: Doc<"cliThreads">["processingState"];
   lastActivityAt: number;
   // Cumulative diff totals (OS-1252); the complete path passes them pre-summed.

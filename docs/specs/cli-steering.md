@@ -18,7 +18,7 @@ runs (CLI 0.155.0 and newer).
   (`components/blocks/thread/message-queue/`) — one row per
   message with a **Steer** button. The rows share one bordered list with
   dividers between them, not separate cards (OS-2153). Scheduled messages share the list, and past three rows it collapses (see `scheduled-thread-messages.md#ui`). Docking keeps the button stationary while
-  the stream scrolls. A held queue (Stop) uses the same strip, with
+  the stream scrolls. A held queue (Stop or a failed run) uses the same strip, with
   **Send now** in place of the first row's Steer (OS-2171, see
   `cli-thread-edit-last-message.md`). Otherwise queued messages render as
   normal bubbles in the list (between runs). That includes a queue waiting
@@ -108,10 +108,11 @@ runs (CLI 0.155.0 and newer).
     pending/streaming/failed assistant out of view.
   The plan panel's anchor is deliberately *not* one of these: it filters to
   assistant messages, which excludes steers by construction.
-- Display ordering fallback: for user messages in the run that still render
-  standalone (legacy steered messages without `steeredAt`, cancel runs),
-  the thread view anchors them just before their run's assistant bubble
-  (presentation-only reorder in the thread detail page).
+- Display ordering: the thread view puts a run's user messages just before its
+  assistant bubble, whenever they were sent (presentation-only reorder in the
+  thread detail page). That covers legacy steered messages without
+  `steeredAt`, cancel runs, and a queued message that ran after a later
+  continuation (OS-3288).
 - If the run ends before the steer is consumed, nothing is lost: the message
   stays queued and is processed as the next run (the standard path).
 - Steering is offered only when **all** of the following hold:
@@ -297,6 +298,8 @@ runs (CLI 0.155.0 and newer).
   a held queue with `steerRequestedAt` cleared (OS-1374). See
   `docs/specs/cli-thread-cancel-processing.md` and
   `docs/specs/cli-thread-edit-last-message.md`.
+- **A failed run** (`messages.fail`) holds its queue and clears
+  `steerRequestedAt` the same way (OS-3288).
 - **Retry** of an assistant run un-stamps all its user messages (steered
   ones included) and clears `steerRequestedAt`, so they requeue cleanly.
 - **Next run fallback**: `startRunResponse` clears `steerRequestedAt` on

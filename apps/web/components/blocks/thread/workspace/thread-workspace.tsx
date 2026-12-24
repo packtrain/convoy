@@ -134,6 +134,7 @@ import { RunUndoConfirmDialog } from "./run-undo-confirm-dialog";
 import { AddThreadToGroupDraftView } from "@/components/blocks/thread/add-thread-to-group-draft-view";
 import { MAX_GROUP_CHILDREN } from "@/lib/threads/constants";
 import { pickDefaultChild } from "@/lib/threads/group-children";
+import { isQueueInStrip } from "@/lib/threads/message-rows";
 import { threadCanWrite, threadIsReadOnly } from "@/lib/threads/sharing";
 import { readGroupLastTab } from "@/lib/threads/group-last-tab";
 import { useThreadGroupTabs } from "@/lib/threads/hooks/use-thread-group-tabs";
@@ -246,6 +247,7 @@ export function ThreadWorkspace({
   const shouldLoadMessages = chat?.kind !== "group" && (chat !== null || chatLoading);
   const cliMessages = useCliMessages(shouldLoadMessages ? activeThreadId : undefined, {
     canWrite: threadCanWrite(chat),
+    queueInStrip: isQueueInStrip(chat),
   });
 
   // Group scope, sticky while a Group child's doc loads: the incoming tab is a

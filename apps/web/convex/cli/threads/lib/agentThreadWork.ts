@@ -17,8 +17,8 @@ import { resolveCliThreadAgent } from "./threadAgents";
 
 /** The thread-list display status a work row shows, not the stored one. */
 function threadWorkStatus(thread: Doc<"cliThreads">): AgentThreadWorkEntry["status"] {
-  // A run parked on a pending approval/question — or a queue held after a
-  // Stop (OS-1374) — is the user's turn, not "running" — mirrors
+  // A run parked on a pending approval/question — or a held queue
+  // (OS-1374) — is the user's turn, not "running" — mirrors
   // deriveThreadWatchStatus (cli/lib/watchStatus.ts) and the thread-list
   // display status.
   const isParkedOnInteraction =
@@ -27,8 +27,9 @@ function threadWorkStatus(thread: Doc<"cliThreads">): AgentThreadWorkEntry["stat
   if (isParkedOnInteraction) return "waiting_input";
   // A follow-up queued mid-stream doesn't pause the run — keep "streaming"
   // so the badge matches the thread list, which ignores queued input while
-  // the thread is actively streaming.
-  return thread.status !== "streaming" && thread.hasPendingUserMessages ? "pending" : thread.status;
+  // the thread is actively streaming. A held queue isn't waiting for a CLI, so
+  // its thread keeps the status its run ended with.
+  return thread.status !== "streaming" && thread.hasPendingUserMessages && thread.queueHeldAt === undefined ? "pending" : thread.status;
 }
 
 /** Mirror an issue thread into its `integrationIssueThreads` row, the issue row's runs badge (OS-2818). */

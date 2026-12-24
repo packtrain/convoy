@@ -44,12 +44,15 @@ import {
 import { isParkedWindDown, resolveRunWindDown } from "../lib/parkedWindDown";
 import { emitEvent } from "../../lib/events";
 import {
+  clearSteerRequests,
   getMessageById,
   hasUnprocessedUserMessages,
   insertCliMessage,
   listUnprocessedUserMessages,
+  selectNextRunMessages,
   updateCliMessage,
 } from "../lib/cliMessagesRepo";
+import { deletePendingContinuationsForThread } from "../lib/cliScheduledMessagesRepo";
 import { isSessionLive } from "../lib/cliSessionsRepo";
 import { MAX_EXTERNAL_LINK_TEXT_LENGTH } from "@/lib/tasks/external-links";
 import { formatThreadPullRequestRef } from "@/lib/threads/pull-request";
@@ -155,7 +158,7 @@ export async function requeueClaimedNonStreamingChat(ctx: MutationCtx, chat: Doc
   await cancelStreamWatchdog(ctx, chat.streamWatchdogId);
 
   await resetThreadClaim(ctx, chat._id, {
-    status: hasUnprocessed ? "pending" : chat.status,
+    status: hasUnprocessed && chat.queueHeldAt === undefined ? "pending" : chat.status,
     hasPendingUserMessages: hasUnprocessed,
     queueHeldAt: chat.queueHeldAt,
     now,
@@ -459,7 +462,7 @@ export const releaseClaim = mutation({
     await cancelPendingInteractionRequestsForThread(ctx, args.threadId, "claim released", now);
 
     await resetThreadClaim(ctx, args.threadId, {
-      status: chat.hasPendingUserMessages ? "pending" : chat.status,
+      status: chat.hasPendingUserMessages && chat.queueHeldAt === undefined ? "pending" : chat.status,
       hasPendingUserMessages: chat.hasPendingUserMessages,
       queueHeldAt: chat.queueHeldAt,
       now,
@@ -625,22 +628,19 @@ async function cancelThreadProcessing(
     await settleAssistantStreamHead(ctx, activeAssistant._id);
   }
 
+  // With no run yet, the messages it would take are the sent run awaiting pickup.
+  const sentMessages = stoppedActiveRun ? [] : selectNextRunMessages(pendingUserMessages);
+  // Messages queued behind the stopped run survive (OS-1374) until the user's next send/retry.
+  const survivingQueue = pendingUserMessages.filter((message) => !sentMessages.includes(message));
+  await clearSteerRequests(ctx, survivingQueue, now);
+
   let stoppedMessageId = activeAssistant?._id;
-  if (stoppedActiveRun) {
-    // Messages queued behind the stopped run survive (OS-1374) until the user's next
-    // send/retry. Only stale steer intent is cleared — no run left to steer into.
-    await Promise.all(
-      pendingUserMessages
-        .filter((message) => message.steerRequestedAt !== undefined)
-        .map((message) => updateCliMessage(ctx, message._id, { steerRequestedAt: undefined }, now))
-    );
-  } else if (hasQueuedMessages) {
-    // No run exists, so the pending messages are the sent run awaiting pickup.
+  if (sentMessages.length > 0) {
     // Holding them re-queued the user's sent message (OS-1459) — instead the turn
     // fails in place, staying retryable through the normal path.
     const runId = crypto.randomUUID();
     await Promise.all(
-      pendingUserMessages.map((message) =>
+      sentMessages.map((message) =>
         updateCliMessage(
           ctx,
           message._id,
@@ -649,7 +649,7 @@ async function cancelThreadProcessing(
         )
       )
     );
-    const latestMessage = pendingUserMessages.reduce((latest, message) =>
+    const latestMessage = sentMessages.reduce((latest, message) =>
       message.createdAt > latest.createdAt ? message : latest
     );
     stoppedMessageId = await insertCliMessage(ctx, {
@@ -673,9 +673,7 @@ async function cancelThreadProcessing(
 
   await cancelStreamWatchdog(ctx, chat.streamWatchdogId);
 
-  // A hold only survives behind a stopped run (OS-1374); a no-run stop
-  // stamped its run above, so nothing stays pending (OS-1459).
-  const holdsSurvivingQueue = stoppedActiveRun && hasQueuedMessages;
+  const holdsSurvivingQueue = survivingQueue.length > 0;
   await resetThreadClaim(ctx, chat._id, {
     status: endStatus,
     hasPendingUserMessages: holdsSurvivingQueue,
@@ -730,6 +728,10 @@ export const releaseQueueHold = mutation({
       return null;
     }
 
+    // Like a send: a timer left from this failure could release a later hold (OS-3288).
+    if (chat.status === "failed") {
+      await deletePendingContinuationsForThread(ctx, chat._id);
+    }
     await markThreadPending(ctx, chat._id, { now, flipToPending: true });
     return null;
   },

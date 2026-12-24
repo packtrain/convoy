@@ -1045,6 +1045,31 @@ describe("useCliMessages", () => {
     await waitFor(() => expect(result.current.getSteeredUserMessage("message_steer")?.artifacts).toEqual([artifact]));
   });
 
+  test("lists a reply that failed before any output while messages wait in the strip behind it (OS-3288)", async () => {
+    const base = {
+      threadId: "thread_1" as Id<"cliThreads">,
+      profileId: "profile_1" as Id<"cliProfiles">,
+      cliType: "claude-code",
+      hasLegacyContent: false,
+      attachments: [],
+    };
+    const row = (messageId: string, createdAt: number) => ({
+      messageId: messageId as Id<"cliMessages">, threadId: base.threadId, createdAt, chunkOrder: 0, timestamp: createdAt,
+      event: { kind: "text" as const, text: messageId },
+    });
+    mockCliQueryRouter({
+      envelopes: [
+        { ...base, _id: "queued" as Id<"cliMessages">, role: "user" as const, status: "pending" as const, chunkCount: 1, createdAt: 3, updatedAt: 3 },
+        { ...base, _id: "failed" as Id<"cliMessages">, role: "assistant" as const, status: "failed" as const, chunkCount: 0, createdAt: 2, updatedAt: 2 },
+        { ...base, _id: "sent" as Id<"cliMessages">, role: "user" as const, status: "completed" as const, processedAt: 1, chunkCount: 1, createdAt: 1, updatedAt: 1 },
+      ],
+      window: { page: [row("queued", 3), row("sent", 1)], nextOlderCursor: null, hasMore: false },
+      live: { page: [], nextCursor: null, resetRequired: false },
+    });
+    const { result } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">, { queueInStrip: true }));
+    await waitFor(() => expect(result.current.visibleMessageIds).toContain("failed"));
+  });
+
   test("lists a latest failed attachment-only reply once, not as both status row and chunkless row (OS-2091)", async () => {
     const base = {
       threadId: "thread_1" as Id<"cliThreads">,

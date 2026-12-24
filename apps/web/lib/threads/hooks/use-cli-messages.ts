@@ -690,6 +690,8 @@ interface UseCliMessagesOptions {
    * so the owner path is unchanged while `isOwner` is still loading.
    */
   canWrite?: boolean;
+  /** `isQueueInStrip(thread)`: queued messages then never count as the latest row. */
+  queueInStrip?: boolean;
 }
 
 type SharedEnvelopes = {
@@ -722,6 +724,7 @@ export function useCliMessages(
   options?: UseCliMessagesOptions
 ): UseCliMessagesResult {
   const canWrite = options?.canWrite ?? true;
+  const queueInStrip = options?.queueInStrip ?? false;
   const [ownedStream, dispatch] = useReducer(streamReducer, INITIAL_STREAM_STATE);
   // Until the reset below runs, another thread's state must not render or drive a read.
   const stream = ownedStream.threadId === threadId ? ownedStream : INITIAL_STREAM_STATE;
@@ -1008,7 +1011,7 @@ export function useCliMessages(
     const orderedChunkMessageIds = [...stream.orderedLoadedMessageIds];
     // A trailing steer has no row of its own, so it must not stand in for the
     // thread's latest message here either (OS-1463).
-    const latestEnvelope = findLatestRowMessage(envelopes);
+    const latestEnvelope = findLatestRowMessage(envelopes, queueInStrip);
     const latestStatusOnlyAssistantId =
       latestEnvelope &&
       latestEnvelope.role === "assistant" &&
@@ -1056,6 +1059,7 @@ export function useCliMessages(
     return orderedChunkMessageIds;
   }, [
     envelopes,
+    queueInStrip,
     stream.hasOlderChunks,
     loadedMessageIds,
     stream.orderedLoadedMessageIds,
