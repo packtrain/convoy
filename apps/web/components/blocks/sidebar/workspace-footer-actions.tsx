@@ -26,7 +26,6 @@ export function WorkspaceFooterActions({
         <SidebarMenuItem>
           <SidebarMenuButton
             asChild
-            size="sm"
             tooltip="Organization settings"
             isActive={settingsActive}
             className="cursor-pointer"

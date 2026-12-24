@@ -39,7 +39,6 @@ export function HelpMenu({ organizationId, organizationSlug }: { organizationId:
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <SidebarMenuButton
-                size={isMobile ? "default" : "sm"}
                 tooltip="Help & resources"
                 className="cursor-pointer data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
               >
