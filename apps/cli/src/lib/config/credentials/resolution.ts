@@ -294,6 +294,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
       assertCredentialNames(data, config.keys);
       if (request.action === "bind") {
         const identity = bindIdentity(config.profiles[request.profile], environment);
+        if (request.identity && request.identity !== identity) throw new Error("Project registration changed. Review its credentials again.");
         const bound = request.binding.mode === "managed" ? data.entries[request.binding.name] : undefined;
         if (request.binding.mode === "managed" && !bound?.enabled)
           throw new Error("Managed credential is missing or disabled. Rotate it to enable a replacement.");

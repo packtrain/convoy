@@ -46,7 +46,9 @@ browser.mutateCredentials = async request => { mutations.push(request);
   if (scenario === "partial" && mutations.length === 2) throw new Error("Second assignment failed");
   return true;
 };
-browser.reloadProjects = async profiles => { assert.deepEqual(profiles, ["new"]); reloads++; if (scenario === "reload-native" && reloads <= 2) throw new Error("Reload failed"); };
+browser.reloadProjects = async profiles => { assert.deepEqual(profiles, [{ profile: "new", identity: "identity" }]); reloads++; if (scenario === "reload-native" && reloads <= 2) throw new Error("Reload failed"); };
+if (scenario === "replaced") browser.onboardingSession = { profile: "new", message: "", step: "access",
+  access: { draft: { codex: { mode: "managed", name: "openai-key" } }, saved: {}, reloadPending: false, identity: "another" } };
 let login: string | undefined;
 browser.beginAction = kind => { login = kind; };
 const instance = render(<RuntimeAccess browser={browser} profile="new" width={scenario === "narrow" ? 48 : scenario === "layout" ? 120 : 90} height={scenario === "narrow" ? 17 : scenario === "layout" ? 32 : 24} onDone={() => { finished = true; }} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, stderr: new PassThrough() as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
@@ -102,6 +104,8 @@ try {
     // One login serves every project, so it runs from Details.
     assert(!frame.includes("Sign in to ") && frame.includes("To sign in, open Fixture's Details and press l on a runtime."), frame); assert.equal(login, undefined);
   }
+  // Choices kept for the project that had this name before don't move to its replacement (OS-2981).
+  else if (scenario === "replaced") { assert(frame.includes("Codex authentication: Native account") && !frame.includes("Save and reload"), frame); }
   else if (scenario === "login") { await choose("Sign in to Claude Code"); assert.equal(login, "login-claude-code"); }
   else if (scenario === "retained") {
     assert(frame.includes("Codex authentication: openai-key"), frame);
@@ -120,7 +124,7 @@ try {
       await choose("Codex authentication: openai-key"); await choose("Native login");
       assert(!frame.includes("Sign in to Codex"), frame);
       await choose("Save and reload");
-      assert.deepEqual(mutations[1], { action: "bind", profile: "new", binding: { mode: "native" } });
+      assert.deepEqual(mutations[1], { action: "bind", profile: "new", identity: "identity", binding: { mode: "native" } });
     }
     if (scenario === "reload-native") {
       await wait(() => frame.includes("Reload failed"));
@@ -137,7 +141,7 @@ try {
       if (scenario === "partial") { await wait(() => frame.includes("Second assignment failed")); assert.equal(reloads, 0); assert(!finished); await choose("Save and reload"); }
       await wait(() => finished);
       assert.equal(reloads, scenario === "reload-native" ? 3 : 1);
-      assert.deepEqual(mutations[0], { action: "bind", profile: "new", binding: { mode: "managed", name: "openai-key" } });
+      assert.deepEqual(mutations[0], { action: "bind", profile: "new", identity: "identity", binding: { mode: "managed", name: "openai-key" } });
       if (scenario === "partial") { assert.equal(mutations.length, 3); assert.equal(mutations[2].action, "bind"); assert.deepEqual(mutations[1], mutations[2]); }
     }
   }

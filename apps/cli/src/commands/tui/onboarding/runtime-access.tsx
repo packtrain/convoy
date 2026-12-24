@@ -59,8 +59,12 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
   const load = async () => {
     setBusy("loading"); setError(undefined);
     try {
-      const [worker, credentials] = await Promise.all([browser.prepareOnboardingAccess(profile), target.credentials!.status()]);
+      // In this order: without a connection, an SSH target's credential read could only wait for the same failure.
+      const worker = await browser.prepareOnboardingAccess(profile), credentials = await target.credentials!.status();
       if (alive.current) {
+        // Another registration took the name, so the draft wasn't made for it.
+        if (access.identity && worker.identity !== access.identity) for (const choices of [draft, saved]) for (const runtime of Object.keys(choices) as Runtime[]) delete choices[runtime];
+        access.identity = worker.identity;
         for (const row of bindingRows(credentials, [worker], ["codex", "claude-code"])) {
           if (row.runtime !== "codex" && row.runtime !== "claude-code") continue;
           const runtime = row.runtime;
@@ -80,13 +84,13 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
     try {
       for (const runtime of runtimes) {
         if (sameBinding(value(runtime), saved[runtime] ?? native)) continue;
-        await browser.mutateCredentials({ action: "bind", profile, ...(runtime === "codex" ? {} : { runtime }),
+        await browser.mutateCredentials({ action: "bind", profile, ...(project?.identity ? { identity: project.identity } : {}), ...(runtime === "codex" ? {} : { runtime }),
           binding: value(runtime) });
         saved[runtime] = value(runtime);
         delete draft[runtime];
         access.reloadPending = true;
       }
-      await browser.reloadProjects([profile]);
+      await browser.reloadProjects([{ profile, identity: project?.identity }]);
       access.reloadPending = false;
       if (alive.current) onDone();
     } catch (cause) { if (alive.current) setError(plain(cause instanceof Error ? cause.message : "Cannot save runtime access.")); }

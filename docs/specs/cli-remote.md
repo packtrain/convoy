@@ -1,7 +1,7 @@
 # Remote service targets over SSH
 
 OS-1996, CLI 0.108.0. The host client reaches a Convoy service on another
-machine through SSH. The host can be macOS, Linux or, since CLI 0.272.0, Windows
+machine through SSH. The host can be macOS, Linux or, since CLI 0.274.0, Windows
 ([Linux SSH targets](cli-windows.md#linux-ssh-targets)); the target is always
 POSIX. The service, its projects, paths, credentials and logs
 stay on that machine. Nothing is synced, provisioned or installed remotely.
@@ -28,7 +28,7 @@ mode over `ssh -t` when the terminal is interactive or `--mode shared|isolated`
 is given ([choosing the mode](cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets)).
 Before the target asks, add prints that the answer applies to the target, not to
 this computer. The question itself names the target's hostname and says the choice
-can't be changed later (CLI 0.273.0, OS-2981). That call uses `LogLevel=ERROR`, which
+can't be changed later (CLI 0.274.0, OS-2981). That call uses `LogLevel=ERROR`, which
 drops ssh's "Connection to … closed." line; other terminal commands keep it, since
 it is how a dropped connection shows. Add ends with a pointer to `convoy tui`.
 `remote list [--json]` prints saved targets: a table of name, host and transport,

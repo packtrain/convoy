@@ -32,13 +32,15 @@ export async function openPipe(record: string, signal?: AbortSignal): Promise<So
     const settle = (error?: Error) => { clearTimeout(timer); signal?.removeEventListener("abort", aborted); socket.off("connect", connected); socket.off("error", settle); if (error) reject(error); else resolve(); };
     const connected = () => settle();
     const aborted = () => settle(Object.assign(new Error("Service client detached."), { code: "ABORTED" }));
-    const timer = setTimeout(() => settle(Object.assign(new Error("Service pipe connect timed out."), { code: "ETIMEDOUT" })), 10000);
+    const timer = setTimeout(() => settle(Object.assign(new Error("The service didn't answer within 10 seconds."), { code: "ETIMEDOUT" })), 10000);
     socket.once("connect", connected); socket.once("error", settle);
     signal?.addEventListener("abort", aborted, { once: true });
   }).catch((error: NodeJS.ErrnoException) => {
     socket.destroy();
     if (error.code === "ABORTED") throw error;
-    throw ["ENOENT", "ECONNREFUSED", "ETIMEDOUT"].includes(error.code ?? "") ? new ServiceUnavailableError(UNAVAILABLE) : new Error("Cannot reach service control socket. Check permissions.");
+    // Busy, not stopped: callers change the files themselves only when no service runs.
+    if (error.code === "ETIMEDOUT") throw new ServiceTransportError(error.message);
+    throw ["ENOENT", "ECONNREFUSED"].includes(error.code ?? "") ? new ServiceUnavailableError(UNAVAILABLE) : new Error("Cannot reach service control socket. Check permissions.");
   });
   // The service sends nothing unasked after its proof, so leftover bytes are not the service.
   if ((await pipeHandshake(socket, Buffer.from(endpoint.key, "hex"), "client", signal)).length) {
@@ -134,6 +136,8 @@ export class ServiceClient {
   }
 
   get isClosed() { return this.ended; }
+  /** The identity to send with a project's change, so the service refuses it for another registration; empty for an older service. */
+  confirmed(identity?: string) { return identity && this.hello?.capabilities?.includes("project-identity-v1") ? { identity } : {}; }
 
   close(error?: Error) { this.fail(error); }
   private watchHeartbeat() {

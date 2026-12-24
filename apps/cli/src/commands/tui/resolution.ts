@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { ServiceLogs } from "../service/logs.js";
 import { startService } from "../service/command.js";
+import { ServiceReplyLostError } from "../service/errors.js";
 import { addLocalProject, isProjectEnvironment } from "../project/launcher.js";
 import type { LogEntry } from "../service/validators.js";
 import type { Observation } from "./validators.js";
@@ -173,7 +174,7 @@ export function connections(selected?: string, home = homedir()): { targets: Con
         start: () => withEnvironmentLock(environmentDirectory(name, home, false), async () => {
           const current = await running();
           await docker(helperArgs(current, "start"), { timeout: 180_000 }).catch(() => {
-            throw new Error("Service start failed or outcome unknown. Inspect service status before retrying.");
+            throw new ServiceReplyLostError("Docker reported no finished start.");
           });
         }),
         shell: (profile, expectedIdentity, signal, login) => targetCommands.shell(read(), profile, { expectedIdentity, signal, home, login }),

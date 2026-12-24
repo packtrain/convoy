@@ -79,7 +79,7 @@ try:
         size(45, 10)
         wait("Resize to confirm")
         send("n")
-        wait("Enter to choose")
+        wait("[p] Pause project")
         size(110, 30)
         wait("Remove project from environment")
         send("p")

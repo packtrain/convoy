@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { Duplex, finished } from "node:stream";
-import { RemoteServiceUnavailableError, ServiceTransportError } from "../service/errors.js";
+import { RemoteServiceUnavailableError, ServiceReplyLostError, ServiceTransportError } from "../service/errors.js";
 import { isTailnet } from "./resolution.js";
 import type { Remote } from "./validators.js";
 
@@ -36,8 +36,8 @@ const exitStatus = (code: number | null) => code === 0xffffffff ? 255 : code;
 function failure(remote: Remote, code: number | null, stderr: string) {
   // eslint-disable-next-line no-control-regex -- strip terminal control bytes from remote stderr
   const detail = stderr.replace(/[\0-\x1f\x7f]+/g, " ").trim().slice(-512)
-    // Windows' ssh names no host here.
-    .replace(/banner exchange: |Connection to UNKNOWN port -1: /g, "");
+    // The host is named already; Windows' ssh may not know it here.
+    .replace(/banner exchange: |Connection to UNKNOWN port -1: |ssh: connect to host \S+ port \d+: /g, "");
   if (code === 255) {
     const hint = isTailnet(remote.host) && UNREACHABLE.test(detail) ? ` ${remote.host} is a Tailscale address. Tailscale may be off or logged out on this machine or the target.` : "";
     return new ServiceTransportError(`SSH to ${remote.host} failed: ${(detail || "connection error").replace(/\.?$/, ".")} ${NOT_CONNECTED.test(detail) ? "Check that the machine is on and that its address and SSH port are right." : `Check that ssh ${remote.host} works without prompts.`}${hint}`);
@@ -86,7 +86,7 @@ export function sshRun(remote: Remote, args: string[], timeout = 30_000, input?:
     child.stdin.end(input);
     let stdout = "", stderr = "", received = 0, ended: Error | undefined;
     const end = (reason: Error) => { ended ??= reason; child.kill("SIGKILL"); };
-    const timer = setTimeout(() => end(new ServiceTransportError(`Remote ${remote.name} did not answer within ${Math.round(timeout / 1000)} seconds.`)), timeout);
+    const timer = setTimeout(() => end(new ServiceReplyLostError(`Remote ${remote.name} did not answer within ${Math.round(timeout / 1000)} seconds.`)), timeout);
     // setEncoding keeps a character split across two reads whole.
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       received += Buffer.byteLength(chunk);
@@ -101,6 +101,8 @@ export function sshRun(remote: Remote, args: string[], timeout = 30_000, input?:
       const start = stdout.indexOf(MARKER + "\n");
       if (ended) reject(ended);
       else if (code === 0 && start >= 0) resolve(stdout.slice(start + MARKER.length + 1).trim());
+      // The command had begun, so what it did is unknown.
+      else if (exitStatus(code) === 255 && start >= 0) reject(new ServiceReplyLostError(failure(remote, 255, stderr).message));
       else reject(code === 0 ? new ServiceTransportError(`Remote ${remote.name} returned no output.`) : failure(remote, exitStatus(code), stderr));
     });
   });

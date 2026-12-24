@@ -28,6 +28,8 @@ export const requestSchema = z.object({
   registration: z.object({ key: profileKeySchema, profile: ProfileSchema }).optional(),
   after: z.number().int().nonnegative().optional(),
   profile: profileKeySchema.optional(),
+  /** The registration the caller confirmed under `profile`; another one there refuses the change. Needs `project-identity-v1`. */
+  identity: z.string().min(1).max(200).optional(),
   /** `project.configure`: null clears the key, so the default applies. */
   concurrency: z.number().int().min(1).max(50).nullable().optional(),
 }).strict();

@@ -27,6 +27,8 @@ export interface ActionState {
   busy?: boolean;
   row?: Row;
   message?: string;
+  /** Marks the message; a result that needs reading, such as a warning, has none. */
+  outcome?: "done" | "failed";
   entries?: LogEntry[];
   cursor?: number;
 }

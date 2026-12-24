@@ -407,7 +407,7 @@ controls, so background failures do not repeatedly interrupt browsing. Standalon
 one-shot command prompts retain their existing terminal behavior and flags.
 These presentation changes add no service or database requests.
 
-CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" unless the project is known to be isolated, since 0.273.0) and
+CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" unless the project is known to be isolated, since 0.274.0) and
 v Remove project from environment to Actions. These controls require one selected
 registered project and a live service with host-cli-v1. All projects and connection
 scope report why a project control is unavailable. Opening Actions or returning
@@ -1024,12 +1024,13 @@ Local offers it when the TUI runs in a Linux project environment; another user t
 hosts explain why and point to `convoy keys`. Changes need a live connection whose service advertises
 `credentials-v1`; otherwise the panel names Update CLI.
 
-The entry list shows each name, enabled state, saved assignment count, current
-revision, provider (OpenAI, Anthropic, AWS Bedrock / Mantle with its Region,
-Cursor account key or Gemini) and API key auth. A Cursor entry omits "API key"; it bills
+The entry list shows each name, its provider (OpenAI, Anthropic, AWS Bedrock /
+Mantle with its Region, Cursor account key or Gemini) and API key auth, enabled
+state, saved assignment count and current revision, in that order. A long name is
+cut first, then the revision goes; the assignment editor's heading has the whole name. A Cursor entry omits "API key"; it bills
 its Cursor account (OS-2017). A keyless instance-role entry has no revision and
-shows "instance role" before its provider, so truncation cuts the Region first:
-`team-role · enabled · 0 assigned · instance role · AWS Bedrock us-east-1`.
+shows "instance role" after its provider:
+`team-role · AWS Bedrock us-east-1 instance role · enabled · 0 assigned`.
 Claude Code and Codex rows offer it, labelled `<name> · instance role` (OS-2732,
 OS-2733). The selected entry lists its assignments with their delivery. Key values are
 never rendered, and the status read carries none. The list's subtitle reads
@@ -1137,7 +1138,8 @@ remotes run `convoy keys status --json` through `remoteTarget`.
 ### Request cost
 
 This adds no Convex calls, subscriptions or polling. One status read happens when the
-tab or editor opens, on f, and after each change or save batch. Local reads the store
+tab or editor opens, once per new connection, on f, and after each change or save batch.
+An SSH target that just failed to connect isn't read; there f retries the connection. Local reads the store
 and config files and sends one status request to the local service. Docker runs the
 three existing container checks (daemon info, list, inspect), then one `docker exec`
 of `convoy keys status --json`, which does the Local work inside the container. An
@@ -1680,7 +1682,7 @@ environment with two projects:
 
 ```
 Runtimes
-  RUNTIME      VERSION             LOGIN       PROJECT  CREDENTIAL
+  RUNTIME      VERSION             LOGIN       PROJECT  CREDS
   Codex        0.142.3             signed in   os       native
     [l] Sign in   [u] Update   [c] Assign credential   [x] Unassign
                                                web      key work-openai
@@ -1729,8 +1731,8 @@ reads status again and sends an interrupting reconcile for every confirmed proje
 still registered with the same identity, so each worker restarts with the new
 login and reports it. A project removed or replaced during the login is not
 reloaded; the result names it and points to its Actions. Since that stops active work, it asks first: "Sign in to
-Codex once for every project in <environment>? Afterwards all N projects reload,
-stopping their active work (M observed active runs)." The result reads "Signed in
+Codex once for every project in <environment>? Afterwards its N projects
+reload, which stops M active runs." The result reads "Signed in
 to Codex. Reloaded N projects in <environment>; each reconnects with the new
 login." A shared project's Actions no longer list the logins, and asking for one
 there says to sign in from Details. Isolated environments keep logging in per
@@ -1792,13 +1794,17 @@ whole screen, about 50 KB/s less over SSH while a project is busy.
 
 **Footer.** The footer lists the focused view's keys, then always `[m] select text`
 (or `mouse`), `[?] keys` and `[q] detach`. Hints that do not fit are dropped
-from the end of the view's list, never from that tail. Views: sidebar (Enter open,
-←/→ expand on an environment row, E, f, ↑/↓), Details (↑/↓ rows, s, f, Esc),
+from the end of the view's list, never from that tail, with two exceptions. On an
+expanded environment row `[?] keys` gives way where `[Enter] collapse` would not
+fit. In Actions, below 79 panel columns and from 20 rows, the view's keys and the
+tail each take a line. Views: sidebar (Enter open;
+on an environment row, → panel and Enter expand or collapse; E, f, ↑/↓), Details (↑/↓ rows, Esc, s, f),
 Actions, Credentials, Agent runtimes, Runs (Enter open, n/p page, Esc, ↑/↓) and
 execution history (Enter logs, c cancel on an active run, Esc, n/p, ↑/↓). Forms
 and workflows keep their own footer. While Credentials or Agent runtimes is open,
 the footer and the key list leave out `f` as a connection retry; in Credentials
-it refreshes the list.
+it refreshes the list, except on an SSH target that failed to connect, where both
+call it a retry.
 
 **Key reference.** `?` opens a read-only inline list in the panel: the focused
 view's keys, then the global ones. It scrolls like Warning details and Esc or
@@ -1974,7 +1980,7 @@ with the same path doesn't scan again. No Convex requests.
 `reuse` flag sent on Register; `reuse-many-repos` checks that 20 repos at 24 rows
 still leave Register reachable.
 
-## Local and saved remotes on Windows, CLI 0.272.0, OS-2785 and OS-2987
+## Local and saved remotes on Windows, CLI 0.274.0, OS-2785 and OS-2987
 
 On native Windows the TUI manages Local over its named pipe and hides what
 needs managed Docker. Rules and reasons:
@@ -2002,7 +2008,10 @@ target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
 - An SSH target that isn't connected offers Start, Service logs and Check only
   once the current connection found its service stopped. Each opens its own SSH
   command, which would fail the same way. Selecting another environment, or
-  losing the connection, drops what was found before.
+  losing the connection, drops what was found before. An incompatible service
+  answered, so its logs and Check stay available, but nothing starts beside it.
+  The same rule runs again when a Start is confirmed: a service that came back by
+  itself meanwhile stops it.
 - Actions, Details and Credentials use the mode the service reports, and the
   target's own record until it does. An SSH target has no record, so before this
   a shared one was handled as isolated: its shell asked to pause the project
@@ -2012,7 +2021,14 @@ target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
   the pause stays, and no text says whose login or shell it is.
 - A shared sign-in covers the projects its confirmation counted. If the service
   lists others by then, the TUI asks again with the new count before it signs in.
-  A project that registers during the login isn't reloaded.
+  A project that registers during the login isn't reloaded. Neither is another one
+  that takes a confirmed name, even between two reloads: each change names the
+  registration it was confirmed for (`identity` on `reconcile`, `project.remove`,
+  `project.configure` and a credential `bind`), and the service or the credential
+  store compares it in the same step as the change. A service without
+  `project-identity-v1` can't, so the TUI reads its status right before each
+  reload, which leaves a gap of one request. Changes that stay pending are
+  reported, without `✓`.
 - Actions lists Start, Stop, Service logs, Enroll and Unenroll, with the same
   keys as before. Until the user moves the selection, it sits on Start while
   Start works, and otherwise on Service logs. Running Start doesn't count as
@@ -2022,26 +2038,60 @@ target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
   An unavailable action is muted and names its reason when selected.
 - Start and the first credential read draw a frame before they run, because their
   access checks block the screen on Windows. During a start only `[q]` works, and
-  the footer says the start still finishes. The connection error hides until the start ends.
+  the footer says the start still finishes. The connection error hides until
+  the start and its result are closed, since the result is newer.
 - Credentials shows the connection's reason once, in the banner. It reads the
   status on open and once per new connection, and only the latest read shows its
   result. An error of its own, such as an unreadable store, still shows in full.
+  An SSH target that just failed isn't read: that would wait for the same failure.
+  There `f` retries the connection, and the footer says so.
   Without a connection the list stays readable, but Add, assign, rotate, disable
   and delete don't open, and neither does a project's editor: the service makes
   those changes, so it would refuse them after the user typed a key. An editor
-  that is already open keeps its draft and saves once the service is back.
+  that is already open keeps its draft and saves once the service is back. If its
+  project's registration changed meanwhile, those choices are dropped with a note.
+  Runtime access follows the same rule: it doesn't open without a connection.
 - A service too old for credentials names the step this target has: `[t] Restart
   service` or Update CLI on managed Docker, an update of the host's CLI plus Stop
   and Start on SSH, Stop and Start on Local.
-  A row leads with the provider and ends with the revision, so a narrow screen
-  cuts that first.
 - A banner of three lines fits above Credentials. A longer one is cut to two, with
   a Windows path shortened to its last name, so who has access stays visible.
 - Details lists the endpoint, epoch and a valid configuration last, under
-  Diagnostics. An invalid configuration stays at the top.
-- The runs table counts the threads above and below the ones it shows. A side
-  with nothing hidden takes no line. The selected thread comes first: a count that
-  doesn't fit beside it is left out, and with one line only its title shows.
+  Diagnostics. An invalid configuration stays at the top. An endpoint below this
+  account's home starts with `~`, and the help address in a refusal shows without
+  `https://`, so both stay whole at 80 columns.
+- Details' toolbar also names the way to Start and Stop, `[a] Start or stop`,
+  instead of a line of its own. Entries that don't fit are left out from the end.
+- Actions sets a blank line before each later section and before the hint, while
+  the list still fits.
+- On an environment row the footer says what the keys do there: `[→] panel` and
+  `[Enter] collapse`, or `[Enter] expand`. The status bar uses the sidebar's
+  marks, so an environment that isn't connected shows `!` in both places.
+- A first connection isn't a problem yet: the panel reads "Connecting to
+  <name>…", the mark is `○`, and no text takes the warning color.
+- An action that failed shows `✗` and the danger color on its message, below the
+  target's name, with `~` for this account's home. An unknown outcome keeps the
+  plain text, since it may have worked: a start whose reply was lost, over SSH or
+  from Docker, says to inspect the status first. A finished change shows `✓`
+  in the success color, unless a warning follows.
+- The footer names Enter only where it does something: not on an unavailable
+  action, an empty Runs page, nor in Credentials before the list is read. Saved
+  logs name their own keys: `[↑/↓] scroll`, `[n] next`, `[Esc] back`.
+- While an action's result is open, Details' toolbar and the project notice line
+  hide, so an older notice can't contradict it. Back brings them up again.
+- Behind a confirmation the footer names only `[q] detach`; the popup names its
+  own keys.
+- A saved credential's keys wrap to a second line where they don't fit, so Disable
+  and Delete stay on screen at 80 columns.
+- A form's footer always keeps `[Esc] back` and `[Ctrl+C] detach`; the form names its other
+  keys itself.
+- Below 76 columns, where the sidebar is a view of its own, it shows its key hints.
+  A result, a busy action, the key list or the notices replace it while they own
+  the keys, and Back returns to it.
+- The Runs heading counts the threads above and below the ones shown, `8 threads ·
+  ↑ 1 · ↓ 2 more`, so the counts take no line from the table. With nothing hidden
+  it reads "8 threads on page". With one line only the selected title shows, and
+  the execution history leaves out its cancel line; the footer still names `c`.
 
 ### Request cost
 

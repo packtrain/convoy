@@ -5,6 +5,8 @@ export type AccessState = {
   draft: Partial<Record<AccessRuntime, Binding>>;
   saved: Partial<Record<AccessRuntime, Binding>>;
   reloadPending: boolean;
+  /** The registration the choices were made for. */
+  identity?: string;
 };
 export type OnboardingSession = {
   origin?: "actions";

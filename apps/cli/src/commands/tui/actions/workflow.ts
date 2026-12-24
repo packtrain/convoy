@@ -1,4 +1,4 @@
-import { ServiceRejectedError } from "../../service/errors.js";
+import { REGISTRATION_CHANGED, ServiceRejectedError, ServiceReplyLostError } from "../../service/errors.js";
 import type { ServiceClient } from "../../service/client.js";
 import { serviceInspectionSchema, type LogEntry, type ServiceInspection, type ServiceResponse } from "../../service/validators.js";
 import { observedMode, unreached, type Connection } from "../resolution.js";
@@ -7,6 +7,7 @@ import { loginRuntime, type Action, type ActionState } from "./validators.js";
 import { loginRuntimeLabels, type LoginRuntime } from "../../project/validators.js";
 import { checkLines } from "../../project/formatters.js";
 
+const failureText = (error: unknown) => `${error instanceof ServiceReplyLostError ? "Outcome unknown. Inspect status before retrying. " : ""}${error instanceof Error ? error.message : "Operation failed."}`;
 const PROJECT = ["pause", "reload", "shell", "login-codex", "login-claude-code", "login-antigravity", "remove", "concurrency"];
 
 interface Host {
@@ -40,6 +41,8 @@ export class ActionWorkflow {
     const observation = state.observations[state.scope.connection], shared = observedMode(target, observation) === "shared";
     // These open their own SSH command, which fails the same way the connection does.
     if (["start", "logs", "check"].includes(kind) && !live && unreached(target, observation)) return observation.failure ? `${target.name} isn't connected. Fix the connection first.` : `${target.name} isn't connected yet.`;
+    if (kind === "start" && observation.health === "connected") return "Service already running.";
+    if (kind === "start" && observation.health === "incompatible") return "The running service is incompatible. Stop it with its own CLI, then press f.";
     if (kind === "start") return target.start ? undefined : target.startUnavailable ?? "Start is unavailable on this transport.";
     if (kind === "enroll") return target.enroll ? undefined : "Enroll runs on this machine or a managed Docker target.";
     if (kind === "unenroll") {
@@ -129,7 +132,7 @@ export class ActionWorkflow {
     let sent = false, preflightCompleted = false, shellStarted = false;
     const login = loginRuntime(kind), mode = observedMode(target, this.host.state().observations[this.host.state().scope.connection]), shared = mode === "shared";
     try {
-      let message: string;
+      let message: string, outcome: ActionState["outcome"];
       let entries: LogEntry[] | undefined;
       let cursor: number | undefined;
       if (PROJECT.includes(kind)) {
@@ -146,12 +149,12 @@ export class ActionWorkflow {
           return;
         }
         const project = status.profiles?.find(p => p.profile === action.profile);
-        if (!project || project.identity !== action.identity) throw new Error("Project registration changed. Inspect status and confirm again.");
+        if (!project || project.identity !== action.identity) throw new Error(REGISTRATION_CHANGED);
         if (kind === "shell" || login) {
           if (!project.paused && !shared) {
             if (!action.pauseBeforeShell) throw new Error("Project resumed. Confirm pause and shell entry again.");
             sent = true;
-            await client!.request({ op: "reconcile", profile: action.profile, interrupt: true, pause: true });
+            await client!.request({ op: "reconcile", profile: action.profile, interrupt: true, pause: true, ...client!.confirmed(action.identity) });
             const pausedStatus = await client!.request({ op: "status" });
             this.host.event(pausedStatus);
             const paused = pausedStatus.profiles?.find(p => p.profile === action.profile);
@@ -169,31 +172,43 @@ export class ActionWorkflow {
             const after = await client!.request({ op: "status" });
             this.host.event(after);
             const confirmed = action.projects ?? [];
-            const projects = confirmed.filter(p => after.profiles?.some(now => now.profile === p.profile && now.identity === p.identity));
-            for (const { profile } of projects) await client!.request({ op: "reconcile", profile, interrupt: true });
-            const changed = confirmed.filter(p => !projects.includes(p)).map(p => p.profile);
-            message = `Signed in to ${loginRuntimeLabels[login]}. Reloaded ${projects.length} project${projects.length === 1 ? "" : "s"} in ${target.name}; each reconnects with the new login.`
+            const changed: string[] = [];
+            let now = after, pending = false;
+            for (const { profile, identity } of confirmed) {
+              // The service compares the identity in the same step as the reload; an older one can only be asked right before.
+              const expected = client!.confirmed(identity);
+              if (!("identity" in expected)) { now = await client!.request({ op: "status" }); this.host.event(now); }
+              if (!now.profiles?.some(p => p.profile === profile && p.identity === identity)) { changed.push(profile); continue; }
+              try { pending = (await client!.request({ op: "reconcile", profile, interrupt: true, ...expected })).applied === false || pending; }
+              catch (error) { if (!(error instanceof ServiceRejectedError) || error.message !== REGISTRATION_CHANGED) throw error; changed.push(profile); }
+            }
+            const reloaded = confirmed.length - changed.length;
+            message = `Signed in to ${loginRuntimeLabels[login]}. Reloaded ${reloaded} project${reloaded === 1 ? "" : "s"} in ${target.name}; each reconnects with the new login.`
+              + (pending ? " Some registration changes remain pending. Inspect service status." : "")
               + (changed.length ? ` Not reloaded, registration changed during sign in: ${changed.join(", ")}. Reload it from its Actions.` : "");
+            if (!changed.length && !pending) outcome = "done";
           } else if (shared) message = "Shell exited. Logins made there apply to every project in this environment.";
           else if (login) {
             sent = true;
-            await client!.request({ op: "reconcile", profile: action.profile, interrupt: true });
+            await client!.request({ op: "reconcile", profile: action.profile, interrupt: true, ...client!.confirmed(action.identity) });
             message = await this.online(client!, action.profile!, login);
           } else message = `Shell exited. ${mode === "isolated" ? "Native runtime login stays in this project's private HOME. " : ""}Use [u] Reload project to resume its connection and load changes; other projects remain connected.`;
         } else {
           sent = true;
+          const named = { profile: action.profile, ...client!.confirmed(action.identity) };
           const response = await client!.request(kind === "remove"
-            ? { op: "project.remove", profile: action.profile, interrupt: true }
-            : kind === "concurrency" ? { op: "project.configure", profile: action.profile, concurrency: action.concurrency ?? null, interrupt: Boolean(action.interrupt) }
-              : { op: "reconcile", profile: action.profile, interrupt: true, ...(kind === "pause" ? { pause: true } : {}) });
+            ? { op: "project.remove", ...named, interrupt: true }
+            : kind === "concurrency" ? { op: "project.configure", ...named, concurrency: action.concurrency ?? null, interrupt: Boolean(action.interrupt) }
+              : { op: "reconcile", ...named, interrupt: true, ...(kind === "pause" ? { pause: true } : {}) });
           message = kind === "pause" ? `Project paused for all clients. ${mode === "isolated" ? "Private" : "Project"} shell is available. Reload resumes the connection; service restart also resumes it.`
             : kind === "remove" ? "Local registration removed. Private files retained; remote project unchanged."
               : kind === "concurrency" ? action.interrupt ? "Concurrency saved. The project reloaded with it; its connection resumes for all clients."
                 : response.applied ? "Concurrency saved and applied." : "Concurrency saved. Active runs keep the old limit; the project shows pending config until [u] Reload project."
                 : "Project reload requested. Its connection resumes for all clients.";
+          if (response.applied !== false) outcome = "done";
           if (response.applied === false && !(kind === "concurrency" && !action.interrupt)) message += " Some registration changes remain pending. Inspect service status.";
         }
-        if (!await this.refreshStatus()) message += " Status refresh failed. Inspect status before another action.";
+        if (!await this.refreshStatus()) { message += " Status refresh failed. Inspect status before another action."; outcome = undefined; }
         // Inspect reports each worker's applied settings; a restart may have changed them.
         if (kind === "reload" || kind === "concurrency" || login) await this.refreshInspection();
       } else if (kind === "check") {
@@ -208,9 +223,9 @@ export class ActionWorkflow {
       } else if (kind === "start") {
         // A frame for the busy view first: on Windows, start's own checks block the screen.
         const started = new Promise(resolve => setTimeout(resolve, 50)).then(() => target.start!());
-        this.starting = started.then(line => line || "", (error: unknown) => error instanceof Error ? error.message : "Service start failed.");
-        const warning = await started;
-        message = `Service started.${warning ? ` ${warning}` : ""}`;
+        this.starting = started.then(warning => `Service started.${warning ? ` ${warning}` : ""}`, failureText);
+        if (!await started) outcome = "done";
+        message = await this.starting;
       } else if (kind === "logs") {
         const profile = this.host.state().scope.details ? undefined : this.host.state().scope.profile;
         const response = client && !client.isClosed
@@ -226,27 +241,30 @@ export class ActionWorkflow {
         sent = true;
         await client!.request({ op: "stop" });
         message = "Service stopped for all clients. Saved logs and start remain available.";
+        outcome = "done";
       } else {
         const row = action.row!;
         sent = true;
         await client!.request({ op: "runs.cancel", profile: row.profile, threadId: row.thread.threadId, runId: row.run!.runId });
         message = `Cancellation accepted for run ${row.run!.runId}. Return to Runs to refresh.`;
       }
-      if (!this.host.disposed() && revision === this.host.revision()) this.host.set({ action: { ...action, pending: false, busy: false, message, entries, cursor } });
+      if (!this.host.disposed() && revision === this.host.revision()) this.host.set({ action: { ...action, pending: false, busy: false, message, outcome, entries, cursor } });
       if (kind === "start" && !this.host.disposed()) void this.host.connect();
     } catch (error) {
       if (this.host.disposed() || revision !== this.host.revision()) return;
-      const uncertain = sent && !(error instanceof ServiceRejectedError) && (client?.isClosed || generation !== this.host.generation());
+      const lost = kind === "start" && error instanceof ServiceReplyLostError;
+      const uncertain = lost || sent && !(error instanceof ServiceRejectedError) && (client?.isClosed || generation !== this.host.generation());
       const detail = error instanceof Error ? error.message : "Operation failed.";
       let message = detail;
-      if (uncertain) message = `Outcome unknown. Inspect status before retrying. ${detail}`;
+      if (lost) message = failureText(error);
+      else if (uncertain) message = `Outcome unknown. Inspect status before retrying. ${detail}`;
       else if (PROJECT.includes(kind) && !preflightCompleted) {
         message = `No project action was sent. ${error instanceof ServiceRejectedError ? detail : "Status check failed. Reconnect and inspect status before retrying."}`;
       } else if (kind === "shell" || login) {
         message = `${detail} ${shellStarted ? "Terminal restored." : "Shell was not opened."} ${shared ? "Retry" : "Pause if needed, then retry"} ${login ? "the login" : "the shell"}${shared ? "." : " or use [u] Reload project to resume."}`;
         if (shellStarted && !await this.refreshStatus()) message += " Status refresh failed. Inspect status before another action.";
       }
-      this.host.set({ action: { ...action, pending: false, busy: false, message } });
+      this.host.set({ action: { ...action, pending: false, busy: false, message, outcome: uncertain ? undefined : "failed" } });
     } finally {
       if (!this.host.disposed()) this.starting = undefined;
       this.host.reconcileSelection();

@@ -46,7 +46,7 @@ it.concurrent("refuses out-of-range concurrency instead of truncating it (OS-261
   expect(result.stdout).toContain("Concurrency dialog checks passed");
 });
 
-it.concurrent.each(["menu", "busy", "duplicate", "outcome", "small", "success", "rejection"])("renders review regression %s", async scenario => {
+it.concurrent.each(["menu", "busy", "duplicate", "outcome", "small", "success", "rejection", "failure"])("renders review regression %s", async scenario => {
   const result = await tsx("action-review.tsx", [scenario]);
   expect(result.stdout).toContain("Review renderer checks passed");
 });
@@ -89,7 +89,7 @@ it.skipIf(process.platform !== "linux").concurrent.each(["normal", "detach"])("r
 });
 
 it.concurrent.each(["sidebar", "no-add-environment", "scope", "local", "error", "project", "draft", "stopped", "progress", "network", "restricted-network", "separation", "buttons", "stop-result", "delete-confirm", "delete-success", "warnings", "warning-layout", "warning-layout-narrow", "sidebar-views", "sidebar-arrows", "sidebar-loading", "mouse", "mouse-buttons"])("TUI navigation guidelines: %s", async scenario => {
-  const result = await tsx("navigation.tsx", [scenario]);
+  const result = await tsx("navigation.tsx", [scenario], { FORCE_COLOR: "1" });
   expect(result.stdout).toContain("Navigation checks passed: " + scenario);
 });
 

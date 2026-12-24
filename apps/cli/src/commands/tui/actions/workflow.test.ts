@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { serviceServer } from "../../service/server.js";
 import { ServiceClient } from "../../service/client.js";
 import type { EnrollmentStatus, ServiceInspection, ServiceRequest, WorkerState } from "../../service/validators.js";
-import { RemoteServiceUnavailableError, ServiceTransportError } from "../../service/errors.js";
+import { REGISTRATION_CHANGED, RemoteServiceUnavailableError, ServiceCompatibilityError, ServiceReplyLostError, ServiceTransportError } from "../../service/errors.js";
 import { Browser } from "../workflow.js";
 import { confirmationLines } from "./formatters.js";
 import { listenTestService, testServiceKey } from "../../../__tests__/test-helpers.js";
@@ -16,7 +16,7 @@ async function fixture(shell = vi.fn(async () => {})) {
   const directory = mkdtempSync(join(tmpdir(), "cv-project-actions-"));
   const projects: WorkerState[] = ["a", "b"].map(profile => ({ profile, identity: profile, status: "online", attempts: 1, activeRuns: 1 }));
   const requests: ServiceRequest[] = [];
-  const hooks: { beforeStatus?: () => Promise<void>; afterPause?: () => void } = {};
+  const hooks: { beforeStatus?: () => Promise<void>; afterPause?: () => void; afterReload?: (profile: string) => void; applied?: boolean } = {};
   const inspection: ServiceInspection = { nodeVersion: "v22", profiles: [] };
   // A saved concurrency reaches inspection only when the worker restarts.
   let saved: number | undefined;
@@ -35,11 +35,13 @@ async function fixture(shell = vi.fn(async () => {})) {
     }
     if (request.op === "reconcile") {
       const project = projects.find(p => p.profile === request.profile)!;
+      if (request.identity && project.identity !== request.identity) throw new Error(REGISTRATION_CHANGED);
+      hooks.afterReload?.(request.profile!);
       project.paused = Boolean(request.pause); project.status = request.pause ? "stopped" : "online";
       if (!request.pause) apply(request.profile!);
       if (request.pause) hooks.afterPause?.();
       control.publish({ phase: "released" }, request.profile);
-      return { applied: true };
+      return { applied: hooks.applied ?? true };
     }
     if (request.op === "project.remove") {
       projects.splice(projects.findIndex(p => p.profile === request.profile), 1);
@@ -71,6 +73,7 @@ it("confirms targeted pause, shell and reload while leaving another project unch
   b.dismissAction(); expect(f.requests.some(r => r.op === "reconcile")).toBe(false);
   b.beginAction("pause"); b.confirmAction(); await settle(b);
   expect(f.requests.find(r => r.op === "reconcile")).toMatchObject({ profile: "a", pause: true, interrupt: true });
+  expect(b.getSnapshot().action?.outcome).toBe("done");
   b.beginAction("shell"); expect(f.shell).not.toHaveBeenCalled(); b.confirmAction(); await settle(b);
   expect(f.handoff).toHaveBeenCalledTimes(1); expect(f.shell).toHaveBeenCalledWith("a", "a", expect.any(AbortSignal), undefined);
   expect(b.getSnapshot().action?.message).toContain("Reload project");
@@ -162,18 +165,40 @@ it("reloads after a shared Sign in only the projects still registered as confirm
   expect(f.browser.getSnapshot().action?.message).toBe("Signed in to Codex. Reloaded 1 project in Fixture; each reconnects with the new login. Not reloaded, registration changed during sign in: b. Reload it from its Actions.");
 });
 
+it.each(["this", "an older"])("never reloads a registration that takes a confirmed name between two reloads, with %s service (OS-2981)", async age => {
+  const f = await fixture();
+  const { hello } = (f.browser as unknown as { client: ServiceClient }).client;
+  if (age === "an older") hello!.capabilities = hello!.capabilities!.filter(name => name !== "project-identity-v1");
+  Object.assign(f.connection, { mode: "shared" });
+  f.browser.select({ connection: 0, details: true });
+  const reloaded: string[] = [];
+  f.hooks.afterReload = profile => { reloaded.push(profile); f.projects[1].identity = "replacement"; };
+  f.browser.beginAction("login-codex"); f.browser.confirmAction(); await settle(f.browser);
+  expect(reloaded).toEqual(["a"]);
+  expect(f.browser.getSnapshot().action).toMatchObject({ outcome: undefined, message: expect.stringContaining("Reloaded 1 project in Fixture") });
+  expect(f.browser.getSnapshot().action?.message).toContain("Not reloaded, registration changed during sign in: b.");
+});
+
+it("says when a shared Sign in's reloads left changes pending (OS-2981)", async () => {
+  const f = await fixture();
+  Object.assign(f.connection, { mode: "shared" }); f.hooks.applied = false;
+  f.browser.select({ connection: 0, details: true });
+  f.browser.beginAction("login-codex"); f.browser.confirmAction(); await settle(f.browser);
+  expect(f.browser.getSnapshot().action).toMatchObject({ outcome: undefined, message: expect.stringContaining("Some registration changes remain pending. Inspect service status.") });
+});
+
 it("asks again when projects changed since a shared Sign in's confirmation, and reloads only those (OS-2981)", async () => {
   const f = await fixture(vi.fn(async () => { f.projects.push({ profile: "d", identity: "d", status: "online", attempts: 1, activeRuns: 1 }); }));
   Object.assign(f.connection, { mode: "shared" });
   f.browser.select({ connection: 0, details: true });
   f.requests.length = 0;
   const text = () => confirmationLines(f.browser.getSnapshot(), "Fixture").join("\n");
-  f.browser.beginAction("login-codex"); expect(text()).toContain("all 2 projects reload, stopping their active work (2 observed active runs)");
+  f.browser.beginAction("login-codex"); expect(text()).toContain("Afterwards its 2 projects reload, which stops 2 active runs.");
   f.projects.push({ profile: "c", identity: "c", status: "online", attempts: 1, activeRuns: 2 });
   f.browser.confirmAction(); await vi.waitFor(() => expect(f.requests.some(r => r.op === "status")).toBe(true));
   await vi.waitFor(() => expect(f.browser.getSnapshot().action).toMatchObject({ pending: true }));
   expect(f.shell).not.toHaveBeenCalled(); expect(f.requests.some(r => r.op === "reconcile")).toBe(false);
-  expect(text()).toContain("The projects changed since you were asked."); expect(text()).toContain("all 3 projects reload, stopping their active work (4 observed active runs)");
+  expect(text()).toContain("The projects changed since you were asked."); expect(text()).toContain("its 3 projects reload, which stops 4 active runs.");
   f.browser.confirmAction(); await settle(f.browser);
   expect(f.requests.filter(r => r.op === "reconcile").map(r => r.profile)).toEqual(["a", "b", "c"]);
 });
@@ -397,7 +422,7 @@ it("draws the busy view before a start runs", async () => {
   // Quitting right after the confirmation still starts it, and leaves the result for the shell.
   browser.dismissAction(); browser.beginAction("start"); browser.confirmAction();
   const starting = browser.starting; browser.dispose();
-  expect(await starting).toBe(""); expect(start).toHaveBeenCalledTimes(2);
+  expect(await starting).toBe("Service started."); expect(start).toHaveBeenCalledTimes(2);
 });
 
 it("offers no start or saved logs on an SSH target that can't be reached", async () => {
@@ -410,6 +435,10 @@ it("offers no start or saved logs on an SSH target that can't be reached", async
   await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("stopped"));
   for (const kind of ["start", "logs"] as const) expect(browser.unavailable(kind)).toBeUndefined();
   expect(browser.unavailable("stop")).toBe("The service isn't running.");
+  // Reading logs changes nothing, so a lost reply is a plain failure.
+  browser.targets[0].savedLogs = async () => { throw new ServiceReplyLostError("Remote vm did not answer within 30 seconds."); };
+  browser.beginAction("logs"); await settle(browser);
+  expect(browser.getSnapshot().action).toMatchObject({ message: "Remote vm did not answer within 30 seconds.", outcome: "failed" });
 });
 
 it("offers an SSH target's start and saved logs only once this connection found its service stopped (OS-2981)", async () => {
@@ -421,32 +450,46 @@ it("offers an SSH target's start and saved logs only once this connection found 
   const offered = (value?: string) => { for (const kind of ["start", "logs"] as const) expect(browser.unavailable(kind)).toBe(value); };
   const stopped = async () => { throw new RemoteServiceUnavailableError("Service unavailable."); };
   browser.start(); offered(reason);
+  // An incompatible service is still running, so a second one can't start; its logs read fine.
+  open = async () => { throw new ServiceCompatibilityError("Incompatible running service."); }; browser.retryNow();
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("incompatible"));
+  expect(browser.unavailable("start")).toBe("The running service is incompatible. Stop it with its own CLI, then press f."); expect(browser.unavailable("logs")).toBeUndefined();
   open = stopped; browser.retryNow(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBe("stopped")); offered();
   // Another environment in between: what was seen before is old.
   open = () => new Promise(() => {});
   browser.select({ connection: 1, details: true }); browser.select({ connection: 0, details: true }); offered(reason);
   // A lost connection says nothing about the service either.
   open = async () => client = await f.connection.open(new AbortController().signal);
-  browser.retryNow(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
+  // Confirmed after the service came back by itself: nothing starts.
+  browser.retryNow(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].failure).toBeUndefined());
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
+  expect(browser.unavailable("start")).toBe("Service already running.");
   client.close(); await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("reconnecting")); offered(reason);
 });
 
 // A Windows job that keeps the service: said in the result, since the TUI holds the console (OS-2785).
 it("shows what a service start warned about", async () => {
-  const start = vi.fn<() => Promise<string>>().mockResolvedValueOnce("The service stops when the terminal closes.").mockResolvedValueOnce("");
+  const start = vi.fn<() => Promise<string>>().mockResolvedValueOnce("The service stops when the terminal closes.").mockResolvedValueOnce("").mockRejectedValueOnce(new Error("Service start failed."));
   const browser = new Browser([{ id: "local", name: "Local", transport: "pipe", endpoint: "local", start, open: async () => { throw new Error("offline"); } }]);
   cleanups.push(() => browser.dispose());
   browser.beginAction("start"); browser.confirmAction(); await settle(browser);
-  expect(browser.getSnapshot().action?.message).toBe("Service started. The service stops when the terminal closes.");
+  expect(browser.getSnapshot().action).toMatchObject({ message: "Service started. The service stops when the terminal closes.", outcome: undefined });
   browser.dismissAction(); browser.beginAction("start"); browser.confirmAction(); await settle(browser);
-  expect(browser.getSnapshot().action?.message).toBe("Service started.");
+  expect(browser.getSnapshot().action).toMatchObject({ message: "Service started.", outcome: "done" });
+  browser.dismissAction(); browser.beginAction("start"); browser.confirmAction(); await settle(browser);
+  expect(browser.getSnapshot().action).toMatchObject({ message: "Service start failed.", outcome: "failed" });
   expect(browser.starting).toBeUndefined();
+  // A lost reply may have left a running service, so it isn't marked as failed.
+  start.mockRejectedValueOnce(new ServiceReplyLostError("Remote vm did not answer within 60 seconds."));
+  browser.dismissAction(); browser.beginAction("start"); browser.confirmAction(); const lost = browser.starting; await settle(browser);
+  const message = "Outcome unknown. Inspect status before retrying. Remote vm did not answer within 60 seconds.";
+  expect(browser.getSnapshot().action).toMatchObject({ message, outcome: undefined }); expect(await lost).toBe(message);
 });
 
 it.each([
-  ["warning", (resolve: (warning: string) => void) => resolve("The service stops when the terminal closes."), "The service stops when the terminal closes."],
+  ["warning", (resolve: (warning: string) => void) => resolve("The service stops when the terminal closes."), "Service started. The service stops when the terminal closes."],
   ["failure", (_resolve: (warning: string) => void, reject: (error: Error) => void) => reject(new Error("Service start failed.")), "Service start failed."],
-  ["success", (resolve: (warning: string) => void) => resolve(""), ""],
+  ["success", (resolve: (warning: string) => void) => resolve(""), "Service started."],
 ])("keeps a start's %s for the shell after a detach", async (_name, finish, line) => {
   let settle!: () => void;
   const start = vi.fn(() => new Promise<string>((resolve, reject) => { settle = () => finish(resolve, reject); }));

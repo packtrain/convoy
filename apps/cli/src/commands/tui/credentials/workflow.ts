@@ -18,7 +18,8 @@ function toBinding(descriptor?: { mode: string; name?: string }): Binding {
 export function bindingRows(status: ManagedCredentialStatus, profiles: WorkerState[], only: readonly Runtime[] = managedRuntimeSchema.options): BindingRow[] {
   return profiles.flatMap(worker => {
     const project = status.projects.find(p => (worker.identity && p.identity === worker.identity) || p.profiles.includes(worker.profile));
-    return only.map(runtime => ({ key: `${worker.profile}:${runtime}`, profile: worker.profile, runtime, project,
+    // With the identity, so a draft never moves to another registration that takes the name.
+    return only.map(runtime => ({ key: `${worker.profile}:${runtime}${worker.identity ? `:${worker.identity}` : ""}`, profile: worker.profile, identity: worker.identity, runtime, project,
       saved: toBinding(runtimeDescriptor(runtime, project?.desired)) }));
   });
 }
@@ -38,7 +39,7 @@ export function choices(row: BindingRow, entries: Entry[], entry?: Entry): Bindi
 /** Changed rows as bind requests; Codex omits `runtime`, as older services expect. */
 export function draftMutations(rows: BindingRow[], draft: Draft) {
   return rows.filter(row => draft[row.key] && !sameBinding(draft[row.key], row.saved)).map(row => ({ row, request: {
-    action: "bind", profile: row.profile, ...(row.runtime !== "codex" ? { runtime: row.runtime } : {}), binding: draft[row.key],
+    action: "bind", profile: row.profile, ...(row.identity ? { identity: row.identity } : {}), ...(row.runtime !== "codex" ? { runtime: row.runtime } : {}), binding: draft[row.key],
   } satisfies CredentialMutation }));
 }
 

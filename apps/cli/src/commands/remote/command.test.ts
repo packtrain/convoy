@@ -84,6 +84,16 @@ it("labels tailnet targets in remote list (OS-2786)", async () => {
   log.mockRestore();
 });
 
+it("keeps control characters from the target out of what add prints (OS-2981)", async () => {
+  const command = "/opt/\u001b[31mbin/convoy";
+  mocks.version.mockResolvedValue({ version: "0.273.0\u001b[2J", command }); mocks.forward.mockResolvedValue(0);
+  const lines: string[] = [], error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const log = vi.spyOn(console, "log").mockImplementation(line => { lines.push(String(line)); });
+  await program().root.parseAsync(["remote", "add", "vm", "--host", "vm"], { from: "user" });
+  expect(lines[0]).toBe("Saved remote vm: Convoy 0.273.0 on vm at /opt/bin/convoy. Use --target vm.");
+  expect(readRemotes(home)[0].command).toBe(command); log.mockRestore(); error.mockRestore();
+});
+
 it("does not save a target it cannot reach", async () => {
   mocks.version.mockRejectedValue(new Error("SSH to vm failed: Permission denied (publickey)."));
   const error = vi.spyOn(console, "error").mockImplementation(() => {});

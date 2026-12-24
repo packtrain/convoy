@@ -1,5 +1,7 @@
 import chalk from "chalk";
 import stringWidth from "string-width";
+import { homedir } from "node:os";
+import { sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { BrowseState, Health, Observation, Row } from "./validators.js";
 import type { ServiceResponse, WorkerState } from "../service/validators.js";
@@ -27,7 +29,7 @@ export const palette: Record<"base" | "surface" | "footer" | "text" | "muted" | 
 /** The tones of a status dot; each has its own glyph, so state reads without color. Spec: docs/specs/cli-tui.md#tui-ux-review-cli-01700-os-2547 */
 export type DotTone = "success" | "warning" | "danger" | "muted";
 export const DOT_GLYPHS: Record<DotTone, string> = { success: "●", muted: "○", warning: "!", danger: "!" };
-export const healthTones: Record<Health, DotTone> = { unknown: "muted", connecting: "warning", connected: "success", reconnecting: "warning", incompatible: "warning" };
+export const healthTones: Record<Health, DotTone> = { unknown: "muted", connecting: "muted", connected: "success", reconnecting: "warning", incompatible: "warning" };
 /** Live health when connected, else the last environment check. Spec: docs/specs/cli-tui.md#environment-row-layout-cli-01320 */
 export function environmentTone(observation: Observation): DotTone {
   if (observation.health !== "unknown") return healthTones[observation.health];
@@ -117,14 +119,16 @@ function runtimeSection(profiles: WorkerState[], shared: boolean): DetailLine[] 
     const common = first ? [loginRuntimeLabels[row.runtime], same.find(entry => entry.row.version)?.row.version ?? "unknown", ...shared ? [login] : []] : ["", "", ...shared ? [""] : []];
     return [...common, ...project, ...shared ? [] : [login], plain(row.credential)];
   });
-  const header = ["RUNTIME", "VERSION", ...shared ? ["LOGIN"] : [], ...many ? ["PROJECT"] : [], ...shared ? [] : ["LOGIN"], "CREDENTIAL"];
+  const header = ["RUNTIME", "VERSION", ...shared ? ["LOGIN"] : [], ...many ? ["PROJECT"] : [], ...shared ? [] : ["LOGIN"], "CREDS"];
   const [top, ...rows] = alignColumns([header, ...cells]);
   return [heading("Runtimes"), { text: `  ${top}`, kind: "header" },
     ...rows.map((text, index) => ({ text: `  ${text}`, row: { ...entries[index].row, id: `${entries[index].profile}:${entries[index].row.runtime}`, profile: entries[index].profile } }))];
 }
 
+/** Paths below this account's home start with `~`, so an endpoint or an error fits an 80-column panel. */
+export const homePath = (text: string) => text.replaceAll(homedir() + sep, (path, at: number) => /[^\s"'`(]/.test(text.charAt(at - 1)) ? path : `~${sep}`);
+
 export const enrollmentLabel = (item: { url: string; environmentId: string; name?: string }) => `${item.name ?? item.environmentId} (${new URL(item.url).host})`;
-/** `mode`: the target's own record, used until the service reports one. */
 /** The Enrollment field, one per backend. Spec: docs/specs/cli-user-environments.md#deleting */
 function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string): [string, string][] {
   if (!snapshot || !snapshot.mode || !enroll) return [];
@@ -144,6 +148,7 @@ function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string
 /** Never connected yet reads differently from a lost connection. */
 export const healthLabel = (observation: Observation) => observation.health === "reconnecting" && !observation.snapshot ? "not connected · retrying" : observation.health;
 
+/** `mode`: the target's own record, used until the service reports one. */
 export function detailLines(state: BrowseState, endpoint: string, clientVersion: string, mode?: EnvironmentMode, enroll?: string): DetailLine[] {
   const observation = state.observations[state.scope.connection];
   const snapshot = state.stale && observation.environmentStatus ? undefined : observation.snapshot;
@@ -171,7 +176,7 @@ export function detailLines(state: BrowseState, endpoint: string, clientVersion:
   ], "  ", COLUMN);
   const diagnostics = fields([
     ...snapshot && !snapshot.configurationError ? [["Configuration", "valid"] as [string, string]] : [],
-    ["Endpoint", endpoint],
+    ["Endpoint", homePath(endpoint)],
     ...snapshot?.epoch ? [["Epoch", snapshot.epoch] as [string, string]] : [],
   ], "  ", COLUMN);
   const runtimes = runtimeSection(observation.profiles, shown === "shared");
@@ -252,14 +257,11 @@ export function scrollWindow(total: number, capacity: number, start: number, foc
   return { start: first, end: first + fit(first), above: first, below: total - first - fit(first) };
 }
 
-/** The two-line rows shown in `lines` lines with `selected` in view; `above` and `below` count hidden rows and take a line each. A count that doesn't fit beside the selected row is 0. */
+/** The two-line rows that fit in `lines` lines with `selected` in view; `above` and `below` count the hidden ones. */
 export function rowWindow(total: number, lines: number, selected: number) {
-  if (total * 2 <= lines) return { start: 0, end: total, above: 0, below: 0 };
-  const edge = Math.max(1, Math.floor((lines - 1) / 2)), middle = Math.max(1, Math.floor((lines - 2) / 2));
-  const start = selected < edge ? 0 : selected >= total - edge ? total - edge : selected - middle + 1;
-  const end = selected < edge ? edge : selected >= total - edge ? total : selected + 1;
-  const counts = (end - start) * 2 + Number(start > 0) + Number(end < total) <= lines;
-  return { start, end, above: counts ? start : 0, below: counts ? total - end : 0 };
+  const size = Math.max(1, Math.floor(lines / 2));
+  const start = Math.max(0, Math.min(selected - size + 1, total - size)), end = Math.min(total, start + size);
+  return { start, end, above: start, below: total - end };
 }
 
 /** Footer key hints that fit `width`, dropping from the end of `hints` and never from `tail`. */

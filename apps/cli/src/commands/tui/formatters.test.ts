@@ -1,11 +1,21 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
-import { breakLines, detailLines, scrollWindow, environmentTone, plain, rowWindow, rowCells, warningLines, warningGroups, wrapLines } from "./formatters.js";
+import { breakLines, detailLines, scrollWindow, environmentTone, homePath, plain, rowWindow, rowCells, warningLines, warningGroups, wrapLines } from "./formatters.js";
 import { toServiceInspection } from "../service/validators.js";
 import { threadPageSchema } from "./validators.js";
 import type { BrowseState } from "./validators.js";
 import type { WorkerState } from "../service/validators.js";
 
 const text = (lines: { text: string }[]) => lines.map(line => line.text).join("\n");
+
+it("shortens this account's home in an endpoint or a message (OS-2981)", () => {
+  expect(homePath(join(homedir(), ".convoy", "service", "control.json"))).toBe(join("~", ".convoy", "service", "control.json"));
+  expect(homePath("ssh dev@build-box")).toBe("ssh dev@build-box");
+  expect(homePath(`${homedir()}-other/control.sock`)).toBe(`${homedir()}-other/control.sock`);
+  expect(homePath(`Cannot read config at ${join(homedir(), "a", "config.toml")}. Repair it.`)).toBe(`Cannot read config at ${join("~", "a", "config.toml")}. Repair it.`);
+  expect(homePath(`/backup${homedir()}/x`)).toBe(`/backup${homedir()}/x`);
+});
 
 it("does not present defaults as observed configuration on an older service", () => {
   const state: BrowseState = {
@@ -35,7 +45,7 @@ it("lists runtimes in one table, with environment-wide columns left of PROJECT (
     observations: [{ health: "connected", profiles: list, snapshot: { v: 1, id: "s", ok: true, pid: 1, mode } }] });
   const shared = detailLines(state("shared"), "/socket", "1");
   expect(text(shared)).toContain(["Runtimes",
-    "  RUNTIME      VERSION             LOGIN       PROJECT  CREDENTIAL",
+    "  RUNTIME      VERSION             LOGIN       PROJECT  CREDS",
     "  Codex        0.142.3             signed in   a        native",
     "                                               b        native",
     "  Claude Code  unknown             signed out  a        none",
@@ -43,10 +53,10 @@ it("lists runtimes in one table, with environment-wide columns left of PROJECT (
   expect(shared.flatMap(line => line.row ? [line.row.id] : [])).toEqual(["a:codex", "b:codex", "a:claude-code", "a:cursor"]);
   expect(text(shared)).toContain("  c  stopped · unknown active\n    Project   unknown\n    Endpoint  unknown\n    Settings  unknown\n    Runtimes  not reported yet");
   // Each isolated project has its own login, so LOGIN moves right of PROJECT.
-  expect(text(detailLines(state("isolated"), "/socket", "1"))).toContain(["  RUNTIME      VERSION             PROJECT  LOGIN       CREDENTIAL",
+  expect(text(detailLines(state("isolated"), "/socket", "1"))).toContain(["  RUNTIME      VERSION             PROJECT  LOGIN       CREDS",
     "  Codex        0.142.3             a        signed in   native", "                                   b        signed out  native"].join("\n"));
   // One project needs no PROJECT column.
-  expect(text(detailLines(state("shared", profiles.slice(0, 1)), "/socket", "1"))).toContain("  RUNTIME      VERSION             LOGIN       CREDENTIAL\n  Codex        0.142.3             signed in   native");
+  expect(text(detailLines(state("shared", profiles.slice(0, 1)), "/socket", "1"))).toContain("  RUNTIME      VERSION             LOGIN       CREDS\n  Codex        0.142.3             signed in   native");
 });
 
 it("names a service that reports no runtime details (OS-2502)", () => {
@@ -157,17 +167,15 @@ it("shows a useful unobserved service summary instead of unknown diagnostic fiel
   expect(text(detailLines(state, "/socket", "1"))).toMatch(/Service +not running/);
 });
 
-it("shows as many two-line runs as fit beside the counts of hidden ones (OS-2981)", () => {
+it("shows every whole run that fits and counts the ones above and below (OS-2981)", () => {
   expect(rowWindow(7, 15, 0)).toEqual({ start: 0, end: 7, above: 0, below: 0 });
-  // One count at either end, two in between.
-  expect(rowWindow(8, 15, 0)).toEqual({ start: 0, end: 7, above: 0, below: 1 });
-  expect(rowWindow(8, 15, 7)).toEqual({ start: 1, end: 8, above: 1, below: 0 });
-  expect(rowWindow(20, 15, 10)).toEqual({ start: 5, end: 11, above: 5, below: 9 });
-  // The selected row comes first; a count that doesn't fit is left out.
-  expect(rowWindow(20, 3, 4)).toEqual({ start: 4, end: 5, above: 0, below: 0 });
+  expect(rowWindow(8, 14, 0)).toEqual({ start: 0, end: 7, above: 0, below: 1 });
+  expect(rowWindow(8, 14, 7)).toEqual({ start: 1, end: 8, above: 1, below: 0 });
+  expect(rowWindow(20, 15, 10)).toEqual({ start: 4, end: 11, above: 4, below: 9 });
+  expect(rowWindow(20, 1, 4)).toEqual({ start: 4, end: 5, above: 4, below: 15 });
   for (let lines = 1; lines <= 16; lines++) for (let selected = 0; selected < 20; selected++) {
-    const { start, end, above, below } = rowWindow(20, lines, selected);
-    expect(start <= selected && selected < end && (end - start) * 2 + Number(above > 0) + Number(below > 0) <= Math.max(2, lines)).toBe(true);
+    const { start, end } = rowWindow(20, lines, selected);
+    expect(start <= selected && selected < end && (end - start) * 2 <= Math.max(2, lines)).toBe(true);
   }
 });
 
@@ -242,6 +250,7 @@ it("colours an unconnected environment's dot from its last environment check", (
   expect(environmentTone({ health: "unknown", profiles: [], environmentStatus: { state: "stopped" } })).toBe("muted");
   expect(environmentTone({ health: "unknown", profiles: [], environmentError: "Docker host unavailable." })).toBe("warning");
   expect(environmentTone({ health: "unknown", profiles: [] })).toBe("muted");
+  expect(environmentTone({ health: "connecting", profiles: [] })).toBe("muted");
 });
 
 it("wraps at spaces and breaks only a word longer than the line", () => {

@@ -1,11 +1,11 @@
 import { loginRuntime, type Action } from "./validators.js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, useInput } from "ink";
 import type { Browser } from "../workflow.js";
 import { credentialBlock, isSsh, observedMode } from "../resolution.js";
 import type { EnvironmentMode } from "../../environment/validators.js";
 import type { BrowseState, Row } from "../validators.js";
-import { enrollmentLabel, palette, plain, scrollWindow, terminalJson, wrapLines } from "../formatters.js";
+import { enrollmentLabel, homePath, palette, plain, scrollWindow, terminalJson, wrapLines } from "../formatters.js";
 import { confirmationLines } from "./formatters.js";
 import { Clickable, Dialog, editText } from "../dialog/index.js";
 import { parseConcurrency } from "../../project/validators.js";
@@ -20,11 +20,13 @@ export function ActionDialog({ state, browser, width, height, inline = false }: 
   if (action.pending && action.kind === "concurrency") return <ConcurrencyDialog state={state} browser={browser} width={width} height={height} />;
   if (action.pending && action.kind === "unenroll") return <UnenrollDialog state={state} browser={browser} width={width} height={height} />;
   const close = () => browser.dismissAction();
+  const name = `${plain(browser.targets[state.scope.connection].name)}${action.profile && !action.environment ? ` / ${plain(action.profile)}` : ""}`;
+  const message = (action.outcome === "failed" ? homePath(action.message ?? "") : action.message ?? "").split("\n");
   const lines = action.pending ? confirmationLines(state, browser.targets[state.scope.connection].name)
-    : [`${plain(browser.targets[state.scope.connection].name)}${action.profile && !action.environment ? ` / ${plain(action.profile)}` : ""}`, ...(action.busy
+    : action.outcome ? message.slice(1) : [name, ...(action.busy
       ? [action.kind === "start" ? "Starting the service… This can take a minute." : `Working: ${actionLabel(action.kind, observedMode(browser.targets[state.scope.connection], state.observations[state.scope.connection]))}`]
-      : (action.message ?? "").split("\n"))];
-  return <Dialog inline={inline} key={`${action.kind}:${Boolean(action.pending)}`} lines={lines} width={width} height={height} scrollable={!action.pending}
+      : message)];
+  return <Dialog inline={inline} key={`${action.kind}:${Boolean(action.pending)}`} title={action.outcome ? name : undefined} error={action.outcome === "failed" ? message[0] : undefined} done={action.outcome === "done" ? message[0] : undefined} lines={lines} width={width} height={height} scrollable={!action.pending}
     onCancel={close} buttons={action.pending ? [{ label: "Cancel", activate: close },
       { label: action.environment ? "Sign in" : action.pauseBeforeShell ? loginRuntime(action.kind) ? "Pause and log in" : "Pause and enter shell" : labels[action.kind], activate: () => browser.confirmAction() }]
       : action.busy ? [] : [{ label: "Back", activate: close }]} />;
@@ -91,8 +93,8 @@ const project: Control[] = [
   { type: "runtime-access", key: "t", label: "Runtime access", section: "Credentials" },
   { type: "credentials", key: "c", label: "Assign or unassign credentials", section: "Credentials" },
 ];
-export function Actions({ browser, state, row, active, width, height, selectedKey, onSelect, onContent }: {
-  browser: Browser; state: BrowseState; row?: Row; active: boolean; width: number; height: number; selectedKey?: string; onSelect?: (key: string) => void; onContent?: () => void;
+export function Actions({ browser, state, row, active, width, height, selectedKey, onSelect, onContent, onUsable }: {
+  browser: Browser; state: BrowseState; row?: Row; active: boolean; width: number; height: number; selectedKey?: string; onSelect?: (key: string) => void; onContent?: () => void; onUsable?: (usable: boolean) => void;
 }) {
   const [selected, setSelected] = useState<number>();
   const [offset, setOffset] = useState(0);
@@ -109,14 +111,16 @@ export function Actions({ browser, state, row, active, width, height, selectedKe
     if (observation.environmentError && (control.type === "environment" || control.type === "runtimes")) return `${observation.environmentError} · Inspect status [s] before retrying.`;
     if (observation.health !== "connected" && ["stopped", "not-created"].includes(String(observation.environmentStatus?.state)) && (control.type === "runtimes" || (control.type === "environment" && control.environment !== "start" && control.environment !== "delete"))) return "Container is stopped. Start environment [g] first.";
     if (observation.health !== "connected" && ["stopped", "not-created"].includes(String(observation.environmentStatus?.state)) && control.type === "action" && control.kind === "start") return "Start environment [g] to restore the container and service.";
-    if (control.type === "action" && control.kind === "start" && observation.health === "connected") return "Service already running.";
     if ((control.type === "credentials" || control.type === "runtime-access") && !target.credentials) return "Runtime credentials need a shared environment, a managed Docker target or a Linux project environment.";
-    if (control.type === "credentials" && credentialBlock(target, observation)) return credentialBlock(target, observation);
+    // Both read over the connection, and an SSH target would wait for each command.
+    if ((control.type === "credentials" || control.type === "runtime-access") && credentialBlock(target, observation)) return credentialBlock(target, observation);
     return control.type === "action" ? browser.unavailable(control.kind, row) : undefined;
   };
   const choice = selectedKey && controls.some(control => control.key === selectedKey) ? controls.findIndex(control => control.key === selectedKey) : selected !== undefined ? Math.min(selected, Math.max(0, controls.length - 1))
     // Untouched, the selection is what helps now: Start while the service is down, else its logs.
     : state.scope.details && unavailable(controls[0]) ? controls.findIndex(control => control.key === "l") : 0;
+  const usable = Boolean(controls[choice] && !unavailable(controls[choice]));
+  useEffect(() => { onUsable?.(usable); }, [usable]);
   const select = (index: number) => { setSelected(index); if (controls[index]) onSelect?.(controls[index].key); };
   const lines = [...(action?.message ?? "").split("\n"), ...(action?.entries ?? []).map(entry => terminalJson(JSON.stringify(entry)))].flatMap(line => wrapLines(plain(line), width));
   const capacity = Math.max(1, height - 2);
@@ -157,8 +161,9 @@ export function Actions({ browser, state, row, active, width, height, selectedKe
     <Text color={palette.muted}>↑/↓ PgUp/PgDn · Esc actions · n next · Home first</Text>
     {lines.slice(start, start + capacity).map((line, i) => <Text key={i} color={palette.text}>{line}</Text>)}
   </>;
-  const menu = controls.flatMap((control, i) => [
-    ...(i === 0 || control.section !== controls[i - 1].section ? [{ text: control.section, index: -1 }] : []),
+  const sections = new Set(controls.map(control => control.section)).size;
+  const menuLines = (spaced: boolean) => controls.flatMap((control, i) => [
+    ...(i === 0 || control.section !== controls[i - 1].section ? [...i && spaced ? [{ text: "", index: -1 }] : [], { text: control.section, index: -1 }] : []),
     { text: `${i === choice ? "›" : " "} [${control.key}] ${control.type === "action" ? actionLabel(control.kind, mode) : control.label}${unavailable(control) ? " · unavailable" : ""}`, index: i },
   ]);
   const focused = controls[choice];
@@ -168,15 +173,19 @@ export function Actions({ browser, state, row, active, width, height, selectedKe
     : environment === "start" ? "Starts or rebuilds the container and starts its service."
     : focused?.type === "runtimes" ? "See installed agent runtime versions, then install or update the ones you check in one batch."
     : focused?.type === "runtime-access" ? "Check Codex and Claude Code accounts, sign in or choose their authentication method."
-    : focused?.type === "credentials" ? "Choose each runtime's managed key, unassign it or use native login. Changes apply after reload." : "Enter to choose · Esc back");
-  const hintLines = wrapLines(plain(hint), width).slice(0, Math.max(1, Math.floor(height / 3)));
-  const menuCapacity = Math.max(1, height - hintLines.length);
+    : focused?.type === "credentials" ? "Choose each runtime's managed key, unassign it or use native login. Changes apply after reload." : "");
+  const hintLines = (hint ? wrapLines(plain(hint), width) : []).slice(0, Math.max(1, Math.floor(height / 3)));
+  // A blank line before each later section and the hint, only while everything fits with them.
+  const spaced = controls.length + 2 * sections - Number(!hint) + hintLines.length <= height;
+  const menu = menuLines(spaced);
+  const menuCapacity = Math.max(1, height - hintLines.length - Number(spaced && Boolean(hint)));
   const menuView = scrollWindow(menu.length, menuCapacity, 0, menu.findIndex(line => line.index === choice));
   return <>
     {menuView.above > 0 && <Text color={palette.muted}>↑ {menuView.above} more</Text>}
-    {menu.slice(menuView.start, menuView.end).map((line, i) => line.index < 0 ? <Text key={i} wrap="truncate" color={palette.muted}>{line.text}</Text>
+    {menu.slice(menuView.start, menuView.end).map((line, i) => line.index < 0 ? <Text key={i} wrap="truncate" color={palette.muted}>{line.text || " "}</Text>
       : <Clickable key={i} onClick={click(controls[line.index])} backgroundColor={line.index === choice ? active ? palette.selected : palette.idle : undefined}><Text wrap="truncate" color={line.index === choice ? active ? palette.selectedText : palette.idleText : unavailable(controls[line.index]) ? palette.muted : palette.text}>{line.text}</Text></Clickable>)}
     {menuView.below > 0 && <Text color={palette.muted}>↓ {menuView.below} more</Text>}
+    {spaced && hint && <Text> </Text>}
     {hintLines.map((line, i) => <Text key={i} color={reason ? palette.warning : palette.muted}>{line}</Text>)}
   </>;
 }

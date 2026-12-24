@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { ServiceStartupError } from "./errors.js";
+import { REGISTRATION_CHANGED, ServiceStartupError } from "./errors.js";
 import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { killWindowsTree } from "../../agent/sdk/runtime/process-group.js";
@@ -235,6 +235,7 @@ export async function runService(
 
   async function mutate(request: ServiceRequest) {
     if (!management || stopping) throw new Error("Service is stopping or does not support live registration.");
+    if (request.identity && [...workers.values()].find((worker) => worker.state.profile === request.profile)?.state.identity !== request.identity) throw new Error(REGISTRATION_CHANGED);
     if (request.op === "credentials.mutate") {
       if (!request.credentials || !management.credentials) throw new Error("Missing managed credential capability.");
       const change = request.credentials;

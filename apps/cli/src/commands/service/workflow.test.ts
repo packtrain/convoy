@@ -620,6 +620,13 @@ it("defers live config changes until targeted interruption and leaves other work
   expect(launches).toEqual(["a", "b", "a"]);
   await serviceRequest(p.socket, { op: "reconcile", profile: "b", interrupt: true });
   expect(launches).toEqual(["a", "b", "a", "b"]);
+  // A caller that names the registration it confirmed never interrupts another one under that key (OS-2981).
+  for (const op of ["reconcile", "project.remove"] as const) {
+    await expect(serviceRequest(p.socket, { op, profile: "b", identity: "c".repeat(64), interrupt: true })).rejects.toThrow("Project registration changed.");
+  }
+  expect(launches).toEqual(["a", "b", "a", "b"]);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "b", identity: b.identity, interrupt: true });
+  expect(launches).toEqual(["a", "b", "a", "b", "b"]);
 });
 
 it("saves a project's concurrency and applies it to a running worker only on interrupt (OS-2612)", async () => {

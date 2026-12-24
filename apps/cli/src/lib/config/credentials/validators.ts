@@ -166,6 +166,8 @@ export const credentialMutationSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), name: keyNameSchema }).strict(),
   z.object({
     action: z.literal("bind"), profile: z.string().min(1).max(80), runtime: keyRuntimeSchema.optional(), binding: bindingSchema,
+    /** The registration the choice was made for; another one under this key refuses it. Older services reject the field. */
+    identity: z.string().min(1).max(200).optional(),
   }).strict(),
   /** A team environment's default key for one runtime, or with `remove` none; applies to every member workspace (OS-2685). */
   z.object({ action: z.literal("team-bind"), runtime: managedRuntimeSchema, name: keyNameSchema.optional(), remove: z.literal(true).optional() }).strict()

@@ -247,11 +247,11 @@ export class Browser {
     if (this.state.credentials && this.state.scope.details) this.set({ credentials: editing ? "editing" : "view" });
   }
   /** Reloads each project so its worker reconnects with the saved credentials, interrupting its active work. */
-  async reloadProjects(profiles: string[]) {
+  async reloadProjects(projects: { profile: string; identity?: string }[]) {
     const client = this.client;
     if (!client || client.isClosed) throw new Error("Service disconnected. Retry once the environment shows connected.");
     if (!client.hello?.capabilities?.includes("host-cli-v1")) throw new Error("Update the service for project maintenance.");
-    for (const profile of profiles) await client.request({ op: "reconcile", profile, interrupt: true });
+    for (const { profile, identity } of projects) await client.request({ op: "reconcile", profile, interrupt: true, ...client.confirmed(identity) });
     this.event(await client.request({ op: "status" }));
   }
   /** Sends one managed credential change through this connection's service; Docker AWS keys first open their endpoint. */
@@ -261,6 +261,11 @@ export class Browser {
     const target = this.targets[this.state.scope.connection], capabilities = client.hello?.capabilities ?? [];
     if (!capabilities.includes("credentials-v1")) throw new Error(outdatedCredentials(target, false));
     if (observedMode(target, this.state.observations[this.state.scope.connection]) === "shared" && !capabilities.includes("credentials-shared-v1")) throw new Error(outdatedCredentials(target, true));
+    if (request.action === "bind" && request.identity) {
+      const { profile, identity } = request, observed = this.state.observations[this.state.scope.connection].profiles.find(p => p.profile === profile);
+      if (observed?.identity !== identity) throw new Error("Project registration changed. Review its credentials again.");
+      request = { ...request, identity: client.confirmed(identity).identity };
+    }
     if (request.action === "add" && request.aws) await target.credentials?.allowDomain?.(codexAwsHost(request.aws));
     try { return (await client.request({ op: "credentials.mutate", credentials: request })).applied === true; }
     catch (error) {

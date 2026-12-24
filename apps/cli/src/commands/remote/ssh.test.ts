@@ -20,7 +20,7 @@ vi.mock("node:child_process", async original => {
   return { ...actual, spawn };
 });
 import { ServiceClient } from "../service/client.js";
-import { ServiceTransportError } from "../service/errors.js";
+import { ServiceReplyLostError, ServiceTransportError } from "../service/errors.js";
 import { serviceServer } from "../service/server.js";
 import { servicePaths } from "../service/paths.js";
 import { CAPABILITIES } from "../service/server.js";
@@ -98,6 +98,7 @@ it.each([
   ["a login that would need a prompt", 'fail("dev@vm: Permission denied (publickey,password).");', "SSH to dev@vm failed: dev@vm: Permission denied (publickey,password). Check that ssh dev@vm works without prompts."],
   ["a missing executable", 'fail("missing-convoy: not found", 127);', "Convoy CLI not found on vm"],
   ["a refused connection, as Windows' ssh words it", 'fail("banner exchange: Connection to UNKNOWN port -1: Connection refused");', "SSH to dev@vm failed: Connection refused. Check that the machine is on and that its address and SSH port are right."],
+  ["a timeout, without ssh's own preamble", 'fail("ssh: connect to host 192.0.2.10 port 22: Connection timed out");', "SSH to dev@vm failed: Connection timed out. Check that the machine is on and that its address and SSH port are right."],
   ["a stopped service", "remote();", "Service unavailable. Start it with convoy service start -b --remote vm."],
   ["an unreachable tailnet host with a Tailscale hint (OS-2786)", 'fail("ssh: connect to host 100.64.0.7 port 22: Operation timed out");', TAILSCALE_HINT, "dev@100.64.0.7"],
   ["an unresolved MagicDNS name with a Tailscale hint (OS-2786)", 'fail("ssh: Could not resolve hostname box.tail1234.ts.net: Name or service not known");',
@@ -204,6 +205,15 @@ let seen = 0;
 process.stdin.on("data", data => { if (seen++) fail("Connection to vm closed by remote host."); else say(JSON.stringify({ ...${JSON.stringify(hello)}, id: JSON.parse(data).id })); });`);
   const client = await ServiceClient.open(sshBridge(remote()));
   await expect(client.request({ op: "stop" }, "request-1")).rejects.toThrow(/Connection to vm closed by remote host\..*Request ID: request-1/);
+});
+
+it("tells a start whose reply was lost from one that never reached the target (OS-2981)", async () => {
+  const lost = "Connection to vm closed by remote host.";
+  fakeSsh(`say("convoy-bridge-ready-1"); fail("${lost}");`);
+  await expect(remoteTarget(remote()).start()).rejects.toBeInstanceOf(ServiceReplyLostError);
+  fakeSsh(`fail("Permission denied (publickey).");`);
+  const refused = await remoteTarget(remote()).start().catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(ServiceTransportError); expect(refused).not.toBeInstanceOf(ServiceReplyLostError);
 });
 
 it("starts the remote service in the background and reports its refusal", async (context) => {

@@ -4,7 +4,7 @@ OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
 (OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0), 05 (OS-2781, CLI
 0.241.0), 06 (OS-2985, CLI 0.242.0), 07 (OS-2986), 08
 (OS-2782), 09 (OS-2783) and 10 (OS-2784), all four in CLI 0.260.0, and 11
-(OS-2785) and 12 (OS-2987), both in CLI 0.272.0. Their
+(OS-2785) and 12 (OS-2987), both in CLI 0.274.0. Their
 verification records name the packed builds tested before release.
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
@@ -746,8 +746,10 @@ retrying, as is unsafe or unreadable state found when the endpoint is looked
 up. A missing record or pipe stays "Service unavailable", which `attach`
 retries. An abort ends a pending open at once, while it connects or
 authenticates: `attach` aborts its open on Ctrl+C, and the TUI passes its own
-signal. A pipe that doesn't accept the connection within 10 s reads as
-unavailable. A connection that fails the client step is closed unanswered. A predictable name is no proof: any account can list pipe names,
+signal. A pipe that doesn't accept the connection within 10 s is busy, not
+stopped: the error says the service didn't answer, the TUI keeps retrying, `attach`
+stops unless it was connected before, and
+`keys` and `project` don't change files behind a running service. A connection that fails the client step is closed unanswered. A predictable name is no proof: any account can list pipe names,
 and another account can create a pipe at a name the service doesn't hold,
 for example once it stopped. It still can't read the key. While the service
 holds the name, no other account can add an instance of it: libuv creates
@@ -1066,7 +1068,8 @@ the ones above.
 - Start runs `service start -b`. What it warns about, such as a job the
   service can't leave, joins the action's result. Printed, it would tear the
   frame. After a detach there is no frame: once the shell's screen is back, it
-  reads "Finishing the service start…", then the warning or failure, if any. The
+  reads "Finishing the service start…", then the result: "Service started.",
+  with a warning after it if there is one, or the failure. The
   same on macOS and Linux.
 - Project shell, sign-in, enroll and unenroll take over the terminal. Ctrl+C
   there reaches the program that has it, not the TUI, which redraws when that
@@ -1091,7 +1094,8 @@ the ones above.
   "Checking every 30 s." Credentials and Agent runtimes need the rows, so an
   error above three lines shows two and "[d] Details has the full message". The error and the stale marker stay while you switch
   between Local's views, until the new connection's first snapshot is in, and `f` replaces an
-  attempt that hangs before that. The snapshot
+  attempt that hangs before that, except in Credentials and Agent runtimes, where
+  it refreshes their own list. The snapshot
   also clears "Service disconnected" from an inspection made while offline.
 - A project's shell reads "Project shell", not "Private project shell", on every
   shared target, SSH ones included: it runs as this account, with its logins.

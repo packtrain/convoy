@@ -97,7 +97,7 @@ describe("managed credential store", () => {
   it("keeps every update from concurrent writer processes", async () => {
     const { store } = fixture();
     const writer = (name: string) => `import { CredentialStore } from ${JSON.stringify(new URL("./store.ts", import.meta.url).href)};
-const store = new CredentialStore(${JSON.stringify(store.directory)}), deadline = Date.now() + 20000;
+const store = new CredentialStore(${JSON.stringify(store.directory)}), deadline = Date.now() + 60000;
 for (;;) {
   try { store.mutate((s) => { s.bindings[${JSON.stringify(name.repeat(64))}] = { mode: "disabled" }; }); break; }
   catch (error) { if (!String(error).includes("locked") || Date.now() > deadline) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); }

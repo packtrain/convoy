@@ -23,6 +23,7 @@ const allowed: string[] = [];
 const reconciles: unknown[] = [];
 // Offline scenarios: `down` refuses the attach as a stopped service does; `readStatus` replaces the next status read.
 let down = scenario === "offline", readStatus: (() => Promise<void>) | undefined, client: ServiceClient | undefined;
+const loadingFrames: string[] = [];
 let frameAtRead = "", statusReads = 0, failStatus = scenario === "status-error";
 const reject = scenario === "rejection";
 // In-memory stand-in for the environment's credential store and its service.
@@ -58,7 +59,8 @@ const status = async (): Promise<ManagedCredentialStatus> => {
     projects: ["a", "b"].map(profile => ({ identity: profile.repeat(64), profiles: [profile], state: "online", verified: false,
       desired: auth(bindings, profile), applied: auth(applied, profile), pending: JSON.stringify(auth(bindings, profile)) !== JSON.stringify(auth(applied, profile)) })) };
 };
-const snapshot = () => ({ pid: process.pid, stopping: false, profiles: ["a", "b"].map(profile => ({ profile, identity: profile.repeat(64), status: "online" as const, attempts: 1, activeRuns: 0,
+const identities: Record<string, string> = { a: "a".repeat(64), b: "b".repeat(64) };
+const snapshot = () => ({ pid: process.pid, stopping: false, profiles: ["a", "b"].map(profile => ({ profile, identity: identities[profile], status: "online" as const, attempts: 1, activeRuns: 0,
   // Runtime rows in Details (OS-2502).
   ...(scenario.startsWith("details") ? { versions: { codex: "0.142.3", "claude-code": "2.1.4" }, logins: { codex: "signed-in" as const, "claude-code": "signed-out" as const }, desiredAuth: auth(bindings, profile) } : {}) })) });
 const serviceKey = testServiceKey();
@@ -88,7 +90,7 @@ if (scenario === "pty") {
   gateInput();
   await run([connection]);
   control.server.close();
-  assert.deepEqual(requests, [{ action: "bind", profile: "b", binding: { mode: "managed", name: "work-openai" } }, { action: "rotate", name: "work-openai", secret: SECRET }]);
+  assert.deepEqual(requests, [{ action: "bind", profile: "b", identity: "b".repeat(64), binding: { mode: "managed", name: "work-openai" } }, { action: "rotate", name: "work-openai", secret: SECRET }]);
   assert.equal(process.stdin.isRaw, false);
   console.log("PTY_CREDENTIALS_OK");
   process.exit(0);
@@ -104,7 +106,7 @@ browser.retryNow = () => { retries++; retry(); };
 const stdout = Object.assign(new PassThrough(), { columns: scenario === "details-narrow" ? 45 : 110, rows: 34, isTTY: true });
 const stdin = Object.assign(new PassThrough(), { isTTY: true, setRawMode() {}, ref() {}, unref() {} });
 let frame = "", screen = "", leaked = false;
-stdout.on("data", chunk => { const text = plain(chunk.toString()); if (text.includes(SECRET.slice(3, 12))) leaked = true; if (text.trim()) { frame = text; screen = stripVTControlCharacters(chunk.toString()); } });
+stdout.on("data", chunk => { const text = plain(chunk.toString()); if (text.includes(SECRET.slice(3, 12))) leaked = true; if (text.includes("Loading status…")) loadingFrames.push(text); if (text.trim()) { frame = text; screen = stripVTControlCharacters(chunk.toString()); } });
 const instance = render(<App browser={browser} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, debug: true, exitOnCtrlC: false, patchConsole: false });
 async function key(...values: string[]) { for (const value of values) { stdin.write(value); await settle(60); } }
 async function until(text: string) {
@@ -124,13 +126,13 @@ try {
     assert.equal(browser.getSnapshot().credentials, undefined);
   } else if (scenario === "details") {
     // Isolated: one row per runtime and project, LOGIN right of PROJECT; the first row is selected with its actions below it.
-    await until("RUNTIME      VERSION  PROJECT  LOGIN       CREDENTIAL");
+    await until("RUNTIME      VERSION  PROJECT  LOGIN       CREDS");
     assert(/Codex {8}0\.142\.3 {2}a {8}signed in {3}key work-openai/.test(screen), screen);
     await key(TAB); await until("[l] Sign in   [c] Assign credential   [x] Unassign");
     await key("x"); await until("[ Unassigned · runtime disabled ▾ ]");
     assert.equal(browser.getSnapshot().scope.profile, "a"); assert.equal(browser.getSnapshot().credentials, "editing");
     await key(TAB, TAB, TAB, TAB, ENTER); await until("Saved 1 change for a.");
-    assert.deepEqual(requests, [{ action: "bind", profile: "a", binding: { mode: "disabled" } }]);
+    assert.deepEqual(requests, [{ action: "bind", profile: "a", identity: "a".repeat(64), binding: { mode: "disabled" } }]);
   } else if (scenario === "details-narrow") {
     // 43 content columns: the project row's three actions wrap instead of clipping.
     await settle(200); await key(TAB); await until("[l] Sign in");
@@ -138,11 +140,14 @@ try {
   } else if (scenario === "details-shared") {
     // Shared: LOGIN is environment-wide, left of PROJECT; Sign in on a row runs once for the environment, confirms, then reloads every project.
     await until("[l] Sign in");
-    assert(frame.includes("RUNTIME      VERSION  LOGIN       PROJECT  CREDENTIAL"), screen);
+    assert(frame.includes("RUNTIME      VERSION  LOGIN       PROJECT  CREDS"), screen);
     const y = screen.split("\n").findIndex(line => line.includes("[l] Sign in")), x = screen.split("\n")[y].indexOf("[l] Sign in") + 1;
     await key(`\u001b[<0;${x + 1};${y + 1}M\u001b[<0;${x + 1};${y + 1}m`); await until("Sign in to Codex once for every project in Fixture?");
     assert(frame.includes("2 projects reload") && frame.includes("[ Sign in ]"), frame);
     await key(TAB, ENTER); await until("Signed in to Codex. Reloaded 2 projects in Fixture;");
+    // The result stands alone: an older notice or the toolbar would compete with it.
+    browser.getSnapshot().observations[0].profiles[1] = { ...browser.getSnapshot().observations[0].profiles[1], status: "failed" }; stdout.emit("resize"); await settle(80);
+    assert(!frame.includes("[s] Inspect status") && !frame.includes("[w] all notices"), screen);
     assert.deepEqual(shells, [["a", "a".repeat(64), "codex"]]);
     assert.deepEqual(reconciles, [{ profile: "a", interrupt: true }, { profile: "b", interrupt: true }]);
     browser.select({ connection: 0, profile: "a", details: false }); browser.showActions(true); await settle(100);
@@ -174,6 +179,10 @@ try {
     await key("c"); await until("Start the service to change credentials.");
     assert(frame.includes("[c] Assign or unassign credentials · unavailable"), screen); assert.equal(browser.getSnapshot().credentials, undefined);
     browser.showCredentials(true); await settle(80); assert.equal(browser.getSnapshot().credentials, undefined);
+    // Its key also works under the resize notice, whose footer offers it.
+    browser.select({ connection: 0, details: true }); await key("c"); stdout.rows = 18; stdout.emit("resize"); await until("Resize to 45×12"); await until("[f] refresh");
+    { const before = statusReads; await key("f"); await settle(100); assert(statusReads > before, "f reads again: " + screen); }
+    stdout.rows = 34; stdout.emit("resize"); browser.select({ connection: 0, profile: "a", details: false }); browser.showActions(true); await settle(100);
     // One already open keeps its draft, and saves once the service is back.
     await restore(); await key("c"); await until("[ work-openai ▾ ]");
     await key(ENTER, DOWN, ENTER); await until("[ work-old ▾ ]");
@@ -181,7 +190,17 @@ try {
     await key(TAB, TAB, TAB, TAB, ENTER); await settle(100);
     assert(frame.includes("[ work-old ▾ ]") && frame.includes("unsaved"), screen); assert.deepEqual(requests, []);
     await restore(); await key(ENTER); await until("Saved 1 change for a.");
-    assert.deepEqual(requests, [{ action: "bind", profile: "a", binding: { mode: "managed", name: "work-old" } }]);
+    assert.deepEqual(requests, [{ action: "bind", profile: "a", identity: "a".repeat(64), binding: { mode: "managed", name: "work-old" } }]);
+    // A draft for the project that was here never lands on another one that took its name.
+    await key(ESC); await settle(80); if (!frame.includes("Credentials · a")) await key("c");
+    await until("[ work-old ▾ ]"); await key(TAB, TAB, ENTER, UP, ENTER); await until("unsaved");
+    await drop(); identities.a = "c".repeat(64); await restore();
+    await until("! a: the registration changed, so its unsaved changes were dropped."); assert(!frame.includes("unsaved · "), screen);
+    await key(TAB, TAB, TAB, TAB, ENTER); await settle(100); assert.equal(requests.length, 1, "Nothing is saved for the replacement");
+    // Runtime access reads accounts and credentials, so it waits for the connection too.
+    await key(ESC); await drop(); browser.showActions(true); await settle(80);
+    await key("t"); await settle(80); assert.equal(browser.getSnapshot().onboarding, undefined, screen);
+    assert(frame.includes("[t] Runtime access · unavailable"), screen);
   } else if (scenario === "unknown-mode") {
     // Until something reports the mode, nothing is promised about who shares a login.
     await key("c"); await until("No managed credentials yet."); assert(!/private|this account/.test(frame), screen);
@@ -193,6 +212,7 @@ try {
     await key("c");
     if (scenario === "status-error") { await until("✗ Cannot read credential status: Permission denied reading credentials-v1.json");
       assert(frameAtRead.includes("Loading status…"), frameAtRead);
+      assert(!loadingFrames.some(text => text.includes("[Enter] open") || text.includes("[↑/↓] select")), "Nothing to open before the first read");
       // A long refusal must leave the panel the rows it needs at 80×24.
       const snapshot = structuredClone(browser.getSnapshot());
       // Pinned: the service's own updates would undo these edits.
@@ -222,7 +242,10 @@ try {
       // Without a connection every change would be refused after the user typed it, so no form opens (OS-2981).
       assert(frame.includes("+ Add credential · unavailable") && frame.includes("Credentials can't be changed until Fixture connects."), screen);
       await key(ENTER, "n", DOWN, ENTER, "o"); assert(!frame.includes("[ Review ]") && !frame.includes("Save changes") && !frame.includes("New API key"), screen);
-      browser.getSnapshot().observations[0].failure = "stopped"; await key(UP); assert(frame.includes("Start the service to change credentials."), screen);
+      // An SSH read would wait for the same failure again.
+      browser.targets[0].transport = "ssh"; browser.getSnapshot().observations[0].failure = "unreachable"; await key(UP, "f"); assert.equal(statusReads, 2); assert.equal(retries, 1, "f retries the connection here"); stdout.emit("resize"); await settle(80);
+      assert(frame.includes("[f] retry") && frame.includes("[f] Retry") && !frame.includes("[f] refresh") && !frame.includes("Loading status…"), screen);
+      browser.targets[0].transport = "docker"; browser.getSnapshot().observations[0].failure = "stopped"; await key(DOWN); assert(frame.includes("Start the service to change credentials."), screen);
       await key("w"); await until("Codex is not logged in for this project."); }
     else if (scenario === "mouse") {
       // SGR press and release at the first cell of `text`.
@@ -250,8 +273,8 @@ try {
       assert.equal(requests.length, 0);
       // The editor separates its title and hints from the rows by a blank line.
       await click("work-old · OpenAI key · enabled"); await click("work-old · OpenAI key · enabled"); await until("Assign work-old");
-      const lines = screen.split("\n"), hint = lines.findIndex(line => line.includes("Space toggles"));
-      assert.equal(lines[hint + 1].slice(lines[hint].indexOf("Space toggles")).trim(), "", screen);
+      const lines = screen.split("\n"), hint = lines.findIndex(line => line.includes("Space toggle ·"));
+      assert.equal(lines[hint + 1].slice(lines[hint].indexOf("Space toggle ·")).trim(), "", screen);
       // Discard drops the draft and leaves the editor.
       await key(" "); await until("unsaved");
       await click("[ Discard ]"); await until("Assignments · work-old");
@@ -286,11 +309,20 @@ try {
       await key(ESC); assert.equal(browser.getSnapshot().credentials, "view", "Esc returns to the sidebar and keeps Credentials");
     } else if (scenario === "narrow-forms") {
       await key("n"); await until("Add credential · Fixture");
+      // The form's last key hint is whole at 80 columns (OS-2981).
+      stdout.columns = 80; stdout.emit("resize"); await settle(60);
+      assert(/\[Ctrl\+C\] detach\s*$/m.test(screen), screen);
+      stdout.columns = 110; stdout.emit("resize"); await settle(60);
       await key("k", "e", "e", "p"); await until("[ keep");
       stdout.columns = 44; stdout.emit("resize"); await until("Resize to 45");
       stdout.columns = 110; stdout.emit("resize"); await until("[ keep");
       await key(ESC); await until("Discard credential draft?"); await key(RIGHT, ENTER); await until("work-openai · OpenAI key · enabled");
-      await key(DOWN, "o"); await until("Affected assignments");
+      // A saved entry's keys wrap at 80 columns, and its editor's stay whole (OS-2981).
+      await key(DOWN); stdout.columns = 80; stdout.emit("resize"); await settle(60);
+      for (const hint of ["[Enter] Assign projects", "[b] Roll back", "[x] Disable", "[Del] Delete", "[n] Add", "[f] Refresh"]) assert(frame.includes(hint), screen);
+      await key(ENTER); await until("[ Save changes ]"); assert(frame.includes("Enter activate · Esc back"), screen);
+      await key(ESC); stdout.columns = 110; stdout.emit("resize"); await until("[Del] Delete");
+      await key("o"); await until("Affected assignments");
       stdin.write(SECRET); await settle(60);
       stdout.columns = 44; stdout.emit("resize"); await until("Resize");
       stdout.columns = 110; stdout.emit("resize"); await until("(masked): ****************");
@@ -320,7 +352,7 @@ try {
           await until("Saved 1 change for b.");
           assert(frame.includes("[ Reload project ]"), frame);
           await key(ENTER); await until("pending reconnect · [u] Reload project");
-          assert.deepEqual(requests, [{ action: "bind", profile: "b", binding: { mode: "managed", name: "work-openai" } }]);
+          assert.deepEqual(requests, [{ action: "bind", profile: "b", identity: "b".repeat(64), binding: { mode: "managed", name: "work-openai" } }]);
           assert.deepEqual(reconciles, [], "Close does not reload");
           assert(statusReads > reads, "Status reread after save");
           await key(ESC); await until("work-openai · OpenAI key · enabled · 2 assigned · rev 2");
@@ -460,7 +492,7 @@ try {
       await key(" ", UP, ENTER); await until("[ Native login (private shell) ▾ ]");
       await key(TAB, TAB, TAB, TAB, ENTER); await until("Pause and log in");
       assert(frame.includes("Codex's own login"), frame);
-      assert.deepEqual(requests, [{ action: "bind", profile: "a", binding: { mode: "native" } }]);
+      assert.deepEqual(requests, [{ action: "bind", profile: "a", identity: "a".repeat(64), binding: { mode: "native" } }]);
       await key(ESC); await until("Private project shell");
       assert.equal(browser.getSnapshot().credentials, undefined); assert.equal(browser.getSnapshot().actions, true);
     } else if (scenario === "project-cursor") {
@@ -473,7 +505,7 @@ try {
       assert(!frame.includes("> work-openai"), frame);
       await key(UP, ENTER, TAB, TAB, ENTER); await until("Native login: run convoy project login a --runtime cursor in a terminal.");
       assert(!frame.includes("Pause and log in"), frame);
-      assert.deepEqual(requests, [{ action: "bind", profile: "a", runtime: "cursor", binding: { mode: "native" } }]);
+      assert.deepEqual(requests, [{ action: "bind", profile: "a", identity: "a".repeat(64), runtime: "cursor", binding: { mode: "native" } }]);
     } else if (scenario === "add-gemini") {
       await key("n"); await until("Add credential · Fixture");
       await key("w", "o", "r", "k", "-", "g", TAB, RIGHT, RIGHT, RIGHT, RIGHT, RIGHT, TAB); await until("(●) Gemini API");
@@ -491,7 +523,7 @@ try {
       await key(TAB, TAB, TAB, ENTER); await until("Antigravity credential");
       assert(frame.includes("work-gemini") && !frame.includes("> work-openai"), frame);
       await key(DOWN, ENTER, TAB, ENTER); await until("Saved 1 change for a.");
-      assert.deepEqual(requests, [{ action: "bind", profile: "a", runtime: "antigravity", binding: { mode: "managed", name: "work-gemini" } }]);
+      assert.deepEqual(requests, [{ action: "bind", profile: "a", identity: "a".repeat(64), runtime: "antigravity", binding: { mode: "managed", name: "work-gemini" } }]);
     } else if (scenario === "shared-stale") {
       assert(frame.includes("This service predates shared-environment credentials. Stop and start it"), frame);
     } else if (scenario === "shared") {
@@ -503,7 +535,7 @@ try {
       assert(!frame.includes("private shell"), frame);
       await key(ENTER, TAB, TAB, TAB, TAB, ENTER); await until("Saved 1 change for a.");
       assert(frame.includes("[ Reload project ]") && !frame.includes("Pause and log in"), frame);
-      assert.deepEqual(requests, [{ action: "bind", profile: "a", binding: { mode: "native" } }]);
+      assert.deepEqual(requests, [{ action: "bind", profile: "a", identity: "a".repeat(64), binding: { mode: "native" } }]);
     } else if (scenario === "project-saved") {
       await key(ESC, DOWN, DOWN, "a"); await until("Assign or unassign credentials");
       await key("c"); await until("Credentials · a");
@@ -514,7 +546,7 @@ try {
       await key(TAB, TAB, ENTER, DOWN, ENTER, TAB, TAB, TAB, TAB, ENTER); await until("Saved 1 change for a.");
       await key(RIGHT, ENTER); await until("✓ Reload requested for a.");
       assert.deepEqual(reconciles, [{ profile: "a", interrupt: true }]);
-      assert.deepEqual(requests, [{ action: "bind", profile: "a", binding: { mode: "managed", name: "work-old" } }, { action: "bind", profile: "a", binding: { mode: "disabled" } }]);
+      assert.deepEqual(requests, [{ action: "bind", profile: "a", identity: "a".repeat(64), binding: { mode: "managed", name: "work-old" } }, { action: "bind", profile: "a", identity: "a".repeat(64), binding: { mode: "disabled" } }]);
       assert.equal(browser.getSnapshot().credentials, "editing", "Reload keeps the editor");
     } else if (scenario === "project-reload") {
       applied.codex.a = { mode: "native" };

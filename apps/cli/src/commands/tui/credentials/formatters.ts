@@ -1,3 +1,4 @@
+import stringWidth from "string-width";
 import { MANAGED_PROVIDER_LABELS } from "../../../lib/config/provider-keys.js";
 import { MANAGED_RUNTIME_LABELS, type Binding } from "../../../lib/config/credentials/validators.js";
 import { pendingProfiles, sameBinding } from "./workflow.js";
@@ -8,10 +9,14 @@ export const providerLabel = (entry: Pick<Entry, "provider" | "region">) =>
   `${MANAGED_PROVIDER_LABELS[entry.provider] ?? entry.provider}${entry.region ? ` ${entry.region}` : ""}`;
 export const assignmentNames = (rows: BindingRow[]) => rows.map(row => `${row.profile} (${MANAGED_RUNTIME_LABELS[row.runtime]})`).join(", ") || "none";
 
-export function entryLine(entry: Entry, assigned: number) {
+export function entryLine(entry: Entry, assigned: number, width = Infinity) {
   const iam = entry.auth === "iam";
-  // The provider leads and the revision ends the row, so a narrow panel cuts the revision. A keyless entry has only one.
-  return `${entry.name} · ${providerLabel(entry)}${iam ? " instance role" : entry.provider === "cursor" ? "" : " key"} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned${iam ? "" : ` · rev ${entry.revision}`}`;
+  const rest = ` · ${providerLabel(entry)}${iam ? " instance role" : entry.provider === "cursor" ? "" : " key"} · ${entry.enabled ? "enabled" : "disabled"} · ${assigned} assigned`;
+  // The revision ends the row, and goes whole where it doesn't fit. A keyless entry has only one.
+  const revision = iam ? "" : ` · rev ${entry.revision}`;
+  // A long name gives way to the provider and state; the editor's heading has it whole.
+  const room = Math.max(8, width - stringWidth(rest)), line = (stringWidth(entry.name) > room ? `${entry.name.slice(0, room - 1)}…` : entry.name) + rest;
+  return stringWidth(line + revision) <= width ? line + revision : line;
 }
 
 export function bindingLabel(binding: Binding, entries: Entry[], mode?: EnvironmentMode) {

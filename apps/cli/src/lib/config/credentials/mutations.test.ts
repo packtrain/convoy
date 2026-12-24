@@ -43,6 +43,11 @@ describe("credential mutations", () => {
     mutateCredentials({ action: "bind", profile: "a", binding: { mode: "managed", name: "work" } }, environment, store);
     mutateCredentials({ action: "bind", profile: "alias", binding: { mode: "managed", name: "work" } }, environment, store);
     expect(Object.keys(store.read().bindings)).toEqual([identity]);
+    // A choice made for the registration that had this key before never lands on its replacement (OS-2981).
+    const bind = { action: "bind", profile: "a", binding: { mode: "disabled" } } as const;
+    expect(() => mutateCredentials({ ...bind, identity: "0".repeat(64) }, environment, store)).toThrow("Project registration changed.");
+    expect(store.read().bindings[identity]).toEqual({ mode: "managed", name: "work" });
+    mutateCredentials({ ...bind, binding: { mode: "managed", name: "work" }, identity }, environment, store);
     mutateCredentials({ action: "rotate", name: "work", secret: "second" }, environment, store);
     expect(authDescriptor(store.read(), identity)?.revision).toBe(2);
     mutateCredentials({ action: "rollback", name: "work", revision: 1 }, environment, store);

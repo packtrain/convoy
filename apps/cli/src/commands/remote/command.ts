@@ -56,12 +56,12 @@ export function registerRemoteCommands(program: Command) {
       const saved = command ? { ...remote, command } : remote;
       // Checked again on the list it extends: another command may have saved this name since.
       saveRemotes(remotes => { refuseTaken(remotes); return [...remotes, saved]; });
-      console.log(`Saved remote ${name}: Convoy ${version} on ${remote.host}${remote.container ? ` in ${remote.container}` : ""}${command ? ` at ${command}` : ""}. Use --target ${name}.`);
+      console.log(`Saved remote ${name}: Convoy ${plain(version)} on ${remote.host}${remote.container ? ` in ${remote.container}` : ""}${command ? ` at ${plain(command)}` : ""}. Use --target ${name}.`);
       // The remote CLI asks only while its mode is open; sudo prompts over ssh -t. Spec: docs/specs/cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets
       if (!mode && !(process.stdin.isTTY && process.stdout.isTTY)) return;
       if (compareVersions(version, "0.140.0") < 0) {
-        if (mode) throw new Error(`Remote ${name} is saved, but Convoy ${version} there predates --mode, so its mode was not set. Update it to 0.140.0 or later, then run convoy service mode --mode ${mode} --remote ${name}.`);
-        console.log(`Convoy ${version} on ${name} cannot choose its mode from here. Update it to 0.140.0 or later to choose.`);
+        if (mode) throw new Error(`Remote ${name} is saved, but Convoy ${plain(version)} there predates --mode, so its mode was not set. Update it to 0.140.0 or later, then run convoy service mode --mode ${mode} --remote ${name}.`);
+        console.log(`Convoy ${plain(version)} on ${name} cannot choose its mode from here. Update it to 0.140.0 or later to choose.`);
         return;
       }
       if (!mode) console.log(`If ${name} asks how to separate projects, the answer applies to ${name}, not to this computer.`);
