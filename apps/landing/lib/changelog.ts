@@ -16,6 +16,40 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-24",
+    title: "Start automations from templates",
+    summary:
+      "A project with no automations now offers four templates. Each one opens a draft you can edit before anything runs.",
+    image: {
+      src: "/images/changelog/2026-12-24-automation-templates.png",
+      alt: "The empty Automations settings page with Runs per hour above four template cards: Write a PR Guide, Issue to task, Debug failures and Plan new tasks",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Project settings → Automations offers Write a PR Guide, Issue to task, Debug failures and Plan new tasks until you add your first rule.",
+          "Getting started → Organize plays short videos of task sections, the board view and recurring tasks.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Runs per hour sits on the Automations page instead of a dialog. It saves when you press Enter or leave the field.",
+          "Long profile keys show their last five characters in Connected CLIs and the working directory picker.",
+          "On mobile, Getting started is one row in the menu, so more projects fit on screen.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a failed run failing every queued message behind it. The queue now waits for Continue, Retry or Send now.",
+          "Fixed long names in the working directory picker running under its action buttons.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-23",
     title: "Side chats under replies",
     summary:
@@ -29,6 +63,7 @@ export const changelog: ChangelogEntry[] = [
         heading: "New",
         items: [
           "Click Side chat under a finished reply to open a composer there. Afterwards the chat folds into one line you can expand again.",
+          "In a Markdown artifact, type `/` to search editor commands such as headings, to-do lists, tables and code blocks.",
           "A Getting started card in the sidebar links to each page that finishes your project setup. Help & resources reopens it after you dismiss it.",
           "Convoy can archive Done and Canceled tasks a set number of days after they close. Turn it on in Project settings → General or with `convoy projects auto-archive`.",
         ],
