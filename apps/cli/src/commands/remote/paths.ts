@@ -1,6 +1,7 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { replaceFile } from "../../lib/paths.js";
 import { present, verifyPrivateRecord } from "../service/paths.js";
 import { remotesSchema, type Remote } from "./validators.js";
 
@@ -33,7 +34,7 @@ export function saveRemotes(change: Remote[] | ((saved: Remote[]) => Remote[]), 
   const remotes = typeof change === "function" ? change(readRemotes(home)) : change;
   try {
     writeFileSync(temporary, JSON.stringify(remotesSchema.parse({ schema: 1, remotes })) + "\n", { mode: 0o600, flag: "wx" });
-    renameSync(temporary, file);
+    replaceFile(temporary, file);
   } finally { rmSync(temporary, { force: true }); }
 }
 

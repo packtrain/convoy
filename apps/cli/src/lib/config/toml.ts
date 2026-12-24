@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalPath } from "../paths.js";
+import { canonicalPath, replaceFile } from "../paths.js";
 import * as os from "node:os";
 import { randomUUID } from "node:crypto";
 import * as TOML from "smol-toml";
@@ -145,7 +145,7 @@ function writeConfigSnapshot(config: ConfigFile): void {
     fs.closeSync(fd);
   }
   try {
-    fs.renameSync(temporary, CONFIG_FILE);
+    replaceFile(temporary, CONFIG_FILE);
     if (process.platform !== "win32") {
       const directory = fs.openSync(CONFIG_DIR, "r");
       try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }

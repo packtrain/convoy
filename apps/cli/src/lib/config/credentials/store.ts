@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { dirname, join, parse, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { getConfigPath } from "../toml.js";
+import { replaceFile } from "../../paths.js";
 import { present, realFolder, verifyPrivateRecord } from "../../../commands/service/paths.js";
 import { ServiceStartupError } from "../../../commands/service/errors.js";
 import { credentialStoreSchema, type CredentialData } from "./validators.js";
@@ -140,7 +141,7 @@ export class CredentialStore {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         if (unsafeFile(fs.lstatSync(marker))) throw new Error("Unsafe credential marker");
       }
-      fs.renameSync(temp, this.file);
+      replaceFile(temp, this.file);
       committed = true;
       // Windows can't open a folder to sync it, as in toml.ts.
       if (process.platform !== "win32") {

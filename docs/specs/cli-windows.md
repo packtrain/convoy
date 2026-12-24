@@ -915,6 +915,14 @@ An enrollment record that can't be read does the same: the service never
 treats it as "not enrolled", which would move registrations to their own
 keys.
 
+Each private file is written to a temp file and renamed into place. Windows
+refuses the rename (`EPERM`, `EACCES` or `EBUSY`) while another program, such
+as a virus scanner or the search indexer, holds either file without delete
+sharing. `replaceFile` (`lib/paths.ts`) then tries again for about 1.3 seconds
+and fails if the file is still held; the previous file stays. The two records,
+the credentials store, `remotes.json`, the service's `control.json` and the
+sign-in launcher's files use it.
+
 `readImageRecord` reads nothing off Linux. There `/etc/convoy-environment.json`
 resolves to `C:\etc\…`, which any authenticated account can create, and a
 planted record would move the setup root to `/workspace`.
@@ -1040,9 +1048,10 @@ from a backup. The temp file holds the whole new store, keys included; delete it
 writer killed while it holds its locks leaves `config.toml.lock` (`keys` takes
 it first) and `credentials-v1.json.lock`. The next writer refuses with "Config
 is locked…" or "Managed credentials are locked…" until the owner, having
-checked that no writer runs, removes both, as on POSIX. A rename fails while
-another program holds the store open without delete sharing. The change then
-fails, the previous store stays, and a retry works.
+checked that no writer runs, removes both, as on POSIX. The rename waits out
+another program as in [Private records](#private-records). If that program
+holds the store longer, the change fails, the previous store stays, and a
+retry works.
 
 ## Local in the TUI
 

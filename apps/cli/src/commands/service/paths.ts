@@ -1,9 +1,9 @@
-import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { readWindowsSecuritySync, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
+import { readWindowsSecuritySync, replaceFile, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
 import { runPowerShellSync } from "../../agent/sdk/runtime/process-group.js";
 import { pipeEndpointSchema, type PipeEndpoint } from "./validators.js";
 
@@ -216,7 +216,7 @@ export function writeLoginJob(content: string, refresh = false, file = loginJobP
   const staged = `${file}.${randomBytes(4).toString("hex")}.new`;
   try {
     writeFileSync(staged, content, { mode: 0o644, flag: "wx" });
-    renameSync(staged, file);
+    replaceFile(staged, file);
   } finally { rmSync(staged, { force: true }); }
   return true;
 }
@@ -297,7 +297,7 @@ export function buildWindowsLauncher(file = loginJobPath()): void {
     if (spawnSync(staged, ["--check"], { windowsHide: true, timeout: 10000 }).status !== 0) {
       throw new Error("Windows did not let the sign-in launcher run; a policy such as AppLocker or Smart App Control may block programs in your profile. Run convoy service start -b after you sign in instead.");
     }
-    renameSync(staged, launcherPath(file));
+    replaceFile(staged, launcherPath(file));
   } finally { rmSync(staged, { force: true }); }
 }
 
@@ -478,7 +478,7 @@ export function acquireLock(file: string, holder: LockHolder): () => void {
 export function writePipeEndpoint(file: string, endpoint: PipeEndpoint): void {
   const temporary = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
   writeFileSync(temporary, JSON.stringify(endpoint) + "\n", { flag: "wx" });
-  try { renameSync(temporary, file); } catch (error) { unlinkSync(temporary); throw error; }
+  try { replaceFile(temporary, file); } catch (error) { unlinkSync(temporary); throw error; }
   validatePrivateFile(file);
 }
 

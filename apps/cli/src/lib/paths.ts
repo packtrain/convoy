@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, type BigIntStats, type Stats } from "node:fs";
+import { existsSync, realpathSync, renameSync, type BigIntStats, type Stats } from "node:fs";
 import { lstat, mkdtemp, readdir, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { tmpdir, userInfo } from "node:os";
@@ -15,6 +15,20 @@ export function canonicalPath(target: string): string {
     return path.join(realpathSync.native(existing), ...missing);
   } catch {
     return target; // A drive root that is offline or gone.
+  }
+}
+
+const HELD_ERRORS = new Set(["EPERM", "EACCES", "EBUSY"]);
+/**
+ * Renames a finished temp file over a settings file. Windows refuses while another program, such as a virus
+ * scanner, holds either one, so it tries for about a second. Spec: docs/specs/cli-windows.md#private-records
+ */
+export function replaceFile(from: string, to: string): void {
+  for (let wait = 10; ; wait *= 2) {
+    try { return renameSync(from, to); } catch (error) {
+      if (process.platform !== "win32" || wait > 640 || !HELD_ERRORS.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
   }
 }
 

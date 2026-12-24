@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,20 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...actual, default: { ...actual, readdir }, readdir };
 });
 
-import { darwinAclProblem, makePrivateTempDir, readWindowsSecurity, removeStaleTempDirs, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
+/** Fails the next `failures` renames with `code`, as Windows does while another program holds the target. */
+const renameHook = vi.hoisted(() => ({ failures: 0, code: "EPERM", calls: 0 }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  const renameSync: typeof actual.renameSync = (from, to) => {
+    renameHook.calls++;
+    if (renameHook.failures-- > 0) throw Object.assign(new Error(`${renameHook.code}: rename`), { code: renameHook.code });
+    actual.renameSync(from, to);
+  };
+  return { ...actual, default: { ...actual, renameSync }, renameSync };
+});
+
+import { stubPlatform } from "../__tests__/test-helpers.js";
+import { darwinAclProblem, makePrivateTempDir, readWindowsSecurity, removeStaleTempDirs, replaceFile, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
 
 const USER = "S-1-5-21-1-2-3-1002";
 const OTHER = "S-1-5-21-1-2-3-1003";
@@ -294,4 +307,41 @@ describe.runIf(process.platform === "win32")("private temp folders on Windows", 
     vi.stubEnv("PSModulePath", `${modules};${process.env.PSModulePath ?? ""}`);
     dirs.push(await makePrivateTempDir("convoy-test-"));
   }, ACL_TIMEOUT);
+});
+
+describe("replaceFile", () => {
+  let folder: string, from: string, to: string;
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), "cv-replace-"));
+    from = join(folder, "new"); to = join(folder, "record.json");
+    writeFileSync(from, "new"); writeFileSync(to, "old");
+  });
+  afterEach(() => { renameHook.failures = 0; rmSync(folder, { recursive: true, force: true }); });
+  const fail = (failures: number, code = "EPERM") => Object.assign(renameHook, { failures, code, calls: 0 });
+
+  it.each(["EPERM", "EACCES", "EBUSY"])("on Windows, waits out a program that holds the file (%s)", (code) => {
+    stubPlatform("win32");
+    fail(3, code);
+    replaceFile(from, to);
+    expect(readFileSync(to, "utf8")).toBe("new");
+    expect(renameHook.calls).toBe(4);
+  });
+  it("on Windows, gives up after about a second and keeps the old file", () => {
+    stubPlatform("win32");
+    fail(1000);
+    const start = Date.now();
+    expect(() => replaceFile(from, to)).toThrow("EPERM");
+    expect(Date.now() - start).toBeLessThan(5_000);
+    expect(readFileSync(to, "utf8")).toBe("old");
+  });
+  it("fails at once for any other error, and on any other system", () => {
+    stubPlatform("win32");
+    fail(1, "ENOSPC");
+    expect(() => replaceFile(from, to)).toThrow("ENOSPC");
+    expect(renameHook.calls).toBe(1);
+    stubPlatform("linux");
+    fail(1);
+    expect(() => replaceFile(from, to)).toThrow("EPERM");
+    expect(renameHook.calls).toBe(1);
+  });
 });

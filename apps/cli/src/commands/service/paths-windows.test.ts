@@ -31,7 +31,7 @@ vi.mock("node:fs", async (original) => {
     if (lookup.before && path === lookup.path && !rest.length) { const before = lookup.before; lookup.before = undefined; before(); }
     return (fs.lstatSync as (...args: unknown[]) => unknown)(path, ...rest);
   }) as typeof fs.lstatSync;
-  const renameSync = ((from: string, to: string) => { if (fault.rename) { fault.rename = false; throw Object.assign(new Error("EBUSY"), { code: "EBUSY" }); } return fs.renameSync(from, to); }) as typeof fs.renameSync;
+  const renameSync = ((from: string, to: string) => { if (fault.rename) { fault.rename = false; throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); } return fs.renameSync(from, to); }) as typeof fs.renameSync;
   return { ...fs, default: { ...fs, mkdirSync, realpathSync, renameSync, lstatSync }, mkdirSync, realpathSync, renameSync, lstatSync };
 });
 const lookup = vi.hoisted(() => ({ path: undefined as string | undefined, before: undefined as (() => void) | undefined }));
@@ -505,7 +505,7 @@ describe("sign-in start in HKCU Run", () => {
   it("keeps the previous job and leaves no copy behind when publishing a new one fails (CR1 #8)", () => {
     const { dir, file } = job();
     fault.rename = true;
-    expect(() => writeLoginJob("new", false, file)).toThrow("EBUSY");
+    expect(() => writeLoginJob("new", false, file)).toThrow("ENOSPC");
     expect(readFileSync(file, "utf8")).toBe("x");
     expect(readdirSync(dir)).toEqual(["login.txt"]);
   });

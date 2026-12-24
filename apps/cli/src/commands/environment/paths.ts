@@ -1,8 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { verifyPrivateRecord } from "../service/paths.js";
+import { replaceFile } from "../../lib/paths.js";
 import { windowsUnsupported } from "../../lib/config/toml.js";
 import { IMAGE_RECORD, environmentName, environmentSchema, imageRecordSchema, isolatedMounts, localEnvironmentSchema, sharedMounts, type Enrollment, type Environment, type EnvironmentMode, type LocalEnvironment } from "./validators.js";
 
@@ -29,7 +30,7 @@ export function readEnvironment(directory: string): Environment | undefined {
 export function saveEnvironment(directory: string, value: Environment) {
   const temporary = join(directory, `environment-${process.pid}.tmp`);
   writeFileSync(temporary, JSON.stringify(environmentSchema.parse(value)) + "\n", { mode: 0o600, flag: "wx" });
-  renameSync(temporary, join(directory, "environment.json"));
+  replaceFile(temporary, join(directory, "environment.json"));
 }
 
 /** Never steal an ambiguous lock. A crashed writer needs explicit local recovery. */
@@ -145,7 +146,7 @@ export function updateEnrollment(home: string, mode: EnvironmentMode, url: strin
   // ponytail: two enroll commands at once can lose one write; the service never writes this file.
   try {
     writeFileSync(temporary, JSON.stringify(localEnvironmentSchema.parse({ schema: 1, mode: current?.mode ?? mode, enrollments: next })) + "\n", { mode: 0o600, flag: "wx" });
-    renameSync(temporary, join(directory, "environment.json"));
+    replaceFile(temporary, join(directory, "environment.json"));
   } finally { rmSync(temporary, { force: true }); }
 }
 
