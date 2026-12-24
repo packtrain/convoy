@@ -144,8 +144,6 @@ function keepTail(text: string, limit: number): string {
   return bytes.subarray(start).toString("utf8");
 }
 
-export type AcpTerminals = ReturnType<typeof createAcpTerminals>;
-
 export function createAcpTerminals(options: { env: NodeJS.ProcessEnv }) {
   const terminals = new Map<string, Terminal>();
   let nextId = 1;
