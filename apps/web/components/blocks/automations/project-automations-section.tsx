@@ -76,7 +76,7 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
 
   return (
     <section className="space-y-6">
-      {projectId && runLimit ? (
+      {empty ? null : projectId && runLimit ? (
         <AutomationRunLimit key={projectId} projectId={projectId} runsPerHour={runLimit.runsPerHour} canChange={runLimit.canChange} />
       ) : (
         <RunLimitSkeleton />

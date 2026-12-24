@@ -1469,12 +1469,13 @@ The list:
   List).
 - Each row has a switch, named "Run <name>" and on while the Automation
   runs, and a menu with Edit and Delete. The row opens the Automation's page.
-- Runs per hour sits above the list or empty panel. Project admins save
+- Runs per hour sits above the list. A project with no Automations does not
+  show it. Project admins save
   a whole number from 1 to 10,000 on blur or Enter. Escape cancels an edit.
   Invalid values show the range inline. Other members see a disabled input.
   The section reads `automations.core.runLimit`, the same query as the CLI.
 - "New automation" opens the blank form. It sits above the list or inside
-  the shared empty panel, directly below the settings row. Members with
+  the shared empty panel. Members with
   thread access also see four template shortcuts in that panel. Each opens
   an editable draft. Nothing runs until the member creates the rule.
   The new route reads `template` and ignores unknown values.

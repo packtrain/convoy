@@ -90,7 +90,7 @@ describe("ProjectAutomationsSection", () => {
     expect(row("Waiting")).toContain("as Project · queued 2m ago");
   });
 
-  test("with no automations, templates open drafts and Runs per hour saves inline", async () => {
+  test("with no automations, templates open drafts and Runs per hour is hidden", async () => {
     live.automations = [];
     renderSection();
     expect(screen.getByText("No automations yet")).toBeTruthy();
@@ -105,6 +105,13 @@ describe("ProjectAutomationsSection", () => {
       fireEvent.click(screen.getByRole("button", { name }));
       expect(href(live.push.mock.lastCall![0])).toBe(`${newHref}?template=${template}`);
     }
+    expect(screen.queryByLabelText("Runs per hour")).toBeNull();
+  });
+
+  // The empty test above has no limit to edit, and the row test covers only what rows say.
+  test("with an automation, Runs per hour saves inline", async () => {
+    live.automations = [{ ...base, _id: "a1", name: "Ran" }];
+    renderSection();
     expect((screen.getByLabelText("Runs per hour") as HTMLInputElement).value).toBe("100");
     // Invalid limits stay local.
     fireEvent.change(screen.getByLabelText("Runs per hour"), { target: { value: "0" } });
@@ -123,12 +130,16 @@ describe("ProjectAutomationsSection", () => {
     await waitFor(() => expect(live.save).toHaveBeenCalledWith({ projectId: "project_1", runsPerHour: 42 }));
   });
 
-  // The empty admin test above cannot cover a viewer without either permission.
+  // The admin tests above cannot cover a viewer without either permission.
   test("viewers can read the limit but cannot create rules or edit the limit", () => {
-    live.automations = [];
+    live.automations = [{ ...base, _id: "a1", name: "Ran" }];
     live.canChange = live.canUseThreads = false;
     renderSection();
     expect((screen.getByLabelText("Runs per hour") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByText("New automation")).toBeNull();
+    cleanup();
+    live.automations = [];
+    renderSection();
     expect(screen.queryByText("New automation")).toBeNull();
     expect(screen.queryByText("Or start with a template")).toBeNull();
   });
