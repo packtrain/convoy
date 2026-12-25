@@ -2,33 +2,44 @@
 
 import { useState } from "react";
 import {
-  ArrowLeft,
+  ArrowUpRight,
   Bell,
+  BookOpen,
   Bot,
   BotMessageSquare,
   Check,
-  CheckCheck,
   ChevronsUpDown,
+  CircleHelp,
+  Compass,
   FileText,
   GitPullRequest,
   Github,
+  HardDrive,
   Hash,
   Inbox,
+  Key,
+  Keyboard,
   LogOut,
+  Megaphone,
+  MessageSquare,
+  Palette,
   Plus,
+  Server,
   Settings,
-  TowerControl,
   UserCog,
+  Wrench,
   Zap,
 } from "lucide-react";
 import { TaskListIdentity } from "@/components/blocks/project/task-lists/task-list-identity";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
+import { SidebarBrand } from "@/components/blocks/sidebar/sidebar-brand";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -49,7 +60,10 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
+import { externalRoutes } from "@/lib/navigation/routes";
 import { cn } from "@/lib/utils";
 
 interface PinnedList {
@@ -136,26 +150,6 @@ const ORGANIZATIONS: Organization[] = [
 
 const ALL_PROJECTS = ORGANIZATIONS.flatMap((organization) => organization.projects);
 
-interface OrgNotification {
-  id: string;
-  projectId: string;
-  actor: string;
-  verb: string;
-  taskRef: string;
-  taskTitle: string;
-  time: string;
-  failed?: boolean;
-}
-
-const ORG_NOTIFICATIONS: OrgNotification[] = [
-  { id: "n1", projectId: "web", actor: "Claude", verb: "is waiting for your input", taskRef: "WEB-41", taskTitle: "Hero copy for the pricing page", time: "2m" },
-  { id: "n2", projectId: "os", actor: "Maria Chen", verb: "commented on", taskRef: "OS-1755", taskTitle: "Left sidebar per one project", time: "14m" },
-  { id: "n3", projectId: "ops", actor: "Codex", verb: "failed", taskRef: "OPS-9", taskTitle: "Rotate the staging deploy key", time: "1h", failed: true },
-  { id: "n4", projectId: "web", actor: "Sam Ortiz", verb: "completed", taskRef: "WEB-38", taskTitle: "Compress landing images", time: "3h" },
-  { id: "n5", projectId: "os", actor: "Maria Chen", verb: "reassigned", taskRef: "OS-2385", taskTitle: "Check results carry a value", time: "1d" },
-  { id: "n6", projectId: "shop", actor: "Lee Park", verb: "created", taskRef: "SHOP-3", taskTitle: "Checkout button contrast", time: "2h" },
-];
-
 // Every page is per project and exists in every project, so switching keeps you on the same page.
 const PROJECT_PAGES = [
   { id: "inbox", label: "Inbox", icon: Inbox },
@@ -177,7 +171,6 @@ const BUILT_IN_LISTS = [
 
 const ORG_PAGES = [
   { id: "org-settings", label: "Organization settings" },
-  { id: "org-watch-tower", label: "Watch Tower" },
 ];
 
 // Project pages that sit in the footer.
@@ -187,13 +180,48 @@ const FOOTER_PAGES = [
   { id: "settings", label: "Settings", icon: Settings },
 ] as const;
 
-const FIXED_PAGES = [...PROJECT_PAGES, ...DEVELOPER_PAGES, ...FOOTER_PAGES, ...BUILT_IN_LISTS, ...ORG_PAGES];
+const HELP_PAGES = [
+  { id: "getting-started", label: "Getting started", icon: Compass },
+  { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
+] as const;
 
-/** One project in the sidebar at a time, picked from a selector at the top (OS-1755). */
+const PROFILE_GROUPS = [
+  {
+    label: "Preferences",
+    items: [
+      { id: "profile-general", label: "General", icon: Settings },
+      { id: "profile-appearance", label: "Appearance", icon: Palette },
+      { id: "profile-notifications", label: "Notifications", icon: Bell },
+    ],
+  },
+  {
+    label: "Agent setup",
+    items: [
+      { id: "profile-agents", label: "Agent preferences", icon: Bot },
+      { id: "profile-cli", label: "CLI profiles", icon: Server },
+      { id: "profile-environments", label: "Environments", icon: HardDrive },
+    ],
+  },
+  {
+    label: "Connections & development",
+    items: [
+      { id: "profile-accounts", label: "Connected accounts", icon: Github },
+      { id: "profile-keys", label: "API keys", icon: Key },
+      { id: "profile-developer", label: "Developer", icon: Wrench },
+    ],
+  },
+];
+
+const PROFILE_PAGES = PROFILE_GROUPS.flatMap((group) => group.items);
+const FIXED_PAGES = [
+  ...PROJECT_PAGES, ...DEVELOPER_PAGES, ...FOOTER_PAGES, ...BUILT_IN_LISTS,
+  ...ORG_PAGES, ...HELP_PAGES, ...PROFILE_PAGES,
+];
+
+/** One project in the sidebar at a time, picked from the profile menu (OS-1755). */
 export default function SingleProjectSidebarPlaygroundPage() {
   const [projectId, setProjectId] = useState("os");
   const [page, setPage] = useState("inbox");
-  const [orgNotificationsOpen, setOrgNotificationsOpen] = useState(false);
   const project = ALL_PROJECTS.find((candidate) => candidate.id === projectId)!;
   const organization = ORGANIZATIONS.find((candidate) => candidate.projects.includes(project))!;
 
@@ -204,6 +232,8 @@ export default function SingleProjectSidebarPlaygroundPage() {
   };
 
   const isOrgPage = ORG_PAGES.some((candidate) => candidate.id === page);
+  const isProfilePage = PROFILE_PAGES.some((candidate) => candidate.id === page);
+  const scope = isProfilePage ? "Profile settings" : isOrgPage ? organization.name : project.name;
   const pageLabel =
     [...FIXED_PAGES, ...project.lists.map((list) => ({ id: list.id, label: list.name }))].find(
       (candidate) => candidate.id === page
@@ -224,87 +254,140 @@ export default function SingleProjectSidebarPlaygroundPage() {
 
   return (
     <SidebarProvider>
-      <Sidebar collapsible="none" className="sticky top-0 h-svh border-r">
-        {orgNotificationsOpen ? (
-          <OrgNotificationsPanel
-            organization={organization}
-            onBack={() => setOrgNotificationsOpen(false)}
-            onOpen={(id) => {
-              switchProject(id);
-              setOrgNotificationsOpen(false);
-            }}
-          />
-        ) : (
-          <>
-            <SidebarHeader className="pt-3">
-              <ProjectSelector
-                organization={organization}
-                project={project}
-                onSelect={switchProject}
-                onWatchTower={() => setPage("org-watch-tower")}
-                onNotifications={() => setOrgNotificationsOpen(true)}
-                onSettings={() => setPage("org-settings")}
-              />
-            </SidebarHeader>
-            <SidebarContent>
-              <SidebarGroup>
-                <SidebarMenu>
-                  {PROJECT_PAGES.map(renderPage)}
-                </SidebarMenu>
-              </SidebarGroup>
-              <SidebarGroup>
-                <SidebarGroupLabel>Developer</SidebarGroupLabel>
-                <SidebarMenu>{DEVELOPER_PAGES.map(renderPage)}</SidebarMenu>
-              </SidebarGroup>
-              <SidebarGroup>
-                <SidebarGroupLabel>Lists</SidebarGroupLabel>
-                <SidebarGroupAction aria-label="Create list" title="Create list" className="top-2.5 cursor-pointer text-muted-foreground">
-                  <Plus />
-                </SidebarGroupAction>
-                <SidebarMenu>
-                  {[
-                    ...BUILT_IN_LISTS.map((list) => ({ id: list.id, type: list.type, name: list.label, color: null })),
-                    ...project.lists.map((list) => ({ ...list, type: "list" as const })),
-                  ].map((list) => (
-                    <SidebarMenuItem key={list.id}>
-                      <SidebarMenuButton className="cursor-pointer" isActive={page === list.id} onClick={() => setPage(list.id)}>
-                        <TaskListIdentity list={list} size="compact" />
-                      </SidebarMenuButton>
-                      <SidebarMenuAction showOnHover aria-label={`Add task to ${list.name}`} title={`Add task to ${list.name}`}>
-                        <Plus />
-                      </SidebarMenuAction>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroup>
-            </SidebarContent>
-            <SidebarFooter>
-              <SidebarMenu>
-                {FOOTER_PAGES.map(renderPage)}
-              </SidebarMenu>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <UserMenu organization={organization} />
+      <Sidebar className="border-r">
+        <SidebarHeader className="pt-3">
+          <SidebarBrand />
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarMenu>
+              {PROJECT_PAGES.map(renderPage)}
+            </SidebarMenu>
+          </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>Developer</SidebarGroupLabel>
+            <SidebarMenu>{DEVELOPER_PAGES.map(renderPage)}</SidebarMenu>
+          </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>Lists</SidebarGroupLabel>
+            <SidebarGroupAction aria-label="Create list" title="Create list" className="top-2.5 cursor-pointer text-muted-foreground">
+              <Plus />
+            </SidebarGroupAction>
+            <SidebarMenu>
+              {[
+                ...BUILT_IN_LISTS.map((list) => ({ id: list.id, type: list.type, name: list.label, color: null })),
+                ...project.lists.map((list) => ({ ...list, type: "list" as const })),
+              ].map((list) => (
+                <SidebarMenuItem key={list.id}>
+                  <SidebarMenuButton className="cursor-pointer" isActive={page === list.id} onClick={() => setPage(list.id)}>
+                    <TaskListIdentity list={list} size="compact" />
+                  </SidebarMenuButton>
+                  <SidebarMenuAction showOnHover aria-label={`Add task to ${list.name}`} title={`Add task to ${list.name}`}>
+                    <Plus />
+                  </SidebarMenuAction>
                 </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarFooter>
-          </>
-        )}
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
+          <SidebarMenu>
+            {FOOTER_PAGES.map(renderPage)}
+          </SidebarMenu>
+          <ProjectSelector
+            organization={organization}
+            project={project}
+            onSelect={switchProject}
+            onNavigate={setPage}
+          />
+        </SidebarFooter>
       </Sidebar>
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col md:peer-data-[state=expanded]:[&_[data-sidebar=trigger]]:hidden">
         <header className="flex h-12 items-center gap-1.5 border-b px-4 text-sm">
-          {!isOrgPage && <Hash className="size-4 shrink-0" style={{ color: project.color }} />}
-          <span className="truncate text-muted-foreground">{isOrgPage ? organization.name : project.name}</span>
+          <SidebarTrigger className="mr-1 cursor-pointer" />
+          {!isOrgPage && !isProfilePage && <Hash className="size-4 shrink-0" style={{ color: project.color }} />}
+          <span className="truncate text-muted-foreground">{scope}</span>
           <span className="text-muted-foreground">/</span>
           <span className="truncate font-medium">{pageLabel}</span>
         </header>
         <div className="flex-1 p-6">
           <div className="flex h-full items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
-            {pageLabel} for {isOrgPage ? organization.name : project.name}
+            {isProfilePage ? pageLabel : `${pageLabel} for ${scope}`}
           </div>
         </div>
       </main>
     </SidebarProvider>
+  );
+}
+
+const RESOURCES = [
+  { label: "Documentation", icon: BookOpen, url: externalRoutes.docs },
+  { label: "Send feedback", icon: MessageSquare, url: externalRoutes.feedback },
+  { label: "What's new", icon: Megaphone, url: externalRoutes.changelog },
+];
+
+function ProfileSettingsMenu({ onNavigate }: { onNavigate: (page: string) => void }) {
+  const { isMobile } = useSidebar();
+
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <UserCog />
+        Profile settings
+      </DropdownMenuSubTrigger>
+      <DropdownMenuPortal>
+        <DropdownMenuSubContent
+          sideOffset={isMobile ? -240 : 0}
+          className="max-h-[calc(100svh-1rem)] w-60 overflow-y-auto rounded-xl"
+        >
+          {PROFILE_GROUPS.map(({ label, items }, index) => (
+            <DropdownMenuGroup key={label} aria-label={label}>
+              {index > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuLabel className="text-xs text-muted-foreground">{label}</DropdownMenuLabel>
+              {items.map(({ id, label, icon: Icon }) => (
+                <DropdownMenuItem key={id} className="cursor-pointer max-md:min-h-11" onSelect={() => onNavigate(id)}>
+                  <Icon />
+                  {label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          ))}
+        </DropdownMenuSubContent>
+      </DropdownMenuPortal>
+    </DropdownMenuSub>
+  );
+}
+
+function HelpMenu({ onNavigate }: { onNavigate: (page: string) => void }) {
+  const { isMobile } = useSidebar();
+
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <CircleHelp />
+        Help &amp; resources
+      </DropdownMenuSubTrigger>
+      <DropdownMenuPortal>
+        <DropdownMenuSubContent sideOffset={isMobile ? -240 : 0} className="w-60 rounded-xl">
+          {HELP_PAGES.map(({ id, label, icon: Icon }) => (
+            <DropdownMenuItem key={id} className="cursor-pointer max-md:min-h-11" onSelect={() => onNavigate(id)}>
+              <Icon />
+              {label}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          {RESOURCES.map(({ label, icon: Icon, url }) => (
+            <DropdownMenuItem key={label} asChild className="cursor-pointer max-md:min-h-11">
+              <a href={url} target="_blank" rel="noopener noreferrer">
+                <Icon />
+                {label}
+                <ArrowUpRight className="ml-auto size-3.5 text-muted-foreground" />
+              </a>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuSubContent>
+      </DropdownMenuPortal>
+    </DropdownMenuSub>
   );
 }
 
@@ -321,16 +404,12 @@ function ProjectSelector({
   organization,
   project,
   onSelect,
-  onWatchTower,
-  onNotifications,
-  onSettings,
+  onNavigate,
 }: {
   organization: Organization;
   project: Project;
   onSelect: (id: string) => void;
-  onWatchTower: () => void;
-  onNotifications: () => void;
-  onSettings: () => void;
+  onNavigate: (page: string) => void;
 }) {
   return (
     <SidebarMenu>
@@ -338,30 +417,35 @@ function ProjectSelector({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg" className="cursor-pointer data-[state=open]:bg-sidebar-accent">
-              <ProjectTile project={project} className="size-8 text-xs" />
+              <ProfileAvatar />
               <span className="grid min-w-0 flex-1 text-left leading-tight">
-                <span className="truncate font-semibold">{project.name}</span>
-                <span className="truncate text-xs text-muted-foreground">{organization.name}</span>
+                <span className="truncate font-medium">Pavlo Tkhir</span>
+                <span className="truncate text-xs text-muted-foreground">{project.name}</span>
               </span>
               <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg">
-            {/* Organization-wide pages, across every project. */}
+          <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-xl">
+            <div className="flex items-center gap-2 px-1.5 py-2">
+              <ProfileAvatar />
+              <span className="grid min-w-0 flex-1 text-sm leading-tight">
+                <span className="truncate font-medium">Pavlo Tkhir</span>
+                <span className="truncate text-xs text-muted-foreground">pashatps@gmail.com</span>
+              </span>
+              <DropdownMenuItem
+                aria-label="General profile settings"
+                className="size-7 cursor-pointer justify-center p-0"
+                onSelect={() => onNavigate("profile-general")}
+              >
+                <Settings className="size-4" />
+              </DropdownMenuItem>
+            </div>
+            <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-xs text-muted-foreground">{organization.name}</DropdownMenuLabel>
-            <DropdownMenuItem className="cursor-pointer gap-2" onSelect={onWatchTower}>
-              <TowerControl className="size-4" />
-              Watch Tower
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer gap-2" onSelect={onNotifications}>
-              <Bell className="size-4" />
-              Notifications
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer gap-2" onSelect={onSettings}>
+            <DropdownMenuItem className="cursor-pointer gap-2" onSelect={() => onNavigate("org-settings")}>
               <Settings className="size-4" />
               Organization settings
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-xs text-muted-foreground">Projects</DropdownMenuLabel>
             <ProjectItems projects={organization.projects} currentId={project.id} onSelect={onSelect} />
             <DropdownMenuItem className="cursor-pointer gap-2">
@@ -385,6 +469,13 @@ function ProjectSelector({
             <DropdownMenuItem className="cursor-pointer gap-2">
               <Plus className="size-4" />
               New organization
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <ProfileSettingsMenu onNavigate={onNavigate} />
+            <HelpMenu onNavigate={onNavigate} />
+            <DropdownMenuItem className="cursor-pointer">
+              <LogOut />
+              Log out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -411,115 +502,11 @@ function ProjectItems({
   ));
 }
 
-// Mirrors NotificationsSubpage, listing every project's notifications with the project on each row.
-function OrgNotificationsPanel({
-  organization,
-  onBack,
-  onOpen,
-}: {
-  organization: Organization;
-  onBack: () => void;
-  onOpen: (projectId: string) => void;
-}) {
-  const items = ORG_NOTIFICATIONS.filter((item) => organization.projects.some((candidate) => candidate.id === item.projectId));
-  const [readIds, setReadIds] = useState<Set<string>>(new Set());
+function ProfileAvatar() {
   return (
-    <>
-      <SidebarHeader className="gap-3 px-4 py-3">
-        <div className="flex h-7 items-center gap-2">
-          <button
-            type="button"
-            aria-label="Back from notifications"
-            className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/72 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-sidebar-ring"
-            onClick={onBack}
-          >
-            <ArrowLeft className="size-3.5" />
-          </button>
-          <span className="grid min-w-0 flex-1 leading-tight">
-            <span className="truncate text-sm font-semibold text-sidebar-foreground">Notifications</span>
-            <span className="truncate text-xs text-muted-foreground">{organization.name}</span>
-          </span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Mark all as read"
-            title="Mark all as read"
-            disabled={items.every((item) => readIds.has(item.id))}
-            className="cursor-pointer text-sidebar-foreground/72"
-            onClick={() => setReadIds(new Set(items.map((item) => item.id)))}
-          >
-            <CheckCheck className="size-3.5" />
-          </Button>
-        </div>
-      </SidebarHeader>
-      <SidebarContent>
-        {items.map((item) => {
-          const project = ALL_PROJECTS.find((candidate) => candidate.id === item.projectId)!;
-          const unread = !readIds.has(item.id);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onOpen(item.projectId)}
-              className={cn(
-                "flex cursor-pointer gap-2.5 border-b border-sidebar-border/50 px-4 py-3 text-left hover:bg-sidebar-accent",
-                item.failed && unread && "bg-destructive/5 hover:bg-destructive/10"
-              )}
-            >
-              <Avatar size="sm" className="mt-0.5">
-                <AvatarFallback>{item.actor[0]}</AvatarFallback>
-              </Avatar>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground">{item.actor}</span>
-                  <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    {item.time}
-                    {unread && <span aria-label="Unread" className="size-2 rounded-full bg-blue-400" />}
-                  </span>
-                </span>
-                <span className={cn("mt-0.5 block text-sm", item.failed ? "text-destructive" : "text-muted-foreground")}>{item.verb}</span>
-                <span className="mt-1 flex min-w-0 items-center gap-1.5 text-sm font-medium text-sidebar-foreground">
-                  <ProjectTile project={project} className="size-4 text-[8px]" />
-                  <span className="shrink-0 text-xs text-muted-foreground">{item.taskRef}</span>
-                  <span className="truncate">{item.taskTitle}</span>
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </SidebarContent>
-    </>
-  );
-}
-
-// Mirrors NavUser's trigger; organization switching moved to the project selector.
-function UserMenu({ organization }: { organization: Organization }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <SidebarMenuButton size="lg" className="cursor-pointer data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-          <Avatar className="size-8 rounded-lg">
-            <AvatarFallback className="rounded-lg text-xs">PT</AvatarFallback>
-          </Avatar>
-          <span className="grid flex-1 text-left text-sm leading-tight">
-            <span className="truncate font-medium">Pavlo Tkhir</span>
-            <span className="truncate text-xs text-muted-foreground">{organization.name}</span>
-          </span>
-          <ChevronsUpDown className="ml-auto size-4" />
-        </SidebarMenuButton>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="end" sideOffset={4} className="min-w-56 rounded-lg">
-        <DropdownMenuItem className="cursor-pointer">
-          <UserCog />
-          Profile settings
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem className="cursor-pointer">
-          <LogOut />
-          Log out
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Avatar className="size-8">
+      <AvatarFallback className="bg-teal-600 text-white">P</AvatarFallback>
+    </Avatar>
   );
 }
 
