@@ -2041,12 +2041,11 @@ target ([Linux SSH targets](cli-windows.md#linux-ssh-targets)).
   ([Provider keys](cli-provider-keys.md)). Projects that stay pending are named,
   without `✓`. The confirmation always says that the reload stops active work, since
   a run can start during the login.
-- Actions lists Start, Stop, Service logs, Enroll and Unenroll, with the same
-  keys as before. Until the user moves the selection, it sits on Start while
+- Actions lists Start, Stop, Service logs, `[e] Register with Convoy` and
+  `[n] Remove from Convoy`. Until the user moves the selection, it sits on Start while
   Start works, and otherwise on Service logs. Running Start doesn't count as
   moving it. While an SSH target can't be reached, the footer offers `[f] retry`
-  instead of Enter. SSH targets have no Enroll or
-  Unenroll row: those run on the machine itself.
+  instead of Enter. SSH targets omit both registration actions.
   An unavailable action is muted and names its reason when selected.
 - Start and the first credential read draw a frame before they run, because their
   access checks block the screen on Windows. During a start only `[q]` works, and

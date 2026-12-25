@@ -11,7 +11,7 @@ import { Clickable, Dialog, editText } from "../dialog/index.js";
 import { parseConcurrency } from "../../project/validators.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../../agent/app/runtime-config.js";
 
-const labels: Record<Action, string> = { update: "Update CLI", status: "Service status", logs: "Service logs", start: "Start service", stop: "Stop service", pause: "Pause project", reload: "Reload project", shell: "Project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll", unenroll: "Unenroll" };
+const labels: Record<Action, string> = { update: "Update CLI", status: "Service status", logs: "Service logs", start: "Start service", stop: "Stop service", pause: "Pause project", reload: "Reload project", shell: "Project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Register with Convoy", unenroll: "Remove from Convoy" };
 /** Only a project known to be isolated has a private shell; a shared one runs as this account, with its logins. */
 const actionLabel = (kind: Action, mode?: EnvironmentMode) => kind === "shell" && mode === "isolated" ? "Private project shell" : labels[kind];
 export function ActionDialog({ state, browser, width, height, inline = false }: { state: BrowseState; browser: Browser; width: number; height: number; inline?: boolean }) {
@@ -49,7 +49,7 @@ function ConcurrencyDialog({ state, browser, width, height }: { state: BrowseSta
     buttons={[{ label: "Cancel", activate: close }, { label: "Save", activate: () => save(false) }, { label: "Save and reload", activate: () => save(true) }]} />;
 }
 
-/** Picks one of the backends the service reports; Enter or Unenroll runs `environment unenroll --url`. */
+/** Picks one of the backends the service reports; Enter or Remove runs `environment unenroll --url`. */
 function UnenrollDialog({ state, browser, width, height }: { state: BrowseState; browser: Browser; width: number; height: number }) {
   const enrollments = state.observations[state.scope.connection].snapshot?.enrollments ?? [];
   const [choice, setChoice] = useState(0);
@@ -58,9 +58,9 @@ function UnenrollDialog({ state, browser, width, height }: { state: BrowseState;
   const intro = confirmationLines(state, browser.targets[state.scope.connection].name).slice(0, -1);
   return <Dialog width={width} height={height} onCancel={close} onSubmit={save} highlight={intro.length + choice}
     lines={[...intro,
-      ...enrollments.map((item, i) => `${i === choice ? "›" : " "} ${enrollmentLabel(item)} · ${item.state}`), "", "↑/↓ choose · Enter unenroll · Tab buttons"]}
+      ...enrollments.map((item, i) => `${i === choice ? "›" : " "} ${enrollmentLabel(item)} · ${item.state}`), "", "↑/↓ choose · Enter remove · Tab buttons"]}
     onText={(input, key) => setChoice(old => Math.max(0, Math.min(enrollments.length - 1, old + (key.upArrow || input === "k" ? -1 : key.downArrow || input === "j" ? 1 : 0))))}
-    buttons={[{ label: "Cancel", activate: close }, { label: "Unenroll", activate: save }]} />;
+    buttons={[{ label: "Cancel", activate: close }, { label: "Remove", activate: save }]} />;
 }
 
 type Control = { key: string; label: string; section: string }

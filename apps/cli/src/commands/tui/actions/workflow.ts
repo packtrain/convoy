@@ -215,10 +215,10 @@ export class ActionWorkflow {
       } else if (kind === "enroll") {
         // The enroll command shows the device code and waits for approval in the terminal.
         await this.host.shell(signal => target.enroll!(signal));
-        message = "Enroll finished. The service picks up the environment key within a few seconds.";
+        message = "Registration complete. The service picks up the environment key within a few seconds.";
       } else if (kind === "unenroll") {
         await this.host.shell(signal => target.unenroll!(action.url!, signal));
-        message = `Unenrolled from ${new URL(action.url!).host}: the environment is deleted there. Other backends are unchanged.`;
+        message = `Removed the environment from ${new URL(action.url!).host}. Other backends are unchanged.`;
       } else if (kind === "start") {
         // A frame for the busy view first: on Windows, start's own checks block the screen.
         const started = new Promise(resolve => setTimeout(resolve, 50)).then(() => {

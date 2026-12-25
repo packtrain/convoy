@@ -164,7 +164,9 @@ try {
     assert(plain(frame).includes("ENVIRONMENTS") && !plain(frame).includes("Inspect status") && plain(frame).includes("[→] panel") && plain(frame).includes("[q] detach"), "The narrow sidebar has key hints: " + plain(frame));
     await key("\u001b[C"); assert(plain(frame).includes("[Esc] sidebar"), "The hidden sidebar's key shows: " + plain(frame));
     browser.targets[0].savedLogs = async () => ({ entries: [], cursor: 0, gap: false });
-    await key("a"); assert(/\[Enter\] choose\s+\[Esc\] back\s+\[↑\/↓\] select\s+\[m\] select text/.test(plain(frame)) && !plain(frame).includes("Enter to choose"), "Every key of the list, named once: " + plain(frame)); await key("d");
+    await key("a"); assert(/\[Enter\] choose\s+\[Esc\] back\s+\[↑\/↓\] select\s+\[m\] select text/.test(plain(frame)) && !plain(frame).includes("Enter to choose"), "Every key of the list, named once: " + plain(frame));
+    assert(plain(frame).includes("[e] Register with Convoy") && plain(frame).includes("[n] Remove from Convoy"), plain(frame));
+    await key("d");
     // Help and a result opened from the sidebar show there too; Back returns to it (OS-2981).
     await key("\u001b[D"); await key("?"); assert(plain(frame).includes("Keys · Sidebar") && plain(frame).includes("PgDn] scroll"), "The key list shows: " + plain(frame));
     await key("\u001b"); assert(plain(frame).includes("ENVIRONMENTS"), plain(frame));
@@ -197,7 +199,7 @@ try {
     browser.targets[0].transport = "ssh";
     Object.assign(browser.getSnapshot().observations[0], { health: "connected", profiles: [{ profile: "one", status: "online", attempts: 1 }], snapshot: { v: 1, id: "s", ok: true, pid: 1, mode: "shared", profiles: [] } });
     await key("\u001b"); await key("a");
-    assert(!plain(frame).includes("Enroll"), "Enroll never applies to an SSH target: " + plain(frame));
+    assert(!/Register with Convoy|Remove from Convoy/.test(panel()), "SSH target shows registration actions: " + plain(frame));
     browser.select({ connection: 0, profile: "one", details: false }); await settle(80); await key("a");
     assert(plain(frame).includes("[h] Project shell") && !plain(frame).includes("Private") && !plain(frame).includes("Log in to"), plain(frame));
     const menu = panel().split("\n"), gapBefore = (text: string) => { const at = menu.findIndex(line => line.trim() === text); return at > 0 && !menu[at - 1].trim(); };

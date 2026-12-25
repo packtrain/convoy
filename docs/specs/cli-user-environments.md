@@ -69,11 +69,11 @@ for `enroll` it is optional.
   until the machine reboots. On a Linux VM nothing restarts it yet; until
   OS-2466 adds a systemd user unit, the user runs `convoy service start -b`
   after boot, from cron `@reboot` or their own unit.
-- The TUI shows whether the machine is enrolled, with Enroll (`e`) in its
-  Actions panel on a Local or managed Docker target, shared or isolated. Enroll hands the
-  terminal to `convoy environment enroll`, as Shell does. Unenroll (`n`) sits
-  beside it: its confirmation lists the backends the service reports, the user
-  picks one with the arrows, and it hands the terminal to
+- The TUI shows whether the machine is enrolled. On Local and managed Docker
+  targets, shared or isolated, the Actions panel offers two commands.
+  `[e] Register with Convoy` hands the terminal to `convoy environment enroll`.
+  `[n] Remove from Convoy` lists the backends the service reports. The user
+  picks one with the arrow keys and confirms removal. The TUI then runs
   `convoy environment unenroll --url <backend>` (with `--env <name>` on a
   managed target). Other enrollments stay. The Details pane has
   an Enrollment field per backend: online or connecting, connected from

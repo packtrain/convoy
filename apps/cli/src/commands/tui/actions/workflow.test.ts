@@ -310,7 +310,7 @@ it("unenrolls from the backend picked in its confirmation, through the terminal"
   f.browser.confirmAction({ url: "https://b.convex.cloud" }); await settle(f.browser);
   expect(f.handoff).toHaveBeenCalledOnce();
   expect(unenroll).toHaveBeenCalledWith("https://b.convex.cloud", expect.any(AbortSignal));
-  expect(f.browser.getSnapshot().action?.message).toBe("Unenrolled from b.convex.cloud: the environment is deleted there. Other backends are unchanged.");
+  expect(f.browser.getSnapshot().action?.message).toBe("Removed the environment from b.convex.cloud. Other backends are unchanged.");
 });
 
 it("offers only the logins of runtimes the worker reported", async () => {
