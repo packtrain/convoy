@@ -253,7 +253,8 @@ it("checks the suggested desktop folder and preserves manual enrollments", async
   writeFileSync(join(folder, "keep"), "data");
   expect(() => desktopFolder("Sales", undefined, home)).toThrow(/Change/);
   expect(desktopFolder("Sales", folder, home)).toBe(folder);
-  symlinkSync(folder, join(home, "Documents", "Convoy", "Other"));
+  // A junction needs no Developer Mode on Windows; other systems ignore the type.
+  symlinkSync(folder, join(home, "Documents", "Convoy", "Other"), "junction");
   expect(() => desktopFolder("Other", undefined, home)).toThrow();
   expect(urls(home)).toEqual([URL_A, URL_B]);
 });
