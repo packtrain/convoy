@@ -33,7 +33,10 @@ describe("precheck processor (worktree ops do not claim or run Bash)", () => {
       path: process.cwd(), script: 'echo private; echo private >&2; test "$CONVOY_TASK_REF" = OS-1 || exit 2; exit 1', env: { CONVOY_TASK_REF: "OS-1" },
     });
     const processor = createPrecheckProcessor({ mutation } as never, "session");
-    processor.enqueue([{ _id: "op" }, { _id: "op" }]);
+    processor.enqueue([{ _id: "op" }, { _id: "op" }, { _id: "later" }]);
+    const drained = processor.drain();
+    processor.enqueue([{ _id: "new" }]);
+    await drained;
     await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), { timeout: 3000 });
     expect(mutation.mock.calls.map((call) => call[1])).toEqual([
       { opId: "op", sessionId: "session" }, { opId: "op", sessionId: "session", exitCode: 1 },

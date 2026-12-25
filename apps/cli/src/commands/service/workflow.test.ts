@@ -6,6 +6,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { connect, Socket } from "node:net";
+import { installedVersion } from "../../lib/version.js";
 import { runService } from "./workflow.js";
 import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
@@ -963,4 +964,44 @@ it("never vouches for a running worker whose OpenCode holds a removed credential
   await serviceRequest(p.socket,{op:"credentials.mutate",credentials:{action:"remove",name:"work"}});
   await serviceRequest(p.socket,{op:"credentials.mutate",credentials:{action:"remove",name:"other"}});
   expect(calls).toEqual([[], [desired[0].identity]]);
+});
+
+// Unlike stop, an update waits for the worker even with zero observed runs.
+it("drains once after updater disconnect and waits for worker exit", async () => {
+  const p = paths();
+  const worker = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  const service = await runService(p, sharedServiceSnapshot({ profiles: { a: sharedProfile() } }), () => worker as unknown as ChildProcessWithoutNullStreams);
+  services.push(service);
+  try {
+    worker.stdout.write(JSON.stringify({ v: 1, event: "worker-ready", version: "1.2.3" }) + "\n");
+    expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].cliVersion).toBe("1.2.3");
+    for (let i = 0; i < 2; i++) {
+      await serviceRequest(p.socket, { op: "update", version: installedVersion() });
+    }
+    expect(worker.stdin.read().toString()).toBe("D");
+    expect((await serviceRequest(p.socket, { op: "status" })).pendingVersion).toBe(installedVersion());
+    expect(worker.stdin.writableEnded).toBe(false);
+  } finally { worker.emit("close", 0); }
+  await service.done;
+});
+
+// Unlike ordinary stop, a pending restart has an outcome and must still honor revocation.
+it.each(["stop", "revoked"])("honors %s during update", async mode => {
+  const p = paths();
+  const entries = sharedServiceSnapshot({ profiles: { a: sharedProfile() } });
+  let revoked = false;
+  const worker = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  worker.stdin.on("finish", () => worker.emit("close", 0));
+  const service = await runService(p, entries, () => worker as unknown as ChildProcessWithoutNullStreams, 1000, 35000,
+    { snapshot: () => entries, revoked: () => revoked });
+  services.push(service);
+  worker.stdout.write(JSON.stringify({ v: 1, event: "worker-ready", version: installedVersion() }) + "\n");
+  await serviceRequest(p.socket, { op: "update", version: installedVersion() });
+  if (mode === "stop") {
+    await serviceRequest(p.socket, { op: "stop" });
+    expect(service.update()).toBeUndefined();
+  } else {
+    revoked = true;
+    await vi.waitFor(() => expect(worker.stdin.writableEnded).toBe(true), { timeout: 3500 });
+  }
 });

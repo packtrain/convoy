@@ -65,17 +65,53 @@ enter continue · esc skip · skips in 10s
 - Prints the running version, then runs `npm install -g @useconvoy/cli@latest`
   with inherited stdio, so npm's own output and prompts (e.g. a permissions
   error) reach the user unchanged.
-- Exits with npm's exit code. If npm cannot be launched at all, prints
+- On install failure, leaves the service alone and exits with npm's exit code. If npm cannot be launched at all, prints
   `Could not run npm: …` and exits 1.
 - No registry pre-check: npm is the source of truth and finishes quickly when
   the installed version is already `latest`. Offline, npm's error is the
   message.
-- Takes no options and ignores profiles; the install is per machine, not per
-  project.
+- The install applies to the machine. The TUI uses an internal `--release`
+  option to install the exact version the user confirmed.
+
+### Local service restart (OS-3299)
+
+Local → Actions → Update CLI resolves npm latest, shows the installed and
+proposed versions and runs the same command with the confirmed version.
+Docker and SSH retain their existing controls. Each process reports its
+startup version. The TUI shows the installed version alongside the running
+service while a restart is pending. On disconnect it clears stale versions
+and follows the matching update record for any restart error.
+
+The updater takes the local installation lock, checks for a pending update
+and records the service epoch and online profiles. It closes the connection
+before running npm. A stopped service stays stopped. After installation,
+the updater checks the canonical package directory under `npm root -g`
+against the service's startup installation and opens a fresh connection
+to the original epoch. A matching running version needs no restart.
+Older services, launchers and workers without drain support require a
+one-time manual restart when idle.
+
+The service serializes the update with registration changes, records the
+epoch and online profiles in its private `update.json`, and sends one
+`D` byte over each worker's input. Isolated launchers advertise forwarding
+with `drain-ready`. Each worker announces its version with `worker-ready`.
+A connecting worker can cancel its initial lookup. Registered workers
+stop taking new claims and wait for active runs, prechecks and cleanup
+without a deadline. Enrollment revocation still stops the affected worker.
+An explicit stop or termination signal cancels the restart.
+
+After releasing the service lock, a background service starts its replacement.
+A foreground service exits with code 75 so the original wrapper can start
+and supervise the new process, including under systemd. The supervisor checks
+the new PID, service version and previously online workers' versions for up
+to a minute. The result file records failures by profile. While workers
+drain, the updater can detach after three seconds and prints the result
+path. Installation or verification errors observed by the command produce
+a nonzero exit code.
 
 ## Deliberately not included
 
-- No in-place self-update — `convoy update` is a thin wrapper over the install
+- The installer uses the global npm install
   path from [docs/cli/install](../../apps/docs/content/docs/cli/install.mdx).
 - No cached check timestamp: the lookup runs once per `connect` or `tui`
   process, which is already rare.

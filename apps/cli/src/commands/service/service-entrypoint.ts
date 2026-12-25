@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { verifyUpdate } from "./update.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { mutateCredentials } from "../../lib/config/credentials/resolution.js";
 import { exitAfterFlush } from "../../lib/connect-events.js";
@@ -71,6 +73,16 @@ async function main() {
   setups.stop();
   await service.close();
   release();
+  const update = service.update();
+  if (!update) return;
+
+  if (process.argv.includes("--foreground")) { process.exitCode = 75; return; }
+  const child = spawn(process.execPath, [...process.execArgv, process.argv[1]], {
+    detached: true, stdio: "ignore", windowsHide: true,
+  });
+  child.on("error", () => {});
+  child.unref();
+  await verifyUpdate(paths, child.pid);
 }
 main().catch((error: unknown) => {
   process.stdout.write(JSON.stringify({ error: startupFailure(error) }) + "\n");

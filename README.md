@@ -39,6 +39,9 @@ Follow the setup wizard to connect your deployment, project and local repo.
 Keep the CLI running, open a thread in the web app, select your connected
 profile and agent, and send a message. Run `convoy connect` to reconnect later.
 
+Run `convoy update` or choose **Local → Actions → Update CLI** in `convoy tui`.
+The local service finishes active runs before restarting.
+
 See [CLI setup](https://docs.convoy.build/docs/cli/setup-and-connect) for details.
 
 Convoy is developed and tested on macOS. Linux should work but gets less

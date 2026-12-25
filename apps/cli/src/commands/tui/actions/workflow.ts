@@ -35,6 +35,7 @@ export class ActionWorkflow {
     const target = this.host.targets[state.scope.connection];
     const client = this.host.client();
     const live = client && !client.isClosed && state.observations[state.scope.connection].health === "connected";
+    if (kind === "update") return target.update ? undefined : "Only available on Local.";
     if (kind === "start") return target.start ? undefined : target.startUnavailable ?? "Start is unavailable on this transport.";
     if (kind === "enroll") return target.enroll ? undefined : "Enroll runs on this machine or a managed Docker target.";
     if (kind === "unenroll") {
@@ -81,6 +82,13 @@ export class ActionWorkflow {
     if (reason) { this.host.set({ action: { kind, message: reason } }); return; }
     this.actionClient = this.host.client();
     const state = this.host.state();
+    if (kind === "update") {
+      const target = this.host.targets[state.scope.connection];
+      this.host.set({ action: { kind, busy: true } });
+      void target.latest!().then(release => this.host.set({ action: { kind, release, pending: true } }),
+        () => this.host.set({ action: { kind, message: "Cannot read the latest release from npm. Check your connection and retry." } }));
+      return;
+    }
     // A shared shell interrupts nothing, so it needs no pause or confirmation. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins
     const terminal = kind === "shell" || Boolean(loginRuntime(kind)), shared = terminal && this.host.targets[state.scope.connection].mode === "shared";
     // A shared Sign in runs its terminal through any registered project, then reloads them all, so it confirms.
@@ -183,6 +191,8 @@ export class ActionWorkflow {
         if (kind === "reload" || kind === "concurrency" || login) await this.refreshInspection();
       } else if (kind === "check") {
         message = checkLines(await target.check!(action.profile!)).join("\n");
+      } else if (kind === "update") {
+        message = await target.update!(action.release!);
       } else if (kind === "enroll") {
         // The enroll command shows the device code and waits for approval in the terminal.
         await this.host.shell(signal => target.enroll!(signal));
@@ -215,7 +225,7 @@ export class ActionWorkflow {
         message = `Cancellation accepted for run ${row.run!.runId}. Return to Runs to refresh.`;
       }
       if (!this.host.disposed() && revision === this.host.revision()) this.host.set({ action: { ...action, pending: false, busy: false, message, entries, cursor } });
-      if (kind === "start" && !this.host.disposed()) void this.host.connect();
+      if ((kind === "start" || kind === "update") && !this.host.disposed()) void this.host.connect();
     } catch (error) {
       if (this.host.disposed() || revision !== this.host.revision()) return;
       const uncertain = sent && !(error instanceof ServiceRejectedError) && (client?.isClosed || generation !== this.host.generation());

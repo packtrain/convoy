@@ -1,3 +1,5 @@
+import { NPM_LATEST_URL } from "../../lib/version.js";
+import { readUpdate } from "../service/update.js";
 import { spawn } from "node:child_process";
 import { enrollCommand } from "../environment/enroll.js";
 import type { EnvironmentProposal, EnvironmentMaintenance, EnvironmentForm, EnvironmentProgress } from "../environment/validators.js";
@@ -34,6 +36,9 @@ function runCli(args: string[], signal?: AbortSignal) {
 }
 
 export interface Connection {
+  latest?: () => Promise<string>;
+  updateResult?: () => ReturnType<typeof readUpdate>;
+  update?: (release: string) => Promise<string>;
   /** Local's mode, or a managed Docker record's; a shared target logs in without pausing or reloading its projects. */
   mode?: EnvironmentMode;
   /** Local's first-setup mode choice; `apply` saves the mode, installing the launcher for isolated. */
@@ -79,6 +84,22 @@ export function connections(selected?: string, home = homedir()): { targets: Con
   const runnable = mode === "shared" || isolated;
   const targets: Connection[] = [{
     id: "local", name: "Local", transport: "unix", endpoint: join(home, ".convoy/service/control.sock"),
+    latest: async () => {
+      const response = await fetch(NPM_LATEST_URL, { signal: AbortSignal.timeout(10000) });
+      const { version } = await response.json() as { version?: string };
+      if (!response.ok || !version || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Cannot resolve the latest Convoy CLI from npm.");
+      return version;
+    },
+    updateResult: () => readUpdate(servicePaths(home, false).directory),
+    update: release => new Promise<string>((resolve, reject) => {
+      const child = spawn(process.execPath, [...process.execArgv, process.argv[1], "update", "--release", release], { stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      const append = (data: Buffer) => { output = (output + data.toString()).slice(-8192); };
+      child.stdout.on("data", append);
+      child.stderr.on("data", append);
+      child.once("error", reject);
+      child.once("close", code => code === 0 ? resolve(output.trim()) : reject(new Error(output.trim() || "CLI update failed.")));
+    }),
     addProject: runnable ? addLocalProject : undefined,
     // An isolated project's folder is private to its account; its worker reports the repos.
     repos: mode === "shared" ? projectRepos : undefined,

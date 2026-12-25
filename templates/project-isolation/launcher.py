@@ -672,10 +672,16 @@ def supervise(config, entry, request, shell=False):
             child.stdin.write((json.dumps(payload) + "\n").encode())
             child.stdin.flush()
             selector.register(sys.stdin, selectors.EVENT_READ)
+            if request.get("holder") == "service":
+                print('{"v":1,"event":"drain-ready"}', flush=True)
         while child.poll() is None:
             if not shell and selector.select(0.1):
-                if not os.read(sys.stdin.fileno(), 1024):
+                command = os.read(sys.stdin.fileno(), 1024)
+                if not command:
                     stop()
+                elif command == b"D" and not stopping:
+                    child.stdin.write(b"D")
+                    child.stdin.flush()
             else:
                 time.sleep(0.1)
             if deadline and time.monotonic() >= deadline:

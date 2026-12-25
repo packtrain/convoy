@@ -252,7 +252,7 @@ export function App({ browser, onboardingLoad }: { browser: Browser; onboardingL
   return <Box flexDirection="column" width={size.width} height={size.height - 1} backgroundColor={palette.base}>
     {!state.detail && <Box flexDirection="column" flexShrink={0} paddingX={1} backgroundColor={palette.surface}>
       <Box height={1} gap={2}><Box flexShrink={0}><Text bold color={palette.accent}>convoy</Text></Box><Box flexGrow={1} flexShrink={1}><Text wrap="truncate" color={palette.text}>{plain(target.name)} / {plain(target.transport)}</Text></Box>
-        <Box flexShrink={narrow ? 1 : 0}><Text wrap="truncate" color={palette.muted}>client {clientVersion} · service {plain(observation.version)}</Text></Box></Box>
+        <Box flexShrink={narrow ? 1 : 0}><Text wrap="truncate" color={palette.muted}>{observation.updateError && <Text color={palette.warning}>{plain(observation.updateError)} · </Text>}client {clientVersion} · service {plain(observation.version)}{observation.snapshot?.pendingVersion ? ` · installed ${plain(observation.snapshot.pendingVersion)} pending restart` : ""}</Text></Box></Box>
       {failing && <Text wrap="truncate" color={palette.muted}>{plain(target.endpoint)}</Text>}
     </Box>}
     <Box height={Math.max(1, size.height - (state.detail ? 1 : 2 + header))}>

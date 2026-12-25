@@ -22,6 +22,7 @@ export interface Observation {
   health: Health;
   profiles: WorkerState[];
   version?: string;
+  updateError?: string;
   snapshot?: ServiceResponse;
   inspection?: ServiceInspection;
   guidance?: string[];

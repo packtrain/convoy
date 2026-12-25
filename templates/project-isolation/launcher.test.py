@@ -404,11 +404,18 @@ class LauncherPolicyTests(unittest.TestCase):
                 patch.object(launcher.subprocess, "Popen") as spawn:
             child = spawn.return_value
             child.stdin = pipe
-            statuses = iter([None, 0, 0])
-            child.poll.side_effect = lambda: (observed.append(pipe.closed), next(statuses))[1]
+            launcher.os.read.side_effect = [b"D", b""]
+            statuses = iter([None, None, 0, 0])
+            def poll():
+                if len(observed) == 1:
+                    self.assertTrue(pipe.getvalue().endswith(b"D"))
+                observed.append(pipe.closed)
+                return next(statuses)
+            child.poll.side_effect = poll
             child.returncode = 0
             selector.return_value.select.return_value = [True]
             launcher.supervise(config, entry, {"config": {}})
+            self.assertGreaterEqual(len(observed), 3)
             self.assertFalse(observed[0])
             self.assertTrue(pipe.closed)
             child.terminate.assert_not_called()
@@ -537,7 +544,9 @@ class LauncherPolicyTests(unittest.TestCase):
                     patch.object(launcher.signal, "signal"), patch.object(launcher.selectors, "DefaultSelector"), \
                     patch.object(launcher.subprocess, "Popen", side_effect=spawn), patch.object(launcher.sys, "stdout", output):
                 self.assertEqual(launcher.supervise(config, entry, {"config": {}, "holder": "service"}), 1)
-            self.assertEqual([json.loads(line)["reason"] for line in output.getvalue().splitlines()], expected)
+            events = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertEqual(events[0]["event"], "drain-ready")
+            self.assertEqual([event["reason"] for event in events[1:]], expected)
 
     def test_check_reports_each_precondition_without_changing_the_project(self):
         entry = {"identity": self.identity, "uid": 20001, "path": str(self.root / "a")}
