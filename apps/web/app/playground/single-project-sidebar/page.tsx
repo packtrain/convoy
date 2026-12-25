@@ -64,7 +64,6 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { externalRoutes } from "@/lib/navigation/routes";
-import { cn } from "@/lib/utils";
 
 interface PinnedList {
   id: string;
@@ -411,6 +410,8 @@ function ProjectSelector({
   onSelect: (id: string) => void;
   onNavigate: (page: string) => void;
 }) {
+  const { isMobile } = useSidebar();
+
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -425,7 +426,11 @@ function ProjectSelector({
               <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-xl">
+          <DropdownMenuContent
+            side={isMobile ? "top" : "right"}
+            align={isMobile ? "start" : "end"}
+            className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-xl"
+          >
             <div className="flex items-center gap-2 px-1.5 py-2">
               <ProfileAvatar />
               <span className="grid min-w-0 flex-1 text-sm leading-tight">
@@ -458,7 +463,7 @@ function ProjectSelector({
             {ORGANIZATIONS.filter((candidate) => candidate.id !== organization.id).map((candidate) => (
               <DropdownMenuSub key={candidate.id}>
                 <DropdownMenuSubTrigger className="cursor-pointer gap-2">
-                  <OrganizationTile organization={candidate} />
+                  <InitialsTile color={candidate.color} initials={candidate.name[0]} />
                   <span className="min-w-0 flex-1 truncate">{candidate.name}</span>
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="min-w-48 rounded-lg">
@@ -495,7 +500,7 @@ function ProjectItems({
 }) {
   return projects.map((candidate) => (
     <DropdownMenuItem key={candidate.id} className="cursor-pointer gap-2" onSelect={() => onSelect(candidate.id)}>
-      <ProjectTile project={candidate} className="size-5 text-[9px]" />
+      <InitialsTile color={candidate.color} initials={candidate.alias.slice(0, 2)} />
       <span className="min-w-0 flex-1 truncate">{candidate.name}</span>
       {candidate.id === currentId && <Check className="size-4" />}
     </DropdownMenuItem>
@@ -510,26 +515,14 @@ function ProfileAvatar() {
   );
 }
 
-function OrganizationTile({ organization }: { organization: Organization }) {
+function InitialsTile({ color, initials }: { color: string; initials: string }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-5 shrink-0 items-center justify-center rounded-md text-[10px] font-semibold text-white"
-      style={{ backgroundColor: organization.color }}
+      className="flex size-5 shrink-0 items-center justify-center rounded-[5px] font-semibold leading-none text-white"
+      style={{ backgroundColor: color, fontSize: initials.length === 1 ? 10 : 9 }}
     >
-      {organization.name[0]}
-    </span>
-  );
-}
-
-function ProjectTile({ project, className }: { project: Project; className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("flex shrink-0 items-center justify-center rounded-md font-semibold text-white", className)}
-      style={{ backgroundColor: project.color }}
-    >
-      {project.alias.slice(0, 2)}
+      <span className="[text-box:trim-both_cap_alphabetic]">{initials}</span>
     </span>
   );
 }

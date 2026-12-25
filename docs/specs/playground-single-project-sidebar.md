@@ -4,9 +4,13 @@ The sidebar header shows the Convoy logo and collapse button. When hidden,
 the sidebar reopens from the page header.
 
 The footer shows the profile name above the active project. Its menu opens
-upward with a static profile header. The avatar sits 10 px from the left edge
+to the right of the profile button with the default dropdown gap. The bottom
+edges align.
+On mobile it opens above the button. The profile header stays static.
+The avatar sits 10 px from the left edge
 and the gear sits 16 px from the right. Only the gear is a menu item in that header.
-Projects follow organization settings without a divider. The active project
+Projects follow organization settings without a divider. Project and organization
+avatars center their initials in a 20 px square with a 5 px corner radius. The active project
 has a checkmark. Other organizations have project submenus. Each list ends
 with its create action. Log out comes last. Project notifications stay
 in the footer. The menu omits Watch Tower and organization notifications.
