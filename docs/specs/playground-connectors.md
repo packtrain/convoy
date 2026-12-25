@@ -81,9 +81,9 @@ this is a visual prototype.
 
 At `/playground/connector-gateways`, use V3's project directory and full-page
 details. Keep search, service filtering, Expired only, stable URL fragments and
-the breadcrumb switcher. Show the route on each named connection. List gateways enabled for the current project below its connections. Show its
-spend against its own monthly cap. Label external resources by service. Linear
-teams belong to the connected Linear workspace. Convoy access uses projects.
+the breadcrumb switcher. Show the route on each named connection. List gateways
+enabled for the current project below its connections. Label external
+resources by service. Linear teams belong to the connected Linear workspace. Convoy access uses projects.
 The Connection tab shows the destination and links to the gateway credential.
 
 Add connection follows the existing split-view picker. Keep the category rail,
@@ -92,14 +92,17 @@ with a horizontal category strip. Search 240 mock services by name, task or
 method. Show each service once. Keep the search and category on Back.
 The first 12 services use familiar names. The remaining 228 are fictional.
 
-Try Linear to compare native, Composio and Treg. Choose a method explicitly,
-then choose a gateway account if several match. Skip single choices. Show the
-destination, account, cost and monthly cap before simulated authorization.
-Group the account and destination with the price. Show monthly project spend
-and its cap on a separate line with a progress bar. On phones the price sits
-below the route. Use the shared Input and Select controls with full-width
+Select Linear to open a single Connect panel. Connect via lists Native and
+each compatible gateway account enabled for the project. Use a provider mark,
+the account name and its external identity in both the trigger and the menu.
+Describe direct access for Native and flag expired keys. Show a sole option
+inline. Show the selected route and service destination. Connect Linear
+simulates sign-in directly. Keep the selected route on
+denial or Back from review. Show the verified workspace after sign-in. Allow
+switching to a different demo workspace from duplicate review.
+Use the shared Input and Select controls with full-width
 fields, 8 px between labels and controls and 20 px between groups.
-Keep optional guidance in info popovers beside labels. Show prices, access changes,
+Keep optional guidance in info popovers beside labels. Show access changes,
 blocking conditions and disconnect warnings without requiring a tap.
 
 A missing or expired credential links to OpenSana settings. A denied
@@ -110,18 +113,24 @@ the top and the action visible while the body scrolls.
 
 This demo explores organization ownership without changing the production
 permission model or the read-only V3 overview. In OpenSana, add a gateway,
-then explicitly enable individual projects and set a monthly USD cap for each.
-No project starts enabled on a new account. The first cap reached, project or
-account, stops paid calls. Revoking a project blocks its existing bindings and
-removes that route from its picker. Other projects keep their own connections,
-grants and spend. The gateway credential grants no service access by itself.
-Account settings show the shared cap, spend and dependent connections. A replacement keeps the original
-account identity. Before disconnect, separate active and paused automations
+enter a demo API key and choose which projects can use the account.
+Use the same branded header as connection details. Place Disconnect in the
+header menu. Give Account name and API key separate full-width rows and show
+only the saved key suffix. Keep each project on one line with its connection
+count and access switch. Show linked service icons when space allows.
+Save the account and project access together.
+Expand project counts to inspect dependent connections. Defer gateway usage,
+pricing, caps and spending history to OS-3304. Keep V1 focused on access.
+
+No project starts enabled on a new account. Revoking a project blocks its
+existing bindings and removes that route from its picker. Other projects keep
+their connections and grants. Each project authorizes services separately.
+A replacement key keeps the original account identity. Before disconnect,
+separate active and paused automations
 from historical thread counts. Keep dependent connections blocked on their
 original route. Never fall back, migrate or merge grants. Removing a single
 connection leaves its siblings alone.
 
-Use Empty demo or Catalog error to try recovery. Lower a monthly cap to
-the amount already spent to preview a blocked budget. Reload resets the demo.
-All support, pricing, usage and authorization results are illustrative. This
+Use Empty demo or Catalog error to try recovery. Reload resets the demo.
+All support and authorization results are illustrative. This
 visual exploration has no CLI command, backend, real secrets or provider calls.

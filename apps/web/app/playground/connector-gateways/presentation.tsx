@@ -10,7 +10,7 @@ import { MobileSheet } from "@/components/blocks/mobile/mobile-sheet";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { cn } from "@/lib/utils";
 import { services as brands, type Provider } from "../connectors/fixtures";
-import { type Gateway, type Connection, scopes, health, cost, type Method } from "./fixtures";
+import { type Gateway, type Connection, scopes, type Method } from "./fixtures";
 import { Switch } from "@/components/ui/switch";
 
 export const muted = "text-xs text-muted-foreground";
@@ -112,9 +112,9 @@ export function Mark({ name, large = false }: { name: string; large?: boolean })
       ) : name === "Gmail" ? (
         <span className="font-black text-red-500">M</span>
       ) : name === "Composio" ? (
-        <Boxes size={21} />
+        <Boxes size={large ? 40 : 21} strokeWidth={large ? 1.6 : 2} />
       ) : name === "Treg" ? (
-        <Triangle size={19} strokeWidth={3} />
+        <Triangle size={large ? 38 : 19} strokeWidth={3} />
       ) : name === "Native" ? (
         <Plug size={19} />
       ) : (
@@ -123,6 +123,67 @@ export function Mark({ name, large = false }: { name: string; large?: boolean })
     </span>
   );
 }
+export function ConnectionHeader({
+  provider,
+  name,
+  identity,
+  status,
+  context,
+  children,
+}: {
+  provider: string;
+  name: string;
+  identity: string;
+  status?: string;
+  context?: string;
+  children?: ReactNode;
+}) {
+  const accents: Record<string, string> = { Linear: "#7775fa", HubSpot: "#ff784b", Composio: "#9473f5", Treg: "#19ac99" };
+  const accent = accents[provider] ?? "#8197b7";
+  return (
+    <section className="relative flex items-center gap-3 overflow-hidden rounded-2xl border p-4 sm:gap-5 sm:p-7">
+      <div
+        className="pointer-events-none absolute inset-0"
+        aria-hidden
+        style={{
+          background: "linear-gradient(105deg,currentColor 0%,transparent 60%,currentColor 130%)",
+          opacity: 0.13,
+          color: accent,
+        }}
+      />
+      <svg
+        aria-hidden
+        className="absolute right-0 top-1/2 hidden -translate-y-1/2 opacity-35 sm:block"
+        width="300"
+        height="180"
+        viewBox="0 0 300 180"
+        stroke={accent}
+        strokeWidth="1.5"
+      >
+        {Array.from({ length: 18 }, (_, i) => (
+          <path key={i} d={`M${i * 15 - 80} 0l170 180`} />
+        ))}
+      </svg>
+      <div className="relative">
+        <Mark name={provider} large />
+      </div>
+      <div className="relative min-w-0 flex-1">
+        <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl">{name}</h1>
+        <p className="mt-0.5 truncate text-muted-foreground">
+          {provider} · {identity}
+        </p>
+        {status && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Status value={status} />
+            {context && <span className={muted}>· {context}</span>}
+          </div>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function Status({ value }: { value: string }) {
   return (
     <span
@@ -209,27 +270,6 @@ export function Panel({
     </Dialog>
   );
 }
-function SpendBar({ account: a }: { account: Pick<Gateway, "spend" | "limit"> }) {
-  return (
-    <div className="h-1 overflow-hidden rounded-full bg-muted">
-      <div
-        className={cn("h-full rounded-full", a.spend >= a.limit ? "bg-warning" : "bg-foreground/55")}
-        style={{ width: Math.min(100, (100 * a.spend) / a.limit) + "%" }}
-      />
-    </div>
-  );
-}
-export function Budget({ account: a }: { account: Pick<Gateway, "spend" | "limit"> }) {
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <div className="flex items-center justify-between gap-1 text-xs tabular-nums">
-        <span className="font-medium">${a.spend.toFixed(2)}</span>
-        <span className="text-muted-foreground">/ ${a.limit}</span>
-      </div>
-      <SpendBar account={a} />
-    </div>
-  );
-}
 export function RouteSummary({
   project,
   gateway,
@@ -244,7 +284,7 @@ export function RouteSummary({
   former?: string;
 }) {
   return (
-    <section className="divide-y rounded-xl border bg-muted/25 text-sm">
+    <section className="rounded-xl border bg-muted/25 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5">
         <Mark name={method} />
         <div className="min-w-0 flex-1">
@@ -253,23 +293,7 @@ export function RouteSummary({
           </p>
           <p className={cn(muted, "mt-0.5")}>{method === "Native" ? project + " project" : project + " project → " + service}</p>
         </div>
-        <div className="flex w-full flex-wrap items-center justify-between gap-x-2 pt-1 sm:block sm:w-auto sm:pt-0 sm:text-right">
-          <p className="font-medium tabular-nums">{method === "Treg" ? "Paid calls blocked" : cost(method)}</p>
-          <p className={cn(muted, "mt-0.5")}>{method === "Treg" ? "Price unavailable" : "Service fees may apply"}</p>
-        </div>
       </div>
-      {gateway && (
-        <div className="space-y-2 px-4 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-            <span className="text-muted-foreground">Project spend this month</span>
-            <span className="tabular-nums">
-              <span className="font-medium">${gateway.spend.toFixed(2)}</span> of ${gateway.limit}
-            </span>
-          </div>
-          <SpendBar account={gateway} />
-          {health(gateway) !== "Connected" && <Status value={health(gateway)} />}
-        </div>
-      )}
     </section>
   );
 }

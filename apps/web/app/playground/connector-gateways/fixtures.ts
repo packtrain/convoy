@@ -1,18 +1,15 @@
 export type Method = "Native" | "Composio" | "Treg";
 export type Service = { id: string; name: string; category: string; methods: Method[]; description: string };
 export const projects = ["Convoy", "Website", "Desktop", "Documentation"];
-export type Grant = { enabled: boolean; limit: number; spend: number };
 export type Gateway = {
-  grants: Record<string, Grant>;
+  grants: Record<string, boolean>;
   revoked?: boolean;
-  accountFull?: boolean;
+  keyHint?: string;
   id: string;
   provider: Exclude<Method, "Native">;
   name: string;
   identity: string;
   expired: boolean;
-  spend: number;
-  limit: number;
 };
 export type Connection = {
   project: string;
@@ -129,33 +126,27 @@ export const services: Service[] = [
 export const gateways: Gateway[] = [
   {
     id: "comp-prod",
-    grants: { Convoy: { enabled: true, limit: 25, spend: 12.4 }, Website: { enabled: true, limit: 10, spend: 6 } },
+    grants: { Convoy: true, Website: true },
     provider: "Composio",
     name: "Production",
     identity: "workspace_prod_42",
     expired: false,
-    spend: 18.4,
-    limit: 50,
   },
   {
     id: "comp-lab",
-    grants: { Convoy: { enabled: true, limit: 10, spend: 3.2 } },
+    grants: { Convoy: true },
     provider: "Composio",
     name: "Experiments",
     identity: "workspace_lab_08",
     expired: false,
-    spend: 3.2,
-    limit: 10,
   },
   {
     id: "treg",
-    grants: { Convoy: { enabled: true, limit: 15, spend: 6.8 } },
+    grants: { Convoy: true },
     provider: "Treg",
     name: "Research",
     identity: "account_research_17",
     expired: true,
-    spend: 6.8,
-    limit: 20,
   },
 ];
 export const connections: Connection[] = [
@@ -249,11 +240,7 @@ export const connections: Connection[] = [
   },
 ];
 export function forProject(a: Gateway, project: string): Gateway {
-  const grant = a.grants[project];
-  return { ...a, revoked: !grant?.enabled, accountFull: a.spend >= a.limit, spend: grant?.spend ?? 0, limit: grant?.limit ?? 0 };
-}
-export function cost(method: Method) {
-  return method === "Native" ? "No gateway fee" : method === "Composio" ? "$0.002 per read" : "Price unknown · paid calls blocked";
+  return { ...a, revoked: !a.grants[project] };
 }
 export function identity(service: Service, distinct: boolean) {
   if (distinct) return "Sandbox · ws_2099";
@@ -284,15 +271,5 @@ export function route(c: Connection, accounts: Gateway[]) {
     : c.method + " / " + (accounts.find((a) => a.id === c.gateway)?.name ?? c.formerGateway ?? "Disconnected");
 }
 export function health(a?: Gateway) {
-  return a?.revoked
-    ? "Revoked"
-    : a?.expired
-      ? "Expired"
-      : a?.accountFull
-        ? "Account limit"
-        : a && a.spend >= a.limit
-          ? "At limit"
-          : a?.provider === "Treg"
-            ? "Unpriced"
-            : "Connected";
+  return a?.revoked ? "Revoked" : a?.expired ? "Expired" : "Connected";
 }

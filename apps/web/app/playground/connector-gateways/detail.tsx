@@ -13,23 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { type Gateway, type Connection, serviceFor, route, health, scopes } from "./fixtures";
-import {
-  Help,
-  Panel,
-  Notice,
-  Mark,
-  Status,
-  Budget,
-  RouteSummary,
-  group,
-  muted,
-  row,
-  FormField,
-  FieldSelect,
-  actionable,
-} from "./presentation";
+import { Help, Panel, Notice, Mark, ConnectionHeader, RouteSummary, group, muted, row, FormField } from "./presentation";
 
-function Impact({
+export function Impact({
   name,
   items,
   close,
@@ -117,167 +103,6 @@ function Impact({
     </Panel>
   );
 }
-type Common = { accounts: Gateway[]; items: Connection[]; viewer: boolean; close: () => void; remove: () => void };
-export function GatewayDetail({
-  value,
-  accounts,
-  items,
-  viewer,
-  close,
-  remove,
-  save,
-  open,
-  locked,
-}: { value: Gateway | Gateway["provider"]; save: (a: Gateway) => void; open: (c: Connection) => void; locked: boolean } & Common) {
-  const a = typeof value === "string" ? undefined : value;
-  const [provider, setProvider] = useState<Gateway["provider"]>(typeof value === "string" ? value : value.provider);
-  const [name, rename] = useState(a?.name ?? ""),
-    [limit, setLimit] = useState(String(a?.limit ?? 25)),
-    [confirm, ask] = useState(false);
-  const [key, setKey] = useState<"saved" | "valid" | "invalid" | "none">(a && !a.expired ? "saved" : "none");
-  const linked = a ? items.filter((c) => c.gateway === a.id) : [];
-  const taken = accounts.some((x) => x.id !== a?.id && x.provider === provider && x.name.toLowerCase() === name.trim().toLowerCase());
-  const valid = key === "saved" || key === "valid";
-  if (confirm && a) return <Impact gateway name={a.name} items={linked} close={close} back={() => ask(false)} remove={remove} />;
-  return (
-    <Panel
-      mark={provider}
-      title={a ? a.name : "Add gateway account"}
-      subtitle={provider + " · OpenSana organization"}
-      close={close}
-      footer={
-        !viewer && (
-          <>
-            {a && (
-              <Button variant="ghost" className="mr-auto text-destructive" onClick={() => ask(true)}>
-                Disconnect…
-              </Button>
-            )}
-            <Button
-              disabled={!valid || !name.trim() || taken || !Number.isFinite(+limit) || +limit <= 0}
-              onClick={() => {
-                const id = a?.id ?? crypto.randomUUID();
-                save({
-                  id,
-                  name: name.trim(),
-                  provider,
-                  grants: a?.grants ?? {},
-                  limit: +limit,
-                  spend: a?.spend ?? 0,
-                  expired: false,
-                  identity: a?.identity ?? "workspace_" + id.slice(0, 6),
-                });
-              }}
-            >
-              {a ? "Save changes" : "Add account"}
-            </Button>
-          </>
-        )
-      }
-    >
-      <div className="space-y-5">
-        {!a && !locked && (
-          <div className="grid grid-cols-2 gap-2">
-            {(["Composio", "Treg"] as const).map((p) => (
-              <button
-                key={p}
-                aria-pressed={p === provider}
-                className={cn(actionable, "rounded-xl border px-3 aria-pressed:border-foreground")}
-                onClick={() => {
-                  setProvider(p);
-                  setKey("none");
-                }}
-              >
-                <Mark name={p} />
-                {p}
-                {p === provider && <Check size={14} />}
-              </button>
-            ))}
-          </div>
-        )}
-        <FormField id="gateway-name" label="Account name">
-          <Input
-            id="gateway-name"
-            readOnly={viewer}
-            placeholder="e.g. Sales operations"
-            value={name}
-            onChange={(e) => rename(e.target.value)}
-          />
-          {taken && <span className="text-xs text-destructive">That name is already in use for {provider}.</span>}
-        </FormField>
-        <FormField
-          id="credential"
-          label="Credential"
-          help="The organization owns this key. Each project still authorizes its own services."
-        >
-          <FieldSelect
-            id="credential"
-            disabled={viewer}
-            placeholder={a?.expired ? "Choose a replacement key" : "Select a demo key"}
-            value={key === "none" ? "" : key}
-            onChange={(value) => setKey(value as typeof key)}
-            options={[
-              ...(a && !a.expired ? [{ value: "saved", label: "Current credential · •••• 4f2a" }] : []),
-              { value: "valid", label: "Valid demo key · •••• 6c18" },
-              { value: "invalid", label: "Invalid demo key · •••• 0000" },
-            ]}
-          />
-          {a && <p className={muted}>{a.identity} · Added by Alex</p>}
-          {key === "invalid" ? (
-            <Notice>Verification failed. Choose a valid demo key to continue.</Notice>
-          ) : valid ? (
-            <p className="flex items-center gap-1 text-xs text-success">
-              <Check size={14} />
-              Verified{a ? " · Same gateway identity" : ""}
-            </p>
-          ) : a?.expired ? (
-            <Notice>
-              This credential expired. {linked.length === 1 ? "One connection needs it." : linked.length + " connections need it."}
-            </Notice>
-          ) : null}
-        </FormField>
-        <FormField
-          id="gateway-limit"
-          label="Monthly spending cap (USD)"
-          help="All projects share this cap. Paid calls stop at the cap or when the price is unknown. External fees are separate."
-        >
-          <Input
-            id="gateway-limit"
-            type="number"
-            min="0.01"
-            step="0.01"
-            value={limit}
-            readOnly={viewer}
-            onChange={(e) => setLimit(e.target.value)}
-          />
-          {a && +limit > 0 && <Budget account={{ ...a, limit: +limit }} />}
-          {a && a.spend >= +limit && <Notice>This cap stops new paid calls now.</Notice>}
-        </FormField>
-        {a && (
-          <section>
-            <h3 className="mb-2 font-medium">Dependent connections · {linked.length}</h3>
-            {linked.length ? (
-              <div className={group}>
-                {linked.map((c) => (
-                  <button key={c.id} className={actionable} onClick={() => open(c)}>
-                    <Mark name={serviceFor(c).name} />
-                    <span className="flex-1">
-                      {c.project} · {c.name}
-                    </span>
-                    <ChevronRight size={15} />
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className={muted}>No services use this credential yet.</p>
-            )}
-          </section>
-        )}
-      </div>
-    </Panel>
-  );
-}
-
 function Switcher({
   accounts,
   current,
@@ -436,42 +261,13 @@ export function Detail({
         <ChevronRight className="hidden size-3 sm:block" />
         <Switcher accounts={accounts} current={item} items={siblings} choose={(c) => choose(c.id)} add={add} />
       </nav>
-      <section className="relative flex items-center gap-3 overflow-hidden rounded-2xl border p-4 sm:gap-5 sm:p-7">
-        <div
-          className="pointer-events-none absolute inset-0"
-          aria-hidden
-          style={{
-            background: "linear-gradient(105deg,currentColor 0%,transparent 60%,currentColor 130%)",
-            opacity: 0.13,
-            color: item.service === "linear" ? "#7775fa" : item.service === "hubspot" ? "#ff784b" : "#8197b7",
-          }}
-        />
-        <svg
-          aria-hidden
-          className="absolute right-0 top-1/2 hidden -translate-y-1/2 opacity-35 sm:block"
-          width="300"
-          height="180"
-          viewBox="0 0 300 180"
-          stroke={item.service === "linear" ? "#7775fa" : "#8197b7"}
-          strokeWidth="1.5"
-        >
-          {Array.from({ length: 18 }, (_, i) => (
-            <path key={i} d={`M${i * 15 - 80} 0l170 180`} />
-          ))}
-        </svg>
-        <div className="relative">
-          <Mark name={service.name} large />
-        </div>
-        <div className="relative min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl">{item.name}</h1>
-          <p className="mt-0.5 truncate text-muted-foreground">
-            {service.name} · {item.identity}
-          </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Status value={item.blocked ? "Blocked" : health(gateway)} />
-            <span className={muted}>· {route(item, accounts)}</span>
-          </div>
-        </div>
+      <ConnectionHeader
+        provider={service.name}
+        name={item.name}
+        identity={item.identity}
+        status={item.blocked ? "Blocked" : health(gateway)}
+        context={route(item, accounts)}
+      >
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button className="relative self-start bg-background" variant="outline" size="icon-sm" aria-label="Connection actions">
@@ -494,7 +290,7 @@ export function Detail({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </section>
+      </ConnectionHeader>
       {disabled && (
         <div className="mt-5">
           <Notice>

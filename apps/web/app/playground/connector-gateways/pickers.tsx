@@ -4,14 +4,39 @@ import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { MobileSheet } from "@/components/blocks/mobile/mobile-sheet";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useState, useRef } from "react";
-import { ArrowRight, ChevronRight, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, ChevronRight, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
-import { type Connection, type Gateway, type Service, type Method, services, identity, health, cost, route, scopes } from "./fixtures";
-import { Panel, Notice, Mark, Status, Grants, RouteSummary, actionable, group, muted, FormField, FieldSelect } from "./presentation";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-type Provider = Gateway["provider"];
+import { type Connection, type Gateway, type Service, type Method, services, identity, route, scopes } from "./fixtures";
+import { Panel, Notice, Mark, Grants, RouteSummary, muted, FormField } from "./presentation";
+
+type RouteOption = { value: string; method: Method; gateway?: Gateway };
+function RouteLabel({ option, service }: { option: RouteOption; service: string }) {
+  const { method, gateway } = option;
+  return (
+    <>
+      <Mark name={method} />
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate font-medium">
+          {method}
+          {gateway && (
+            <>
+              <span className="mx-1.5 text-muted-foreground">·</span>
+              {gateway.name}
+            </>
+          )}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">{gateway?.identity ?? "Connect directly to " + service}</span>
+      </span>
+      {gateway?.expired && (
+        <span className="shrink-0 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs text-warning-foreground">Expired</span>
+      )}
+    </>
+  );
+}
+
 export function Setup({
   project,
   service: s,
@@ -21,7 +46,6 @@ export function Setup({
   back,
   add,
   manage,
-  suspended,
 }: {
   project: string;
   service: Service;
@@ -30,163 +54,113 @@ export function Setup({
   close: () => void;
   back: () => void;
   add: (c: Connection) => void;
-  manage: (a: Gateway | Provider) => void;
-  suspended: boolean;
+  manage: (a?: Gateway) => void;
 }) {
-  const only = s.methods.length === 1 ? s.methods[0] : undefined;
-  const [method, choose] = useState<Method | undefined>(only),
-    [id, selectId] = useState<string>(),
-    [distinct, setDistinct] = useState(false),
-    [denied, deny] = useState(false),
-    [draft, edit] = useState<Connection>(),
-    [ack, accept] = useState(false);
-  const available = accounts.filter((a) => a.provider === method);
-  const gateway = available.length === 1 ? available[0] : available.find((a) => a.id === id);
-  const previous = () => {
-    deny(false);
-    accept(false);
-    if (draft) edit(undefined);
-    else if (id && available.length > 1) selectId(undefined);
-    else if (!only && method) choose(undefined);
-    else back();
-  };
-  if (suspended) return null;
-  const base = { mark: s.name, close, back: previous };
-  if (!method)
-    return (
-      <Panel {...base} title={"Connect " + s.name} subtitle="Choose a method · Demo pricing and availability">
-        <div className={group}>
-          {s.methods.map((m) => {
-            const list = accounts.filter((a) => a.provider === m);
-            return (
-              <button key={m} className={cn(actionable, "py-4")} onClick={() => choose(m)}>
-                <Mark name={m} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2 font-medium">
-                    {m}
-                    {m === "Native" && <span className="rounded bg-success/10 px-1.5 py-0.5 text-[11px] text-success">Recommended</span>}
-                  </span>
-                  <span className={cn(muted, "mt-1 block")}>
-                    {m === "Native"
-                      ? "Direct access"
-                      : list.length
-                        ? list.length === 1 && list[0].expired
-                          ? "Credential expired"
-                          : list.length + " available " + (list.length === 1 ? "account" : "accounts")
-                        : "Setup required"}{" "}
-                    · {cost(m)}
-                  </span>
-                </span>
-                <ChevronRight size={16} />
-              </button>
-            );
-          })}
-        </div>
-      </Panel>
-    );
-  if (method !== "Native" && !gateway)
+  const options: RouteOption[] = [];
+  if (s.methods.includes("Native")) options.push({ value: "native", method: "Native" });
+  for (const gateway of accounts) {
+    if (s.methods.includes(gateway.provider)) options.push({ value: gateway.id, method: gateway.provider, gateway });
+  }
+  const [id, selectId] = useState(options.find((o) => !o.gateway?.expired)?.value ?? options[0]?.value);
+  const [denied, deny] = useState(false);
+  const [draft, edit] = useState<Connection>();
+  const [ack, accept] = useState(false);
+  const selected = options.find((o) => o.value === id);
+  const base = { mark: s.name, close, back };
+  if (!selected)
     return (
       <Panel
         {...base}
-        title={"Choose a " + method + " account"}
-        subtitle={"For " + s.name + " · " + project + " project"}
-        footer={
-          <Button variant="outline" onClick={() => manage(method)}>
-            <Plus />
-            Set up {method} in OpenSana
-          </Button>
-        }
+        title={"Connect " + s.name}
+        subtitle={project + " project"}
+        footer={<Button onClick={() => manage()}>Manage gateways</Button>}
       >
-        {available.length ? (
-          <div className={group}>
-            {available.map((a) => (
-              <button key={a.id} className={actionable} onClick={() => selectId(a.id)}>
-                <Mark name={method} />
-                <span className="flex-1">
-                  <span className="block font-medium">{a.name}</span>
-                  <span className={muted}>
-                    {a.identity} · ${a.spend.toFixed(2)} / ${a.limit}
-                  </span>
-                </span>
-                <Status value={health(a)} />
-                <ChevronRight size={15} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p>
-            An OpenSana admin must enable {method} for {project} and set a monthly cap before you can authorize {s.name}.
-          </p>
-        )}
+        Ask an OpenSana admin to enable a compatible gateway for {project}.
       </Panel>
     );
-  const summary = <RouteSummary project={project} service={s.name} gateway={gateway} method={method} />;
+  const { gateway, method } = selected;
+  function authorize(sandbox = false) {
+    deny(false);
+    accept(false);
+    edit({
+      id: crypto.randomUUID(),
+      name: s.name + " · " + (sandbox ? "Sandbox" : "OpenSana"),
+      service: s.id,
+      method,
+      project,
+      gateway: gateway?.id,
+      identity: identity(s, sandbox),
+      read: false,
+      events: false,
+      native: false,
+      resource: scopes(s.id)[0],
+      threads: 0,
+      automations: [],
+    });
+  }
   if (!draft)
     return (
       <Panel
         {...base}
-        title={"Authorize " + s.name}
-        subtitle="Demo only · No sign-in or charges"
+        title={"Connect " + s.name}
+        subtitle={project + " project · Demo authorization"}
         footer={
           gateway?.expired ? (
             <Button onClick={() => manage(gateway)}>
               <RefreshCw />
-              Repair in OpenSana
+              Replace key in OpenSana
             </Button>
           ) : (
             <>
               <Button variant="ghost" onClick={() => deny(true)}>
                 Simulate denial
               </Button>
-              <Button
-                onClick={() => {
-                  deny(false);
-                  edit({
-                    id: crypto.randomUUID(),
-                    name: s.name + " · " + (distinct ? "Sandbox" : "OpenSana"),
-                    service: s.id,
-                    method,
-                    project,
-                    gateway: gateway?.id,
-                    identity: identity(s, distinct),
-                    read: false,
-                    events: false,
-                    native: false,
-                    resource: scopes(s.id)[0],
-                    threads: 0,
-                    automations: [],
-                  });
-                }}
-              >
-                Authorize demo account <ArrowRight />
+              <Button onClick={() => authorize()}>
+                Connect {s.name}
+                <ArrowUpRight />
               </Button>
             </>
           )
         }
       >
         <div className="space-y-5">
-          {summary}
-          {gateway?.expired ? (
-            <Notice>Repair this credential before authorizing {s.name}. Convoy won’t switch accounts.</Notice>
-          ) : (
-            <>
-              <FormField id="service-account" label={s.name + " account"}>
-                <FieldSelect
-                  id="service-account"
-                  value={distinct ? "sandbox" : "main"}
-                  onChange={(value) => {
-                    setDistinct(value === "sandbox");
-                    deny(false);
-                  }}
-                  options={[
-                    { value: "main", label: identity(s, false) },
-                    { value: "sandbox", label: identity(s, true) },
-                  ]}
-                />
-              </FormField>
-              {denied && <Notice>Authorization declined. Try again or choose another account.</Notice>}
-            </>
+          {options.length > 1 && (
+            <FormField id="connect-via" label="Connect via">
+              <Select
+                value={id}
+                onValueChange={(value) => {
+                  selectId(value);
+                  deny(false);
+                }}
+              >
+                <SelectTrigger
+                  id="connect-via"
+                  className="w-full cursor-pointer gap-3 rounded-xl px-3 data-[size=default]:h-16 *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:flex-1 *:data-[slot=select-value]:gap-3"
+                >
+                  <SelectValue>
+                    <RouteLabel option={selected} service={s.name} />
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width) rounded-xl">
+                  <SelectGroup className="space-y-0.5">
+                    {options.map((o) => (
+                      <SelectItem
+                        key={o.value}
+                        value={o.value}
+                        textValue={o.method + " " + (o.gateway?.name ?? "")}
+                        className="rounded-lg py-2 pl-2 pr-9 data-[state=checked]:bg-muted *:[span]:last:w-full *:[span]:last:min-w-0 *:[span]:last:gap-3"
+                      >
+                        <RouteLabel option={o} service={s.name} />
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </FormField>
           )}
+          {options.length === 1 && <RouteSummary project={project} service={s.name} gateway={gateway} method={method} />}
+          {gateway?.expired && <Notice>An OpenSana admin must replace this expired key before you can connect.</Notice>}
+          {denied && <Notice>Authorization declined. You can try again.</Notice>}
         </div>
       </Panel>
     );
@@ -195,6 +169,7 @@ export function Setup({
   return (
     <Panel
       {...base}
+      back={() => edit(undefined)}
       title="Review access"
       subtitle={s.name + " · " + route(draft, accounts)}
       footer={
@@ -211,6 +186,11 @@ export function Setup({
           <ShieldCheck size={16} className="text-success" />
           Verified · {draft.identity}
         </p>
+        {matches.length > 0 && draft.identity !== identity(s, true) && (
+          <Button variant="outline" size="sm" onClick={() => authorize(true)}>
+            Try another demo workspace
+          </Button>
+        )}
         {matches.length > 0 && (
           <Notice>
             <strong>This account is already connected</strong>
@@ -230,7 +210,7 @@ export function Setup({
           {taken && <span className="text-xs text-destructive">Use a different name.</span>}
         </FormField>
         <Grants draft={draft} change={edit} />
-        <p className={muted}>No write access. {cost(method)}.</p>
+        <p className={muted}>No write access.</p>
       </div>
     </Panel>
   );

@@ -32,9 +32,9 @@ import {
   route,
   health,
 } from "./fixtures";
-import { Help, Budget, Mark, Panel, Status, actionable, group, muted } from "./presentation";
+import { Mark, Panel, Status, actionable, group, muted } from "./presentation";
 import { Setup } from "./pickers";
-import { Detail, GatewayDetail } from "./detail";
+import { Detail } from "./detail";
 
 function state(c: Connection, accounts: Gateway[]) {
   return c.blocked ? "Blocked" : health(accounts.find((a) => a.id === c.gateway));
@@ -57,9 +57,8 @@ export default function Page() {
   const [tab, setTab] = useState("");
   const [catalog, browse] = useState(false);
   const [error, fail] = useState(false);
-  const [account, manage] = useState<Gateway | Gateway["provider"]>();
+
   const [service, setup] = useState<Service>();
-  const [pastSpend, setPastSpend] = useState(0);
   const hash = useSyncExternalStore(
     subscribe,
     () => location.hash,
@@ -96,7 +95,6 @@ export default function Page() {
     onlyExpired(false);
   }
   function close() {
-    manage(undefined);
     fail(false);
     setup(undefined);
     browse(false);
@@ -106,7 +104,6 @@ export default function Page() {
     close();
     setItems(empty ? [] : connections);
     setAccounts(empty ? [] : gateways);
-    setPastSpend(0);
     fail(false);
     navigate();
   }
@@ -192,9 +189,14 @@ export default function Page() {
             items={records}
             selected={gatewaysList.find((a) => a.id === id)}
             show={organization}
-            manage={manage}
+            creating={id === "new"}
+            open={open}
+            remove={(account) => {
+              setAccounts(gatewaysList.filter((a) => a.id !== account.id));
+              setItems(records.map((c) => (c.gateway === account.id ? { ...c, blocked: true, formerGateway: account.name } : c)));
+              organization();
+            }}
             save={saveGateway}
-            pastSpend={pastSpend}
           />
         ) : current ? (
           <Detail
@@ -319,9 +321,6 @@ export default function Page() {
                 <h2 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <KeyRound className="size-3.5" />
                   Organization gateways <span>{allowed.length}</span>
-                  <Help label="organization gateways">
-                    Each cap covers all {project} connections using that gateway account. Prices and routes are examples.
-                  </Help>
                 </h2>
                 <Button variant="outline" size="sm" onClick={() => organization()}>
                   <Building2 />
@@ -340,12 +339,6 @@ export default function Page() {
                           <span className="block truncate text-xs text-muted-foreground">
                             {a.provider} · {count} {count === 1 ? "connection" : "connections"}
                           </span>
-                          <span className="text-xs text-muted-foreground sm:hidden">
-                            ${a.spend.toFixed(2)} / ${a.limit}
-                          </span>
-                        </span>
-                        <span className="hidden w-44 pr-8 sm:block">
-                          <Budget account={a} />
                         </span>
                         <span className="sm:w-24">
                           <Status value={health(a)} />
@@ -382,53 +375,17 @@ export default function Page() {
           project={project}
           accounts={allowed}
           items={items}
-          suspended={!!account}
           close={close}
           back={() => {
             setup(undefined);
             browse(true);
           }}
-          manage={(a) => {
-            if (typeof a === "string") {
-              organization();
-              manage(a);
-            } else organization(a.id);
-          }}
+          manage={(a) => organization(a?.id)}
           add={(c) => {
             setItems([...records, c]);
             close();
             clear();
             open(c);
-          }}
-        />
-      )}
-      {account && (
-        <GatewayDetail
-          key={typeof account === "string" ? account : account.id}
-          value={account}
-          locked={!!service}
-          items={records}
-          accounts={gatewaysList}
-          viewer={false}
-          close={() => manage(undefined)}
-          open={(c) => {
-            setup(undefined);
-            browse(false);
-            open(c);
-          }}
-          save={(a) => {
-            saveGateway(a);
-            organization(a.id);
-            manage(undefined);
-          }}
-          remove={() => {
-            if (typeof account === "string") return;
-            setPastSpend(pastSpend + account.spend);
-            setAccounts(gatewaysList.filter((a) => a.id !== account.id));
-            setItems(records.map((c) => (c.gateway === account.id ? { ...c, blocked: true, formerGateway: account.name } : c)));
-            close();
-            clear();
-            organization();
           }}
         />
       )}
