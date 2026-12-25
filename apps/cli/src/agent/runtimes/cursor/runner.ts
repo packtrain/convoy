@@ -12,7 +12,7 @@ import {
   type RunnerExecutionOptions,
   type RunnerExecutionResult,
 } from "../contracts.js";
-import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
+import { recordConvoyInstructions, withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { getDebugLevel } from "../debug.js";
 import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
 import type { CursorAuth } from "../../../lib/config/credentials/validators.js";
@@ -247,9 +247,10 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
       child.stdin?.on("error", () => {});
       // First-message agent prompt delivery: fresh sessions only (print mode
       // has no system-prompt flag; rules files would mutate the checkout).
-      child.stdin?.end(withFirstMessageAgentInstructions(prompt, options));
+      child.stdin?.end(withFirstMessageAgentInstructions(prompt, options, false));
 
       let continuationId = options.continuationId;
+      let recorded = false;
       let lastOutputAt = Date.now();
       let idleTimedOut = false;
       const idleWatchdog = setInterval(() => {
@@ -311,6 +312,11 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
             const sessionId = extractCursorSessionId(parsed);
             if (sessionId) {
               continuationId = sessionId;
+            }
+            // Only the turn's own output shows Cursor took the prompt; its init and echoed user lines come first.
+            if (!recorded && continuationId && ["assistant", "thinking", "tool_call"].includes(type)) {
+              recorded = true;
+              recordConvoyInstructions(continuationId, options, false);
             }
 
             debugLog(type, trimmed);

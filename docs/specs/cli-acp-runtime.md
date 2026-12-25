@@ -25,7 +25,7 @@ Facts marked **verified** come from traffic recorded on Copilot CLI 1.0.129 (sig
 
 **Sign-in.** Signed out, `session/new` fails with `-32000 Authentication required` (verified, with an empty `HOME`). The run fails with "GitHub Copilot is not signed in on this machine. Run `convoy acp login github-copilot` in a terminal, then retry." Convoy never calls `authenticate`: Copilot's only method runs `copilot login` in a terminal.
 
-**Instructions.** Copilot has no system-prompt channel over ACP, so delivery is `first-message`: the bound Project agent's block, the thread identity line and the workspace notice go before the first prompt's text.
+**Instructions.** Copilot has no system-prompt channel over ACP, so delivery is `first-message`: the bound Project agent's block, the thread identity line, the Convoy guide and the workspace notice go before the first prompt's text ([cli-thread-agents.md](cli-thread-agents.md#convoy-guide-os-3292)).
 
 **Other session updates** (verified): Copilot sends `available_commands_update` up to six times per session, `config_option_update` with its mode, model and permission options, `session_info_update` with a title, and `usage_update` before each step. On a cancel with no reply text yet, and after a denied edit, it sends the message chunk "Info: Operation cancelled by user", which the transcript shows.
 

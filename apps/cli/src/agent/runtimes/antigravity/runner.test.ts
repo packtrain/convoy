@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { RunnerExecutionError, type ContentChunk } from "../contracts.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { convoyInstructions } from "../agent-instructions.js";
 import { ANTIGRAVITY_EXECUTABLE_ENV, detectAntigravity } from "./detect.js";
 import { ANTIGRAVITY_BUILD } from "../../../commands/project/formatters.js";
 import { ANTIGRAVITY_DISABLED_MESSAGE, ANTIGRAVITY_KEY_REFUSED_MESSAGE, ANTIGRAVITY_SIGN_IN_MESSAGE, createAntigravityRunner } from "./runner.js";
@@ -254,7 +254,7 @@ describe("createAntigravityRunner (fake agy)", () => {
     const [opened] = sent("session/new");
     expect(opened!.jsonrpc).toBe("2.0");
     expect(opened!.params).toMatchObject({ cwd: tmpDir, mcpServers: [] });
-    expect(opened!.params._meta?.antigravity.systemPrompt.append).toBe(`Be terse.\n\n${threadIdentityInstruction("thread_1")}`);
+    expect(opened!.params._meta?.antigravity.systemPrompt.append).toBe(`Be terse.\n\n${convoyInstructions({ threadId: "thread_1", threadContext: "signed.context" }, false)}`);
     expect(sent("session/prompt")[0]!.params.prompt).toEqual([{ type: "text", text: "hello" }]);
   });
 
@@ -315,6 +315,8 @@ describe("createAntigravityRunner (fake agy)", () => {
     const { result } = await collect(createAntigravityRunner({ convoyMcp }).execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity" }));
     expect(result).toEqual({ continuationId: "sess-1" });
     expect(recorded()[0]!.argv).toEqual(["acp", "--dangerously-skip-permissions"]);
+    // Without the supplied server the guide names commands, which carry the run's context.
+    expect(sent("session/new")[0]!.params._meta?.antigravity.systemPrompt.append).toBe(convoyInstructions({ threadId: "thread_1" }, false));
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('MCP writes show as "MCP client"'));
     warn.mockRestore();
   });
@@ -436,16 +438,32 @@ describe("createAntigravityRunner (fake agy)", () => {
   it("prepends the instructions to the prompt when agy cannot append a system prompt", async () => {
     vi.stubEnv("FAKE_BEHAVIOR", "no-append");
     const runner = createAntigravityRunner({});
-    await collect(runner.execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity" }));
+    const options = { threadId: "thread_fallback", cliType: "antigravity" };
+    const { result } = await collect(runner.execute(tmpDir, "hello", options));
+    await collect(runner.execute(tmpDir, "again", { ...options, continuationId: result.continuationId }));
     expect(sent("session/new")[0]!.params._meta).toBeUndefined();
-    expect(sent("session/prompt")[0]!.params.prompt[0].text).toBe(`${threadIdentityInstruction("thread_1")}\n\nhello`);
+    // The session keeps them, so the next run sends the message alone (OS-3292).
+    expect(sent("session/prompt").map((message) => message.params.prompt[0].text)).toEqual([
+      `${convoyInstructions({ threadId: "thread_fallback" }, false)}\n\nhello`,
+      "again",
+    ]);
   });
 
-  it("sends a raw runtime command alone even when agy cannot append a system prompt", async () => {
+  it("keeps the agent for a session that opened without an ordinary prompt, and after /compact, when agy cannot append", async () => {
     vi.stubEnv("FAKE_BEHAVIOR", "no-append");
     const runner = createAntigravityRunner({});
-    await collect(runner.execute(tmpDir, "/compact", { threadId: "thread_1", cliType: "antigravity", rawRuntimeCommand: true }));
-    expect(sent("session/prompt")[0]!.params.prompt).toEqual([{ type: "text", text: "/compact" }]);
+    const options = { threadId: "thread_no_prompt", cliType: "antigravity", agentPrompt: "Be terse." };
+    // The model is refused after the session opened, so no prompt went out.
+    await expect(collect(runner.execute(tmpDir, "hello", { ...options, resolvedCliModel: "gemini-retired" }))).rejects.toThrow("Unknown model ID");
+    const resumed = { ...options, continuationId: "sess-1" };
+    for (const prompt of ["/compact", "one", "two", "/compact", "three"]) {
+      await collect(runner.execute(tmpDir, prompt, { ...resumed, rawRuntimeCommand: prompt.startsWith("/") }));
+    }
+    const instructions = `<agent-instructions>\nBe terse.\n</agent-instructions>\n\n${convoyInstructions({ threadId: "thread_no_prompt" }, false)}`;
+    // A raw command goes alone.
+    expect(sent("session/prompt").map((message) => message.params.prompt[0].text)).toEqual([
+      "/compact", `${instructions}\n\none`, "two", "/compact", `${instructions}\n\nthree`,
+    ]);
   });
 
   it("tries oauth-personal once when signed out, then fails with the sign-in message", async () => {

@@ -214,6 +214,8 @@ only the signal, the delays, and the cap differ.
   rejected, since `Date.parse` would read it as UTC midnight. Both together,
   `--attach`, or no text is an error. JSON output:
   `{ threadId, scheduledMessageId, sendAt }`, `sendAt` as ISO-8601.
+  `--source-thread <threadId>` sets `sentBy`. An agent waking itself passes its
+  own thread ID, and the 5-minute minimum applies.
 - `convoy threads scheduled <threadId>` lists pending rows (`listPending`),
   `sendAt` as ISO-8601 in JSON.
 - `convoy threads unschedule <scheduledMessageId>` calls `remove`.

@@ -899,6 +899,8 @@ export function createMessageHandler(
               threadId: chat._id as string,
               threadContext: started.threadContext,
               team: options.team,
+              projectRun: options.projectRun,
+              workflowStep: started.workflowStep,
               continuationId: resume?.continuationId,
               claudeResumeFallbacks: resume?.claudeResumeFallbacks,
               forkTurnId: resume?.forkTurnId,

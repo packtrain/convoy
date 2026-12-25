@@ -78,6 +78,10 @@ export interface RunnerExecutionOptions {
   threadContext?: string;
   /** A team Space's run: no agent-files instructions, since its credential can't write them yet. */
   team?: boolean;
+  /** The project's service account's run: no Convoy guide, since it may only submit its Guide. */
+  projectRun?: boolean;
+  /** A workflow step's run: no Convoy guide, since the server refuses its subscriptions, self-messages and PR watches. */
+  workflowStep?: boolean;
   continuationId?: string;
   claudeResumeFallbacks?: (string | null)[];
   /** Codex: `continuationId` is another thread's session; fork it through this turn instead of resuming (OS-2073). */

@@ -69,7 +69,7 @@ Commands covered:
 - `convoy threads get <threadId>`
 - `convoy threads messages <threadId>`
 - `convoy threads create ...`
-- `convoy threads send <threadId> [content] [--at <time> | --in <duration>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]`
+- `convoy threads send <threadId> [content] [--at <time> | --in <duration>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>] [--source-thread <threadId>]`
 - `convoy threads scheduled <threadId>`
 - `convoy threads unschedule <scheduledMessageId>`
 - `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--inline] [--caption <text> ...] [--check <key> ...]`
@@ -946,6 +946,11 @@ does not repeat". `--limit` takes a whole number from 1.
   ones, and effort moves with the model. Values are trimmed and sent with
   `strictSelection: true`, so `send` rejects one the runtime would drop. They
   are rejected with `--at`/`--in`. Output is unchanged.
+- `--source-thread <threadId>` (OS-3292) is sent as `sentBy: { kind: "thread",
+  threadId }` on `send` and `schedule`, so the recipient shows the sending
+  thread. The server checks it as it does MCP's `sourceThreadId`: the caller's
+  own thread, in the same project, and only a scheduled message may name its
+  target. Without it the message shows as the user's own.
 
 ### `threads attach`
 

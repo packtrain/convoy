@@ -16,7 +16,7 @@ import {
   extractCursorSessionId,
 } from "./runner.js";
 import { resetTrustFlagProbeForTests } from "./detect.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { convoyInstructions } from "../agent-instructions.js";
 
 async function collectChunks(
   gen: AsyncGenerator<ContentChunk, unknown, unknown>
@@ -237,7 +237,7 @@ process.stdin.on("end", () => {
         "You are a meticulous reviewer.",
         "</agent-instructions>",
         "",
-        threadIdentityInstruction("thread_test"),
+        convoyInstructions({ threadId: "thread_test" }, false),
         "",
         "the prompt body",
       ].join("\n")
@@ -250,7 +250,7 @@ process.stdin.on("end", () => {
       resumedRunner.execute(tmpDir, "follow-up", {
         threadId: "thread_test",
         cliType: "cursor",
-        continuationId: "sess-42",
+        continuationId: "s",
         agentPrompt: "You are a meticulous reviewer.",
         agentName: "Reviewer",
       })
@@ -260,6 +260,7 @@ process.stdin.on("end", () => {
     );
     expect(resumedMessage?.data).toContain("follow-up");
     expect(resumedMessage?.data).not.toContain("agent-instructions");
+    expect(resumedMessage?.data).not.toContain("convoy-guide");
   });
 
   it("delivers a resumed raw command unchanged after workspace recovery", async () => {

@@ -17,7 +17,7 @@ import {
   toCodexApprovalDecision,
   toCodexUserInputAnswers,
 } from "./app-server-runner.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { convoyInstructions } from "../agent-instructions.js";
 import { codexProcesses, isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
 
 const authEvents=vi.hoisted(()=>({emit:vi.fn()}));
@@ -30,7 +30,7 @@ vi.mock("../../sdk/runtime/process-group.js", async (importOriginal) => {
     treeKill.delay ? treeKill.delay(child) : actual.signalProcessTree(child, ...rest) };
 });
 
-const IDENTITY_LINE = threadIdentityInstruction("thread_test");
+const CONVOY_INSTRUCTIONS = convoyInstructions({ threadId: "thread_test" }, false);
 
 async function collectChunks(
   gen: AsyncGenerator<ContentChunk, unknown, unknown>
@@ -2001,7 +2001,7 @@ c.on("exit", (code) => process.exit(code ?? 1));`);
       const echo = await runAndReadEcho({ agentPrompt: "You are a reviewer." });
       expect(echo.open).toEqual({
         method: "thread/start",
-        developerInstructions: `You are a reviewer.\n\n${IDENTITY_LINE}`,
+        developerInstructions: `You are a reviewer.\n\n${CONVOY_INSTRUCTIONS}`,
       });
       expect(echo.collaborationDeveloperInstructions).toBeNull();
     });
@@ -2014,7 +2014,7 @@ c.on("exit", (code) => process.exit(code ?? 1));`);
       });
       expect(echo.open).toEqual({
         method: "thread/resume",
-        developerInstructions: `You are a reviewer.\n\n${IDENTITY_LINE}\n\nWorking directory recovered to /workspace.`,
+        developerInstructions: `You are a reviewer.\n\n${CONVOY_INSTRUCTIONS}\n\nWorking directory recovered to /workspace.`,
       });
     });
 
@@ -2023,7 +2023,7 @@ c.on("exit", (code) => process.exit(code ?? 1));`);
       expect(echo.open).toEqual({
         method: "thread/fork",
         lastTurnId: "turn-7",
-        developerInstructions: `You are a reviewer.\n\n${IDENTITY_LINE}`,
+        developerInstructions: `You are a reviewer.\n\n${CONVOY_INSTRUCTIONS}`,
       });
     });
 
@@ -2059,6 +2059,7 @@ c.on("exit", (code) => process.exit(code ?? 1));`);
         const echo = await runAndReadEcho({ threadContext: "ctx.sig" }, { convoyMcp: { url: "https://x.convex.site/api/mcp", apiKey: "sk_user_k" } });
         expect(echo.open).toMatchObject({ method: "thread/start" });
         expect(echo.open).not.toHaveProperty("config");
+        expect(echo.open?.developerInstructions).toBe(convoyInstructions({ threadId: "thread_test", threadContext: "ctx.sig" }, false));
         expect(warn).toHaveBeenCalledWith(expect.stringContaining("mcp_servers.convoy"));
         expect(JSON.stringify(warn.mock.calls)).not.toContain("sk_user_k");
       } finally {
@@ -2076,7 +2077,7 @@ c.on("exit", (code) => process.exit(code ?? 1));`);
       const echo = await runAndReadEcho({});
       expect(echo.open).toEqual({
         method: "thread/start",
-        developerInstructions: IDENTITY_LINE,
+        developerInstructions: CONVOY_INSTRUCTIONS,
       });
     });
 
@@ -2087,7 +2088,7 @@ c.on("exit", (code) => process.exit(code ?? 1));`);
         resolvedCliModel: "gpt-5.5",
       });
       expect(echo.collaborationDeveloperInstructions).toBeNull();
-      expect(echo.open?.developerInstructions).toBe(`You are a reviewer.\n\n${IDENTITY_LINE}`);
+      expect(echo.open?.developerInstructions).toBe(`You are a reviewer.\n\n${CONVOY_INSTRUCTIONS}`);
     });
   });
 

@@ -313,7 +313,7 @@ process.stdin.on("end", () => {
     expect(message?.data).toContain("the prompt body");
   });
 
-  it("does not inject agent instructions on resumed sessions", async () => {
+  it("gives a resumed session without the guide the guide alone, once (OS-3292)", async () => {
     writeFakeCodex(`
 let input = "";
 process.stdin.on("data", (d) => (input += d));
@@ -323,20 +323,25 @@ process.stdin.on("end", () => {
 });
 `);
 
-    const runner = createCodexRunner();
-    const { chunks } = await collectChunks(
-      runner.execute(tmpDir, "the prompt body", {
-        threadId: "thread_test",
-        cliType: "codex",
-        agentPrompt: "You are the Reviewer persona.",
-        agentName: "Reviewer",
-        continuationId: "t-1",
-      })
-    );
+    const run = async () => {
+      const { chunks } = await collectChunks(
+        createCodexRunner().execute(tmpDir, "the prompt body", {
+          threadId: "thread_upgraded",
+          cliType: "codex",
+          agentPrompt: "You are the Reviewer persona.",
+          agentName: "Reviewer",
+          continuationId: "t",
+        })
+      );
+      return chunks.find((chunk) => chunk.type === "item.completed")?.data;
+    };
 
-    const message = chunks.find((chunk) => chunk.type === "item.completed");
-    expect(message?.data).not.toContain("agent-instructions");
-    expect(message?.data).toContain("the prompt body");
+    const first = await run();
+    expect(first).not.toContain("agent-instructions");
+    expect(first).toContain("<convoy-guide>");
+    const second = await run();
+    expect(second).not.toContain("convoy-guide");
+    expect(second).toContain("the prompt body");
   });
 
   it("fails with stderr tail and continuation id on non-zero exit", async () => {

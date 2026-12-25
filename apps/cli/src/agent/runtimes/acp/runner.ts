@@ -15,7 +15,7 @@ import { redactSecrets } from "../../../lib/config/convex-client.js";
 import { convoyMcpHeaders, type ConvoyMcpServer } from "../../../lib/constants.js";
 import { makePrivateTempDir, removeStaleTempDirs } from "../../../lib/paths.js";
 import { getDebugLevel } from "../debug.js";
-import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
+import { recordConvoyInstructions, withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { JsonRpcError } from "../json-rpc.js";
 
 /** JSON-RPC's code for a method the client doesn't offer. */
@@ -284,6 +284,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
       const publishSession = () => {
         if (!sessionChunk) return;
         reportedSessionId = sessionId;
+        if (sessionId) recordConvoyInstructions(sessionId, options, convoyMcp !== undefined);
         push(sessionChunk);
         sessionChunk = null;
       };
@@ -685,7 +686,7 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         interactions.startPrompt();
         prompting = true;
         forwardCommands();
-        acp.prompt(openedSession, [...attachedBlocks, { type: "text", text: withFirstMessageAgentInstructions(prompt, options) }]).then(
+        acp.prompt(openedSession, [...attachedBlocks, { type: "text", text: withFirstMessageAgentInstructions(prompt, options, convoyMcp !== undefined) }]).then(
           (result) => {
             answered = true;
             interactions.endPrompt();
