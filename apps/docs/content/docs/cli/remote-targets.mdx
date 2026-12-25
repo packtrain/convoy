@@ -14,7 +14,7 @@ anything remotely or open a network port.
 Convoy runs your normal `ssh` client with your keys, agent, `~/.ssh/config` and
 `known_hosts`. It never prompts and never forwards your agent, X11 or ports.
 Before adding a target, check that this works without a password or host-key
-question:
+question (for Windows, see [From Windows](#from-windows)):
 
 ```bash
 ssh dev-vm convoy --version
@@ -24,6 +24,25 @@ If `convoy` is not on the non-interactive `PATH` there, `remote add` also tries
 `/opt/convoy/node_modules/.bin/convoy` and `/usr/local/bin/convoy` and saves the
 one that answers. For any other location, such as nvm, note its absolute path for
 `--command`.
+
+### From Windows
+
+From CLI 0.275.0 a Windows PC can manage a Linux target. Convoy runs the
+`ssh.exe` first on your `PATH`, normally the OpenSSH Client that comes with
+Windows. If it is missing, add it in Settings → System → Optional features. Keys
+and `known_hosts` live in `%USERPROFILE%\.ssh`. Accept the host key once, then
+check the target, both from PowerShell:
+
+```powershell
+ssh -o ControlMaster=no -o ControlPath=none dev-vm
+ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes dev-vm convoy --version
+```
+
+Paths on the target stay Linux paths, such as `/srv/my project`. Run the
+commands from PowerShell or Command Prompt: Git Bash rewrites an argument that
+starts with `/` into a Windows path. A `ControlMaster` in your SSH config is
+ignored, because Windows' OpenSSH can't share connections. A Windows PC can't be
+the target.
 
 ## Add a target
 
@@ -126,8 +145,11 @@ lost is never retried automatically; check `service outcome` or the state first.
 | --- | --- |
 | `SSH to ... failed: Host key verification failed.` | Run `ssh <host>` once and verify the key. Convoy never disables host-key checks. |
 | `SSH to ... failed: Permission denied` | Load a key into your agent or set `IdentityFile` in `~/.ssh/config`. |
+| `SSH to ... failed: ... Check that the machine is on ...` | Start the machine, then check the address and port in the target's `--host` or in `~/.ssh/config`. |
 | `... is a Tailscale address. Tailscale may be off ...` | Start Tailscale and log in, on this machine and on the target, then check `tailscale status`. |
 | `Convoy CLI not found on ...` | Install the CLI on the target or re-add it with `--command /absolute/path`. |
+| `Cannot run ssh. Install an OpenSSH client on this host.` | Install OpenSSH, or put its folder on your `PATH`. |
+| `Unsafe service state: ...\remotes.json grants access to ...` | On Windows, another account can open the saved targets. Remove its access, then retry. |
 | `Service unavailable` | Run `convoy service start -b --remote <name>`. |
 | `shell startup output exceeded 64 KiB` | Stop non-interactive shell startup files from printing. |
 

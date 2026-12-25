@@ -79,7 +79,8 @@ Local → Actions → Update CLI resolves npm latest, shows the installed and
 proposed versions and runs the same command with the confirmed version.
 Docker and SSH retain their existing controls. Each process reports its
 startup version. The TUI shows the installed version alongside the running
-service while a restart is pending. On disconnect it clears stale versions
+service while a restart is pending. On disconnect it clears stale versions, keeps the last reported
+environment mode so an SSH target offers the same actions,
 and follows the matching update record for any restart error.
 
 The updater takes the local installation lock, checks for a pending update

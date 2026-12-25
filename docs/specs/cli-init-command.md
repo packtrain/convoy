@@ -13,7 +13,7 @@ The implementation is structured around target drivers (`claude`, `codex`, `open
 - Services (`mcp-service.ts`, `skill-service.ts`) loop selected drivers via a registry.
 - `baseDir` is the only directory context passed from orchestration to drivers.
 - Project-scope raw skill installation uses `.agents/skills/convoy` as the canonical copy.
-- Project-scope Claude raw installation creates `.claude/skills/convoy` as a symlink to the `.agents` copy.
+- Project-scope Claude raw installation creates `.claude/skills/convoy` as a symlink to the `.agents` copy. On Windows it is a copy ([cli-windows.md](cli-windows.md#claude-code)).
 - Existing raw skill destinations prompt before replacement; `--force` skips the prompt and overwrites.
 - skills.sh is documented as a manual alternative, not the internal implementation for this command.
 
@@ -174,7 +174,7 @@ Plugin method:
 Raw project method:
 1. Resolve source skill directory from bundled marketplace: `convoy/skills/convoy`
 2. Copy the source directory to `<projectDir>/.agents/skills/convoy`
-3. Create a symlink at `<projectDir>/.claude/skills/convoy` pointing to the `.agents` copy
+3. Create a symlink at `<projectDir>/.claude/skills/convoy` pointing to the `.agents` copy. On Windows, copy it instead
 4. If either destination already exists, prompt before replacing it; `--force` replaces without prompting
 
 Raw user method:
@@ -193,7 +193,7 @@ Raw user method:
 
 The current destinations align with skills.sh's agent paths:
 
-- Claude Code raw skill project scope -> `.claude/skills/convoy` symlink to `.agents/skills/convoy`
+- Claude Code raw skill project scope -> `.claude/skills/convoy` symlink to `.agents/skills/convoy` (a copy on Windows)
 - Claude Code raw skill user scope -> `~/.claude/skills/convoy`
 - Codex project scope -> `.agents/skills/convoy`
 - Codex user scope -> `${CODEX_HOME:-~/.codex}/skills/convoy`

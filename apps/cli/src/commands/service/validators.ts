@@ -30,6 +30,8 @@ export const requestSchema = z.object({
   registration: z.object({ key: profileKeySchema, profile: ProfileSchema }).optional(),
   after: z.number().int().nonnegative().optional(),
   profile: profileKeySchema.optional(),
+  /** The registration the caller confirmed under `profile`; another one there refuses the change. Needs `project-identity-v1`. */
+  identity: z.string().min(1).max(200).optional(),
   /** `project.configure`: null clears the key, so the default applies. */
   concurrency: z.number().int().min(1).max(50).nullable().optional(),
 }).strict();
@@ -135,8 +137,8 @@ export interface ServiceManagement {
   register?(registration: ProjectRegistration): void | Promise<void>;
   removal?(profile: string): { identity: string; last: boolean };
   remove?(profile: string, identity: string): void;
-  /** Writes `profiles.<key>.concurrency`; null clears it. */
-  configure?(profile: string, concurrency: number | null): void | Promise<void>;
+  /** Writes `profiles.<key>.concurrency`; null clears it. `identity` refuses another registration under that key. */
+  configure?(profile: string, concurrency: number | null, identity?: string): void | Promise<void>;
   /** Reported by status and subscribe. */
   enrollments?(): EnrollmentStatus[];
   /** A worker whose environment was deleted or is in use elsewhere stops now, not when idle. */

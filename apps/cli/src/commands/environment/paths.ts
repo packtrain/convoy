@@ -1,8 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { verifyPrivateRecord } from "../service/paths.js";
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { verifyPrivateRecord, withRecordLock } from "../service/paths.js";
+import { COMMAND_FILE_WAIT, discard, publishFile } from "../../lib/paths.js";
 import { windowsUnsupported } from "../../lib/config/toml.js";
 import { IMAGE_RECORD, environmentName, environmentSchema, imageRecordSchema, isolatedMounts, localEnvironmentSchema, sharedMounts, type Enrollment, type Environment, type EnvironmentMode, type LocalEnvironment } from "./validators.js";
 
@@ -27,9 +28,7 @@ export function readEnvironment(directory: string): Environment | undefined {
   return environmentSchema.parse(JSON.parse(readFileSync(file, "utf8")));
 }
 export function saveEnvironment(directory: string, value: Environment) {
-  const temporary = join(directory, `environment-${process.pid}.tmp`);
-  writeFileSync(temporary, JSON.stringify(environmentSchema.parse(value)) + "\n", { mode: 0o600, flag: "wx" });
-  renameSync(temporary, join(directory, "environment.json"));
+  publishFile(join(directory, "environment.json"), JSON.stringify(environmentSchema.parse(value)) + "\n");
 }
 
 /** Never steal an ambiguous lock. A crashed writer needs explicit local recovery. */
@@ -118,35 +117,38 @@ export function claimLocalEnvironment(home: string) {
   return () => rmSync(file, { force: true });
 }
 
+/** One change to the record, while no other command makes one or is choosing the mode. */
+function changeLocalEnvironment<T>(home: string, change: (file: string) => T): T {
+  const directory = recordDirectory(home), file = join(directory, "environment.json"), claim = join(directory, "environment.claim");
+  return withRecordLock(file, () => {
+    const holder = existsSync(claim) ? liveClaim(claim) : undefined;
+    if (holder) throw claimError(holder);
+    return change(file);
+  });
+}
+
 /** Creates the record whole and never replaces one, since the mode is fixed; returns the record now saved. */
 export function saveLocalEnvironment(home: string, value: LocalEnvironment): LocalEnvironment {
-  const directory = recordDirectory(home);
-  const claim = join(directory, "environment.claim"), holder = existsSync(claim) ? liveClaim(claim) : undefined;
-  if (holder) throw claimError(holder);
-  const temporary = join(directory, `environment-${process.pid}.tmp`);
-  writeFileSync(temporary, JSON.stringify(localEnvironmentSchema.parse(value)) + "\n", { mode: 0o600, flag: "wx" });
-  try { linkSync(temporary, join(directory, "environment.json")); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-  finally { rmSync(temporary); }
-  return readLocalEnvironment(home)!;
+  return changeLocalEnvironment(home, file => {
+    const temporary = `${file}.${process.pid}.tmp`;
+    writeFileSync(temporary, JSON.stringify(localEnvironmentSchema.parse(value)) + "\n", { mode: 0o600, flag: "wx" });
+    try { linkSync(temporary, file); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    finally { discard(temporary); }
+    return readLocalEnvironment(home)!;
+  });
 }
 
 /** Rewrite one backend's enrollment, or drop it when `update` returns undefined, keeping the record's mode (`mode` on a machine without one). */
 export function updateEnrollment(home: string, mode: EnvironmentMode, url: string, update: (current?: Enrollment) => Enrollment | undefined) {
-  const directory = recordDirectory(home);
-  const claim = join(directory, "environment.claim"), holder = existsSync(claim) ? liveClaim(claim) : undefined;
-  if (holder) throw claimError(holder);
-  const current = readLocalEnvironment(home);
-  const enrollments = current?.enrollments ?? [];
-  const updated = update(enrollments.find(item => item.url === url));
-  const others = enrollments.filter(item => item.url !== url);
-  const next = !updated ? others : others.length < enrollments.length ? enrollments.map(item => item.url === url ? updated : item) : [...enrollments, updated];
-  const temporary = join(directory, `environment-${process.pid}.tmp`);
-  // ponytail: two enroll commands at once can lose one write; the service never writes this file.
-  try {
-    writeFileSync(temporary, JSON.stringify(localEnvironmentSchema.parse({ schema: 1, mode: current?.mode ?? mode, enrollments: next })) + "\n", { mode: 0o600, flag: "wx" });
-    renameSync(temporary, join(directory, "environment.json"));
-  } finally { rmSync(temporary, { force: true }); }
+  changeLocalEnvironment(home, file => {
+    const current = readLocalEnvironment(home);
+    const enrollments = current?.enrollments ?? [];
+    const updated = update(enrollments.find(item => item.url === url));
+    const others = enrollments.filter(item => item.url !== url);
+    const next = !updated ? others : others.length < enrollments.length ? enrollments.map(item => item.url === url ? updated : item) : [...enrollments, updated];
+    publishFile(file, JSON.stringify(localEnvironmentSchema.parse({ schema: 1, mode: current?.mode ?? mode, enrollments: next })) + "\n", 0o600, COMMAND_FILE_WAIT);
+  });
 }
 
 /** The mode and mounts baked into a managed image; undefined outside one. */

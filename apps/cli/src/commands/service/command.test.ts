@@ -293,7 +293,10 @@ it("on Windows, a timed-out -b stops the helper, then the service it reports", a
   try {
     const started = startService(true);
     const failure = expect(started).rejects.toThrow("Service startup timed out");
-    await vi.advanceTimersByTimeAsync(31000);
+    // A busy machine needed more than 30 s (OS-2987).
+    await vi.advanceTimersByTimeAsync(59000);
+    expect(helper.kill).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
     expect(helper.kill).toHaveBeenCalled();
     report(42);
     await failure;
@@ -309,13 +312,14 @@ it("on Windows, a -b that fails after the helper reported its PID stops that ser
     const reported = child();
     mocks.outside.mockImplementationOnce(() => ({ helper: reported, stdout: reported.stdout, pid: Promise.resolve(456), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
     const first = expect(startService(true)).rejects.toThrow("timed out");
-    await vi.advanceTimersByTimeAsync(31000); await first;
+    await vi.advanceTimersByTimeAsync(61000); await first;
     expect(mocks.tree).toHaveBeenCalledWith(456, expect.any(Number));
     const silent = child();
     mocks.outside.mockImplementationOnce(() => ({ helper: silent, stdout: silent.stdout, pid: Promise.resolve(undefined), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
-    const second = expect(startService(true)).rejects.toThrow("timed out");
-    await vi.advanceTimersByTimeAsync(31000); await second;
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("convoy service status"));
+    // The caller learns that it may have started (OS-2981).
+    const told = vi.fn(), second = expect(startService(true, true, told)).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(61000); await second;
+    expect(told).toHaveBeenCalledWith(expect.stringContaining("convoy service status"), true); expect(warn).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); restore(); }
 });
 it("on Windows, a -b whose service is ready succeeds even if the helper's report is lost", async () => {
@@ -328,6 +332,12 @@ it("on Windows, a -b whose service is ready succeeds even if the helper's report
     await expect(started).resolves.toBeUndefined();
     expect(mocks.tree).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("could not confirm"));
+    // OS-2785: the TUI takes the lines, since the console holds its frame.
+    warn.mockClear(); const lines: string[] = [], next = child();
+    mocks.outside.mockImplementation(() => ({ helper: next, stdout: next.stdout, pid: Promise.resolve(42), started: Promise.resolve({ pid: 42, breakaway: false }) }));
+    const quiet = startService(true, true, line => lines.push(line)); next.stdout.write("ready\n"); await quiet;
+    expect(lines).toEqual([expect.stringContaining("stops when the terminal closes")]);
+    expect(warn).not.toHaveBeenCalled();
   } finally { restore(); }
 });
 it("on Windows, a -b that fails names the helper's cause, and an entrypoint that exits on its own is not killed", async () => {

@@ -12,7 +12,7 @@ vi.mock("../toml.js", () => ({
 import { CredentialStore } from "./store.js";
 import { mutateCredentials, authDescriptor, applyTeamBindings, dropTeamBindings } from "./resolution.js";
 // On Windows each write runs two PowerShell checks, about 1.5 s (cli-windows.md#managed-keys); these tests write dozens.
-if (process.platform === "win32") vi.setConfig({ testTimeout: 180_000 });
+if (process.platform === "win32") vi.setConfig({ testTimeout: 300_000 });
 import type { Binding } from "./validators.js";
 import { projectIdentity } from "../../../commands/project/validators.js";
 const identity = projectIdentity("https://example.convex.cloud", "org", "project");
@@ -43,6 +43,11 @@ describe("credential mutations", () => {
     mutateCredentials({ action: "bind", profile: "a", binding: { mode: "managed", name: "work" } }, environment, store);
     mutateCredentials({ action: "bind", profile: "alias", binding: { mode: "managed", name: "work" } }, environment, store);
     expect(Object.keys(store.read().bindings)).toEqual([identity]);
+    // A choice made for the registration that had this key before never lands on its replacement (OS-2981).
+    const bind = { action: "bind", profile: "a", binding: { mode: "disabled" } } as const;
+    expect(() => mutateCredentials({ ...bind, identity: "0".repeat(64) }, environment, store)).toThrow("Project registration changed.");
+    expect(store.read().bindings[identity]).toEqual({ mode: "managed", name: "work" });
+    mutateCredentials({ ...bind, binding: { mode: "managed", name: "work" }, identity }, environment, store);
     mutateCredentials({ action: "rotate", name: "work", secret: "second" }, environment, store);
     expect(authDescriptor(store.read(), identity)?.revision).toBe(2);
     mutateCredentials({ action: "rollback", name: "work", revision: 1 }, environment, store);
@@ -414,6 +419,8 @@ describe("extra Claude Code keys a message can pick (OS-2835)", () => {
     mutateCredentials({ action: "add", name: "work", secret: "first", aws }, keysEnvironment, store);
     mutateCredentials({ action: "add", name: "team", secret: "second", aws: { provider: "mantle", region: "us-east-1" } }, keysEnvironment, store);
     mutateCredentials({ action: "bind", profile: "a", runtime: "claude-code", binding: { mode: "managed", name: "work" } }, keysEnvironment, store);
+    // Nor for another registration under this key (OS-2981).
+    expect(() => mutateCredentials({ action: "extra", profile: "a", identity: "0".repeat(64), name: "team" }, keysEnvironment, store)).toThrow("Project registration changed.");
     extra("team");
     extra("team");
     expect(store.read().claudeKeys).toEqual({ [identity]: ["team"] });
@@ -435,17 +442,17 @@ describe("extra Claude Code keys a message can pick (OS-2835)", () => {
     expect(store.read().claudeKeys).toBeUndefined();
   });
   it("refuses a name a model value cannot carry or the sign-in key's, and caps a project at 16 without refusing a repeat", () => {
-    for (const name of ["k".repeat(64), "k".repeat(65), "claude-subscription"])
-      mutateCredentials({ action: "add", name, secret: "first", aws }, keysEnvironment, store);
-    extra("k".repeat(64));
+    const longest = "k".repeat(64), names = Array.from({ length: 16 }, (_, i) => `k${i + 1}`);
+    mutateCredentials({ action: "add", name: longest, secret: "first", aws }, keysEnvironment, store);
+    // One write for the project's first 15 keys and the other entries: on Windows each write takes over a second.
+    store.mutate((data) => {
+      for (const name of [...names, "k".repeat(65), "claude-subscription"]) data.entries[name] = structuredClone(data.entries[longest]);
+      data.claudeKeys = { [identity]: names.slice(0, 15) };
+    });
     expect(() => extra("k".repeat(65))).toThrow("at most 64 characters");
     expect(() => extra("claude-subscription")).toThrow("claude-subscription is reserved");
-    for (let i = 1; i < 16; i++) {
-      mutateCredentials({ action: "add", name: `k${i}`, secret: "first", aws }, keysEnvironment, store);
-      extra(`k${i}`);
-    }
+    extra(longest);
     extra("k1");
-    mutateCredentials({ action: "add", name: "k16", secret: "first", aws }, keysEnvironment, store);
     expect(() => extra("k16")).toThrow("at most 16");
     expect(store.read().claudeKeys?.[identity]).toHaveLength(16);
   });

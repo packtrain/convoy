@@ -156,6 +156,12 @@ folder. `convoy project login` runs the Codex and Claude Code sign-ins, which
 aren't verified on Windows yet; for Cursor and OpenCode it exits with an
 error that names the command to run yourself.
 
+From CLI 0.275.0, `convoy tui` does most of this. Select **Local** and open
+Actions with `a` to start or stop the service, enroll or unenroll. Press `+` to
+add a project. Select a project to pause, reload, check or remove it, or to open
+its shell. Start at sign-in stays a command: `convoy service enable`. Managed
+environments don't appear, because they don't run on Windows.
+
 ```powershell
 convoy service start -b
 convoy service status
@@ -169,9 +175,31 @@ another account starts can't stand in for it. Before it starts, the CLI
 checks that only your account, SYSTEM and Administrators can change your
 profile folder or open the service folder. If another account can, start
 exits with the folder and the account it found, for example
-`Unsafe service state: C:\Users\you\.convoy grants access to S-1-5-32-545`.
-Remove that access, then start again. Two files that hold keys get the same
-check: `%USERPROFILE%\.convoy\environment.json`, the PC's environment key,
+`Unsafe service state: C:\Users\you\.convoy grants access to Users (S-1-5-32-545)`.
+If the path is one of Convoy's own (`.convoy`, `.config\convoy`, or something
+inside them), list who has access:
+
+```powershell
+icacls "C:\Users\you\.convoy"
+```
+
+An entry marked `(I)` is inherited from the folder above. Turn that into the
+path's own list first, which changes nothing else:
+
+```powershell
+icacls "C:\Users\you\.convoy" /inheritance:d
+```
+
+Then remove the account from the message, by its ID, and start again:
+
+```powershell
+icacls "C:\Users\you\.convoy" /remove:g "*S-1-5-32-545"
+```
+
+If the path is your profile folder or one above it, other programs may rely on
+that access. Ask the PC's administrator before you change it.
+
+Two files that hold keys get the same check: `%USERPROFILE%\.convoy\environment.json`, the PC's environment key,
 which enroll, unenroll and the service check, and
 `%USERPROFILE%\.config\convoy\config.toml`, each project's key, which the
 service, `convoy project` commands and any change to a file holding projects

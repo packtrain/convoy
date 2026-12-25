@@ -156,7 +156,8 @@ describe("installDevcontainerTemplate", () => {
     const stat = fs.statSync(
       path.join(projectDir, ".devcontainer", "init-firewall.sh")
     );
-    expect(stat.mode & 0o111).not.toBe(0);
+    // Windows has no execute bit; the container copies the script with its own.
+    if (process.platform !== "win32") expect(stat.mode & 0o111).not.toBe(0);
   });
 
   it("uses GitHub contents when the fetch succeeds", async () => {

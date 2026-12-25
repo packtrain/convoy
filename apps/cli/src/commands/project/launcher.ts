@@ -5,7 +5,7 @@ import type { ProjectAddOptions } from "./workflow.js";
 import type { ServiceProfile } from "../service/validators.js";
 import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
-import { projectEnvironmentSchema, projectRegistrationSchema, type WorkerLaunchConfig, projectAddResultSchema, unavailableProjectResult, type LoginRuntime, launcherCheckSchema, projectAccountsSchema, loginRuntimeSchema, loginRuntimeLabels, LOGIN_COMMANDS, type SharedRuntimeStates } from "./validators.js";
+import { projectEnvironmentSchema, projectRegistrationSchema, type WorkerLaunchConfig, projectAddResultSchema, unavailableProjectResult, type LoginRuntime, launcherCheckSchema, projectAccountsSchema, loginRuntimeSchema, loginRuntimeLabels, LOGIN_COMMANDS, windowsLoginCommand, type SharedRuntimeStates } from "./validators.js";
 import { findCommand } from "../../agent/sdk/adapters/executable-resolution.js";
 import { signalProcessTree } from "../../agent/sdk/runtime/process-group.js";
 import type { ResolvedExecutable, Spawnable } from "../../agent/sdk/types.js";
@@ -226,7 +226,7 @@ export async function sharedShell(folder: string, signal?: AbortSignal, login?: 
   if (directArgs && !direct) throw new Error(`${loginRuntimeLabels[login!]} is not installed on this account. Install it: ${USER_INSTALLS[login!]}.`);
   // Windows has neither /bin/sh nor /usr/bin/env. Spec: docs/specs/cli-windows.md#projects
   const windows = process.platform === "win32";
-  if (windows && login && !directArgs) throw new Error(`Signing in to ${loginRuntimeLabels[login]} from Convoy is unsupported on Windows. Run ${LOGIN_COMMANDS[login].replace(/^\S+=\S+ /, "")} yourself on this account.`);
+  if (windows && login && !directArgs) throw new Error(`Signing in to ${loginRuntimeLabels[login]} from Convoy is unsupported on Windows. Run ${windowsLoginCommand(login)} yourself on this account.`);
   const code = await terminalExit(direct && directArgs ? spawn(direct.command, [...direct.args, ...directArgs], { cwd: homedir(), stdio: "inherit" }) : login
     // exec /usr/bin/env: the runtime takes the spawned PID, so abort's SIGTERM reaches it, env prefix included.
     ? spawn("/bin/sh", ["-c", `exec /usr/bin/env ${LOGIN_COMMANDS[login]}`], { cwd: homedir(), stdio: "inherit" })

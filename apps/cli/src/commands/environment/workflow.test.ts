@@ -1,6 +1,6 @@
 import * as paths from "./paths.js";
 import { getCliVersion } from "../../lib/version.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe as anyDescribe, expect, it as anyIt, vi } from "vitest";
 import { ANTIGRAVITY_BUILD, CURSOR_BUILD } from "../project/formatters.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +10,8 @@ import { containerName, LABEL, OWNER, type Environment } from "./validators.js";
 import { environmentDirectory, readEnvironment, saveEnvironment, withEnvironmentLock } from "./paths.js";
 import { saveRemotes } from "../remote/paths.js";
 
+// Windows refuses managed Docker before any of this runs (resolution-windows.test.ts).
+const it = anyIt.skipIf(process.platform === "win32"), describe = anyDescribe.skipIf(process.platform === "win32");
 const environment: Environment = { schema: 1, name: "test", owner: "00000000-0000-4000-8000-000000000000", daemon: "engine", version: "0.75.0", deployment: "example", domains: "" };
 afterEach(() => vi.restoreAllMocks());
 function fixture() {

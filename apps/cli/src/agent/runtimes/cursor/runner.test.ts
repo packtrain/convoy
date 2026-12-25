@@ -1,7 +1,8 @@
 import * as cursorCommands from "./commands.js";
 import { cursorRuntime } from "./runtime.js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { writeNodeCommand } from "../../../__tests__/test-helpers.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -113,9 +114,7 @@ describe("createCursorRunner (fake cursor-agent executable)", () => {
   let previousExecutable: string | undefined;
 
   function writeFakeCursorAgent(script: string): string {
-    const file = join(tmpDir, "cursor-agent");
-    writeFileSync(file, `#!/usr/bin/env node\n${script}`);
-    chmodSync(file, 0o755);
+    const file = writeNodeCommand(tmpDir, "cursor-agent", script);
     process.env[CURSOR_EXECUTABLE_ENV] = file;
     return file;
   }
@@ -449,7 +448,7 @@ setInterval(() => {}, 1000); // keep the process alive
 
     expect(error).toBeInstanceOf(RunnerExecutionError);
     expect((error as RunnerExecutionError).message).toContain("aborted");
-  }, 15_000);
+  }, process.platform === "win32" ? 60_000 : 15_000);
 });
 
 describe("buildCursorSubprocessEnv", () => {

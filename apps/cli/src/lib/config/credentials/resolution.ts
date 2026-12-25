@@ -206,8 +206,13 @@ function assertBindable(runtime: ManagedRuntime, bound: Entry | undefined, suppo
   if (bound?.aws?.auth && !supports("credentials-iam-v1")) throw new Error(IAM_LAUNCHER);
 }
 
-/** The bound registration's identity; a shared one needs no launcher registry. */
-function bindIdentity(profile: Profile | undefined, environment: ProjectEnvironment | "shared"): string {
+/** The bound registration's identity, refused when it isn't the expected one; a shared one needs no launcher registry. */
+function bindIdentity(profile: Profile | undefined, environment: ProjectEnvironment | "shared", expected?: string): string {
+  const identity = registeredIdentity(profile, environment);
+  if (expected && expected !== identity) throw new Error("Project registration changed. Review its credentials again.");
+  return identity;
+}
+function registeredIdentity(profile: Profile | undefined, environment: ProjectEnvironment | "shared"): string {
   if (environment === "shared") {
     const identity = profile?.project_mode && registrationIdentity(profile);
     if (!identity || profile.paths.length !== 1) throw new Error("Managed credentials require a registered shared project.");
@@ -293,7 +298,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
     store.mutate((data) => {
       assertCredentialNames(data, config.keys);
       if (request.action === "bind") {
-        const identity = bindIdentity(config.profiles[request.profile], environment);
+        const identity = bindIdentity(config.profiles[request.profile], environment, request.identity);
         const bound = request.binding.mode === "managed" ? data.entries[request.binding.name] : undefined;
         if (request.binding.mode === "managed" && !bound?.enabled)
           throw new Error("Managed credential is missing or disabled. Rotate it to enable a replacement.");
@@ -342,7 +347,7 @@ export function mutateCredentials(request: CredentialMutation, environment: Proj
         return;
       }
       if (request.action === "extra") {
-        const identity = bindIdentity(config.profiles[request.profile], environment);
+        const identity = bindIdentity(config.profiles[request.profile], environment, request.identity);
         const { [identity]: names = [], ...others } = data.claudeKeys ?? {};
         if (request.remove) {
           if (!names.includes(request.name)) throw new Error(`${request.name} is not an extra Claude Code key of this project.`);

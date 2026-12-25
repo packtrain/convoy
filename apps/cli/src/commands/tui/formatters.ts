@@ -1,5 +1,7 @@
 import chalk from "chalk";
 import stringWidth from "string-width";
+import { homedir } from "node:os";
+import { sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { BrowseState, Health, Observation, Row } from "./validators.js";
 import type { ServiceResponse, WorkerState } from "../service/validators.js";
@@ -27,7 +29,7 @@ export const palette: Record<"base" | "surface" | "footer" | "text" | "muted" | 
 /** The tones of a status dot; each has its own glyph, so state reads without color. Spec: docs/specs/cli-tui.md#tui-ux-review-cli-01700-os-2547 */
 export type DotTone = "success" | "warning" | "danger" | "muted";
 export const DOT_GLYPHS: Record<DotTone, string> = { success: "●", muted: "○", warning: "!", danger: "!" };
-export const healthTones: Record<Health, DotTone> = { unknown: "muted", connecting: "warning", connected: "success", reconnecting: "warning", incompatible: "warning" };
+export const healthTones: Record<Health, DotTone> = { unknown: "muted", connecting: "muted", connected: "success", reconnecting: "warning", incompatible: "warning" };
 /** Live health when connected, else the last environment check. Spec: docs/specs/cli-tui.md#environment-row-layout-cli-01320 */
 export function environmentTone(observation: Observation): DotTone {
   if (observation.health !== "unknown") return healthTones[observation.health];
@@ -101,8 +103,7 @@ export function alignColumns(rows: string[][]): string[] {
 const heading = (text: string): DetailLine => ({ text, kind: "heading" });
 const note = (text: string): DetailLine => ({ text: plain(text), kind: "note" });
 /** Label and value pairs with the labels in one muted column. */
-function fields(pairs: ([string, string] | [string, string, "warning" | undefined])[], indent: string): DetailLine[] {
-  const width = Math.max(...pairs.map(([label]) => label.length));
+function fields(pairs: ([string, string] | [string, string, "warning" | undefined])[], indent: string, width = Math.max(...pairs.map(([label]) => label.length))): DetailLine[] {
   return pairs.map(([label, value, tone]) => ({ text: plain(`${indent}${label.padEnd(width)}  ${value}`), label: indent.length + width, ...tone ? { tone } : {} }));
 }
 
@@ -118,19 +119,21 @@ function runtimeSection(profiles: WorkerState[], shared: boolean): DetailLine[] 
     const common = first ? [loginRuntimeLabels[row.runtime], same.find(entry => entry.row.version)?.row.version ?? "unknown", ...shared ? [login] : []] : ["", "", ...shared ? [""] : []];
     return [...common, ...project, ...shared ? [] : [login], plain(row.credential)];
   });
-  const header = ["RUNTIME", "VERSION", ...shared ? ["LOGIN"] : [], ...many ? ["PROJECT"] : [], ...shared ? [] : ["LOGIN"], "CREDENTIAL"];
+  const header = ["RUNTIME", "VERSION", ...shared ? ["LOGIN"] : [], ...many ? ["PROJECT"] : [], ...shared ? [] : ["LOGIN"], "CREDS"];
   const [top, ...rows] = alignColumns([header, ...cells]);
   return [heading("Runtimes"), { text: `  ${top}`, kind: "header" },
     ...rows.map((text, index) => ({ text: `  ${text}`, row: { ...entries[index].row, id: `${entries[index].profile}:${entries[index].row.runtime}`, profile: entries[index].profile } }))];
 }
 
+/** Paths below this account's home start with `~`, so an endpoint or an error fits an 80-column panel. */
+export const homePath = (text: string) => text.replaceAll(homedir() + sep, (path, at: number) => /[^\s"'`(]/.test(text.charAt(at - 1)) ? path : `~${sep}`);
+
 export const enrollmentLabel = (item: { url: string; environmentId: string; name?: string }) => `${item.name ?? item.environmentId} (${new URL(item.url).host})`;
-/** `mode`: the target's own record, used until the service reports one. */
 /** The Enrollment field, one per backend. Spec: docs/specs/cli-user-environments.md#deleting */
 function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string): [string, string][] {
   if (!snapshot || !snapshot.mode || !enroll) return [];
   const enrollments = snapshot.enrollments ?? [];
-  if (!enrollments.length) return [["Enrollment", `not enrolled. Run ${enroll} to offer it in every project.`]];
+  if (!enrollments.length) return [["Enrollment", "not enrolled · press [a], then [e]"]];
   return enrollments.map(item => {
     const label = enrollmentLabel(item);
     switch (item.state) {
@@ -142,31 +145,40 @@ function enrollmentFields(snapshot: ServiceResponse | undefined, enroll?: string
   });
 }
 
+/** Never connected yet reads differently from a lost connection. */
+export const healthLabel = (observation: Observation) => observation.health === "reconnecting" && !observation.snapshot ? "not connected · retrying" : observation.health;
+
+/** `mode`: the target's own record, used until the service reports one. */
 export function detailLines(state: BrowseState, endpoint: string, clientVersion: string, mode?: EnvironmentMode, enroll?: string): DetailLine[] {
   const observation = state.observations[state.scope.connection];
   const snapshot = state.stale && observation.environmentStatus ? undefined : observation.snapshot;
   const { inspection, environmentStatus: status } = observation;
   const shown = snapshot?.mode ?? mode;
   const node = inspection ? [`Node ${inspection.nodeVersion}`] : [];
-  const service = snapshot ? [snapshot.stopping ? "stopping" : "running", `PID ${snapshot.pid}`, ...node].join(" · ")
+  const service = observation.failure === "stopped" ? "not running" : snapshot ? [snapshot.stopping ? "stopping" : "running", `PID ${snapshot.pid}`, ...node].join(" · ")
     : typeof status?.serviceRunning === "boolean" ? [`${status.serviceRunning ? "running" : "stopped"} at last environment check`, ...node].join(" · ")
-      : "Service state has not been observed. Retry connection or inspect Actions.";
+      : "unknown until this connects";
   const [source, target] = observation.version ? ["service", observation.version] : typeof status?.selectedVersion === "string" ? ["selected", status.selectedVersion] : [];
   // Spec: docs/specs/cli-tui.md#outdated-service-version-cli-01850-os-2629
   const older = target !== undefined && compareVersions(target, clientVersion) < 0;
   const version = target ? ` · ${source} ${target}${older ? " · older than client, update from Actions" : ""}` : "";
+  // Environment and Diagnostics share one label column.
+  const COLUMN = "Configuration".length;
   const environment = fields([
-    ["Connection", `${observation.health}${state.stale ? " (stale)" : ""}`],
+    ["Connection", `${healthLabel(observation)}${state.stale && observation.snapshot ? " (stale)" : ""}`],
     ...shown ? [["Mode", MODE_LABELS[shown]] as [string, string]] : [],
     ...enrollmentFields(snapshot, enroll),
     ["Version", `client ${clientVersion}${version}`, older ? "warning" : undefined],
     ["Service", service],
     ...typeof status?.state === "string" ? [["Container", status.state] as [string, string]] : [],
     ...status?.recoveryPending === true ? [["Recovery", "pending"] as [string, string]] : [],
-    ...snapshot ? [["Configuration", snapshot.configurationError ? "invalid; last valid workers retained" : "valid"] as [string, string]] : [],
-    ["Endpoint", endpoint],
+    ...snapshot?.configurationError ? [["Configuration", "invalid; last valid workers retained"] as [string, string]] : [],
+  ], "  ", COLUMN);
+  const diagnostics = fields([
+    ...snapshot && !snapshot.configurationError ? [["Configuration", "valid"] as [string, string]] : [],
+    ["Endpoint", homePath(endpoint)],
     ...snapshot?.epoch ? [["Epoch", snapshot.epoch] as [string, string]] : [],
-  ], "  ");
+  ], "  ", COLUMN);
   const runtimes = runtimeSection(observation.profiles, shown === "shared");
   const reports = runtimes.some(line => line.row);
   const projects = observation.profiles.flatMap(profile => {
@@ -179,7 +191,8 @@ export function detailLines(state: BrowseState, endpoint: string, clientVersion:
   const gap = { text: "" };
   return [...(observation.guidance ?? []).map(text => ({ text: plain(text) })), heading("Environment"), ...environment,
     ...runtimes.length ? [gap, ...runtimes] : [],
-    ...projects.length ? [gap, heading("Projects"), ...projects, note("  Settings were captured when each project attached.")] : []];
+    ...projects.length ? [gap, heading("Projects"), ...projects, note("  Settings were captured when each project attached.")] : [],
+    gap, heading("Diagnostics"), ...diagnostics];
 }
 
 
@@ -244,6 +257,13 @@ export function scrollWindow(total: number, capacity: number, start: number, foc
   return { start: first, end: first + fit(first), above: first, below: total - first - fit(first) };
 }
 
+/** The two-line rows that fit in `lines` lines with `selected` in view; `above` and `below` count the hidden ones. */
+export function rowWindow(total: number, lines: number, selected: number) {
+  const size = Math.max(1, Math.floor(lines / 2));
+  const start = Math.max(0, Math.min(selected - size + 1, total - size)), end = Math.min(total, start + size);
+  return { start, end, above: start, below: total - end };
+}
+
 /** Footer key hints that fit `width`, dropping from the end of `hints` and never from `tail`. */
 export function fitHints(hints: [string, string][], tail: [string, string][], width: number): [string, string][] {
   const size = (list: [string, string][]) => list.reduce((sum, [key, label], index) => sum + (index ? 2 : 0) + stringWidth(`${key} ${label}`), 0);
@@ -256,3 +276,9 @@ export function fitHints(hints: [string, string][], tail: [string, string][], wi
 export function terminalJson(json: string): string {
   return json.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
+
+/** What a reload left undone, one line each; empty once every project reloaded. */
+export const unreloaded = ({ changed, pending }: { changed: string[]; pending: string[] }) => [
+  ...(changed.length ? [`Not reloaded, registration changed: ${changed.join(", ")}.`] : []),
+  ...(pending.length ? [`Not confirmed, still pending: ${pending.join(", ")}. Inspect service status.`] : []),
+];

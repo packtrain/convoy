@@ -17,6 +17,8 @@ const browser = new Browser([...(scenario === "delete-success" ? [{ id: "local",
   ...(scenario === "mouse-buttons" ? { start: async () => { started++; } } : {}),
   ...(scenario === "local" ? { latest: async () => "9.8.7", update: async (version: string) => { assert.equal(version, "9.8.7"); executed++; return "Updated"; } } : { maintenance: { status: async () => ({}), release: async () => ({ installed: "0.100.0", proposed: "0.103.1" }), execute: async () => { executed++; return scenario === "delete-success" ? { deleted: true } : {}; } } }),
 }], scenario === "delete-success" ? 1 : 0);
+// Managed Docker, except on Windows (OS-2785).
+browser.canAddEnvironment = scenario !== "no-add-environment";
 const instance = render(<App browser={browser} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, debug: true, exitOnCtrlC: false, patchConsole: false });
 async function key(value: string) { stdin.write(value); await settle(80); }
 // Body rows below the header, split into the sidebar (22 columns below 100, else 30) and the panel.
@@ -115,6 +117,13 @@ try {
     assert(plain(frame).includes("Environment name"), plain(frame));
     assert(sidebar().some(line => line.includes("Test target")), "Setup must retain the sidebar");
     assert(!plain(frame).includes("╭"), "Multi-field setup must not be a popup");
+  } else if (scenario === "no-add-environment") {
+    assert(!plain(frame).toLowerCase().includes("add environment"), plain(frame));
+    await key("E"); await key("\u001b[A"); await key("\r");
+    assert.equal(browser.getSnapshot().environment, undefined);
+    assert(sidebar().some(line => line.startsWith("›") && line.includes("Test target")), "↑ on the first row keeps it selected: " + plain(frame));
+    await key("?");
+    assert(!plain(frame).toLowerCase().includes("add environment"), plain(frame));
   } else if (scenario === "progress") {
     browser.prepareEnvironment = async form => ({ ...form, version: "0.103.2", install: true });
     browser.createEnvironment = async () => { await new Promise<void>(() => {}); };
@@ -146,24 +155,136 @@ try {
     assert.equal(browser.getSnapshot().environment, undefined);
     assert(plain(frame).includes("› [u] Update CLI"), "Cancel must restore focus to Update CLI");
   } else if (scenario === "local") {
+    browser.targets[0].start = async () => {}; browser.getSnapshot().observations[0].health = "connected";
+    stdout.columns = 80; stdout.rows = 24; stdout.emit("resize"); await settle(80);
+    assert(plain(frame).includes("[s] Inspect status  [+] Add project  [a] Start or stop"), "The way to Start and Stop shares the toolbar's line: " + plain(frame));
+    assert(plain(frame).includes("[→] panel  [Enter] collapse  [m] select text  [q] detach"), "Both of the row's own keys fit: " + plain(frame));
+    // Below 76 columns the sidebar stands alone, and still says which keys work.
+    stdout.columns = 75; stdout.emit("resize"); await settle(80);
+    assert(plain(frame).includes("ENVIRONMENTS") && !plain(frame).includes("Inspect status") && plain(frame).includes("[→] panel") && plain(frame).includes("[q] detach"), "The narrow sidebar has key hints: " + plain(frame));
+    await key("\u001b[C"); assert(plain(frame).includes("[Esc] sidebar"), "The hidden sidebar's key shows: " + plain(frame));
+    browser.targets[0].savedLogs = async () => ({ entries: [], cursor: 0, gap: false });
+    await key("a"); assert(/\[Enter\] choose\s+\[Esc\] back\s+\[↑\/↓\] select\s+\[m\] select text/.test(plain(frame)) && !plain(frame).includes("Enter to choose"), "Every key of the list, named once: " + plain(frame)); await key("d");
+    // Help and a result opened from the sidebar show there too; Back returns to it (OS-2981).
+    await key("\u001b[D"); await key("?"); assert(plain(frame).includes("Keys · Sidebar") && plain(frame).includes("PgDn] scroll"), "The key list shows: " + plain(frame));
+    await key("\u001b"); assert(plain(frame).includes("ENVIRONMENTS"), plain(frame));
+    (browser as unknown as { set(patch: object): void }).set({ action: { kind: "login-codex", environment: true, message: "Login failed.", outcome: "failed" } }); await settle(80);
+    assert(plain(frame).includes("✗ Login failed.") && plain(frame).includes("[Enter] back"), "The result shows: " + plain(frame));
+    await key("\r"); assert(plain(frame).includes("ENVIRONMENTS") && !browser.getSnapshot().action, plain(frame));
+    await key("\u001b[C");
+    // Saved logs name their own keys.
+    await key("a"); (browser as unknown as { set(patch: object): void }).set({ action: { kind: "logs", message: "Saved.", entries: [] } }); await settle(80);
+    assert(/\[↑\/↓\] scroll\s+\[n\] next\s+\[Esc\] back/.test(plain(frame)) && !plain(frame).includes("[Enter] choose"), plain(frame));
+    // From the sidebar those keys move the sidebar, so it names its own.
+    await key("\u001b[D"); assert(!plain(frame).includes("[n] next") && plain(frame).includes("[Enter] open"), plain(frame)); await key("\u001b[C"); await key("\u001b");
+    // Agent runtimes has its own keys, not a line of Actions'.
+    (browser as unknown as { set(patch: object): void }).set({ runtimes: "view" }); await settle(80);
+    assert(!plain(frame).includes("[Enter] choose"), plain(frame)); (browser as unknown as { set(patch: object): void }).set({ runtimes: undefined }); await key("d");
+    stdout.columns = 50; stdout.emit("resize"); await settle(80);
+    assert(plain(frame).includes("[+] Add project") && !plain(frame).includes("[a] Start"), "A toolbar entry that doesn't fit is left out: " + plain(frame));
+    stdout.columns = 110; stdout.rows = 38; stdout.emit("resize"); await key("\u001b[D");
+    browser.getSnapshot().observations[0].health = "reconnecting"; delete browser.targets[0].start;
     await key("a");
-    assert(plain(frame).includes("not managed"), plain(frame));
     assert(plain(frame).includes("Update CLI"), plain(frame));
     await key("u");
     assert(panel().includes("→ 9.8.7"), panel());
     await key("\t"); await key("\r");
     assert.equal(executed, 1);
+    // Its reconnect would overwrite the state set below, and Back closes the result.
+    clearTimeout((browser as unknown as { retry: NodeJS.Timeout }).retry); await key("\r");
     assert(!plain(frame).includes("Stop environment"), plain(frame));
+    // Actions reads the mode the service reports: an SSH target has none of its own (OS-2981).
+    browser.targets[0].transport = "ssh";
+    Object.assign(browser.getSnapshot().observations[0], { health: "connected", profiles: [{ profile: "one", status: "online", attempts: 1 }], snapshot: { v: 1, id: "s", ok: true, pid: 1, mode: "shared", profiles: [] } });
+    await key("\u001b"); await key("a");
+    assert(!plain(frame).includes("Enroll"), "Enroll never applies to an SSH target: " + plain(frame));
+    browser.select({ connection: 0, profile: "one", details: false }); await settle(80); await key("a");
+    assert(plain(frame).includes("[h] Project shell") && !plain(frame).includes("Private") && !plain(frame).includes("Log in to"), plain(frame));
+    const menu = panel().split("\n"), gapBefore = (text: string) => { const at = menu.findIndex(line => line.trim() === text); return at > 0 && !menu[at - 1].trim(); };
+    assert(gapBefore("Credentials") && gapBefore("Service disconnected. Reconnect before using this control."), "Sections and the hint are set apart while they fit: " + panel());
   } else if (scenario === "error") {
     browser.start(); await settle(80);
+    // Its 3 s reconnect would overwrite the state set below on a slow machine (OS-2987).
+    clearTimeout((browser as unknown as { retry: NodeJS.Timeout }).retry);
     assert(panel().includes("offline"), panel());
-    assert(panel().includes("Retry connection"), panel());
+    assert(panel().includes("[f] Retry"), panel());
     // The connection banner is set off from the panel below it, and its hints only show where they work.
     const rows = panel().split("\n"), at = rows.findIndex(line => line.includes("Cannot attach"));
     assert(at > 0 && rows[at + 1].trim() === "", panel());
+    // At 80 columns a refusal shows whole, and so does the toolbar.
+    stdout.columns = 80; stdout.rows = 24;
+    browser.getSnapshot().error = "Cannot attach: Unsafe service state: C:\\Users\\someone.WindowsDev\\.convoy\\service\\control.json grants access to Users (S-1-5-32-545). Allow only your account, SYSTEM and Administrators to open it. Help: https://docs.convoy.build/docs/cli/project-service#windows. Checking every 30 s.";
+    stdout.emit("resize"); await settle(80);
+    assert(["control.json", "S-1-5-32-545", "every 30 s.", "[f] Retry", "[+] Add project"].every(text => plain(frame).includes(text)), "The refusal shows its interval, path, SID and retry key: " + plain(frame));
+    assert(plain(frame).split("\n").some(line => line.includes(" docs.convoy.build/docs/cli/project-service#windows")), "The help link stays on one line: " + plain(frame));
+    assert(sidebar().some(line => /▾ .* !/.test(line)) && frame.split("\n").some(line => plain(line).startsWith(" ! not connected · retrying")), "The status bar repeats the sidebar's mark: " + plain(frame));
+    // Credentials has room for two lines: the folder's name and who has access.
+    await key("c");
+    assert(plain(frame).includes("…\\control.json") && plain(frame).includes("Users (S-1-5-32-545)") && plain(frame).includes("[d] Details has"), plain(frame));
+    await key("d");
+    // A stopped service names the keys that start it instead of a command to type (OS-2981).
+    browser.targets[0].start = async () => { started++; await new Promise(() => {}); };
+    browser.getSnapshot().observations[0].failure = "stopped"; stdout.emit("resize"); await settle(80);
+    assert(panel().replace(/\s+/g, " ").includes("The service isn't running, so projects can't run. Press [a], then [b] to start it. Retrying…"), panel());
+    const { maintenance } = browser.targets[0]; browser.targets[0].maintenance = undefined;
+    browser.getSnapshot().observations[0].failure = "unreachable"; stdout.columns = 81; stdout.emit("resize"); await settle(80);
+    assert(!panel().includes("from Actions [a]"), "Start can't help an environment that can't be reached: " + panel());
+    browser.targets[0].maintenance = maintenance; browser.getSnapshot().observations[0].failure = "stopped";
+    await key("a");
+    assert(panel().replace(/\s+/g, " ").includes("projects can't run. Press [b] to start it. Retrying…"), panel());
+    assert(/› \[b\] Start service/.test(plain(frame)), "Start leads while the service is stopped: " + plain(frame));
+    // b works only in the panel, so from the sidebar the banner starts with a.
+    await key("\u001b[D"); assert(panel().replace(/\s+/g, " ").includes("Press [a], then [b] to start it."), panel()); await key("\u001b[C");
+    await key("b"); assert(plain(frame).includes("y confirm · n cancel"), plain(frame));
+    // Behind a popup only the detach key works.
+    assert(plain(frame).includes("[q] detach") && !plain(frame).includes("[Enter] choose") && !plain(frame).includes("[m] select"), plain(frame));
+    await key("y"); await settle(120);
+    assert.equal(started, 1);
+    assert(plain(frame).includes("Starting the service… This can take a minute.") && plain(frame).includes("the start still finishes"), plain(frame));
+    assert(!plain(frame).includes("isn't running") && !plain(frame).includes("Esc back") && !plain(frame).includes("[Enter] choose"), "A running start offers no key that does nothing: " + plain(frame));
+    (browser as unknown as { set(patch: object): void }).set({ action: { kind: "start", message: "Service started." } }); await settle(80);
+    assert(plain(frame).includes("[Enter] back") && !plain(frame).includes("[Enter] choose") && !plain(frame).includes("scroll"), plain(frame));
+    // The connection error is older than the result, and its key does nothing here.
+    assert(!plain(frame).includes("isn't running"), plain(frame));
+    // One that came after the result shows, without a key that waits for Back.
+    const older = browser.getSnapshot().error;
+    (browser as unknown as { set(patch: object): void }).set({ error: "Cannot attach: Service unavailable." }); await settle(80);
+    assert(panel().replace(/\s+/g, " ").includes("The service isn't running, so projects can't run. Retrying…") && plain(frame).includes("Service started."), panel());
+    (browser as unknown as { set(patch: object): void }).set({ error: older }); await settle(80);
+    // Nor does a stale snapshot's retry key, until Back.
+    browser.getSnapshot().observations[0].snapshot = { v: 1, id: "s", ok: true, pid: 1, profiles: [] } as never; browser.getSnapshot().stale = true;
+    (browser as unknown as { set(patch: object): void }).set({ action: { kind: "stop", message: "Service stopped.", outcome: "done" } }); await settle(80);
+    assert(plain(frame).includes("Last observation is stale.") && !plain(frame).includes("[f] Retry"), plain(frame));
+    browser.getSnapshot().observations[0].snapshot = undefined; browser.getSnapshot().stale = false;
+    // Start ran from its key, and the selection still moves on to what helps now.
+    browser.getSnapshot().observations[0].health = "connected"; await key("\u001b");
+    assert(/› \[l\] Service logs/.test(plain(frame)), plain(frame));
+    // An unavailable action takes no Enter.
+    await key("k"); await key("k"); assert(/› \[b\] Start service · unavailable/.test(plain(frame)) && !plain(frame).includes("[Enter] choose") && plain(frame).includes("[↑/↓] select"), plain(frame));
+    Object.assign(browser.getSnapshot().observations[0], { health: "reconnecting", failure: "unreachable" }); browser.targets[0].transport = "ssh"; await key("j");
+    assert(plain(frame).includes("[f] retry") && !plain(frame).includes("[Enter] choose"), plain(frame));
+    // At 80 columns the view's keys take a line of their own.
+    stdout.columns = 80; stdout.rows = 24; stdout.emit("resize"); await settle(80);
+    assert(/\[f\] retry {2}\[d\] details {2}\[Esc\] back[^[]*\[m\] select text {2}\[\?\] keys {2}\[q\] detach/.test(plain(frame)), plain(frame));
+    await key("?"); assert(plain(frame).includes("PgDn] scroll") && !plain(frame).includes("[f] retry"), "The key list has one footer: " + plain(frame)); await key("\u001b");
+    // Credentials' key list calls f what its footer does.
+    (browser as unknown as { set(patch: object): void }).set({ actions: false, credentials: "view" }); await settle(80); await key("?");
+    assert(/f\s+retry connection/.test(plain(frame)) && !/f\s+refresh/.test(plain(frame)), plain(frame)); await key("\u001b");
+    (browser as unknown as { set(patch: object): void }).set({ actions: true, credentials: undefined }); await settle(80);
+    browser.targets[0].transport = "docker"; await key("d");
+    stdout.columns = 140; browser.getSnapshot().observations[0].health = "connected"; await key("\u001b"); stdout.emit("resize"); await settle(80);
+    assert(plain(frame).includes("[↑/↓] select") && !plain(frame).includes("[f] retry"), "Nothing to retry while connected: " + plain(frame));
+    browser.getSnapshot().observations[0].health = "reconnecting";
+    delete browser.getSnapshot().observations[0].failure;
+    stdout.columns = 110; stdout.rows = 38;
     browser.getSnapshot().observations[0].environmentError = "Service disconnected.";
     await key("c"); stdout.emit("resize"); await settle(80);
     assert(panel().includes("Service disconnected.") && !panel().includes("[s] Retry check"), panel());
+    // In Credentials f refreshes the list, so neither the key list nor the sidebar's hints call it a connection retry.
+    await key("?");
+    assert(panel().includes("refresh") && !panel().includes("retry connection"), panel());
+    await key("\u001b"); await key("\u001b");
+    assert(plain(frame).includes("[q] detach") && !plain(frame).includes("[f] retry"), plain(frame));
     assert(!plain(frame).includes("0 observed active"), "An unobserved environment must not imply zero activity");
   } else if (scenario.startsWith("warning-layout")) {
     const warning = "Claude Code is not logged in for this project. Run project login a --runtime claude-code. Cursor is not logged in for this project. Run project login a --runtime cursor. OpenCode is not logged in for this project. Run project login a --runtime opencode.";
@@ -211,6 +332,10 @@ try {
     assert(panel().includes("! a: codex is not installed"), panel());
     browser.select({ connection: 0, profile: "b", details: false }); await settle(80);
     assert(!panel().includes("codex is not installed"), panel());
+    // An empty page has nothing to open; a selected Add environment opens its form.
+    await key("\u001b[C"); assert(!plain(frame).includes("[Enter] open") && plain(frame).includes("[Esc] sidebar"), plain(frame));
+    await key("\u001b[D"); for (let i = 0; i < 12 && !plain(frame).includes("› + Add environment"); i++) await key("\u001b[A");
+    assert(plain(frame).includes("› + Add environment") && plain(frame).includes("[Enter] open") && !plain(frame).includes("[Enter] collapse"), plain(frame));
   } else if (scenario === "sidebar-views") {
     Object.assign(browser.getSnapshot().observations[0], { health: "connected", profiles: [
       { profile: "a", status: "online", attempts: 1, activeRuns: 2 }, { profile: "b", status: "online", attempts: 1, activeRuns: 0 }] });
@@ -241,7 +366,9 @@ try {
     const header = () => sidebar().map(label).find(line => line.includes("Test target"));
     browser.select({ connection: 0, details: true }); await settle(80);
     assert(header()?.startsWith("▾"), sidebar().join("\n"));
+    assert(plain(frame).includes("[→] panel") && plain(frame).includes("[Enter] collapse"), "The footer says what Enter and → do on this row: " + plain(frame));
     await key("\u001b[D");
+    assert(plain(frame).includes("[Enter] expand"), plain(frame));
     assert(header()?.startsWith("▸"), "Left collapses an expanded environment: " + sidebar().join("\n"));
     await key("\u001b[C");
     assert(header()?.startsWith("▾"), "Right expands a collapsed environment: " + sidebar().join("\n"));
@@ -254,13 +381,17 @@ try {
     const rows = () => sidebar().map(label).filter(Boolean);
     const loading = /^[⠖⠲⢲⢰⣰⣠⣄⣆⡆⡖] Loading projects…$/;
     browser.getSnapshot().observations[0].health = "connecting";
-    browser.select({ connection: 0, details: true }); await settle(80);
+    browser.select({ connection: 0, details: true }); browser.getSnapshot().stale = true; stdout.emit("resize"); await settle(80);
     assert.equal(rows()[rows().indexOf("+ Add project") + 1]?.replace(loading, "<loading>"), "<loading>", sidebar().join("\n"));
+    // A first connection is no problem yet, and the panel says what the wait is for (OS-2981).
+    assert(panel().includes("Connecting to Test target…") && frame.split("\n").some(line => plain(line).startsWith(" ○ connecting")), plain(frame));
+    assert(!frame.split("\n").find(line => plain(line).startsWith(" ○ connecting"))!.includes("\u001b[33m"), "No warning color before a problem");
     await key("\u001b[B"); await key("\u001b[B"); await key("\u001b[B"); await key("\u001b[B");
     assert(browser.getSnapshot().scope.addProject, "The loading row is not selectable");
     browser.getSnapshot().observations[0].health = "reconnecting";
     browser.select({ connection: 0, details: true }); await settle(80);
     assert(!rows().some(line => loading.test(line)), "A failed attach shows no loading row");
+    assert(!panel().includes("Connecting to"), panel());
     Object.assign(browser.getSnapshot().observations[0], { health: "connected", snapshot: { v: 1, id: "s", ok: true }, profiles: [{ profile: "a", status: "online", attempts: 1, activeRuns: 0 }] });
     browser.select({ connection: 0, details: true }); await settle(80);
     assert(!rows().some(line => loading.test(line)) && rows().includes("a"), sidebar().join("\n"));
@@ -327,8 +458,8 @@ try {
     assert(!output.includes("\u001b[?1002l") && plain(frame).includes(".jsonlm"), "The export path takes m as text: " + plain(frame));
     await key("\u001b"); browser.logs(); await settle(80);
   } else if (scenario === "mouse-buttons") {
-    // Fewer rows lift the confirmation's buttons over the Actions menu's [g] Start environment row.
-    stdout.rows = 24; stdout.emit("resize"); await settle(80);
+    // Fewer rows lift the confirmation's buttons over the Actions menu's [u] Update CLI row.
+    stdout.rows = 21; stdout.emit("resize"); await settle(80);
     const lines = () => stripVTControlCharacters(frame).split("\n");
     const click = async (text: string, line?: number) => {
       const y = line ?? lines().findIndex(value => value.includes(text));
@@ -339,12 +470,12 @@ try {
     };
     await key("a");
     const menu = lines();
-    await click("[b] Start shared service");
+    await click("[b] Start service");
     assert.equal(browser.getSnapshot().action?.kind, "start", "Clicking a menu row runs its control");
     assert(browser.getSnapshot().action?.pending, "Start waits for confirmation");
-    const y = lines().findIndex(line => line.includes("[ Start shared service ]"));
-    assert(menu[y]?.includes("[g] Start environment"), "The confirm button covers a menu row:\n" + lines().join("\n"));
-    await click("[ Start shared service ]", y); await settle(80);
+    const y = lines().findIndex(line => line.includes("[ Start service ]"));
+    assert(menu[y]?.includes("[u] Update CLI"), "The confirm button covers a menu row:\n" + lines().join("\n"));
+    await click("[ Start service ]", y); await settle(80);
     assert.equal(started, 1, "Clicking the dialog button confirms");
     assert.equal(browser.getSnapshot().environment, undefined, "The menu row under the dialog ignores the click");
     await click("[ Back ]");
@@ -403,7 +534,7 @@ try {
   } else if (scenario === "project") {
     browser.select({ connection: 0, profile: "one", details: false }); await settle(80); await key("a");
     assert(plain(frame).includes("Pause project"), plain(frame));
-    assert(!plain(frame).includes("Stop shared service"), plain(frame));
+    assert(!plain(frame).includes("Stop service"), plain(frame));
     assert(!plain(frame).includes("Update CLI"), plain(frame));
   }
   if (process.env.TUI_CAPTURE) writeFileSync(process.env.TUI_CAPTURE, stripVTControlCharacters(frame));

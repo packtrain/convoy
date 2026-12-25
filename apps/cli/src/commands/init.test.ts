@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { stubPlatform } from "../__tests__/test-helpers.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as TOML from "smol-toml";
 
@@ -444,7 +445,7 @@ describe("runInitSkill", () => {
 
     expect(mockConfirm).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: expect.stringContaining(".agents/skills/convoy"),
+        message: expect.stringContaining(path.join(".agents", "skills", "convoy")),
       })
     );
     expect(
@@ -525,8 +526,23 @@ describe("runInitSkill", () => {
     expect(
       fs.existsSync(path.join(claudePath, "SKILL.md"))
     ).toBe(true);
-    expect(fs.lstatSync(claudePath).isSymbolicLink()).toBe(true);
-    expect(fs.realpathSync(claudePath)).toBe(fs.realpathSync(canonicalPath));
+    expect(fs.realpathSync(claudePath) === fs.realpathSync(canonicalPath)).toBe(process.platform !== "win32");
+  });
+
+  // The test above covers the link; Windows can refuse to open a junction a standard user made (OS-2987).
+  it("copies Claude's raw skill files on Windows, replacing the junction an older CLI left", async () => {
+    stubPlatform("win32");
+    const canonicalPath = path.join(tmpDir, ".agents", "skills", "convoy");
+    const claudePath = path.join(tmpDir, ".claude", "skills", "convoy");
+    fs.mkdirSync(canonicalPath, { recursive: true });
+    fs.mkdirSync(path.dirname(claudePath), { recursive: true });
+    fs.symlinkSync(canonicalPath, claudePath, "junction");
+
+    await runInitSkill({ cliTargets: ["claude"], scope: "project", claudeMethods: ["raw"], baseDir: tmpDir, force: true });
+
+    expect(fs.lstatSync(claudePath).isSymbolicLink()).toBe(false);
+    expect(fs.existsSync(path.join(claudePath, "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(canonicalPath, "SKILL.md"))).toBe(true);
   });
 
   it("computes Claude user-scope destination under home directory", () => {
@@ -559,7 +575,7 @@ describe("runInitSkill", () => {
 
     expect(mockConfirm).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: expect.stringContaining(".claude/skills/convoy"),
+        message: expect.stringContaining(path.join(".claude", "skills", "convoy")),
       })
     );
     expect(
@@ -568,7 +584,7 @@ describe("runInitSkill", () => {
     expect(fs.lstatSync(path.join(tmpDir, ".claude", "skills", "convoy")).isSymbolicLink()).toBe(false);
   });
 
-  it("overwrites existing Claude raw directory with a symlink when confirmed", async () => {
+  it("overwrites existing Claude raw directory when confirmed", async () => {
     fs.mkdirSync(path.join(tmpDir, ".claude", "skills", "convoy"), {
       recursive: true,
     });
@@ -590,8 +606,8 @@ describe("runInitSkill", () => {
     const claudePath = path.join(tmpDir, ".claude", "skills", "convoy");
 
     expect(fs.existsSync(path.join(canonicalPath, "SKILL.md"))).toBe(true);
-    expect(fs.lstatSync(claudePath).isSymbolicLink()).toBe(true);
-    expect(fs.realpathSync(claudePath)).toBe(fs.realpathSync(canonicalPath));
+    expect(fs.realpathSync(claudePath) === fs.realpathSync(canonicalPath)).toBe(process.platform !== "win32");
+    expect(fs.existsSync(path.join(claudePath, "SKILL.md"))).toBe(true);
     expect(fs.existsSync(path.join(claudePath, "marker.txt"))).toBe(false);
   });
 

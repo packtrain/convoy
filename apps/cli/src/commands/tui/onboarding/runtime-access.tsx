@@ -4,7 +4,8 @@ import type { Browser } from "../workflow.js";
 import { Box, Text, useInput } from "ink";
 import { ActionDialog } from "../actions/index.js";
 import { Clickable } from "../dialog/index.js";
-import { palette, plain, wrapLines } from "../formatters.js";
+import { palette, plain, unreloaded, wrapLines } from "../formatters.js";
+import { observedMode, unreached } from "../resolution.js";
 import { MANAGED_RUNTIME_LABELS, type ManagedCredentialStatus } from "../../../lib/config/credentials/validators.js";
 import type { WorkerState } from "../../service/validators.js";
 import { runtimeAccessChoices } from "./workflow.js";
@@ -19,9 +20,10 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
   const exitLabel = existing ? "Back" : "Skip";
   const state = useSyncExternalStore(browser.subscribe, browser.getSnapshot);
   const target = browser.targets[state.scope.connection];
+  const observation = state.observations[state.scope.connection], shared = observedMode(target, observation) === "shared";
   const [loadedProject, setProject] = useState<WorkerState>();
-  const project = state.observations[state.scope.connection].profiles.find(worker => worker.profile === profile
-    && (!loadedProject?.identity || worker.identity === loadedProject.identity)) ?? loadedProject;
+  const observed = observation.profiles.find(worker => worker.profile === profile);
+  const project = observed && (!loadedProject?.identity || observed.identity === loadedProject.identity) ? observed : loadedProject;
   const [status, setStatus] = useState<ManagedCredentialStatus>();
   const access = useRef<AccessState>(browser.onboardingSession?.access ?? { draft: {}, saved: {}, reloadPending: false }).current;
   const { draft, saved } = access;
@@ -32,16 +34,18 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
   const [checking, setChecking] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const hasAction = Boolean(state.action);
+  // An account check can open its own SSH command, so it follows a load that worked and waits for a lost connection.
+  const unreadable = Boolean(observation.failure) && unreached(target, observation);
   useEffect(() => {
-    if (!project || hasAction) return;
+    if (!loadedProject || hasAction) return;
     let current = true;
     setAccounts(undefined);
-    if (!target.account || !project.identity) { setChecking(false); return; }
+    if (!target.account || !loadedProject.identity || unreadable) { setChecking(false); return; }
     setChecking(true);
-    void target.account(profile, project.identity).then(result => { if (current) setAccounts(result); })
+    void target.account(profile, loadedProject.identity).then(result => { if (current) setAccounts(result); })
       .catch(() => {}).finally(() => { if (current) setChecking(false); });
     return () => { current = false; };
-  }, [target, profile, project?.identity, hasAction, refresh]);
+  }, [target, profile, loadedProject?.identity, hasAction, unreadable, refresh]);
   const accountLabel = (runtime: Runtime) => {
     if (checking) return "Checking account…";
     const account = accounts?.[runtime];
@@ -54,11 +58,21 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
   const [error, setError] = useState<string>();
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const loads = useRef(0); // Only the latest load may show its result.
   const load = async () => {
+    const id = ++loads.current, current = () => alive.current && id === loads.current;
     setBusy("loading"); setError(undefined);
     try {
-      const [worker, credentials] = await Promise.all([browser.prepareOnboardingAccess(profile), target.credentials!.status()]);
-      if (alive.current) {
+      // In this order: without a connection, an SSH target's credential read could only wait for the same failure.
+      const worker = await browser.prepareOnboardingAccess(profile), credentials = await target.credentials!.status();
+      if (current()) {
+        // Another registration took the name, so nothing here was chosen or saved for it.
+        if (access.identity && worker.identity !== access.identity) {
+          setError(`The registration of ${plain(profile)} changed${Object.keys(draft).length ? ", so its unsaved choices were dropped" : ""}.`);
+          for (const choices of [draft, saved]) for (const runtime of Object.keys(choices) as Runtime[]) delete choices[runtime];
+          access.reloadPending = false;
+        }
+        access.identity = worker.identity;
         for (const row of bindingRows(credentials, [worker], ["codex", "claude-code"])) {
           if (row.runtime !== "codex" && row.runtime !== "claude-code") continue;
           const runtime = row.runtime;
@@ -66,25 +80,31 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
           saved[runtime] = row.saved;
           if (row.project?.pending) access.reloadPending = true;
         }
-        setProject(worker); setStatus(credentials);
+        setProject(worker); setStatus(credentials); setRefresh(value => value + 1);
       }
-    } catch (cause) { if (alive.current) setError(plain(cause instanceof Error ? cause.message : "Cannot read runtime access.")); }
-    finally { if (alive.current) setBusy(undefined); }
+    } catch (cause) { if (current()) { setError(plain(cause instanceof Error ? cause.message : "Cannot read runtime access.")); setChecking(false); } }
+    finally { if (current()) setBusy(undefined); }
   };
   useEffect(() => { void load(); }, []);
+  // Replaced while this screen is open: an open list closes and everything is read again, after a running save.
+  useEffect(() => {
+    if (busy === "saving" || !loadedProject?.identity || !observed || observed.identity === loadedProject.identity) return;
+    setChoosing(undefined); void load();
+  }, [observed?.identity, busy === "saving"]);
   const runtimes = (project?.runtimes ?? []).filter((runtime): runtime is Runtime => runtime === "codex" || runtime === "claude-code");
   const save = async () => {
     setBusy("saving"); setError(undefined);
     try {
       for (const runtime of runtimes) {
         if (sameBinding(value(runtime), saved[runtime] ?? native)) continue;
-        await browser.mutateCredentials({ action: "bind", profile, ...(runtime === "codex" ? {} : { runtime }),
+        await browser.mutateCredentials({ action: "bind", profile, ...(project?.identity ? { identity: project.identity } : {}), ...(runtime === "codex" ? {} : { runtime }),
           binding: value(runtime) });
         saved[runtime] = value(runtime);
         delete draft[runtime];
         access.reloadPending = true;
       }
-      await browser.reloadProjects([profile]);
+      const issues = unreloaded(await browser.reloadProjects([{ profile, identity: project?.identity }]));
+      if (issues.length) throw new Error(issues.join(" "));
       access.reloadPending = false;
       if (alive.current) onDone();
     } catch (cause) { if (alive.current) setError(plain(cause instanceof Error ? cause.message : "Cannot save runtime access.")); }
@@ -116,7 +136,9 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
             color: checking ? palette.muted : accounts?.[runtime]?.status === "signed-in" ? palette.success : palette.warning }] : []),
         ]),
         "",
-        ...(unknownAccount ? [{ text: target.mode === "shared" ? "Refresh or update Codex and Claude Code to check accounts." : "Refresh or update the environment CLI and launcher to check accounts.", color: palette.warning }] : []),
+        ...(unknownAccount ? [{ text: shared ? "Refresh or update Codex and Claude Code to check accounts." : "Refresh or update the environment CLI and launcher to check accounts.", color: palette.warning }] : []),
+        // Its one login serves every project, so it reloads them all.
+        ...(shared && target.shell && runtimes.some(runtime => value(runtime).mode === "native") ? [`To sign in, open ${plain(target.name)}'s Details and press l on a runtime.`] : []),
         ...(!project ? ["Runtime detection is unavailable. Retry or use project Actions later."] : project.runtimes === undefined ? [!project.warning && ["connecting", "retrying"].includes(project.status)
           ? `Waiting for the project to detect runtimes. Choices appear automatically; you can ${existing ? "go back" : "Skip"}.`
           : "Runtimes are unknown. Reload the project from Actions to detect them."] : !runtimes.length ? ["No supported login runtimes detected."] : []),
@@ -126,10 +148,10 @@ export function RuntimeAccess({ browser, profile, width, height, onDone }: {
       { label: exitLabel, activate: onDone },
       ...runtimes.flatMap(runtime => [
         ...(compatible && (runtimeAccessChoices(runtime, status?.entries ?? []).length > 0 || value(runtime).mode !== "native") ? [{ label: `${MANAGED_RUNTIME_LABELS[runtime]} authentication: ${label(runtime)}`, activate: () => setChoosing(runtime) }] : []),
-        ...(value(runtime).mode === "native" && (saved[runtime] ?? native).mode === "native" && !access.reloadPending && target.shell ? [{ label: `${accounts?.[runtime]?.status === "signed-in" ? "Sign in again to" : "Sign in to"} ${MANAGED_RUNTIME_LABELS[runtime]}`, activate: () => browser.beginAction(runtime === "codex" ? "login-codex" : "login-claude-code") }] : []),
+        ...(value(runtime).mode === "native" && (saved[runtime] ?? native).mode === "native" && !access.reloadPending && target.shell && !shared ? [{ label: `${accounts?.[runtime]?.status === "signed-in" ? "Sign in again to" : "Sign in to"} ${MANAGED_RUNTIME_LABELS[runtime]}`, activate: () => browser.beginAction(runtime === "codex" ? "login-codex" : "login-claude-code") }] : []),
       ]),
       ...(compatible && changed ? [{ label: "Save and reload", activate: () => void save() }] : []),
-      { label: "Refresh", activate: () => { setRefresh(value => value + 1); void load(); } },
+      { label: "Refresh", activate: () => void load() },
     ]} />;
 }
 

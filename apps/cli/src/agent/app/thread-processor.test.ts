@@ -597,7 +597,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(mockRunner.execute).toHaveBeenCalledWith(removed, expect.any(String), expect.anything());
       expect(readFileSync(join(removed, "saved.txt"), "utf8")).toBe("kept\n");
       const calls = mockMutation.mock.calls.map(([fn, args]) => ({ name: getFunctionName(fn), args }));
@@ -671,7 +671,7 @@ describe("message-handler", () => {
       currentHandler = handler;
       handler.enqueueChat(chat);
       try {
-        await waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 10_000 });
+        await waitFor(() => expect(handler.isProcessing()).toBe(false));
       } finally {
         await handler.shutdown();
       }
@@ -819,13 +819,13 @@ describe("message-handler", () => {
 
     itBash("kills the script once its output can no longer reach the thread", async () => {
       // One line, then quiet: the rejection itself must stop the script, not a later chunk (OS-2985).
-      const repo = await pendingWorktreeChat(approved('echo first-line; sleep 10; touch "$CONVOY_PARENT_PATH/../ran"'));
+      const repo = await pendingWorktreeChat(approved('echo first-line; sleep 30; touch "$CONVOY_PARENT_PATH/../ran"'));
       const startedAt = Date.now();
       const result = await repo.run(onSetupOutput(() => {
         throw new ConvexError("Message not claimed by this session");
       }, "first-line"));
-      // Well before the 10 s sleep; the run waits for the kill, about 2 s on Windows.
-      expect(Date.now() - startedAt).toBeLessThan(8_000);
+      // Well before the 30 s sleep; the run waits for the kill, about 2 s on Windows and more under load.
+      expect(Date.now() - startedAt).toBeLessThan(25_000);
       expect(existsSync(join(repo.root, "ran"))).toBe(false);
       expect(result.calls.some((call) => call.name === "cli/worktrees:resolveCreated")).toBe(false);
     });

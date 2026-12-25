@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { constants, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { mkdir, open } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { scrubOversizedChunk } from "../../app/chunk-scrub.js";
@@ -390,9 +390,10 @@ describe("createAcpRunner (fake Copilot)", () => {
     resetCopilotInventoryCache();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllEnvs();
-    rmSync(tmpDir, { recursive: true, force: true });
+    // Windows keeps Copilot's working folder until the tree kill at run end finishes, about 2 s.
+    await rm(tmpDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 
   it("streams an Act turn: one row per tool, the closed text segment and the prompt result", async () => {
@@ -789,6 +790,12 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(existsSync(other)).toBe(true);
     });
 
+    /** Ends the descendant the fake left behind, unless Windows' tree kill already did. */
+    const endHolder = () => {
+      const holder = recorded().find((entry) => entry.orphan)?.orphan;
+      try { if (holder) process.kill(holder, "SIGKILL"); } catch (error) { if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+    };
+
     it("a descendant holding Copilot's pipes doesn't stall the inventory", async () => {
       vi.stubEnv("FAKE_BEHAVIOR", "inventory-holder");
       const started = Date.now();
@@ -796,8 +803,7 @@ describe("createAcpRunner (fake Copilot)", () => {
         expect(await inventory()).toHaveLength(2);
         expect(Date.now() - started).toBeLessThan(5_000);
       } finally {
-        const holder = recorded().find((entry) => entry.orphan)?.orphan;
-        if (holder) process.kill(holder, "SIGKILL");
+        endHolder();
       }
     });
 
@@ -808,8 +814,7 @@ describe("createAcpRunner (fake Copilot)", () => {
         expect(await inventory()).toBeUndefined();
         expect(Date.now() - started).toBeLessThan(4_000);
       } finally {
-        const holder = recorded().find((entry) => entry.orphan)?.orphan;
-        if (holder) process.kill(holder, "SIGKILL");
+        endHolder();
       }
     });
 
@@ -1138,7 +1143,8 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(recorded().some((entry) => entry.in?.method === "session/new" || entry.in?.method === "session/load")).toBe(false);
     });
 
-    it.each(["tmp", "..tmp", "link"])("a temp folder inside the workspace (%s) fails the run before the key is written there", async (name) => {
+    // Windows: a symlink needs Developer Mode, and it can refuse to open a junction a standard user made.
+    it.each(process.platform === "win32" ? ["tmp", "..tmp"] : ["tmp", "..tmp", "link"])("a temp folder inside the workspace (%s) fails the run before the key is written there", async (name) => {
       const inside = join(tmpDir, name === "link" ? "..real" : name);
       mkdirSync(inside, { mode: 0o700 });
       if (name === "link") symlinkSync(inside, join(tmpDir, name));
@@ -1569,7 +1575,7 @@ describe("createAcpRunner (fake Copilot)", () => {
     });
 
     // The fixture can't overlap two writes on demand or pause one mid-way, so these drive files.ts directly.
-    it.skipIf(process.platform === "win32")("two writes to one file at once, also through two hard links, leave one of them whole, never a mix", async () => {
+    it("two writes to one file at once, also through two hard links, leave one of them whole, never a mix", async () => {
       const target = join(workspace, "raced.txt");
       writeFileSync(target, "");
       linkSync(target, join(workspace, "twin.txt"));

@@ -301,8 +301,9 @@ on each runtime row in Details: it confirms, runs the login once,
 then reloads every project so each worker reports the new login
 ([Runtimes in Details](cli-tui.md#runtimes-in-details-cli-01690-os-2502)). The
 worker's `connecting` event also carries the full login map (`logins`), not only
-the logged-out list. Other targets learn their mode in a later
-slice and keep the isolated flow until then.
+the logged-out list. An SSH target works the same once its service
+reports `shared`; until then it keeps the pause and names no login's owner
+([Connection states and actions](cli-tui.md#connection-states-and-actions-os-2981)).
 
 `service start` runs in any shared environment as a non-root user. It owns the
 lock and private socket under `~/.convoy/service`. Status, subscribe snapshots
@@ -467,7 +468,9 @@ without one, the CLI writes the store directly. Either way, a running project
 picks up the change after `service reload --profile <profile> --interrupt` or
 TUI Reload. The service advertises `credentials-shared-v1`. A shared service
 started by an older CLI lacks it, so `keys` and the TUI refuse the change and
-say to restart the service.
+say to restart the service. `keys use` and `keys unassign` refuse a service without
+`project-identity-v1` the same way
+([why](cli-provider-keys.md#managed-openai-keys-for-isolated-codex-os-2015)).
 
 The service reads the store with the registrations. Each shared worker's launch
 frame carries only its own assignment, delivered as in isolated mode: Codex

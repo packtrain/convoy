@@ -863,7 +863,7 @@ describe("connect command concurrency", () => {
     it("connects with the mapped folders and warns once about the rest", async () => {
       profiles.set("app", { ...base, paths: ["/Users/alex/work/app/web", "/Users/alex/other"] });
       await runConnectCommandAction({ repo: "/workspace" }, cmd("app"));
-      expect(runnerPaths()).toEqual(["/workspace/web"]);
+      expect(runnerPaths()).toEqual([path.join("/workspace", "web")]);
       expect(console.warn).toHaveBeenCalledTimes(1);
       expect(warnings()).toContain("/Users/alex/other");
       expect(warnings()).toContain("/Users/alex/work/app");
@@ -902,7 +902,7 @@ describe("connect command concurrency", () => {
       profiles.set("app", { ...base, paths: ["/Users/alex/work/app/web", "/Users/alex/other"] });
       promptUnmatchedFolderMock.mockResolvedValue({ action: "connect-once", key: "app" });
       await runConnectCommandAction({ repo: "/workspace" }, cmd());
-      expect(runnerPaths()).toEqual(["/workspace/web"]);
+      expect(runnerPaths()).toEqual([path.join("/workspace", "web")]);
       expect(warnings()).toContain("/Users/alex/other");
     });
 
@@ -915,7 +915,7 @@ describe("connect command concurrency", () => {
 
       promptUnmatchedFolderMock.mockResolvedValue({ action: "add-folder", key: "app" });
       await runConnectCommandAction({ repo: "/workspace" }, cmd());
-      expect(runnerPaths()).toEqual(["/workspace"]);
+      expect(runnerPaths()).toEqual([path.resolve("/workspace")]);
     });
 
     it("refuses an isolated profile on Windows before adding this folder to it (OS-2982)", async () => {

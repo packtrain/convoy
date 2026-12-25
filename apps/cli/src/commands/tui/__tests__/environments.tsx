@@ -49,6 +49,8 @@ const browser = new Browser([{ id: "fixture", name: "Managed fixture", transport
 browser.refreshEnvironment = async result => { assert.equal(result.serviceVersion, "0.103.0"); refreshes++; };
 browser.prepareEnvironment = async form => ({ ...form, version: "0.103.0", install: true, ...(scenario === "create-local" ? { localPackage: "/tmp/cli.tgz" } : {}) });
 browser.createEnvironment = async (form, progress) => { creations++; assert.equal(form.name, "new-env"); progress("Building image"); };
+// Managed Docker, except on Windows (OS-2785).
+browser.canAddEnvironment = true;
 const instance = render(<App browser={browser} onboardingLoad={async () => ({ projects: [{ _id: "existing", name: "Existing", alias: "EX", organizationId: "org", organizationName: "Org" }], organizations: [] })} />,
   { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, stderr: stderr as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
 async function wait(check: () => boolean) {

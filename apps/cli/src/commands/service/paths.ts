@@ -1,9 +1,9 @@
-import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { readWindowsSecuritySync, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
+import { readWindowsSecuritySync, publishFile, replaceFile, windowsAccessProblem, windowsWriteProblem } from "../../lib/paths.js";
 import { runPowerShellSync } from "../../agent/sdk/runtime/process-group.js";
 import { pipeEndpointSchema, type PipeEndpoint } from "./validators.js";
 
@@ -11,7 +11,7 @@ const STATE_ERROR = "Service state requires canonical, private control-account d
 
 type Rule = "ancestor" | "home" | "folder" | "file";
 /** Throws unless each target passes its rule; one PowerShell call reads every descriptor. */
-function verifyWindows(home: string, targets: Array<[string, Rule]>, directory: string): void {
+function verifyWindows(home: string, targets: Array<[string, Rule]>): void {
   const { user, paths: security } = readWindowsSecuritySync(targets.map(([target]) => target), home);
   targets.forEach(([target, rule], index) => {
     const descriptor = security[index];
@@ -20,7 +20,7 @@ function verifyWindows(home: string, targets: Array<[string, Rule]>, directory: 
     const problem = !descriptor ? "could not be read"
       : rule === "ancestor" || rule === "home" ? windowsWriteProblem(descriptor, user, rule === "home")
       : windowsAccessProblem(descriptor, user, rule === "folder");
-    if (problem) throw new Error(`Unsafe service state: ${target} ${problem}. Only your account, SYSTEM and Administrators may change your profile or open ${directory}.`);
+    if (problem) throw new Error(`Unsafe service state: ${target} ${problem}. Allow only your account, SYSTEM and Administrators to ${rule === "ancestor" || rule === "home" ? "change" : "open"} it. Help: https://docs.convoy.build/docs/cli/project-service#windows`);
   });
 }
 
@@ -65,7 +65,7 @@ function windowsServicePaths(home: string, create: boolean) {
     for (const folder of [home, ...existing]) realFolder(folder);
     const files = [directory, leases].filter(folder => existing.includes(folder)).flatMap(folder => readdirSync(folder).map(name => join(folder, name)))
       .filter(entry => entry !== leases && realFile(entry));
-    verifyWindows(home, [...ancestors.map(asRule("ancestor")), [home, "home"], ...existing.map(asRule("folder")), ...files.map(asRule("file"))], directory);
+    verifyWindows(home, [...ancestors.map(asRule("ancestor")), [home, "home"], ...existing.map(asRule("folder")), ...files.map(asRule("file"))]);
     return existing.length === folders.length;
   };
   // Remembered only after a check that found every folder: an incomplete one proves nothing about what appears later.
@@ -129,7 +129,7 @@ function checkRecord(file: string, home: string, folders: string[], fresh: boole
   if (!pending.length) return;
   const key = pending.map(({ target, id }) => `${target}:${id}`).join("|"), failed = recordFailures.get(file);
   if (!fresh && failed?.key === key && Date.now() - failed.at < 60_000) throw failed.error;
-  try { verifyWindows(home, pending.map(({ target, rule }) => [target, rule]), dirname(file)); }
+  try { verifyWindows(home, pending.map(({ target, rule }) => [target, rule])); }
   catch (error) {
     // A refusal withdraws what this batch approved before, so no reader keeps using it (OS-2784 CR3 #1).
     for (const { target } of pending) verifiedRecords.delete(target);
@@ -208,16 +208,12 @@ export const loginJobPath = (home = homedir(), platform = process.platform) => p
   : platform === "win32" ? join(home, ".convoy", "service", "login.txt")
   : join(home, "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);
 
-/** Writes the login job when its content differs, through this call's own renamed copy; with `refresh`, only one that already exists. */
+/** Writes the login job when its content differs; with `refresh`, only one that already exists. */
 export function writeLoginJob(content: string, refresh = false, file = loginJobPath()): boolean {
   const current = existsSync(file) ? readFileSync(file, "utf8") : undefined;
   if (current === content || (refresh && current === undefined)) return false;
   mkdirSync(dirname(file), { recursive: true });
-  const staged = `${file}.${randomBytes(4).toString("hex")}.new`;
-  try {
-    writeFileSync(staged, content, { mode: 0o644, flag: "wx" });
-    renameSync(staged, file);
-  } finally { rmSync(staged, { force: true }); }
+  publishFile(file, content, 0o644);
   return true;
 }
 
@@ -297,7 +293,7 @@ export function buildWindowsLauncher(file = loginJobPath()): void {
     if (spawnSync(staged, ["--check"], { windowsHide: true, timeout: 10000 }).status !== 0) {
       throw new Error("Windows did not let the sign-in launcher run; a policy such as AppLocker or Smart App Control may block programs in your profile. Run convoy service start -b after you sign in instead.");
     }
-    renameSync(staged, launcherPath(file));
+    replaceFile(staged, launcherPath(file));
   } finally { rmSync(staged, { force: true }); }
 }
 
@@ -328,7 +324,7 @@ export function removeLoginJob(file = loginJobPath()): boolean {
   return true;
 }
 
-export type LockHolder = "service" | "connect" | "shell" | "login" | "acp";
+export type LockHolder = "service" | "connect" | "shell" | "login" | "acp" | "settings";
 export class LockHeldError extends Error {
   constructor(readonly holder: string) { super(`Lock held by ${holder}.`); }
 }
@@ -474,11 +470,26 @@ export function acquireLock(file: string, holder: LockHolder): () => void {
   throw new LockHeldError("unknown");
 }
 
+/**
+ * Runs one read-change-write of a settings file, waiting out another command's, so neither loses the other's change.
+ * The caller has checked the folder. Spec: docs/specs/cli-windows.md#private-records
+ */
+export function withRecordLock<T>(file: string, action: () => T): T {
+  let release: (() => void) | undefined;
+  for (const deadline = Date.now() + 10_000; !release;) {
+    try { release = acquireLock(`${file}.lock`, "settings"); }
+    catch (error) {
+      if (!(error instanceof LockHeldError)) throw error;
+      if (Date.now() >= deadline) throw new Error(`Another convoy command is still saving ${file}. Wait for it to finish, then retry.`);
+      pause(25);
+    }
+  }
+  try { return action(); } finally { release(); }
+}
+
 /** Windows: writes the pipe's endpoint record whole, then checks it, so a reader never sees half of one. */
 export function writePipeEndpoint(file: string, endpoint: PipeEndpoint): void {
-  const temporary = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-  writeFileSync(temporary, JSON.stringify(endpoint) + "\n", { flag: "wx" });
-  try { renameSync(temporary, file); } catch (error) { unlinkSync(temporary); throw error; }
+  publishFile(file, JSON.stringify(endpoint) + "\n");
   validatePrivateFile(file);
 }
 

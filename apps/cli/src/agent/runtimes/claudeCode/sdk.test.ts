@@ -91,9 +91,7 @@ const CONVOY_INSTRUCTIONS = convoyInstructions({ threadId: "thread_test" }, fals
 // Windows ignores mode bits; the folder's access rules keep the file private there (paths.test.ts).
 const FILE_MODE = process.platform === "win32" ? expect.any(Number) : 0o600;
 // Windows reads the temp folder's access rules through PowerShell, about 1 s idle and more under a parallel suite.
-const ACL_TIMEOUT = 30_000;
-// Every run with settings pays that check, so a test with several runs needs more than the default 5 s there.
-if (process.platform === "win32") vi.setConfig({ testTimeout: ACL_TIMEOUT });
+const ACL_TIMEOUT = 90_000;
 
 type QueryParams = {
   prompt: string | AsyncIterable<SDKUserMessage>;
@@ -815,7 +813,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       const { createQuery } = createQueryMock({ messages: [SESSION_MESSAGE, SUCCESS_RESULT] });
       const runner = createClaudeCodeRunner({ createQuery, claudeProviderEnv: { AWS_BEARER_TOKEN_BEDROCK: "secret" } });
       await expect(drain(runner.execute("/repo", "prompt", { threadId: "thread_test", cliType: "claude-code" })))
-        .rejects.toThrow(/Convoy can't keep Claude Code's settings private: .*(writable by other accounts|grants access to S-1-5-32-545)/);
+        .rejects.toThrow(/Convoy can't keep Claude Code's settings private: .*(writable by other accounts|grants access to Users \(S-1-5-32-545\))/);
       expect(createQuery).not.toHaveBeenCalled();
       expect(readdirSync(shared)).toEqual([]);
     } finally {
@@ -1650,7 +1648,8 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       expect(thrown.message).not.toContain(fragment);
       expect(thrown.diagnostics).not.toContain(fragment);
     }
-  });
+    // The first case takes 1 s idle and passed 5 s beside a full parallel suite.
+  }, ACL_TIMEOUT);
 
   it.each([
     [{ messages: [], stallAfterMessages: true },

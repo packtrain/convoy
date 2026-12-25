@@ -1,10 +1,11 @@
+import chalk from "chalk";
 import { z } from "zod";
 import type { Command } from "commander";
 import { commandPath } from "../../lib/argv.js";
 import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
 import { packageVersion } from "./validators.js";
 import type { Environment, EnvironmentMode, RuntimeState } from "./validators.js";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { select } from "@inquirer/prompts";
 import { claimLocalEnvironment, readImageRecord, readLocalEnvironment, saveLocalEnvironment } from "./paths.js";
 import { installLauncher, isProjectEnvironment, launcherFacts } from "../project/launcher.js";
@@ -26,6 +27,7 @@ export function windowsRefusal(action: Command, platform: NodeJS.Platform = proc
   const options = action.optsWithGlobals();
   if (path[0] === "run") return windowsUnsupported("Managed Docker (convoy run)");
   if (options.environment !== undefined || (path[0] === "environment" && !["enroll", "unenroll"].includes(path[1]))) return windowsUnsupported("A managed Docker environment");
+  if (path[0] === "tui" && options.package !== undefined) return windowsUnsupported("Building a managed Docker environment (--package)");
   if (options.isolated) return windowsUnsupported("The --isolated sandbox");
   if (options.mode === "isolated" && path[0] !== "remote") return windowsUnsupported("Isolated mode");
 }
@@ -66,7 +68,9 @@ export interface ModeSetup {
 export const localModeSetup = (): ModeSetup => ({
   home: homedir(), platform: process.platform, launcher: isProjectEnvironment,
   registered: () => Object.values(readConfig().profiles).some(profile => profile.project_mode || profile.project_isolation),
-  ask: () => select({ message: "Project separation on this machine", default: "shared" as EnvironmentMode, loop: false, choices: [
+  ask: () => select({ message: `Project separation on ${hostname()} (can't be changed later)`, default: "shared" as EnvironmentMode, loop: false,
+    // Inquirer's cyan and dim text is hard to read on a light terminal.
+    theme: { style: { highlight: (text: string) => chalk.bold(text), description: (text: string) => text, keysHelpTip: (keys: [string, string][]) => keys.map(([key, action]) => `${key} ${action}`).join(" · ") } }, choices: [
     { value: "shared", name: "Shared", description: MODE_COPY.shared }, { value: "isolated", name: "Isolated", description: MODE_COPY.isolated }] }),
   checks: async () => launcherPrerequisites(await launcherFacts()),
   install: installLauncher,

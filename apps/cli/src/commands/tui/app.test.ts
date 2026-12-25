@@ -6,7 +6,8 @@ import { expect, it, vi } from "vitest";
 import { loaded } from "../../__tests__/loaded-machine.mjs";
 
 // Drivers get one limit, and the test's sits above it, so a slow driver fails with its own output (OS-2278).
-const DRIVER_MS = 60000;
+// Windows starts processes slowly: eight drivers at once took 50 to 60 s on four CPUs.
+const DRIVER_MS = process.platform === "win32" ? 180_000 : 60_000;
 // Each test waits on its own driver process, so they run concurrently; serially the file took ~4 min.
 vi.setConfig({ testTimeout: DRIVER_MS + 5000, maxConcurrency: 8 });
 const fixture = (name: string) => fileURLToPath(new URL(`./__tests__/${name}`, import.meta.url));
@@ -45,7 +46,7 @@ it.concurrent("refuses out-of-range concurrency instead of truncating it (OS-261
   expect(result.stdout).toContain("Concurrency dialog checks passed");
 });
 
-it.concurrent.each(["menu", "busy", "duplicate", "outcome", "small", "success", "rejection"])("renders review regression %s", async scenario => {
+it.concurrent.each(["menu", "busy", "duplicate", "outcome", "small", "success", "rejection", "failure"])("renders review regression %s", async scenario => {
   const result = await tsx("action-review.tsx", [scenario]);
   expect(result.stdout).toContain("Review renderer checks passed");
 });
@@ -76,7 +77,8 @@ it.concurrent.each(["sidebar-names", "target-incompatible", "creation-form", "fo
   expect(result.stdout).toContain("Onboarding review checks passed: " + scenario);
 });
 
-it.concurrent.each(["update", "cancel", "narrow", "failure", "unpublished", "transport", "create", "create-local", "retained", "probe-retry", "probe-start", "diagnostics", "installed", "cursor"])("environment renderer: %s", async scenario => {
+// `diagnostics` runs a fake `docker` script, which Windows can't.
+it.concurrent.each(["update", "cancel", "narrow", "failure", "unpublished", "transport", "create", "create-local", "retained", "probe-retry", "probe-start", ...process.platform === "win32" ? [] : ["diagnostics"], "installed", "cursor"])("environment renderer: %s", async scenario => {
   const result = await tsx("environments.tsx", [scenario]);
   expect(result.stdout).toContain("Environment renderer checks passed: " + scenario);
 });
@@ -86,12 +88,12 @@ it.skipIf(process.platform !== "linux").concurrent.each(["normal", "detach"])("r
   expect(result.stdout).toContain("PTY environments passed");
 });
 
-it.concurrent.each(["sidebar", "scope", "local", "error", "project", "draft", "stopped", "progress", "network", "restricted-network", "separation", "buttons", "stop-result", "delete-confirm", "delete-success", "warnings", "warning-layout", "warning-layout-narrow", "sidebar-views", "sidebar-arrows", "sidebar-loading", "mouse", "mouse-buttons"])("TUI navigation guidelines: %s", async scenario => {
-  const result = await tsx("navigation.tsx", [scenario]);
+it.concurrent.each(["sidebar", "no-add-environment", "scope", "local", "error", "project", "draft", "stopped", "progress", "network", "restricted-network", "separation", "buttons", "stop-result", "delete-confirm", "delete-success", "warnings", "warning-layout", "warning-layout-narrow", "sidebar-views", "sidebar-arrows", "sidebar-loading", "mouse", "mouse-buttons"])("TUI navigation guidelines: %s", async scenario => {
+  const result = await tsx("navigation.tsx", [scenario], { FORCE_COLOR: "1" });
   expect(result.stdout).toContain("Navigation checks passed: " + scenario);
 });
 
-it.concurrent.each(["unsupported", "shared", "shared-stale", "status-error", "assign", "leave", "rejection", "narrow", "narrow-forms", "vanish", "add", "add-iam", "add-iam-docker", "keyless", "add-anthropic", "add-rejected", "rotate", "disable-rollback", "remove", "project", "project-reload", "project-saved", "project-cursor", "add-gemini", "project-antigravity", "environment-reload", "mouse", "details", "details-shared", "details-narrow", "cursor"])("runtime credentials renderer: %s", async scenario => {
+it.concurrent.each(["unsupported", "shared", "shared-stale", "status-error", "status-reconnect", "offline", "unknown-mode", "assign", "leave", "rejection", "narrow", "narrow-forms", "vanish", "add", "add-iam", "add-iam-docker", "keyless", "add-anthropic", "add-rejected", "rotate", "disable-rollback", "remove", "project", "project-reload", "project-saved", "project-cursor", "add-gemini", "project-antigravity", "environment-reload", "mouse", "details", "details-shared", "details-narrow", "cursor"])("runtime credentials renderer: %s", async scenario => {
   const result = await tsx("credentials.tsx", [scenario]);
   expect(result.stdout).toContain("Credential renderer checks passed: " + scenario);
 });

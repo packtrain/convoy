@@ -2,10 +2,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { expect, it } from "vitest";
+import { expect, it as anyIt } from "vitest";
 import { loaded } from "../../__tests__/loaded-machine.mjs";
 import { projectIdentity } from "./validators.js";
 
+// sudo and the isolated launcher are Linux only.
+const it = anyIt.skipIf(process.platform === "win32");
 const refusedLaunch = (args: string[], env: Record<string, string> = {}) => {
   const home = mkdtempSync(join(tmpdir(), "cv-refusal-"));
   try {

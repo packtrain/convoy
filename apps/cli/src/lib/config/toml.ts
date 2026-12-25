@@ -1,8 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalPath } from "../paths.js";
+import { canonicalPath, publishFile } from "../paths.js";
 import * as os from "node:os";
-import { randomUUID } from "node:crypto";
 import * as TOML from "smol-toml";
 import { CONFIG_DIR_NAME, CONFIG_FILE_NAME } from "../constants.js";
 import { verifyPrivateRecord } from "../../commands/service/paths.js";
@@ -136,22 +135,10 @@ function writeConfigSnapshot(config: ConfigFile): void {
   }
 
   const content = TOML.stringify(tomlData);
-  const temporary = `${CONFIG_FILE}.${randomUUID()}.tmp`;
-  const fd = fs.openSync(temporary, "wx", 0o600);
-  try {
-    fs.writeFileSync(fd, content);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
-    fs.renameSync(temporary, CONFIG_FILE);
-    if (process.platform !== "win32") {
-      const directory = fs.openSync(CONFIG_DIR, "r");
-      try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
-    }
-  } finally {
-    fs.rmSync(temporary, { force: true });
+  publishFile(CONFIG_FILE, content);
+  if (process.platform !== "win32") {
+    const directory = fs.openSync(CONFIG_DIR, "r");
+    try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
   }
 }
 

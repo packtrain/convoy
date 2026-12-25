@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { publishFile } from "../../lib/paths.js";
 import { serviceRequest } from "./client.js";
 
 interface Update {
@@ -13,10 +13,7 @@ interface Update {
 }
 
 export function saveUpdate(directory: string, update: Update) {
-  const file = join(directory, "update.json");
-  const temp = file + "." + randomUUID();
-  writeFileSync(temp, JSON.stringify(update), { mode: 0o600, flag: "wx" });
-  renameSync(temp, file);
+  publishFile(join(directory, "update.json"), JSON.stringify(update));
 }
 
 export function readUpdate(directory: string): Update {

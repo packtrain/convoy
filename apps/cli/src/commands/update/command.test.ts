@@ -5,6 +5,7 @@ const { mockSpawnSync } = vi.hoisted(() => ({ mockSpawnSync: vi.fn() }));
 
 const { open, request, installed, result } = vi.hoisted(() => ({ result: vi.fn(), open: vi.fn(), request: vi.fn(), installed: vi.fn() }));
 vi.mock("node:fs", () => ({ readFileSync: result }));
+vi.mock("../../lib/paths.js", () => ({ publishFile: vi.fn() }));
 vi.mock("../service/client.js", () => ({ ServiceClient: { open } }));
 vi.mock("../service/paths.js", () => ({ acquireLock: () => () => {}, servicePaths: () => ({ socket: "local", directory: "service" }) }));
 vi.mock("../../lib/version.js", () => ({ getCliVersion: () => "1.0.0", installationId: (path: string) => path, installedVersion: installed }));

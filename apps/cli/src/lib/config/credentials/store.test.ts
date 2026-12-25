@@ -90,14 +90,14 @@ describe("managed credential store", () => {
   it.runIf(windows)("refuses a store folder that grants another account access before writing anything", () => {
     const { dir, store } = fixture();
     expect(spawnSync("icacls", [dir, "/grant", "*S-1-5-32-545:(OI)(CI)(R)"]).status).toBe(0);
-    expect(() => store.mutate(() => {})).toThrow(`${dir} grants access to S-1-5-32-545`);
+    expect(() => store.mutate(() => {})).toThrow(`${dir} grants access to Users (S-1-5-32-545)`);
     expect(readdirSync(dir)).toEqual([]);
   });
   // OS-2784: real processes, so the lock is what keeps each update.
   it("keeps every update from concurrent writer processes", async () => {
     const { store } = fixture();
     const writer = (name: string) => `import { CredentialStore } from ${JSON.stringify(new URL("./store.ts", import.meta.url).href)};
-const store = new CredentialStore(${JSON.stringify(store.directory)}), deadline = Date.now() + 20000;
+const store = new CredentialStore(${JSON.stringify(store.directory)}), deadline = Date.now() + 60000;
 for (;;) {
   try { store.mutate((s) => { s.bindings[${JSON.stringify(name.repeat(64))}] = { mode: "disabled" }; }); break; }
   catch (error) { if (!String(error).includes("locked") || Date.now() > deadline) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); }
