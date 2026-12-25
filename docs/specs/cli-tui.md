@@ -407,7 +407,7 @@ controls, so background failures do not repeatedly interrupt browsing. Standalon
 one-shot command prompts retain their existing terminal behavior and flags.
 These presentation changes add no service or database requests.
 
-CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" unless the project is known to be isolated, since 0.274.0) and
+CLI 0.99.0 adds p Pause project, u Reload project, h Private project shell ("Project shell" unless the project is known to be isolated, since 0.275.0) and
 v Remove project from environment to Actions. These controls require one selected
 registered project and a live service with host-cli-v1. All projects and connection
 scope report why a project control is unavailable. Opening Actions or returning
@@ -1987,7 +1987,7 @@ with the same path doesn't scan again. No Convex requests.
 `reuse` flag sent on Register; `reuse-many-repos` checks that 20 repos at 24 rows
 still leave Register reachable.
 
-## Local and saved remotes on Windows, CLI 0.274.0, OS-2785 and OS-2987
+## Local and saved remotes on Windows, CLI 0.275.0, OS-2785 and OS-2987
 
 On native Windows the TUI manages Local over its named pipe and hides what
 needs managed Docker. Rules and reasons:

@@ -4,7 +4,7 @@ OS-2665, slices 01 (OS-2982, CLI 0.236.0), 02 (OS-2780, CLI 0.237.0), 03
 (OS-2983, CLI 0.239.0), 04 (OS-2984, CLI 0.240.0), 05 (OS-2781, CLI
 0.241.0), 06 (OS-2985, CLI 0.242.0), 07 (OS-2986), 08
 (OS-2782), 09 (OS-2783) and 10 (OS-2784), all four in CLI 0.260.0, and 11
-(OS-2785) and 12 (OS-2987), both in CLI 0.274.0. Their
+(OS-2785) and 12 (OS-2987), both in CLI 0.275.0. Their
 verification records name the packed builds tested before release.
 Convoy runs on native Windows, not WSL, as a standard user in shared mode
 only. This spec covers what each slice has verified. It claims nothing beyond
