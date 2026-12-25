@@ -177,7 +177,21 @@ To update:
 convoy update
 ```
 
-Restart running connections after the update. The connection also checks
+You can also choose **Local → Actions → Update CLI** in `convoy tui`.
+The TUI shows the exact release before you confirm. A running local service
+stops taking new work, finishes active runs and
+restarts automatically. A stopped service stays stopped. You can close
+the terminal while a restart is pending. Check `convoy service status` and
+`~/.convoy/service/update.json` for the result and any missing profiles.
+
+If npm updates a different installation (for example, you started the
+service with npx), restart from the global installation once idle.
+For a service that predates graceful updates, wait for all work to finish,
+then run `convoy service stop` and `convoy service start -b` once. If the
+isolated launcher needs an update, reinstall it too. Restart standalone
+`convoy connect` sessions yourself.
+
+The connection also checks
 npm at startup and prints an update notice when a newer release is
 available. An unreachable npm registry does not prevent connection.
 

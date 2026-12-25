@@ -1,5 +1,7 @@
 import type { ChildProcess } from "node:child_process";
-import { REGISTRATION_CHANGED, ServiceStartupError } from "./errors.js";
+import { saveUpdate } from "./update.js";
+import { getCliVersion, installedVersion } from "../../lib/version.js";
+import { REGISTRATION_CHANGED, ServiceOperationError, ServiceStartupError } from "./errors.js";
 import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { killWindowsTree } from "../../agent/sdk/runtime/process-group.js";
@@ -27,7 +29,7 @@ export async function runService(
   management?: ServiceManagement,
 ) {
   const logs = new ServiceLogs(paths.directory);
-  type Worker = { entry: ServiceProfile; state: WorkerState; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; disabled: boolean; runs: Set<string>; notice?: string;
+  type Worker = { drainReady?: boolean; entry: ServiceProfile; state: WorkerState; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; disabled: boolean; runs: Set<string>; notice?: string;
     /** Convoy rejected its key; `renewAfter` backs off a failed renewal. */
     rejected?: boolean; renewing?: boolean; renewAfter?: number };
   const workers = new Map<string, Worker>();
@@ -47,6 +49,10 @@ export async function runService(
   const children = new Set<ChildProcess>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let stopping = false;
+  let update: { version: string; profiles: string[]; epoch: string } | undefined;
+  function drained() {
+    if (update && !children.size) setImmediate(() => finish?.());
+  }
   let finish: (() => void) | undefined;
   const done = new Promise<void>((resolve) => { finish = resolve; });
   let stopPromise: Promise<void> | undefined;
@@ -67,7 +73,7 @@ export async function runService(
   }
 
   function start(worker: Worker) {
-    if (stopping || worker.disabled) return;
+    if (stopping || update || worker.disabled) return;
     const state = worker.state;
     state.attempts++;
     delete state.exitCode; delete state.warning; delete worker.notice;
@@ -75,6 +81,8 @@ export async function runService(
     logs.add(state.profile, "connecting");
     let child: ChildProcess;
     try { child = launch(worker.entry); } catch { state.status = "failed"; warn(state, "Project launch failed. Check configuration and launcher setup, then reload."); return; }
+    delete state.cliVersion;
+    worker.drainReady = worker.entry.config.mode === "shared";
     worker.child = child;
     children.add(child);
     let buffer = "";
@@ -87,6 +95,8 @@ export async function runService(
         if (!discarding) {
           try {
             const event = JSON.parse(buffer);
+            if (event.v === 1 && event.event === "worker-ready" && typeof event.version === "string" && /^\d+\.\d+\.\d+[a-zA-Z0-9.+-]*$/.test(event.version) && event.version.length <= 80) state.cliVersion = event.version;
+            if (event.v === 1 && event.event === "drain-ready") worker.drainReady = true;
             if (event.v === 1 && event.event === "status") {
               const status = statusSchema.safeParse(event.status);
               if (status.success && state.status !== status.data) {
@@ -133,6 +143,7 @@ export async function runService(
       if (ended) return;
       ended = true;
       children.delete(child);
+      drained();
       worker.child = undefined;
       worker.runs.clear(); state.activeRuns = 0;
       state.exitCode = code ?? 1;
@@ -141,7 +152,7 @@ export async function runService(
       if (code === 3) warn(state, "Session taken over by another connection. Reload the project to reconnect.", false);
       logs.add(state.profile, code === 3 ? "kicked; restart explicitly to reconnect" :
         `worker exited ${code ?? "by signal"}; ${state.status}`);
-      if (!stopping && !worker.disabled && !state.pending && code === 1 && state.attempts <= 3) {
+      if (!update && !stopping && !worker.disabled && !state.pending && code === 1 && state.attempts <= 3) {
         state.status = "retrying";
         const delay = retryMs * 2 ** (state.attempts - 1);
         logs.add(state.profile, `retry in ${delay}ms`);
@@ -194,7 +205,16 @@ export async function runService(
     });
   }
 
+  async function stopRevoked() {
+    for (const [identity, worker] of workers) {
+      let revoked;
+      try { revoked = management?.revoked?.(worker.entry); } catch { continue; }
+      if (revoked) { await halt(worker); workers.delete(identity); }
+    }
+  }
+
   async function reconcile(interrupts?: (worker: Worker) => boolean) {
+    if (update) { await stopRevoked(); return false; }
     if (!management || stopping) throw new Error("Service is stopping or does not support live registration.");
     renewRejected();
     let desired: Snapshot;
@@ -204,8 +224,7 @@ export async function runService(
       if (!configurationError) logs.add("service", `Invalid configuration; keeping last valid workers.${error instanceof ServiceStartupError ? ` ${error.message}` : ""}`);
       configurationError = true;
       // A confirmed revocation still stops its workers. A check that needs the failed config keeps its worker, as before.
-      const check = management.revoked, revoked = (entry: ServiceProfile) => { try { return check?.(entry); } catch { return false; } };
-      for (const [identity, worker] of workers) if (revoked(worker.entry)) { await halt(worker); workers.delete(identity); }
+      await stopRevoked();
       throw new Error("Invalid configuration; existing connections were retained. Repair config and retry.");
     }
     if (stopping) throw new Error("Service is stopping.");
@@ -237,6 +256,20 @@ export async function runService(
   }
 
   async function mutate(request: ServiceRequest) {
+    if (request.op === "update" && !stopping) {
+      if (update) return { pendingVersion: update.version };
+      if (!request.version || request.version !== installedVersion()) throw new ServiceOperationError("The service uses a different CLI installation. Check its package before restarting.");
+      if ([...workers.values()].some(w => w.child && (!w.drainReady || !w.state.cliVersion))) throw new ServiceOperationError("The worker or launcher is starting or needs an update. Retry after startup or restart manually once idle.");
+      const online = states().filter(s => s.status === "online").map(s => s.profile);
+      const next = { epoch: request.epoch!, version: request.version, profiles: [...new Set([...(request.online ?? []), ...online])] };
+      saveUpdate(paths.directory, next);
+      update = next;
+      logs.add("service", "CLI update pending. Waiting for workers to finish.");
+      for (const child of children) child.stdin?.write("D");
+      drained();
+      return { pendingVersion: update.version };
+    }
+    if (update) throw new ServiceOperationError("CLI update pending. Wait for the service to restart.");
     if (!management || stopping) throw new Error("Service is stopping or does not support live registration.");
     // The confirmed worker itself, since two can answer to one name while a removed registration still runs.
     const selected = (worker: Worker) => worker.state.profile === request.profile && (!request.identity || worker.state.identity === request.identity);
@@ -296,12 +329,12 @@ export async function runService(
   // Windows: a new pipe name and key each start, published in the private record at `paths.socket`. Spec: docs/specs/cli-windows.md#service-control
   const endpoint = process.platform === "win32"
     ? { pipe: `\\\\.\\pipe\\convoy-service-${randomBytes(16).toString("hex")}`, key: randomBytes(32).toString("hex") } : undefined;
-  const status = () => ({ pid: process.pid, stopping, profiles: states(), configurationError, mode: management?.mode, enrollments: management?.enrollments?.() });
+  const status = () => ({ pid: process.pid, stopping, pendingVersion: update?.version, profiles: states(), configurationError, mode: management?.mode, enrollments: management?.enrollments?.() });
   const control = serviceServer(
     status,
     async request => {
       if (request.op === "inspect") return { result: toServiceInspection([...workers.values()].map(worker => worker.entry), management?.mode) };
-      if (request.op === "status") return { ...status(), capabilities: CAPABILITIES };
+      if (request.op === "status") return { ...status(), version: getCliVersion(), capabilities: CAPABILITIES };
       if (request.op === "logs") return logs.read(request.after, request.profile);
       if (request.op === "stop") { await stop(); return {}; }
       if (request.op.startsWith("runs.")) {
@@ -319,7 +352,12 @@ export async function runService(
   );
   const server = control.server;
 
-  function stop(): Promise<void> {
+  function stop(explicit = true): Promise<void> {
+    if (explicit && update) {
+      const canceled = update;
+      update = undefined;
+      saveUpdate(paths.directory, { ...canceled, finished: true, error: "Restart canceled by service stop." });
+    }
     if (stopPromise) return stopPromise;
     stopping = true;
     stopPromise = (async () => {
@@ -360,10 +398,10 @@ export async function runService(
       void serialize(() => reconcile()).catch(() => {}).finally(() => { polling = false; });
     }, 2000) : undefined;
     void done.then(() => { if (poll) clearInterval(poll); });
-    return { done, stop: async () => { await stop(); finish?.(); }, close: async () => {
+    return { done, update: () => update, stop: async () => { await stop(); finish?.(); }, close: async () => {
       if (poll) clearInterval(poll);
       let failure: unknown;
-      try { await stop(); } catch (error) { failure = error; }
+      try { await stop(false); } catch (error) { failure = error; }
       for (const name of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.off(name, signal);
       control.dispose();
       await new Promise<void>((resolve) => server.close(() => resolve()));

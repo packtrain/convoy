@@ -1105,6 +1105,11 @@ the ones above.
   reads "Finishing the service start…", then the result: "Service started.",
   with a warning after it if there is one, or the failure. The
   same on macOS and Linux.
+- Update CLI is offered as on macOS and Linux
+  ([Local service restart](cli-update-notice.md#local-service-restart-os-3299)).
+  `update.json` is saved like the other settings files, with a retry while
+  another program holds it. Updating a running service has not been tried live
+  on Windows.
 - Project shell, sign-in, enroll and unenroll take over the terminal. Ctrl+C
   there reaches the program that has it, not the TUI, which redraws when that
   program ends.

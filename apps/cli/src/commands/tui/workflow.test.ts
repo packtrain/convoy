@@ -12,12 +12,12 @@ import { listenTestService, stubPlatform, testServiceKey } from "../../__tests__
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.reverse()) await cleanup(); cleanups.length = 0; });
-async function fixture(execute?: (request: ServiceRequest) => Promise<unknown>, inspection: unknown = { nodeVersion: "v22", profiles: [] }) {
+async function fixture(execute?: (request: ServiceRequest) => Promise<unknown>, inspection: unknown = { nodeVersion: "v22", profiles: [] }, mode?: "shared" | "isolated") {
   const directory = mkdtempSync(join(tmpdir(), "cv-tui-"));
   const requests: ServiceRequest[] = [];
   const profiles = ["a", "b"];
   const key = testServiceKey();
-  const control = serviceServer(() => ({ pid: 123, stopping: false, profiles: profiles.map(profile => ({ profile, status: "online", attempts: 1 })) }), async request => {
+  const control = serviceServer(() => ({ pid: 123, stopping: false, mode, profiles: profiles.map(profile => ({ profile, status: "online", attempts: 1 })) }), async request => {
     requests.push(request);
     if (request.op === "inspect") {
       if (inspection instanceof Error) throw inspection;
@@ -283,11 +283,20 @@ it("locks exact run identity during confirmation and never cancels a replacement
 });
 
 it("disables stale controls and refuses a stop confirmation after service reconnection", async () => {
-  const f = await fixture(); const browser = new Browser([f.connection]); await start(browser);
+  const f = await fixture(undefined, undefined, "shared");
+  const result = { epoch: "", version: "2.0.0", profiles: [], finished: false, error: "" };
+  const browser = new Browser([{ ...f.connection, updateResult: () => result }]); await start(browser);
+  result.epoch = browser.getSnapshot().observations[0].snapshot!.epoch!;
   browser.showActions(true); browser.beginAction("stop");
   f.control.dispose();
   await vi.waitFor(() => expect(browser.getSnapshot().stale).toBe(true));
   expect(browser.unavailable("stop")).toContain("disconnected");
+  expect(browser.getSnapshot().observations[0].snapshot).toBeUndefined();
+  // An SSH target has no mode of its own, so Actions would offer isolated controls while it reconnects (OS-2981).
+  expect(resolution.observedMode({}, browser.getSnapshot().observations[0])).toBe("shared");
+  result.finished = true;
+  result.error = "Profile a did not reconnect.";
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].updateError).toBe(result.error), { timeout: 3000 });
   browser.retryNow();
   await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
   browser.confirmAction();

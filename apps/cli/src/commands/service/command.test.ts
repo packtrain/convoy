@@ -481,3 +481,38 @@ it("does not put host environment selection into a service mutation frame", asyn
   await reload.parseAsync(["--environment", "demo", "--profile", "a", "--interrupt"], { from: "user" });
   expect(mocks.request).toHaveBeenCalledWith("/test", { op: "reconcile", profile: "a", interrupt: true });
 });
+
+// Unlike background readiness, foreground ownership must outlast the first child.
+it("supervises a foreground update until the replacement exits", async () => {
+  const first = child(), next = child();
+  mocks.spawn.mockReturnValueOnce(first).mockReturnValueOnce(next);
+  const running = startService(false).catch(error => error);
+  first.stdout.write("ready\n");
+  first.emit("exit", 75);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(2));
+  expect(mocks.spawn.mock.calls[1][2].detached).toBe(false);
+  next.stdout.write("ready\n");
+  next.emit("exit", 0);
+  expect(await running).toBeUndefined();
+});
+
+it("shows a pending update in plain service status", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  mocks.request.mockResolvedValue({ pid: 1, version: "1.0.0", pendingVersion: "2.0.0" });
+  await serviceCommand.parseAsync(["status"], { from: "user" });
+  expect(log.mock.calls.flat().join(" ")).toContain("2.0.0 pending");
+});
+
+// A successful foreground replacement stays supervised. Startup failure must settle the updater.
+it("reports a failed foreground replacement", async () => {
+  const first = child(), next = child();
+  mocks.spawn.mockReturnValueOnce(first).mockReturnValueOnce(next);
+  const verify = vi.spyOn(await import("./update.js"), "verifyUpdate").mockResolvedValue(undefined);
+  const running = startService(false).catch(error => error);
+  first.stdout.write("ready\n");
+  first.emit("exit", 75);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(2));
+  next.emit("exit", 1);
+  await running;
+  expect(verify).toHaveBeenCalledWith(mocks.paths(), undefined);
+});

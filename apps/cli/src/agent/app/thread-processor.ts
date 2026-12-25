@@ -63,7 +63,8 @@ export interface MessageHandler {
   isProcessing(): boolean;
   /** Run `fn` while none of these threads can start (their pickups wait); null, without running it, when one is running or queued. */
   runExclusive<T>(threadIds: string[], fn: () => Promise<T>): Promise<T | null>;
-  /** Cleanup background resources. */
+  /** Stop dispatching and wait for claims and runs without aborting them. */
+  drain(): Promise<void>;
   shutdown(): Promise<void>;
 }
 
@@ -264,6 +265,7 @@ export function createMessageHandler(
   attachmentGcInterval.unref?.();
 
   let shuttingDown = false;
+  let draining = false;
   const idleWaiters: Array<() => void> = [];
 
   function resolveIdleWaitersIfIdle(): void {
@@ -441,7 +443,7 @@ export function createMessageHandler(
     emitConnectEvent({ event: "thread", phase: "claimed", threadId: chat._id as string });
 
     try {
-      while (true) {
+      while (!draining) {
         if (shuttingDown) {
           break;
         }
@@ -454,7 +456,7 @@ export function createMessageHandler(
 
         const queuedMessages = allPendingMessages.filter((message) => !message.contextOnly);
         // Shutdown aborts the runners registered when it starts; one created after this query never hears it (OS-2985).
-        if (queuedMessages.length === 0 || shuttingDown) {
+        if (queuedMessages.length === 0 || draining || shuttingDown) {
           break;
         }
         if (pressureRetry || underMemoryPressure()) {
@@ -1257,7 +1259,7 @@ export function createMessageHandler(
   }
 
   function dispatchQueue(): void {
-    if (shuttingDown || pressureRetry || !queue.length || activeChatIds.size >= maxConcurrentChats) {
+    if (draining || shuttingDown || pressureRetry || !queue.length || activeChatIds.size >= maxConcurrentChats) {
       return;
     }
     if (underMemoryPressure()) {
@@ -1322,7 +1324,7 @@ export function createMessageHandler(
   }
 
   function enqueueChat(chat: PendingChat): void {
-    if (shuttingDown) {
+    if (draining || shuttingDown) {
       return;
     }
 
@@ -1367,7 +1369,7 @@ export function createMessageHandler(
     },
 
     async runExclusive<T>(threadIds: string[], fn: () => Promise<T>): Promise<T | null> {
-      if (shuttingDown || threadIds.some((id) => activeChatIds.has(id) || queuedChatIds.has(id) || exclusiveChatIds.has(id))) return null;
+      if (draining || shuttingDown || threadIds.some((id) => activeChatIds.has(id) || queuedChatIds.has(id) || exclusiveChatIds.has(id))) return null;
       for (const id of threadIds) exclusiveChatIds.add(id);
       try {
         return await fn();
@@ -1381,6 +1383,15 @@ export function createMessageHandler(
           }
         }
       }
+    },
+
+    async drain() {
+      draining = true;
+      clearTimeout(pressureRetry);
+      queue.length = 0;
+      queuedChatIds.clear();
+      deferredChats.clear();
+      if (activeChatIds.size) await new Promise<void>(resolve => idleWaiters.push(resolve));
     },
 
     async shutdown(): Promise<void> {

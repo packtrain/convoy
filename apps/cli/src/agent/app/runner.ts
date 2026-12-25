@@ -26,6 +26,8 @@ import { satisfiesVersionRange } from "../sdk/versioning/provider-version.js";
 import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, type ConnectFailureReason } from "../../lib/connect-events.js";
 
 export interface AgentRunnerOptions {
+  drainSignal?: AbortSignal;
+  onDrained?: () => void;
   convexUrl: string;
   apiKey: string;
   projectId: string;
@@ -298,7 +300,16 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     const data = (await response.json()) as { sessionId: string; profileId: string };
     sessionId = data.sessionId;
     profileId = data.profileId;
-    convoyMcp = await resolveConvoyMcp();
+    const drain = options.drainSignal;
+    if (drain?.aborted) return;
+    if (drain) {
+      let cancel!: () => void;
+      const canceled = new Promise<undefined>(resolve => { cancel = () => resolve(undefined); });
+      drain.addEventListener("abort", cancel, { once: true });
+      try { convoyMcp = await Promise.race([resolveConvoyMcp(), canceled]); }
+      finally { drain.removeEventListener("abort", cancel); }
+      if (!convoyMcp || drain.aborted) return;
+    } else convoyMcp = await resolveConvoyMcp();
     // Overrides a `convoy` entry in the project's MCP config for thread runs (docs/specs/agent-attribution.md).
     console.log(chalk.dim(`[MCP] Claude Code, Codex, Antigravity and Copilot threads get convoy at ${convoyMcp.url}`));
     emitConnectEvent({ event: "status", status: "online", sessionId, versions: Object.fromEntries(availableClis.map(cli => [cli.type, cli.version])) });
@@ -532,9 +543,12 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       }
     );
 
+    const handler = messageHandler;
+    const drain = () => { void Promise.all([handler.drain(), prechecks.drain()]).then(options.onDrained); };
+    if (options.drainSignal?.aborted) drain();
+    else options.drainSignal?.addEventListener("abort", drain, { once: true });
     const unsubscribe = subscribeToPendingChats();
     // Idle worktree cleanup; the backend says whether this environment has it on (docs/specs/cli-worktrees.md#automatic-cleanup).
-    const handler = messageHandler;
     const stopCleanup = paths[0]
       ? startWorktreeCleanup({
           client: client!,
@@ -546,6 +560,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     let cleanup: Promise<void> | undefined;
     return () => {
       if (cleanup) return cleanup;
+      options.drainSignal?.removeEventListener("abort", drain);
       cleanup = prechecks.stop();
       stopCleanup();
       unsubscribe();
@@ -586,8 +601,12 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         ],
       });
 
-      // Register agent
+      // No work can start until registration finishes.
+      const signal = options.drainSignal;
+      const cancel = () => options.onDrained?.();
+      signal?.addEventListener("abort", cancel, { once: true });
       try {
+        if (signal?.aborted) { cancel(); return; }
         await registerAgent();
       } catch (error) {
         if (running) {
@@ -596,8 +615,9 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           client = null;
           await failedClient.close().catch(() => undefined);
         }
+        if (signal?.aborted) return;
         throw error;
-      }
+      } finally { signal?.removeEventListener("abort", cancel); }
       if (!running) return;
 
       stopSession = startSession();
@@ -643,7 +663,8 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
         // Close client
         if (client) {
-          await client.close();
+          if (options.drainSignal?.aborted) void client.close().catch(() => {});
+          else await client.close();
           client = null;
         }
       })();

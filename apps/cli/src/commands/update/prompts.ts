@@ -54,5 +54,5 @@ export async function offerUpdate(latest: string): Promise<boolean> {
     process.stdin.off("keypress", onKeypress);
     await leaveRawMode();
   }
-  return choice === "update" && runUpdate() === 0;
+  return choice === "update" && await runUpdate() === 0;
 }

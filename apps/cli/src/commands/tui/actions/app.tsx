@@ -11,7 +11,7 @@ import { Clickable, Dialog, editText } from "../dialog/index.js";
 import { parseConcurrency } from "../../project/validators.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../../agent/app/runtime-config.js";
 
-const labels: Record<Action, string> = { status: "Service status", logs: "Service logs", start: "Start service", stop: "Stop service", pause: "Pause project", reload: "Reload project", shell: "Project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll", unenroll: "Unenroll" };
+const labels: Record<Action, string> = { update: "Update CLI", status: "Service status", logs: "Service logs", start: "Start service", stop: "Stop service", pause: "Pause project", reload: "Reload project", shell: "Project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll", unenroll: "Unenroll" };
 /** Only a project known to be isolated has a private shell; a shared one runs as this account, with its logins. */
 const actionLabel = (kind: Action, mode?: EnvironmentMode) => kind === "shell" && mode === "isolated" ? "Private project shell" : labels[kind];
 export function ActionDialog({ state, browser, width, height, inline = false }: { state: BrowseState; browser: Browser; width: number; height: number; inline?: boolean }) {
@@ -104,6 +104,7 @@ export function Actions({ browser, state, row, active, width, height, selectedKe
   const controls = state.scope.details ? [
     // Enrollment is this machine's or a managed container's, never an SSH target's.
     ...service.filter(control => !(isSsh(target) && control.type === "action" && ["enroll", "unenroll"].includes(control.kind))),
+    ...(target.update ? [{ type: "action", kind: "update", key: "u", label: labels.update, section: "Maintenance" } as const] : []),
     ...(target.maintenance ? maintenance.filter(control => control.type !== "runtimes" || target.maintenance?.runtimes) : []),
     // A shared environment signs in from its Details. Spec: docs/specs/cli-tui.md#runtimes-in-details-cli-01690-os-2502
   ] : state.scope.profile ? project.filter(control => !(mode === "shared" && control.type === "action" && loginRuntime(control.kind))) : [];

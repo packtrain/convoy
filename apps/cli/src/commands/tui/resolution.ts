@@ -1,3 +1,5 @@
+import { NPM_LATEST_URL } from "../../lib/version.js";
+import { readUpdate } from "../service/update.js";
 import { spawn } from "node:child_process";
 import { enrollCommand } from "../environment/enroll.js";
 import type { EnvironmentProposal, EnvironmentMaintenance, EnvironmentForm, EnvironmentProgress } from "../environment/validators.js";
@@ -48,6 +50,9 @@ async function startLocal(): Promise<string> {
 }
 
 export interface Connection {
+  latest?: () => Promise<string>;
+  updateResult?: () => ReturnType<typeof readUpdate>;
+  update?: (release: string) => Promise<string>;
   /** Local's mode, or a managed Docker record's; a shared target logs in without pausing or reloading its projects. */
   mode?: EnvironmentMode;
   /** Local's first-setup mode choice; `apply` saves the mode, installing the launcher for isolated. */
@@ -84,8 +89,8 @@ export interface Connection {
 }
 
 export const isSsh = (target: Pick<Connection, "transport">) => target.transport.startsWith("ssh");
-/** The mode the service reports; until it does, the target's own record, which an SSH target lacks. */
-export const observedMode = (target: Pick<Connection, "mode">, observation: Observation) => observation.snapshot?.mode ?? target.mode;
+/** The mode the service last reported; until it does, the target's own record, which an SSH target lacks. */
+export const observedMode = (target: Pick<Connection, "mode">, observation: Observation) => observation.snapshot?.mode ?? observation.mode ?? target.mode;
 /** An SSH target whose host hasn't answered this connection, so no command of its own can run there either. */
 export const unreached = (target: Pick<Connection, "transport">, { health, failure }: Observation) => isSsh(target) && health !== "connected" && health !== "incompatible" && failure !== "stopped";
 /** Why no credential can change now: the service makes the change. */
@@ -110,6 +115,22 @@ export function connections(selected?: string, home = homedir()): { targets: Con
   const targets: Connection[] = [{
     // Windows: a named pipe, renamed at each start; its private record is the stable name. Spec: docs/specs/cli-windows.md#local-in-the-tui
     id: "local", name: "Local", transport: windows ? "pipe" : "unix", endpoint: join(home, ".convoy/service", windows ? "control.json" : "control.sock"),
+    latest: async () => {
+      const response = await fetch(NPM_LATEST_URL, { signal: AbortSignal.timeout(10000) });
+      const { version } = await response.json() as { version?: string };
+      if (!response.ok || !version || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Cannot resolve the latest Convoy CLI from npm.");
+      return version;
+    },
+    updateResult: () => readUpdate(servicePaths(home, false).directory),
+    update: release => new Promise<string>((resolve, reject) => {
+      const child = spawn(process.execPath, [...process.execArgv, process.argv[1], "update", "--release", release], { stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      const append = (data: Buffer) => { output = (output + data.toString()).slice(-8192); };
+      child.stdout.on("data", append);
+      child.stderr.on("data", append);
+      child.once("error", reject);
+      child.once("close", code => code === 0 ? resolve(output.trim()) : reject(new Error(output.trim() || "CLI update failed.")));
+    }),
     addProject: runnable ? addLocalProject : undefined,
     // An isolated project's folder is private to its account; its worker reports the repos.
     repos: mode === "shared" ? projectRepos : undefined,

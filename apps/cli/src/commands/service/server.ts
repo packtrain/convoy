@@ -1,12 +1,12 @@
-import { getCliVersion } from "../../lib/version.js";
+import { getCliVersion, startupInstallation } from "../../lib/version.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type Socket } from "node:net";
 import { ServiceOperationError, ServiceStartupError } from "./errors.js";
 import { frameParser, pipeHandshake } from "./parsers.js";
 import { FRAME_LIMIT, RESPONSE_LIMIT, requestSchema, type ServiceRequest, type ServiceResponse } from "./validators.js";
 
-export const CAPABILITIES = ["credentials-v1", "attach-v1", "runs-v1", "outcomes-v1", "host-cli-v1", "inspect-v1", "raw-logs-v1", "project-setup-v1", "local-shared-v1", "credentials-shared-v1", "project-configure-v1", "project-identity-v1", "team-enrollment-v1"];
-const MUTATIONS = new Set(["stop", "reconcile", "project.add", "project.remove", "credentials.mutate", "project.configure", "runs.cancel"]);
+export const CAPABILITIES = ["update-v1", "credentials-v1", "attach-v1", "runs-v1", "outcomes-v1", "host-cli-v1", "inspect-v1", "raw-logs-v1", "project-setup-v1", "local-shared-v1", "credentials-shared-v1", "project-configure-v1", "project-identity-v1", "team-enrollment-v1"];
+const MUTATIONS = new Set(["update", "stop", "reconcile", "project.add", "project.remove", "credentials.mutate", "project.configure", "runs.cancel"]);
 
 /** With `key` (Windows), a connection is served only after it passes `pipeHandshake`. */
 export function serviceServer(
@@ -73,7 +73,7 @@ export function serviceServer(
       if (!parsed.success) { rejected = true; fail("invalid_request", "Invalid version 1 service request."); socket.end(); return; }
       const request = parsed.data;
       const base = { v: 1 as const, id, ok: true, epoch };
-      if (request.op === "hello") { negotiated = true; send(socket, { ...base, capabilities: CAPABILITIES, version: getCliVersion() }); return; }
+      if (request.op === "hello") { negotiated = true; send(socket, { ...base, capabilities: CAPABILITIES, installation: startupInstallation, version: getCliVersion() }); return; }
       if (!negotiated) { fail("hello_required", "Negotiate hello before service operations."); return; }
       if (request.op === "subscribe") {
         if (subscriptions.has(socket)) { fail("already_subscribed", "Connection already has a subscription."); return; }

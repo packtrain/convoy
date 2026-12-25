@@ -26,6 +26,7 @@ export class Browser {
   private listeners = new Set<() => void>();
   private abort?: AbortController;
   private client?: ServiceClient;
+  private updateTimer?: ReturnType<typeof setTimeout>;
   private retry?: ReturnType<typeof setTimeout>;
   private refresh?: ReturnType<typeof setTimeout>;
   private generation = 0;
@@ -312,6 +313,7 @@ export class Browser {
     this.disposed = true; this.generation++; this.revision++;
     clearTimeout(this.retry); clearTimeout(this.refresh);
     this.abort?.abort(); this.client?.close(); this.client = undefined;
+    clearTimeout(this.updateTimer);
     this.actions.dispose();
     this.state = { ...this.state, action: undefined, rows: [], detail: undefined, history: undefined };
     this.listeners.clear();
@@ -337,7 +339,8 @@ export class Browser {
       void client.closed.then(() => {
         if (this.disposed || generation !== this.generation || this.client !== client) return;
         this.client = undefined;
-        this.observe({ health: "reconnecting", failure: undefined });
+        if (client.hello?.epoch) this.followUpdate(client.hello.epoch);
+        this.observe({ health: "reconnecting", failure: undefined, version: undefined, snapshot: undefined });
         this.set({ stale: true, loading: false, error: "Service disconnected. Reconnecting…" });
         clearTimeout(this.refresh);
         clearTimeout(this.retry);
@@ -386,7 +389,7 @@ export class Browser {
         this.set({ loading: false, stale: true, error: "Service update needed. Press d for instructions." });
         return;
       }
-      this.observe({ health: "reconnecting", failure: error instanceof ServiceUnavailableError || error instanceof RemoteServiceUnavailableError ? "stopped" : "unreachable" });
+      this.observe({ health: "reconnecting", failure: error instanceof ServiceUnavailableError || error instanceof RemoteServiceUnavailableError ? "stopped" : "unreachable", version: undefined, snapshot: undefined });
       // Only a person can fix a refused endpoint, and on Windows each check blocks the screen on PowerShell.
       const refused = error instanceof ServiceEndpointError;
       const reason = error instanceof Error ? error.message.replace(/\.$/, "") : "Connection failed";
@@ -395,9 +398,31 @@ export class Browser {
       this.retry = setTimeout(() => void this.connect(), refused ? 30_000 : 3000);
     }
   }
+  private followUpdate(epoch: string) {
+    const index = this.state.scope.connection;
+    const read = this.targets[index].updateResult;
+    if (!read) return;
+    const check = () => {
+      if (this.disposed) return;
+      try {
+        const result = read();
+        if (result.epoch !== epoch) return;
+        clearTimeout(this.updateTimer);
+        if (!result.finished) {
+          this.updateTimer = setTimeout(check, 2000);
+          return;
+        }
+        this.set({ observations: this.state.observations.map((item, i) =>
+          i === index ? { ...item, updateError: result.error } : item) });
+      } catch { /* The service may be replacing its state file. */ }
+    };
+    check();
+  }
+
   private event(event: ServiceResponse) {
+    if (event.pendingVersion && event.epoch) this.followUpdate(event.epoch);
     if (event.event === "heartbeat") return;
-    if (event.profiles) { this.observe({ profiles: event.profiles, snapshot: event }); this.reconcileSelection(); }
+    if (event.profiles) { this.observe({ profiles: event.profiles, snapshot: event, mode: event.mode }); this.reconcileSelection(); }
     // Polling below also discovers queued work, which has no worker event yet.
   }
   private schedule(delay = 5000) {

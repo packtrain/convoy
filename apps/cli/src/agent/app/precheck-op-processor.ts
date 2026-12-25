@@ -6,7 +6,8 @@ type Claim = { path: string; script: string; checkTimeoutSeconds?: number; env: 
 
 export function createPrecheckProcessor(client: ConvoyClient, sessionId: string) {
   const queued = new Set<string>();
-  let running = false;
+  let running: Promise<void> | undefined;
+  let draining = false;
   let stopped = false;
   let active: ReturnType<typeof createScriptRunner> | undefined;
 
@@ -30,8 +31,6 @@ export function createPrecheckProcessor(client: ConvoyClient, sessionId: string)
   }
 
   async function drain() {
-    if (running) return;
-    running = true;
     for (const opId of queued) {
       if (stopped) break;
       const args = { opId, sessionId };
@@ -46,14 +45,19 @@ export function createPrecheckProcessor(client: ConvoyClient, sessionId: string)
         queued.delete(opId);
       }
     }
-    running = false;
+    running = undefined;
   }
 
   return {
     enqueue(ops: { _id: string }[]) {
-      if (stopped) return;
+      if (stopped || draining || !ops.length) return;
       for (const op of ops) queued.add(op._id);
-      void drain();
+      running ??= drain();
+    },
+    async drain() {
+      draining = true;
+      queued.clear();
+      await running;
     },
     async stop() {
       stopped = true;

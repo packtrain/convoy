@@ -15,7 +15,7 @@ let frame = "", output = "", executed = 0, started = 0;
 stdout.on("data", chunk => { output += chunk.toString(); if (plain(chunk.toString()).trim()) frame = chunk.toString(); });
 const browser = new Browser([...(scenario === "delete-success" ? [{ id: "local", name: "Local", transport: "unix", endpoint: "local", open: async () => { throw new Error("offline"); } }] : []), { id: "test", name: "Test target", transport: "docker", endpoint: "test-container", open: async () => { throw new Error("offline"); },
   ...(scenario === "mouse-buttons" ? { start: async () => { started++; } } : {}),
-  ...(scenario === "local" ? {} : { maintenance: { status: async () => ({}), release: async () => ({ installed: "0.100.0", proposed: "0.103.1" }), execute: async () => { executed++; return scenario === "delete-success" ? { deleted: true } : {}; } } }),
+  ...(scenario === "local" ? { latest: async () => "9.8.7", update: async (version: string) => { assert.equal(version, "9.8.7"); executed++; return "Updated"; } } : { maintenance: { status: async () => ({}), release: async () => ({ installed: "0.100.0", proposed: "0.103.1" }), execute: async () => { executed++; return scenario === "delete-success" ? { deleted: true } : {}; } } }),
 }], scenario === "delete-success" ? 1 : 0);
 // Managed Docker, except on Windows (OS-2785).
 browser.canAddEnvironment = scenario !== "no-add-environment";
@@ -185,7 +185,13 @@ try {
     stdout.columns = 110; stdout.rows = 38; stdout.emit("resize"); await key("\u001b[D");
     browser.getSnapshot().observations[0].health = "reconnecting"; delete browser.targets[0].start;
     await key("a");
-    assert(!plain(frame).includes("Update CLI"), plain(frame));
+    assert(plain(frame).includes("Update CLI"), plain(frame));
+    await key("u");
+    assert(panel().includes("→ 9.8.7"), panel());
+    await key("\t"); await key("\r");
+    assert.equal(executed, 1);
+    // Its reconnect would overwrite the state set below, and Back closes the result.
+    clearTimeout((browser as unknown as { retry: NodeJS.Timeout }).retry); await key("\r");
     assert(!plain(frame).includes("Stop environment"), plain(frame));
     // Actions reads the mode the service reports: an SSH target has none of its own (OS-2981).
     browser.targets[0].transport = "ssh";

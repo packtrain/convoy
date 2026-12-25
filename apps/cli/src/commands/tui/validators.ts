@@ -1,5 +1,6 @@
 import type { ActionState } from "./actions/validators.js";
 import { z } from "zod";
+import type { EnvironmentMode } from "../environment/validators.js";
 import type { ServiceInspection, ServiceResponse, WorkerState } from "../service/validators.js";
 
 const threadSchema = z.object({
@@ -24,7 +25,10 @@ export interface Observation {
   failure?: "stopped" | "unreachable";
   profiles: WorkerState[];
   version?: string;
+  updateError?: string;
   snapshot?: ServiceResponse;
+  /** The mode the service last reported; outlives `snapshot`, which a disconnect clears. */
+  mode?: EnvironmentMode;
   inspection?: ServiceInspection;
   guidance?: string[];
   environmentStatus?: Record<string, unknown>;

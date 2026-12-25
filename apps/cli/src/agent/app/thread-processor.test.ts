@@ -2650,6 +2650,25 @@ describe("message-handler", () => {
     expect(callsTo(api.cli.threads.runControl.claimThread)).toHaveLength(1);
   });
 
+  // Shutdown aborts active work. An update must let an outstanding claim settle.
+  it("drains an outstanding claim without starting another", async () => {
+    const gate = createDeferred();
+    mockMutation.mockImplementationOnce(async () => { await gate.promise; return false; });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => expect(mockMutation).toHaveBeenCalled());
+    let idle = false;
+    const drained = handler.drain().then(() => { idle = true; });
+    handler.enqueueChat(makePendingChat({ _id: "later" as PendingChat["_id"] }));
+    await Promise.resolve();
+    expect(idle).toBe(false);
+    expect(mockRunner.abort).not.toHaveBeenCalled();
+    gate.resolve();
+    await drained;
+    expect(mockMutation).toHaveBeenCalledTimes(1);
+    await handler.shutdown();
+  });
+
   // A runner's shutdown can still be removing a run's key files; foreground connect exits after this (CR3 #6).
   it("shutdown waits for a finished worker's runner shutdown", async () => {
     setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
