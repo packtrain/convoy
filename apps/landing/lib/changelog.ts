@@ -16,6 +16,41 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-25",
+    title: "Threads know how to use Convoy",
+    summary:
+      "Ask an agent to bring in another thread or check back later, in your own words. You don't need to install a skill first.",
+    image: {
+      src: "/images/changelog/2026-12-25-another-thread.png",
+      alt: "A thread asking for another thread to review webhook retries, with the new thread in a second tab and its two findings delivered back as a message",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Say \"have another thread review this and tell me when it's done\". The result comes back to the thread you asked in.",
+          "Ask for another check in 30 minutes and the agent schedules a message to its own thread. Weekly work becomes a recurring task.",
+          "On Windows, `convoy tui` manages the PC's service and projects. `convoy remote` manages Linux machines over SSH.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "After `convoy update`, the local service finishes active runs and restarts by itself.",
+          "Pull Requests shows in the sidebar only for projects with a connected GitHub repository.",
+          "Runs per hour stays hidden on the Automations page until you add an automation.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed messages staying queued on a Mac with a memory warning. Only critical memory pressure holds new runs now.",
+          "Fixed an artifact picked from the `@` menu vanishing from your message text.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-24",
     title: "Start automations from templates",
     summary:
