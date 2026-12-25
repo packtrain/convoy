@@ -382,7 +382,7 @@ interface ThreadComposerTiptapInputProps {
   /** The attached task, whose artifacts lead the `@` menu's Artifacts section. */
   attachedTaskId?: Id<"tasks">;
   /** Attaches an artifact picked from `@`; absent where the composer takes no artifacts (OS-2865). */
-  onSelectArtifact?: (artifact: CliMessageArtifact) => void;
+  onSelectArtifact?: (artifact: CliMessageArtifact) => boolean;
   /** The draft's artifact pills, which the `@` menu marks as attached. */
   attachedArtifactIds?: readonly string[];
 }
@@ -1367,12 +1367,13 @@ function ThreadComposerContent({
 
   const attachArtifact = useCallback(
     (dropped: { artifactId: string; name: string }) => {
-      if (attachedArtifacts.some((attached) => attached.artifactId === dropped.artifactId)) return;
+      if (attachedArtifacts.some((attached) => attached.artifactId === dropped.artifactId)) return true;
       if (attachedArtifacts.length >= MAX_MESSAGE_ARTIFACTS) {
         toast.error(`A message can reference up to ${MAX_MESSAGE_ARTIFACTS} artifacts`);
-        return;
+        return false;
       }
       setAttachedArtifacts([...attachedArtifacts, { artifactId: dropped.artifactId as Id<"artifacts">, name: dropped.name }]);
+      return true;
     },
     [attachedArtifacts, setAttachedArtifacts]
   );

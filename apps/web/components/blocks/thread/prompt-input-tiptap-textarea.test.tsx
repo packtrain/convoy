@@ -53,7 +53,7 @@ function connectRepository() {
 
 const opusArtifact = { artifactId: "a1" as Id<"artifacts">, name: "Opus plan", contentType: "markdown" as const, isPrivate: false };
 function artifactMentions(items: ArtifactMentionItem[], status: "searching" | "done" | null = "done") {
-  return { items, status, setQuery: vi.fn(), select: vi.fn() };
+  return { items, status, setQuery: vi.fn(), select: vi.fn(() => true) };
 }
 
 const routerPush = vi.fn();
@@ -517,8 +517,7 @@ describe("PromptInputTiptapTextarea", () => {
     expect(editor.getJSON().content?.[0].content?.[0]).toEqual({ type: "pullRequestMention", attrs: { owner: "true", name: "123", number: 7 } });
   });
 
-  // OS-2865. Closest: the offline models test, which checks a pill lands in the text; an artifact lands outside it.
-  test("attaches an artifact picked from @ and removes the @query, with the agent offline", async () => {
+  test("keeps a picked artifact inline and attaches it by ID, with the agent offline", async () => {
     const mentions = artifactMentions([
       { ...opusArtifact, source: "task", isPrivate: true },
       { ...opusArtifact, artifactId: "a2" as Id<"artifacts">, name: "Opus notes", source: "pinned", isAttached: true },
@@ -540,7 +539,8 @@ describe("PromptInputTiptapTextarea", () => {
     fireEvent.keyDown(textbox, { key: "Enter" });
 
     expect(mentions.select).toHaveBeenCalledWith({ artifactId: "a1", name: "Opus plan" });
-    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("read "));
+    await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("read @Opus plan "));
+    expect(textbox.querySelector("[data-file-mention]")?.textContent).toBe("@Opus plan");
   });
 
   // UX round 1. Closest: the offline pick test above, which has rows; this one has none yet, and the CLI is offline.

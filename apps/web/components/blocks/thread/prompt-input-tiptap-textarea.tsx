@@ -566,9 +566,9 @@ export function PromptInputTiptapTextarea({
   const selectArtifact = useCallback((item: ArtifactMentionItem) => {
     const currentSuggestion = suggestionRef.current;
     if (!currentSuggestion) return;
-    editorRef.current?.chain().focus().deleteRange(currentSuggestion.range).run();
-    artifactMentionsRef.current?.select({ artifactId: item.artifactId, name: item.name });
-  }, []);
+    if (!artifactMentionsRef.current?.select({ artifactId: item.artifactId, name: item.name })) return;
+    selectFile(item.name);
+  }, [selectFile]);
 
   const selectAttachment = useCallback((id: string) => {
     const suggestion = suggestionRef.current;

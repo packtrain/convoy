@@ -658,10 +658,13 @@ Storage, the prompt line, pills, and the drop are in
   arrives, and its rows must not answer the new query. The arrow keys pick a
   row, not a position: when rows arrive late or a search reorders them, the
   row you moved to stays highlighted for that query and Enter still picks it.
-  Until you move, the first row is highlighted. The section shows at most 8 rows. Picking one removes the `@query` text and attaches the
-  artifact as a pill, the same as dropping a task or project artifact on the
-  composer: a repeat does nothing, an eleventh shows the 10-artifact toast,
-  and an older CLI gets the existing warning. A row already attached says
+  Until you move, the first row is highlighted. The section shows at most 8 rows. Picking one
+  replaces the query with an inline `@name` pill and a space, like a file.
+  The message text keeps `@name`. The composer also attaches the artifact by
+  ID above the draft. You can mention it again without attaching it twice.
+  Editing the text and removing the attachment are independent. An eleventh
+  distinct artifact leaves the query in place and shows the limit toast.
+  Older CLIs get the existing warning. This editor change needs no CLI command. A row already attached says
   "Attached" with a check instead of its source hint, and sorts to the end
   of the section before the 8-row cap, so the highlight starts on a row
   Enter can attach and attached rows never crowd one out.

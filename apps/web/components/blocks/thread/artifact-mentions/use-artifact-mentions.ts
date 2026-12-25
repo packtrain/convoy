@@ -72,7 +72,7 @@ export function useArtifactMentions({
   projectId: Id<"projects"> | undefined;
   organizationId: Id<"organizations">;
   taskId: Id<"tasks"> | undefined;
-  onSelect: ((artifact: CliMessageArtifact) => void) | undefined;
+  onSelect: ((artifact: CliMessageArtifact) => boolean) | undefined;
   attachedIds?: readonly string[];
 }) {
   const [query, setQuery] = useState<string | null>(null);
