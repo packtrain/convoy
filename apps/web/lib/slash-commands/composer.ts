@@ -95,10 +95,6 @@ export function buildSlashCommandCanonicalKey(command: { scope: SlashCommandScop
   return command.key;
 }
 
-export function buildSlashCommandDisplayLabel(command: { key: string }): string {
-  return `/${command.key}`;
-}
-
 export function buildSlashCommandMarkdownLink(
   command: Pick<ThreadComposerCommandRef, "type" | "key" | "canonicalKey" | "displayLabel">
 ): string {

@@ -12,7 +12,7 @@ import {
   parseAssigneeFilter,
   serializeAssigneeFilter,
 } from "@/lib/tasks/assignee-filters";
-import { href, routeTarget, type RouteTarget } from "./target";
+import { routeTarget, type RouteTarget } from "./target";
 
 export type ProjectViewMode = "list" | "board";
 export type ProjectViewPreference = Extract<ProjectViewMode, "board">;
@@ -290,13 +290,6 @@ export function buildProjectRouteTarget(
     query: toProjectSearchParams(params),
     scroll,
   });
-}
-
-export function buildProjectHref(
-  pathname: string,
-  params: NormalizedProjectQueryParams
-): string {
-  return href(buildProjectRouteTarget(pathname, params));
 }
 
 export function updateProjectParams(

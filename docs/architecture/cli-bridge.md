@@ -284,7 +284,6 @@ AI SDK `UIMessage` parts:
 - `event-store.ts` — snapshot + delta merge with dedup
 - `composer.ts` — maps `CliNormalizedEvent` → `TextUIPart` / `ReasoningUIPart` /
   `DynamicToolUIPart`
-- `recovery.ts` — rebootstrap detection
 
 `useCliMessages` subscribes to both message envelopes (pagination) and normalized
 chunks (bootstrap/delta via `useReducer`), exposing
