@@ -1,3 +1,4 @@
+import { verifyUpdate } from "./update.js";
 import { targetEnvironment, targetCommands } from "../environment/index.js";
 import { addServiceClients } from "./attach.js";
 import { ServiceRejectedError, ServiceUnavailableError } from "./errors.js";
@@ -41,6 +42,16 @@ export function windowsServiceMode(home = homedir()): EnvironmentMode {
 
 /** Shared mode keeps the starting PATH for its workers; isolated mode uses a fixed one. Spec: docs/specs/cli-shared-environments.md#execution */
 export async function startService(background: boolean, quiet = false): Promise<void> {
+  let replacing = false;
+  try {
+    while (await startOnce(background, quiet, replacing)) replacing = true;
+  } catch (error) {
+    if (replacing) await verifyUpdate(servicePaths(), undefined).catch(() => {});
+    throw error;
+  }
+}
+
+async function startOnce(background: boolean, quiet: boolean, replacing: boolean) {
   const windows = process.platform === "win32";
   if (process.getuid?.() === 0) throw new Error("Run convoy service start as your own account, not root.");
   const mode = windows ? windowsServiceMode() : recordEnvironmentMode();
@@ -51,7 +62,7 @@ export async function startService(background: boolean, quiet = false): Promise<
   try { writeLoginJob(loginJob(), true); } catch { /* a stale login job never blocks a start */ }
   const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
   const entrypoint = fileURLToPath(new URL(`./service-entrypoint.${extension}`, import.meta.url));
-  const args = [...process.execArgv, entrypoint], cwd = windows ? paths.directory : "/";
+  const args = [...process.execArgv, entrypoint, ...(background ? [] : ["--foreground"])], cwd = windows ? paths.directory : "/";
   const env = windows ? { ...serviceEnv(), ...sharedRuntimeEnv() }
     : { HOME: process.env.HOME, PATH: mode === "shared" ? process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin" : "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8",
       ...mode === "shared" ? sharedRuntimeEnv() : {} };
@@ -144,9 +155,11 @@ export async function startService(background: boolean, quiet = false): Promise<
       child.stdout!.destroy(); child.stderr!.destroy(); child.unref();
       detached = true;
     } else {
+      if (replacing) void verifyUpdate(paths, child.pid).catch(() => console.error("Cannot verify CLI update. Inspect service status."));
       const code = await Promise.race([exit, abandoned]);
       await stopTask;
       if (stopFailure) throw stopFailure;
+      if (code === 75 && !stopRequested) return true;
       if (code !== 0 && !stopRequested) throw new Error("Service exited unexpectedly. Inspect convoy service logs.");
     }
   } finally {
@@ -208,7 +221,8 @@ serviceCommand.command("status").option("--json", "Print structured status")
     const response = await serviceRequest(serviceEndpoint(), { op: "status" });
     if (options.json) console.log(JSON.stringify(response));
     else {
-      console.log(`Service ${response.pid}${response.stopping ? " stopping" : " running"}. Registration changes are reconciled.`);
+      if (response.pendingVersion) console.log(`Service ${response.pid} running ${response.version}. CLI ${response.pendingVersion} pending restart.`);
+      else console.log(`Service ${response.pid}${response.stopping ? " stopping" : " running"}. Registration changes are reconciled.`);
       if (response.configurationError) console.log("Invalid configuration; last valid connections retained. Repair config then run convoy service reload.");
       if (response.profiles?.length) console.table(response.profiles);
       else console.log("No registered projects.");

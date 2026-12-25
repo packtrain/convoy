@@ -35,5 +35,5 @@ export async function offerUpdate(latest: string): Promise<boolean> {
     clearTimeout(timer);
     process.stdin.off("keypress", onKeypress);
   }
-  return choice === "update" && runUpdate() === 0;
+  return choice === "update" && await runUpdate() === 0;
 }

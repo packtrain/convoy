@@ -239,11 +239,18 @@ it("locks exact run identity during confirmation and never cancels a replacement
 });
 
 it("disables stale controls and refuses a stop confirmation after service reconnection", async () => {
-  const f = await fixture(); const browser = new Browser([f.connection]); await start(browser);
+  const f = await fixture();
+  const result = { epoch: "", version: "2.0.0", profiles: [], finished: false, error: "" };
+  const browser = new Browser([{ ...f.connection, updateResult: () => result }]); await start(browser);
+  result.epoch = browser.getSnapshot().observations[0].snapshot!.epoch!;
   browser.showActions(true); browser.beginAction("stop");
   f.control.dispose();
   await vi.waitFor(() => expect(browser.getSnapshot().stale).toBe(true));
   expect(browser.unavailable("stop")).toContain("disconnected");
+  expect(browser.getSnapshot().observations[0].snapshot).toBeUndefined();
+  result.finished = true;
+  result.error = "Profile a did not reconnect.";
+  await vi.waitFor(() => expect(browser.getSnapshot().observations[0].updateError).toBe(result.error), { timeout: 3000 });
   browser.retryNow();
   await vi.waitFor(() => expect(browser.getSnapshot().observations[0].health).toBe("connected"));
   browser.confirmAction();

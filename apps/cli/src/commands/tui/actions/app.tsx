@@ -9,7 +9,7 @@ import { Clickable, Dialog, editText } from "../dialog/index.js";
 import { parseConcurrency } from "../../project/validators.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../../agent/app/runtime-config.js";
 
-const labels: Record<Action, string> = { status: "Service status", logs: "Saved service JSON logs", start: "Start shared service", stop: "Stop shared service", pause: "Pause project", reload: "Reload project", shell: "Private project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll environment", unenroll: "Unenroll environment" };
+const labels: Record<Action, string> = { update: "Update CLI", status: "Service status", logs: "Saved service JSON logs", start: "Start shared service", stop: "Stop shared service", pause: "Pause project", reload: "Reload project", shell: "Private project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Enroll environment", unenroll: "Unenroll environment" };
 export function ActionDialog({ state, browser, width, height, inline = false }: { state: BrowseState; browser: Browser; width: number; height: number; inline?: boolean }) {
   const action = state.action;
   if (!action || action.entries || Boolean(action.pending) === inline) return null;
@@ -94,6 +94,7 @@ export function Actions({ browser, state, row, active, width, height, selectedKe
   const target = browser.targets[state.scope.connection];
   const controls = state.scope.details ? [
     ...service,
+    ...(target.update ? [{ type: "action", kind: "update", key: "u", label: labels.update, section: "Maintenance" } as const] : []),
     ...(target.maintenance ? maintenance.filter(control => control.type !== "runtimes" || target.maintenance?.runtimes) : []),
     // A shared environment signs in from its Details. Spec: docs/specs/cli-tui.md#runtimes-in-details-cli-01690-os-2502
   ] : state.scope.profile ? project.filter(control => !(target.mode === "shared" && control.type === "action" && loginRuntime(control.kind))) : [];

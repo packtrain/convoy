@@ -15,7 +15,7 @@ let frame = "", output = "", executed = 0, started = 0;
 stdout.on("data", chunk => { output += chunk.toString(); if (plain(chunk.toString()).trim()) frame = chunk.toString(); });
 const browser = new Browser([...(scenario === "delete-success" ? [{ id: "local", name: "Local", transport: "unix", endpoint: "local", open: async () => { throw new Error("offline"); } }] : []), { id: "test", name: "Test target", transport: "docker", endpoint: "test-container", open: async () => { throw new Error("offline"); },
   ...(scenario === "mouse-buttons" ? { start: async () => { started++; } } : {}),
-  ...(scenario === "local" ? {} : { maintenance: { status: async () => ({}), release: async () => ({ installed: "0.100.0", proposed: "0.103.1" }), execute: async () => { executed++; return scenario === "delete-success" ? { deleted: true } : {}; } } }),
+  ...(scenario === "local" ? { latest: async () => "9.8.7", update: async (version: string) => { assert.equal(version, "9.8.7"); executed++; return "Updated"; } } : { maintenance: { status: async () => ({}), release: async () => ({ installed: "0.100.0", proposed: "0.103.1" }), execute: async () => { executed++; return scenario === "delete-success" ? { deleted: true } : {}; } } }),
 }], scenario === "delete-success" ? 1 : 0);
 const instance = render(<App browser={browser} />, { stdout: stdout as unknown as NodeJS.WriteStream, stdin: stdin as unknown as NodeJS.ReadStream, debug: true, exitOnCtrlC: false, patchConsole: false });
 async function key(value: string) { stdin.write(value); await settle(80); }
@@ -148,7 +148,11 @@ try {
   } else if (scenario === "local") {
     await key("a");
     assert(plain(frame).includes("not managed"), plain(frame));
-    assert(!plain(frame).includes("Update CLI"), plain(frame));
+    assert(plain(frame).includes("Update CLI"), plain(frame));
+    await key("u");
+    assert(panel().includes("→ 9.8.7"), panel());
+    await key("\t"); await key("\r");
+    assert.equal(executed, 1);
     assert(!plain(frame).includes("Stop environment"), plain(frame));
   } else if (scenario === "error") {
     browser.start(); await settle(80);

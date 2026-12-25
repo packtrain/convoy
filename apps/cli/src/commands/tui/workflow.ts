@@ -24,6 +24,7 @@ export class Browser {
   private listeners = new Set<() => void>();
   private abort?: AbortController;
   private client?: ServiceClient;
+  private updateTimer?: ReturnType<typeof setTimeout>;
   private retry?: ReturnType<typeof setTimeout>;
   private refresh?: ReturnType<typeof setTimeout>;
   private generation = 0;
@@ -300,6 +301,7 @@ export class Browser {
     this.disposed = true; this.generation++; this.revision++;
     clearTimeout(this.retry); clearTimeout(this.refresh);
     this.abort?.abort(); this.client?.close(); this.client = undefined;
+    clearTimeout(this.updateTimer);
     this.actions.dispose();
     this.state = { ...this.state, action: undefined, rows: [], detail: undefined, history: undefined };
     this.listeners.clear();
@@ -322,7 +324,8 @@ export class Browser {
       void client.closed.then(() => {
         if (this.disposed || generation !== this.generation || this.client !== client) return;
         this.client = undefined;
-        this.observe({ health: "reconnecting" });
+        if (client.hello?.epoch) this.followUpdate(client.hello.epoch);
+        this.observe({ health: "reconnecting", version: undefined, snapshot: undefined });
         this.set({ stale: true, loading: false, error: "Service disconnected. Reconnecting…" });
         clearTimeout(this.refresh);
         clearTimeout(this.retry);
@@ -367,13 +370,35 @@ export class Browser {
         this.set({ loading: false, stale: true, error: "Service update needed. Press d for instructions." });
         return;
       }
-      this.observe({ health: "reconnecting" });
+      this.observe({ health: "reconnecting", version: undefined, snapshot: undefined });
       this.set({ loading: false, stale: true, error: `Cannot attach: ${error instanceof Error ? error.message.replace(/\.$/, "") : "Connection failed"}. Retrying…` });
       clearTimeout(this.retry);
       this.retry = setTimeout(() => void this.connect(), 3000);
     }
   }
+  private followUpdate(epoch: string) {
+    const index = this.state.scope.connection;
+    const read = this.targets[index].updateResult;
+    if (!read) return;
+    const check = () => {
+      if (this.disposed) return;
+      try {
+        const result = read();
+        if (result.epoch !== epoch) return;
+        clearTimeout(this.updateTimer);
+        if (!result.finished) {
+          this.updateTimer = setTimeout(check, 2000);
+          return;
+        }
+        this.set({ observations: this.state.observations.map((item, i) =>
+          i === index ? { ...item, updateError: result.error } : item) });
+      } catch { /* The service may be replacing its state file. */ }
+    };
+    check();
+  }
+
   private event(event: ServiceResponse) {
+    if (event.pendingVersion && event.epoch) this.followUpdate(event.epoch);
     if (event.event === "heartbeat") return;
     if (event.profiles) { this.observe({ profiles: event.profiles, snapshot: event }); this.reconcileSelection(); }
     // Polling below also discovers queued work, which has no worker event yet.

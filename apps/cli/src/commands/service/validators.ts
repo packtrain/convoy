@@ -12,7 +12,9 @@ export const memberKeySchema = z.object({
 
 export const requestSchema = z.object({
   v: z.literal(1), id: z.string().min(1).max(80),
-  op: z.enum(["status", "inspect", "logs", "stop", "reconcile", "project.remove", "project.add", "credentials.mutate", "project.configure", "hello", "subscribe", "outcome", "runs.list", "runs.get", "runs.history", "runs.logs", "runs.cancel"]),
+  op: z.enum(["status", "inspect", "logs", "update", "stop", "reconcile", "project.remove", "project.add", "credentials.mutate", "project.configure", "hello", "subscribe", "outcome", "runs.list", "runs.get", "runs.history", "runs.logs", "runs.cancel"]),
+  version: z.string().max(80).optional(),
+  online: z.array(profileKeySchema).max(128).optional(),
   epoch: z.string().uuid().optional(),
   requestId: z.string().min(1).max(80).optional(),
   threadId: z.string().min(1).max(256).optional(), runId: z.string().min(1).max(256).optional(),
@@ -52,6 +54,7 @@ export type RuntimeLogin = z.infer<typeof runtimeLoginSchema>;
 export const runtimeVersionsSchema = runtimeRecord(z.string().max(40));
 export const runtimeLoginsSchema = runtimeRecord(runtimeLoginSchema);
 export const workerStateSchema = z.object({
+  cliVersion: z.string().max(80).optional(),
   authResult: authResultSchema.optional(),
   auth: authDescriptorSchema.optional(), desiredAuth: authDescriptorSchema.optional(),
   displayName: z.string().max(100).optional(),
@@ -96,9 +99,11 @@ export const responseSchema = z.object({
   event: z.enum(["snapshot", "change", "heartbeat"]).optional(),
   result: z.unknown().optional(),
   outcome: z.enum(["pending", "complete", "unknown"]).optional(),
+  installation: z.string().optional(),
   capabilities: z.array(z.string()).optional(), version: z.string().max(80).optional(),
   registered: z.boolean().optional(), applied: z.boolean().optional(),
   configurationError: z.boolean().optional(),
+  pendingVersion: z.string().max(80).optional(),
   pid: z.number().int().positive().optional(), stopping: z.boolean().optional(),
   mode: environmentModeSchema.optional(),
   profiles: z.array(workerStateSchema).max(128).optional(),
