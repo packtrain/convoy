@@ -222,6 +222,10 @@ it("reports structured status, omits raw secrets, and stops via control EOF", as
   const children: ChildProcessWithoutNullStreams[] = [];
   const service = await runService(p, serviceSnapshot(config, environment), () => {
     const child = spawn(process.execPath, ["-e", `
+      console.log(JSON.stringify({v:1,event:'memory',pressure:'warning'}));
+      console.log(JSON.stringify({v:1,event:'memory',pressure:null}));
+      console.log(JSON.stringify({v:1,event:'memory',pressure:'critical'}));
+      console.log(JSON.stringify({v:1,event:'memory',pressure:'secret-token'}));
       console.log(JSON.stringify({v:1,event:'status',status:'online',message:'secret-token'}));
       console.error('secret-token');
       console.log(JSON.stringify({v:1,event:'thread',phase:'completed',error:'secret-token'}));
@@ -231,6 +235,10 @@ it("reports structured status, omits raw secrets, and stops via control EOF", as
   }); services.push(service);
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
   const logs = await serviceRequest(p.socket, { op: "logs" });
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].memoryPressure).toBe("critical");
+  expect(JSON.stringify(logs)).toContain("Memory warning. Concurrency unchanged.");
+  expect(JSON.stringify(logs)).toContain("Memory pressure cleared");
+  expect(JSON.stringify(logs)).toContain("Critical memory pressure");
   expect(JSON.stringify(logs)).not.toContain("secret-token");
   expect(logs.entries?.some((entry) => entry.message === "online")).toBe(true);
   await serviceRequest(p.socket, { op: "stop" });

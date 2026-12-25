@@ -6,6 +6,7 @@ import { authorizeProjectAccess, getAccessibleProjectsById, requireAuthorizedPro
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { getAuthenticatedAccess, getAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import {
+  memoryPressureValidator,
   availableCliValidator,
   cliKeyUsageLimitValidator,
   cliProfilePathEntryValidator,
@@ -57,6 +58,7 @@ const cliProfileItemValidator = v.object({
   createdAt: v.number(),
   lastConnectedAt: v.optional(v.number()),
   isOnline: v.boolean(),
+  memoryPressure: v.optional(memoryPressureValidator),
   sessionStartedAt: v.optional(v.number()),
   availableClis: v.array(availableCliValidator),
   /** Usage limits runs hit on the connection's keys, for the Key and Continue on menus (OS-2974). */
@@ -254,6 +256,7 @@ export const get = query({
       createdAt: profile.createdAt,
       lastConnectedAt: profile.lastConnectedAt,
       isOnline: session !== null,
+      ...(session?.memoryPressure ? { memoryPressure: session.memoryPressure } : {}),
       sessionStartedAt: session?.startedAt,
       availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
       // Owner only: a teammate viewing a shared thread doesn't see the owner's limits.
@@ -304,6 +307,7 @@ export const listByProject = query({
         createdAt: profile.createdAt,
         lastConnectedAt: profile.lastConnectedAt,
         isOnline: Boolean(session),
+        ...(session?.memoryPressure ? { memoryPressure: session.memoryPressure } : {}),
         sessionStartedAt: session?.startedAt,
         availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
         keyUsageLimits: profile.keyUsageLimits,

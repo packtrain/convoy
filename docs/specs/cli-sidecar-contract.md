@@ -3,6 +3,9 @@
 How a supervisor (the desktop app, or any process manager) runs and observes
 `convoy connect`. See `docs/specs/desktop-app.md` for the consumer side.
 
+A v1 `memory` event carries `pressure` as `warning`, `critical` or null on
+recovery. It leaves the worker's connection status unchanged.
+
 ## Invocation
 
 ```bash

@@ -293,7 +293,11 @@ describe("ThreadMessageList waiting labels", () => {
     });
     expect(screen.getAllByText("Waiting for Claude Code...")).toHaveLength(2);
 
-    rerender(<ThreadMessageList {...props} isCliOffline />);
+    rerender(<ThreadMessageList {...props} memoryPressure="critical" profileName="Laptop" />);
+    expect(screen.getAllByText("Waiting for available memory on Laptop")).toHaveLength(2);
+    rerender(<ThreadMessageList {...props} memoryPressure="warning" profileName="Laptop" />);
+    expect(screen.getAllByText("Waiting for Claude Code... Low memory on Laptop")).toHaveLength(2);
+    rerender(<ThreadMessageList {...props} memoryPressure="critical" isCliOffline />);
     expect(screen.queryByText("Waiting for Claude Code...")).toBeNull();
     expect(screen.getAllByText("Queued until the CLI reconnects")).toHaveLength(2);
   });

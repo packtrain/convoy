@@ -624,9 +624,19 @@ describe("cliProfiles", () => {
           lastKnownClis: [{ type: "codex" as const, version: "0.1.0" }],
         });
       });
-      await ctx.cliSession(profile._id, apiKeyResult.id, {
+      const session = await ctx.cliSession(profile._id, apiKeyResult.id, {
         availableClis: [{ type: "codex", version: "0.142.3" }],
       });
+      const report = { sessionId: session._id, apiKey: apiKeyResult.key };
+      await t.mutation(api.cli.sessions.updateMemoryPressureByKey, { ...report, pressure: "critical" });
+      const getProfile = () => asUser.query(api.cli.profiles.get, { profileId: profile._id });
+      const other = await asUser.mutation(api.apiKeys.core.create, { name: "Other key", expiresAt });
+      expect(await t.mutation(api.cli.sessions.updateMemoryPressureByKey, {
+        ...report, apiKey: other.key, pressure: null,
+      })).toBe(false);
+      expect((await getProfile())?.memoryPressure).toBe("critical");
+      await t.mutation(api.cli.sessions.updateMemoryPressureByKey, { ...report, pressure: null });
+      expect((await getProfile())?.memoryPressure).toBeUndefined();
 
       const result = await asUser.query(api.cli.profiles.get, {
         profileId: profile._id,

@@ -50,6 +50,11 @@ This document defines how user-initiated stop/cancel works for CLI threads.
   the pending reply reads `Queued until the CLI reconnects` instead of
   `Waiting for <CLI>...`. A profile that is still loading shows neither.
 
+An online Mac reports [memory pressure](cli-sdk-integration.md).
+While the thread is idle and its queue is open, the pending reply names the Mac
+and keeps the runtime label at warning. Only critical pressure shows a wait for memory.
+Once claimed, the reply returns to the ordinary runtime label.
+
 ## Backend Cancellation Rules
 
 Public mutation: `cliThreads.cancelProcessing({ threadId, superseded? })`

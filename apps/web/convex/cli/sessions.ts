@@ -12,6 +12,7 @@ import { findValidAgentKey } from "./lib/permissions";
 import {
   apiKeyPrincipalScopeValidator,
   applyRuntimeLogins,
+  memoryPressureValidator,
   availableCliValidator,
   cliProfilePathEntryValidator,
   splitAdvertisedCatalogs,
@@ -41,6 +42,7 @@ import {
   markSessionOffline,
   sessionSupportsSteeringForCliType,
   setSessionAvailableClis,
+  setSessionMemoryPressure,
   touchSessionHeartbeat,
   updateSessionOnReconnect,
 } from "./lib/cliSessionsRepo";
@@ -317,6 +319,24 @@ export const heartbeatByKey = mutation({
     await touchSessionHeartbeat(ctx, session);
     await touchLastUsedAtIfStale(ctx, key, API_KEY_USAGE_MIN_INTERVAL_MS);
     return "ok";
+  },
+});
+
+export const updateMemoryPressureByKey = mutation({
+  args: {
+    sessionId: v.id("cliSessions"),
+    apiKey: v.string(),
+    pressure: v.union(memoryPressureValidator, v.null()),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const key = await findValidAgentKey(ctx, args.apiKey);
+    if (!isOwnedApiKey(key)) return false;
+    const session = await resolveOwnedSession(ctx, args.sessionId, key.userId);
+    if (!session || session.apiKeyId !== key._id || !session.isOnline) return false;
+    const pressure = args.pressure ?? undefined;
+    if (session.memoryPressure !== pressure) await setSessionMemoryPressure(ctx, session._id, pressure);
+    return true;
   },
 });
 

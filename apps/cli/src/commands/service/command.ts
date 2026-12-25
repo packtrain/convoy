@@ -1,3 +1,4 @@
+import { memoryMessage } from "../../lib/connect-events.js";
 import { verifyUpdate } from "./update.js";
 import { targetEnvironment, targetCommands } from "../environment/index.js";
 import { addServiceClients } from "./attach.js";
@@ -227,6 +228,9 @@ serviceCommand.command("status").option("--json", "Print structured status")
       if (response.configurationError) console.log("Invalid configuration; last valid connections retained. Repair config then run convoy service reload.");
       if (response.profiles?.length) console.table(response.profiles);
       else console.log("No registered projects.");
+      for (const worker of response.profiles ?? []) {
+        if (worker.memoryPressure) console.log(`[${worker.profile}] ${memoryMessage(worker.memoryPressure)}`);
+      }
     }
   }));
 serviceCommand.command("pause <profile>").description("Release one project for private runtime setup")

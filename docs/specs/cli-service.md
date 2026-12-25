@@ -75,6 +75,10 @@ retry/status. They do not replace real A/B agent, VM and rebuilt-container accep
 See [project isolation](cli-project-isolation.md) and
 [sidecar contract](cli-sidecar-contract.md).
 
+On macOS, `convoy service status` shows the worker's reported memory pressure.
+`convoy service logs` records warning, critical and recovery transitions.
+See [dispatch limits](cli-sdk-integration.md).
+
 ## Reliability and upgrade contract, 0.67.2
 
 The privileged launcher polls its registry lock for at most 10 seconds. A pending

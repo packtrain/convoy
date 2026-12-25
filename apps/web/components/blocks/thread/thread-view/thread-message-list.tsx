@@ -553,6 +553,7 @@ interface ThreadMessageListProps {
   pendingAssistantLabel?: string;
   /** The thread's CLI profile is offline: pending replies read as queued. */
   isCliOffline?: boolean;
+  memoryPressure?: "warning" | "critical";
   latestThreadMessageId?: Id<"cliMessages">;
   userTextById: Map<string, string>;
   userMessageResponseMap?: Map<string, AskUserQuestionResponsePayload>;
@@ -670,6 +671,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   hasPendingAssistantPlaceholder = false,
   pendingAssistantLabel = "CLI",
   isCliOffline = false,
+  memoryPressure,
   latestThreadMessageId,
   userTextById,
   userMessageResponseMap = EMPTY_RESPONSE_MAP,
@@ -722,6 +724,14 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onOpenTaskRef,
   conversationRef,
 }: ThreadMessageListProps) {
+  function waitingLabel(runtime: string) {
+    if (isCliOffline) return CLI_OFFLINE_PENDING_LABEL;
+    const machine = profileName || "the connected Mac";
+    if (memoryPressure === "critical") return `Waiting for available memory on ${machine}`;
+    if (memoryPressure === "warning") return `Waiting for ${runtime}... Low memory on ${machine}`;
+    return `Waiting for ${runtime}...`;
+  }
+
   const jobsMessageId = backgroundTasks?.totalCount ? backgroundTasks.messageId : stopConfirmation?.messageId;
   // Same subscription as each reply's checks card, which Convex shares.
   const taskChecks = useThreadChecks(threadId, taskId);
@@ -973,11 +983,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                       <Spinner
                         className="text-sm text-muted-foreground"
                         shimmer
-                        text={
-                          isCliOffline
-                            ? CLI_OFFLINE_PENDING_LABEL
-                            : `Waiting for ${CLI_TYPE_MAP[message.cliType] ?? "CLI"}...`
-                        }
+                        text={waitingLabel(CLI_TYPE_MAP[message.cliType] ?? "CLI")}
                         textClassName="text-current"
                         textPlacement="inline"
                       />
@@ -1209,7 +1215,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                   <Spinner
                     className="text-sm text-muted-foreground"
                     shimmer
-                    text={isCliOffline ? CLI_OFFLINE_PENDING_LABEL : `Waiting for ${pendingAssistantLabel}...`}
+                    text={waitingLabel(pendingAssistantLabel)}
                     textClassName="text-current"
                     textPlacement="inline"
                   />

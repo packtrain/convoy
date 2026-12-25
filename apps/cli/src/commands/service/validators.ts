@@ -55,7 +55,9 @@ export const runtimeLoginSchema = z.enum(["signed-in", "signed-out", "unknown"])
 export type RuntimeLogin = z.infer<typeof runtimeLoginSchema>;
 export const runtimeVersionsSchema = runtimeRecord(z.string().max(40));
 export const runtimeLoginsSchema = runtimeRecord(runtimeLoginSchema);
+export const memoryPressureSchema = z.enum(["warning", "critical"]);
 export const workerStateSchema = z.object({
+  memoryPressure: memoryPressureSchema.optional(),
   cliVersion: z.string().max(80).optional(),
   authResult: authResultSchema.optional(),
   auth: authDescriptorSchema.optional(), desiredAuth: authDescriptorSchema.optional(),

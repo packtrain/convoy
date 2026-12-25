@@ -27,7 +27,7 @@ import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths,
 import { restoreNoticeMessage } from "./worktree-cleanup.js";
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
-import { emitConnectEvent } from "../../lib/connect-events.js";
+import { emitConnectEvent, memoryMessage, type MemoryPressure } from "../../lib/connect-events.js";
 import { killThreadProcesses } from "../sdk/runtime/process-group.js";
 import { formatWorkspaceNotice, resolveRunWorkspace } from "./workspace-resolution.js";
 import { resolveExecutionWorkspace, workingDirectoryExists } from "../../lib/git/worktrees.js";
@@ -69,7 +69,7 @@ export interface MessageHandler {
 }
 
 export interface MessageHandlerOptions {
-  underMemoryPressure?: () => boolean;
+  memoryPressureLevel?: () => number;
   attachmentCacheDir?: string;
   attachmentCacheTtlMs?: number;
   attachmentCacheGcIntervalMs?: number;
@@ -87,15 +87,15 @@ export interface MessageHandlerOptions {
   projectRun?: boolean;
 }
 
-function macMemoryPressure(): boolean {
-  if (process.platform !== "darwin") return false;
+function macMemoryPressureLevel(): number {
+  if (process.platform !== "darwin") return 0;
   try {
     const level = execFileSync("/usr/sbin/sysctl", ["-n", "kern.memorystatus_vm_pressure_level"], {
       encoding: "utf8", timeout: 500, maxBuffer: 1024, stdio: ["ignore", "pipe", "ignore"],
     });
-    return Number(level) >= 2;
+    return Number(level);
   } catch {
-    return false;
+    return 0;
   }
 }
 
@@ -237,9 +237,9 @@ export function createMessageHandler(
       ? configuredMaxConcurrentChats
       : DEFAULT_MAX_CONCURRENT_CHATS;
   const newScriptRunner = options.createScriptRunner ?? createScriptRunner;
-  const underMemoryPressure = options.underMemoryPressure ?? macMemoryPressure;
+  const memoryPressureLevel = options.memoryPressureLevel ?? macMemoryPressureLevel;
   let pressureRetry: NodeJS.Timeout | undefined;
-  let pressureReported = false;
+  let pressure: MemoryPressure = null;
   const queue: PendingChat[] = [];
   const queuedChatIds = new Set<string>();
   const activeChatIds = new Set<string>();
@@ -459,7 +459,7 @@ export function createMessageHandler(
         if (queuedMessages.length === 0 || draining || shuttingDown) {
           break;
         }
-        if (pressureRetry || underMemoryPressure()) {
+        if (isMemoryCritical()) {
           deferredChats.set(chat._id as string, chat);
           break;
         }
@@ -1258,24 +1258,33 @@ export function createMessageHandler(
     }
   }
 
-  function dispatchQueue(): void {
-    if (draining || shuttingDown || pressureRetry || !queue.length || activeChatIds.size >= maxConcurrentChats) {
-      return;
+  function isMemoryCritical(): boolean {
+    const level = memoryPressureLevel();
+    const next = level >= 4 ? "critical" : level >= 2 ? "warning" : null;
+    if (next !== pressure) {
+      pressure = next;
+      emitConnectEvent({ event: "memory", pressure });
+      console.warn(memoryMessage(pressure));
+      void client.mutation(api.cli.sessions.updateMemoryPressureByKey, {
+        sessionId: typedSessionId, pressure,
+      }).catch(() => console.warn("[Memory] Could not report memory pressure to Convoy."));
     }
-    if (underMemoryPressure()) {
-      if (!pressureReported) {
-        console.warn("[Memory] macOS reports memory pressure. Pausing new runs until it clears.");
-        pressureReported = true;
-      }
+    if (pressure && !pressureRetry && !draining && !shuttingDown) {
       pressureRetry = setTimeout(() => {
         pressureRetry = undefined;
         dispatchQueue();
       }, 5000);
       pressureRetry.unref();
-      return;
     }
+    return pressure === "critical";
+  }
 
-    pressureReported = false;
+  function dispatchQueue(): void {
+    if (draining || shuttingDown || (!pressure && !queue.length)) return;
+    // A batch of queued threads shares the retry timer while no slot can open.
+    if (pressureRetry && pressure === "critical") return;
+    if (!pressure && activeChatIds.size >= maxConcurrentChats) return;
+    if (isMemoryCritical()) return;
     while (activeChatIds.size < maxConcurrentChats && queue.length > 0) {
       const chat = queue.shift();
       if (!chat) {

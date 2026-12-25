@@ -476,6 +476,17 @@ snapshot. Slow viewers disconnect rather than blocking agents or other clients.
 For a host-managed Docker container, run the same command on your Mac with
 `--env dev`. See [Managed local environments](/docs/cli/managed-environments).
 
+### macOS memory pressure
+
+If a project is online but messages stay queued, run `convoy service status`
+to see the worker's last reported memory pressure. Use
+`convoy service logs --profile <key>` to see when pressure changed.
+
+A warning leaves the configured concurrency unchanged. At critical
+pressure, active runs continue and new ones wait. The worker checks again
+every five seconds. When pressure drops below critical, the worker resumes
+queued messages at the configured concurrency.
+
 ## Inspect execution and transcripts
 
 Use actual IDs from each command's output in the next command:

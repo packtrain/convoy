@@ -393,10 +393,19 @@ and Chrome that way).
 
 ## Reliability Expectations
 
-On macOS the CLI checks the kernel memory pressure level before taking work
-and before starting another run on a claim. At warning or critical pressure it
-leaves work pending and retries after five seconds. A missing pressure reading
-does not block work. Registration failure closes the WebSocket client before
+On macOS the CLI checks memory pressure before claiming a thread and before
+starting another run on a claim. A warning (2) leaves concurrency unchanged.
+Critical pressure (4) pauses new runs. Active runs continue. The worker
+rechecks every five seconds while under pressure. As soon as pressure drops
+below critical, it resumes pending work at the configured concurrency and
+skips canceled messages. A missing reading does not block work.
+
+The worker reports changes to its live session and emits a memory event.
+An idle thread with a pending reply shows the machine name and warning.
+Offline status takes precedence. The existing service status and logs commands
+show the same pressure changes. A failed report never blocks dispatch.
+
+Registration failure closes the WebSocket client before
 the next connection attempt. A run shares one outstanding claim renewal
 between the timer and the stream so a stalled connection cannot accumulate
 heartbeat requests.

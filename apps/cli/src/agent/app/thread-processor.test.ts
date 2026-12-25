@@ -1163,18 +1163,26 @@ describe("message-handler", () => {
   it("pauses claims under memory pressure and resumes only still-pending chats", async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    let pressure = true;
-    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { underMemoryPressure: () => pressure });
+    let pressure = 4;
+    const memoryPressureLevel = vi.fn(() => pressure);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { memoryPressureLevel });
     try {
       const chat = makePendingChat();
       const canceled = makePendingChat({ _id: "canceled" as PendingChat["_id"] });
       handler.syncPendingChats([chat, canceled]);
+      expect(memoryPressureLevel).toHaveBeenCalledOnce();
       handler.syncPendingChats([chat]);
       await vi.advanceTimersByTimeAsync(15_000);
       expect(warn).toHaveBeenCalledOnce();
-      expect(mockMutation.mock.calls.length).toBe(0);
-      pressure = false;
+      expect(mockMutation.mock.calls.some(([, args]) => "leaseMs" in args)).toBe(false);
+      expect(mockMutation).toHaveBeenCalledWith(api.cli.sessions.updateMemoryPressureByKey, { sessionId, pressure: "critical" });
+      pressure = 2;
       await vi.advanceTimersByTimeAsync(5000);
+      expect(mockMutation).toHaveBeenCalledWith(api.cli.sessions.updateMemoryPressureByKey, { sessionId, pressure: "warning" });
+      expect(mockMutation.mock.calls.some(([, args]) => "leaseMs" in args)).toBe(true);
+      pressure = 1;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mockMutation).toHaveBeenCalledWith(api.cli.sessions.updateMemoryPressureByKey, { sessionId, pressure: null });
       expect(mockMutation.mock.calls.filter(([, args]) => "leaseMs" in args).map(([, args]) => args.threadId)).toEqual([chat._id]);
     } finally {
       vi.useRealTimers();
@@ -2235,7 +2243,7 @@ describe("message-handler", () => {
     );
   });
 
-  it("processes chats in parallel up to maxConcurrentChats", async () => {
+  it.each([1, 2])("processes chats in parallel up to maxConcurrentChats at pressure %i", async (level) => {
     const chatA = makePendingChat({
       _id: "chat_a" as PendingChat["_id"],
       workingDirectory: join(TEST_ROOT, "repo-a"),
@@ -2328,7 +2336,7 @@ describe("message-handler", () => {
       },
       mockClient,
       sessionId,
-      { maxConcurrentChats: 2 }
+      { maxConcurrentChats: 2, memoryPressureLevel: () => level }
     );
 
     handler.enqueueChat(chatA);
@@ -2424,7 +2432,7 @@ describe("message-handler", () => {
       }),
       mockClient,
       sessionId,
-      { maxConcurrentChats: 1 }
+      { maxConcurrentChats: 1, memoryPressureLevel: () => 2 }
     );
 
     handler.enqueueChat(chatA);

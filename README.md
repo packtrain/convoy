@@ -41,6 +41,8 @@ profile and agent, and send a message. Run `convoy connect` to reconnect later.
 
 Run `convoy update` or choose **Local → Actions → Update CLI** in `convoy tui`.
 The local service finishes active runs before restarting.
+On macOS, memory warnings leave concurrency unchanged. Critical
+pressure pauses new runs. Check `convoy service status` for memory warnings.
 
 See [CLI setup](https://docs.convoy.build/docs/cli/setup-and-connect) for details.
 

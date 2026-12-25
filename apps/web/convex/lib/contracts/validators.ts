@@ -123,6 +123,7 @@ export const invitationRoleValidator = v.union(v.literal(InvitationRole.ADMIN), 
 // API Key list item (excludes sensitive keyHash)
 // CLI Types - supported coding CLIs
 export { cliTypeValidator };
+export const memoryPressureValidator = v.union(v.literal("warning"), v.literal("critical"));
 export { DEFAULT_FALLBACK_CLI_TYPE } from "../../cli/lib/runtimes/contracts";
 export { getSupportedCliTypes, isCliType, isSupportedCliEffort, isSupportedCliModel } from "../../cli/lib/runtimes/registry";
 export type CliType = RuntimeCliType;

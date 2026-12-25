@@ -15,7 +15,8 @@ import { spawnProjectLauncher, spawnSharedWorker } from "../project/launcher.js"
 import { ServiceLogs } from "./logs.js";
 import { failureWarning, runtimeNotice } from "../project/formatters.js";
 import { loginRuntimeSchema } from "../project/validators.js";
-import { FRAME_LIMIT, runtimeLoginsSchema, runtimeVersionsSchema, statusSchema, toServiceInspection, type WorkerState, type ServiceProfile, type ServiceManagement, type ServiceRequest } from "./validators.js";
+import { memoryMessage } from "../../lib/connect-events.js";
+import { memoryPressureSchema, FRAME_LIMIT, runtimeLoginsSchema, runtimeVersionsSchema, statusSchema, toServiceInspection, type WorkerState, type ServiceProfile, type ServiceManagement, type ServiceRequest } from "./validators.js";
 
 type Snapshot = ServiceProfile[];
 const RUNTIMES: readonly string[] = loginRuntimeSchema.options;
@@ -118,6 +119,12 @@ export async function runService(
                 runtimes: known(event.runtimes), untrusted: known(event.untrusted) }, state.profile) : undefined;
               if (failure) warn(state, failure);
               if (event.status === "failed" && event.reason === "auth-rejected") { worker.rejected = true; renewRejected(); }
+            } else if (event.v === 1 && event.event === "memory") {
+              const pressure = memoryPressureSchema.nullable().safeParse(event.pressure);
+              if (pressure.success && pressure.data !== (state.memoryPressure ?? null)) {
+                state.memoryPressure = pressure.data ?? undefined;
+                logs.add(state.profile, memoryMessage(pressure.data));
+              }
             } else if (event.v === 1 && event.event === "auth" && event.runtime === "codex") {
               const result = authResultSchema.safeParse({result:event.result,at:Date.now()});
               if (result.success) state.authResult = result.data;
@@ -146,6 +153,7 @@ export async function runService(
       drained();
       worker.child = undefined;
       worker.runs.clear(); state.activeRuns = 0;
+      delete state.memoryPressure;
       state.exitCode = code ?? 1;
       state.status = stopping || worker.disabled || code === 0 ? "stopped" : code === 3 ? "blocked" : "failed";
       if (state.status === "stopped") delete state.warning;

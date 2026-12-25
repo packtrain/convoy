@@ -1065,6 +1065,7 @@ export function ThreadView({
         hasPendingAssistantPlaceholder={hasPendingAssistantPlaceholder}
         pendingAssistantLabel={pendingAssistantLabel}
         isCliOffline={isCliOffline}
+        memoryPressure={chat.processingState === "idle" && !isQueueHeld ? activeProfile?.memoryPressure : undefined}
         latestThreadMessageId={latestThreadMessageId}
         userTextById={userTextById}
         userMessageResponseMap={userMessageResponseMap}
