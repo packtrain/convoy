@@ -85,9 +85,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 import { createClaudeCodeRunner } from "./runner.js";
 import { PLAN_MODE_SYSTEM_PROMPT } from "./prompts.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { convoyInstructions } from "../agent-instructions.js";
 
-const IDENTITY_LINE = threadIdentityInstruction("thread_test");
+const CONVOY_INSTRUCTIONS = convoyInstructions({ threadId: "thread_test" }, false);
 // Windows ignores mode bits; the folder's access rules keep the file private there (paths.test.ts).
 const FILE_MODE = process.platform === "win32" ? expect.any(Number) : 0o600;
 // Windows reads the temp folder's access rules through PowerShell, about 1 s idle and more under a parallel suite.
@@ -1108,7 +1108,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
-        append: `${PLAN_MODE_SYSTEM_PROMPT}\n\n${IDENTITY_LINE}`,
+        append: `${PLAN_MODE_SYSTEM_PROMPT}\n\n${CONVOY_INSTRUCTIONS}`,
       },
     });
     expect(calls[0]?.options?.allowDangerouslySkipPermissions).toBe(true);
@@ -1133,7 +1133,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
       type: "preset",
       preset: "claude_code",
       // The thread-identity line (OS-1223) rides the append on every run.
-      append: IDENTITY_LINE,
+      append: CONVOY_INSTRUCTIONS,
     });
   });
 
@@ -1358,7 +1358,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     expect(calls[0]?.options?.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: `You are a meticulous reviewer.\n\n${IDENTITY_LINE}\n\nWorking directory recovered to /workspace.`,
+      append: `You are a meticulous reviewer.\n\n${CONVOY_INSTRUCTIONS}\n\nWorking directory recovered to /workspace.`,
     });
   });
 
@@ -1383,7 +1383,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     const append = (calls[0]?.options?.systemPrompt as { append: string }).append;
     expect(append.startsWith('<agent-instructions agent="Reviewer">\nYou are a meticulous reviewer.\n</agent-instructions>\n\n<agent-memory agent="Reviewer">\n- Ana owns billing\n</agent-memory>\n\n')).toBe(true);
     expect(append).toContain("convoy agent files");
-    expect(append.endsWith(IDENTITY_LINE)).toBe(true);
+    expect(append.endsWith(convoyInstructions({ threadId: "thread_test", threadContext: "signed.context" }, false))).toBe(true);
   });
 
   it("composes agent prompt first, then plan instructions, for plan runs", async () => {
@@ -1404,7 +1404,7 @@ describe("createClaudeCodeRunner (agent SDK)", () => {
     expect(calls[0]?.options?.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: `You are a meticulous reviewer.\n\n${PLAN_MODE_SYSTEM_PROMPT}\n\n${IDENTITY_LINE}`,
+      append: `You are a meticulous reviewer.\n\n${PLAN_MODE_SYSTEM_PROMPT}\n\n${CONVOY_INSTRUCTIONS}`,
     });
   });
 

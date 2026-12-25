@@ -8,7 +8,7 @@ description: >-
   or coordinate with another agent thread, watch or babysit a pull request,
   clean up after a PR merges, make a task recurring, create a Project agent
   with its memory and files, or set up the Convoy MCP connection or CLI.
-version: 0.11.0
+version: 0.12.0
 ---
 
 # Working with Convoy
@@ -222,7 +222,7 @@ Agent threads talk through `send_thread_message` (CLI: `convoy threads send`). A
 
 The protocol is turn-based, like a conversation. Exactly one thread works at a time:
 
-1. **Send, naming yourself.** Pass `sourceThreadId` (your thread ID, `CONVOY_THREAD_ID` on most runtimes) so the message is attributed to you, and put an explicit reply instruction in the text: "When done, reply with `send_thread_message` to thread `<your ID>`." Nothing forces the other agent to reply, so say it every time.
+1. **Send, naming yourself.** Pass `sourceThreadId` (CLI: `--source-thread "$CONVOY_THREAD_ID"`; your thread ID, `CONVOY_THREAD_ID` on most runtimes) so the message is attributed to you, and put an explicit reply instruction in the text: "When done, reply with `send_thread_message` to thread `<your ID>`." Nothing forces the other agent to reply, so say it every time. The exception is a thread whose `finished` event you subscribed to: Convoy delivers the last reply of every run that finishes while you stay subscribed, so don't ask for a second one. A `failed,stopped` subscription brings no result, so ask for the reply.
 2. **End your turn.** Do not wait, sleep, loop, or poll. Your run is over once the message is sent; the reply arrives as a new user message that starts a new run for you with your context intact.
 3. **The other thread does its work and replies** the same way, naming its own thread ID, then ends its turn.
 4. **Repeat** until there is nothing left to say. The thread that has nothing more to ask simply ends its turn without sending.
@@ -235,7 +235,7 @@ Rules:
 - **`steer: true` is the exception for a target that is streaming right now.** It injects the message into the in-progress run, best-effort, only on runtimes that support it (claude-code, codex over the app-server transport). Otherwise it queues like a normal send. Use it for course corrections; there is no receipt that the running turn saw it, so never claim it did.
 - **Stop a run that went wrong with `stop_thread`** (CLI: `convoy threads stop`), passing `sourceThreadId` (CLI: `--source-thread`) so the user sees which thread stopped it and gets notified. It is the Stop button: a streaming or waiting run fails as "Response stopped by user" and stays retryable, and queued messages wait for the next send. A run parked on a prompt ends without an error and the thread stays `waiting_input`; a workflow run's step thread fails its step. Stop a member, not a group; cancel a workflow run with `convoy workflows runs cancel`.
 - **Change a thread's model for its next run** with `cliModel`, `cliEffort` and `cliMode` on the send (CLI: `--cli-model`, `--cli-effort`, `--cli-mode`): a cheaper model for a mechanical follow-up, a stronger one after a failure. Later sends keep it. A value the runtime doesn't offer is an error; not with `steer` or a scheduled send.
-- **Wake yourself later with a scheduled message.** `convoy threads send "$CONVOY_THREAD_ID" "<what to check>" --in 3h` (or `--at <ISO time>`) queues a message to your own thread, at least 5 minutes out. `convoy threads scheduled` lists pending ones and `convoy threads unschedule` deletes one. Use it for a check that no event will tell you about. A watched PR doesn't need one.
+- **Wake yourself later with a scheduled message.** `convoy threads send "$CONVOY_THREAD_ID" "<what to check>" --in 3h --source-thread "$CONVOY_THREAD_ID"` (or `--at <ISO time>`) queues a message to your own thread, at least 5 minutes out. `convoy threads scheduled` lists pending ones and `convoy threads unschedule` deletes one. Use it for a check that no event will tell you about. A watched PR doesn't need one.
 - **Spawn a parallel thread** with `convoy threads create --source "$CONVOY_THREAD_ID" --content "<brief>"`. Add `--worktree-branch <branch>` to give it its own worktree, so the two threads don't edit the same checkout. Add `--subscribe` (MCP `subscribe`) to hear when it finishes or fails, with its last reply, or is stopped, by whom: Convoy messages your own thread on each of its runs, so end your turn after spawning. `--subscribe failed,stopped` picks events. Five failed runs in a row end it; `convoy threads unsubscribe <id>` (MCP `unsubscribe_thread`) stops it sooner.
 - **Message a member, not a group.** Thread groups and workflow runs can neither send nor receive; list the group's threads and pick one. A thread cannot message itself, and only your own threads in the project are valid as source or target.
 
@@ -248,7 +248,7 @@ convoy threads attach <threadId> <file...> --message-id <replyId> --session-id <
 ```
 
 - Copy the IDs from this run's prompt. A command from an earlier run fails once that run ends.
-- Images appear inline, adjacent images form a gallery, and other files are cards showing name and size. Up to 10 files per reply, 50 MB each.
+- Images appear inline, adjacent images form a gallery, and other files are cards showing name and size. Up to 10 files per reply. Keep each at or below 10 MB (10,000,000 bytes): compress a copy of a larger one and check its size again, or skip it and say so. Uploads over 50 MB fail.
 - Caption each screenshot with what to look at: `--caption "The badge in the header is now red"`. Repeat `--caption` once per file, in file order (`""` skips one). The caption shows under the image when the user opens it.
 - For a chart, comparison table, or small dashboard, write a self-contained `.html` page and attach it with `--inline`; it shows expanded at the end of the reply. Follow `references/inline-html.md`. Without `--inline`, an `.html` file is a download card, which is right for exports and raw evidence.
 - Some threads have checks to report, a list the user or the task defines. `convoy threads checks "$CONVOY_THREAD_ID"` lists them. Report one with the same `attach` command: `--check <key>` plus `--passed`, `--warning --note "<why>"`, `--failed --note "<why>"`, or `--not-performed --note "<why>"`, and `--value <answer>` when the check asks for one.

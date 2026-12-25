@@ -1316,10 +1316,11 @@ Queues a user message for the thread's next run.
 | `--cli-model <model>` | Switch the thread to this model from its next run on. Same values as `threads create`. Not with `--at` or `--in` |
 | `--cli-effort <effort>` | Reasoning effort from the next run on. Not with `--at` or `--in` |
 | `--cli-mode <mode>` | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor, Antigravity and Copilot: `agent`, `default`). Not with `--at` or `--in` |
+| `--source-thread <threadId>` | For agents: your own thread ID, so the message shows as sent by your thread. With `--at` or `--in` you can send to your own thread, at least 5 minutes ahead. From CLI 0.274.0 |
 
 A scheduled message shows in the thread with its send time until it is sent,
 up to a year ahead.
-Without these three flags the message runs on the thread's last-used model,
+Without the three `--cli-*` flags the message runs on the thread's last-used model,
 effort and mode. A new model without `--cli-effort` runs on the runtime's
 default effort. A value the thread's runtime doesn't offer fails the command
 and queues nothing. Later messages keep the new selection.

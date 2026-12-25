@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { scrubOversizedChunk } from "../../app/chunk-scrub.js";
 import { RunnerExecutionError, type ContentChunk, type InteractionBridge, type RunnerExecutionOptions } from "../contracts.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { convoyInstructions } from "../agent-instructions.js";
 import { COPILOT_EXECUTABLE_ENV } from "../githubCopilot/detect.js";
 import { ALLOW_ALL_STUCK_MESSAGE, COPILOT_SIGN_IN_MESSAGE, githubCopilotRuntime } from "../githubCopilot/runtime.js";
 import { isRunning, writeNodeCommand } from "../../../__tests__/test-helpers.js";
@@ -417,7 +417,7 @@ describe("createAcpRunner (fake Copilot)", () => {
     expect(launch!.env).toEqual({ thread: "thread_1", key: null, allowAll: null });
     const promptText = (recorded().find((entry) => entry.in?.method === "session/prompt")!.in!.params!.prompt as Array<{ text: string }>)[0]!.text;
     expect(promptText).toContain("Be terse.");
-    expect(promptText).toContain(threadIdentityInstruction("thread_1"));
+    expect(promptText).toContain(convoyInstructions({ threadId: "thread_1" }, false));
     expect(promptText.endsWith("Create a.txt")).toBe(true);
   });
 
@@ -961,7 +961,8 @@ describe("createAcpRunner (fake Copilot)", () => {
     const failure = (promise: Promise<unknown>) => promise.then(() => null, (caught: unknown) => caught as RunnerExecutionError);
 
     it("loads the saved session and drops its replayed history", async () => {
-      const { chunks, result } = await run({ continuationId: "sess-1", agentPrompt: "Be terse." });
+      const upgraded = { threadId: "thread_upgraded", continuationId: "sess-1", agentPrompt: "Be terse." };
+      const { chunks, result } = await run(upgraded);
       expect(result).toEqual({ continuationId: "sess-1" });
       const load = recorded().find((entry) => entry.in?.method === "session/load")!.in!.params;
       expect(load).toEqual({ sessionId: "sess-1", cwd: tmpDir, mcpServers: [] });
@@ -969,8 +970,9 @@ describe("createAcpRunner (fake Copilot)", () => {
       expect(chunks.map((chunk) => chunk.data).join("")).not.toMatch(/Replayed reply|user_message_chunk/);
       // This turn's rows only: one tool's input and result, then its reply.
       expect(chunks.map((chunk) => chunk.type)).toEqual(["convoy/acp_session", "session/update", "session/update", "session/update", "convoy/acp_text", "convoy/acp_prompt_result"]);
-      // The loaded session already holds the instructions.
-      expect(promptTexts()).toEqual(["Create a.txt"]);
+      // A session from before the guide gets it once, without the persona it already holds (OS-3292).
+      await run(upgraded);
+      expect(promptTexts()).toEqual([`${convoyInstructions({ threadId: "thread_upgraded" }, false)}\n\nCreate a.txt`, "Create a.txt"]);
     });
 
     it.each([

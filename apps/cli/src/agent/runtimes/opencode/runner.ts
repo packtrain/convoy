@@ -1,4 +1,4 @@
-import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
+import { forgetConvoyInstructions, recordConvoyInstructions, withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { getDebugLevel } from "../debug.js";
 import {
   RunnerExecutionError,
@@ -662,9 +662,14 @@ export function createOpencodeRunner(
         }
         activeSessionId = sessionId;
         // The Convoy plugin credits this run's commands and MCP calls from it; "" clears the last run's (plugin.ts).
+        // Without it they carry no context, so the instructions must not count on one.
+        let instructed: RunnerExecutionOptions = options;
         await client
           .setSessionMetadata(sessionId, { [OPENCODE_METADATA_THREAD_CONTEXT]: options.threadContext ?? "" })
-          .catch((error: unknown) => console.log(`[OpenCode] Could not record this run's thread context; its Convoy writes may be credited to the previous run, to you, or to the MCP client: ${error instanceof Error ? error.message : String(error)}`));
+          .catch((error: unknown) => {
+            instructed = { ...options, threadContext: undefined };
+            console.log(`[OpenCode] Could not record this run's thread context; its Convoy writes may be credited to the previous run, to you, or to the MCP client: ${error instanceof Error ? error.message : String(error)}`);
+          });
 
         // A Stop during setup found no prompt to abort; don't send one (OS-3224).
         if (aborted) throw new Error("OpenCode run aborted");
@@ -705,8 +710,9 @@ export function createOpencodeRunner(
             // First-message agent prompt delivery: fresh sessions only (the
             // per-message `system` field would replace opencode's default
             // prompt, so the delimited block rides in the prompt text).
-            text: withFirstMessageAgentInstructions(prompt, options),
+            text: withFirstMessageAgentInstructions(prompt, instructed, false),
           });
+          recordConvoyInstructions(sessionId, instructed, false);
         }
         promptSentAt = Date.now();
 
@@ -739,7 +745,10 @@ export function createOpencodeRunner(
             case "permission.replied":
             case "question.replied":
             case "question.rejected":
+              yield rawChunk(parsed);
+              break;
             case "session.compacted": // Emitted by `/compact` (OS-1614); rendered as the compaction row.
+              forgetConvoyInstructions(options.threadId);
               yield rawChunk(parsed);
               break;
             case "session.error":

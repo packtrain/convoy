@@ -1,4 +1,8 @@
-import { relative, sep } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, relative, sep } from "node:path";
+import { CONFIG_DIR_NAME } from "../../lib/constants.js";
 import type { PreparedRuntimeExecution, RunnerExecutionOptions } from "./contracts.js";
 
 /**
@@ -9,6 +13,130 @@ import type { PreparedRuntimeExecution, RunnerExecutionOptions } from "./contrac
  */
 export function threadIdentityInstruction(threadId: string): string {
   return `Your Convoy thread ID is ${threadId}. Reference it when calling Convoy MCP thread tools about the current thread.`;
+}
+
+type GuideOptions = Pick<RunnerExecutionOptions, "threadId" | "threadContext" | "team" | "projectRun" | "workflowStep">;
+
+/** What the guide calls each action: the MCP tools the bridge supplies, or the `convoy` commands every runtime can run. */
+const MCP_TERMS = {
+  tools: "Convoy tools",
+  sourceId: "Use this ID as `sourceThreadId` for local delegation, messaging and stopping.",
+  sendLater: "`send_thread_message` with `sendAt`",
+  recurrence: "set `recurrence` via `create_task` or `update_task`",
+  profiles: "`list_cli_profiles`",
+  model: "`cliModel`",
+  create: "`create_thread`",
+  subscribe: '`subscribe: ["finished","failed","stopped"]`',
+  send: "`send_thread_message`",
+  stop: "`stop_thread`",
+  done: "`mark_thread_done`",
+  attachTask: "`attach_task_to_thread`",
+  createArtifact: '`create_artifact` with `taskId`. `project: true` shows it to the whole team unless you add `visibility: "private"`',
+  listComments: "`list_artifact_comments`",
+  resolveComment: "`set_artifact_comment_status`",
+  watch: "`watch_pull_request`",
+};
+const CLI_TERMS: typeof MCP_TERMS = {
+  tools: "`convoy` commands (`--help` lists the flags)",
+  sourceId: "Pass this ID as `--source` to `convoy threads create` for local delegation and as `--source-thread` to `convoy threads send` and `convoy threads stop`.",
+  sendLater: "`convoy threads send` with `--in` or `--at`",
+  recurrence: "use `convoy tasks recurrence set`",
+  profiles: "`convoy profiles list`",
+  model: "`--cli-model`",
+  create: "`convoy threads create`",
+  subscribe: "`--subscribe`",
+  send: "`convoy threads send`",
+  stop: "`convoy threads stop`",
+  done: "`convoy threads done`",
+  attachTask: "`convoy threads attach-task`",
+  createArtifact: "`convoy artifacts create` with `--task`. `--project` shows it to the whole team unless you add `--private`",
+  listComments: "`convoy artifacts comments list`",
+  resolveComment: "`convoy artifacts comments resolve`",
+  watch: "`convoy threads watch-pr`",
+};
+
+/** The Convoy guide, cut to what this run can call. Spec: docs/specs/cli-thread-agents.md#convoy-guide-os-3292 */
+function convoyGuide(options: GuideOptions, convoyMcp: boolean): string | undefined {
+  // A project run may only submit its Guide, the server refuses most of this to a workflow step,
+  // and a Space's run without a context can't call Convoy.
+  if (options.projectRun || options.workflowStep || (options.team && !options.threadContext)) return undefined;
+  const t = convoyMcp ? MCP_TERMS : CLI_TERMS;
+  // A Space's agent reaches tasks, artifacts and PR watches only (cli-team-environments.md#agent-access-to-convoy).
+  const full = !options.team;
+  const delivery = options.threadContext
+    ? `For automatic delivery of the final reply include ${t.subscribe} at creation. Avoid duplicate replies.`
+    : "Automatic delivery is unavailable here. If you need the result, ask for one reply to this ID and say that failures may go unreported.";
+  const guide = [
+    `Prefer this project's ${t.tools} for persistent, visible coordination. Reason locally. Respect tool choices, delegation and write permissions. Verify success. Explain limitations before switching services.`,
+    full && `## Schedule
+
+- Message yourself once via ${t.sendLater} at least five minutes ahead. Specify what to check and report. Your runtime's own wakeup, cron and reminder tools don't survive the end of your turn.
+- For repeating tasks, ${t.recurrence}. Clarify ambiguous timezones. Each occurrence creates a task. Start a thread only for requested automation.
+- On PR, issue or task events, use \`convoy automations\` to create tasks, start threads or both.
+
+## Coordinate
+
+${t.sourceId} For other machines, check ${t.profiles} for profile, runtime and path. Omit ${t.model} for the machine default. Check support for slugs like Codex \`gpt-6-sol\`, Claude Code \`sonnet\` or \`opus\`, Cursor \`claude-sonnet-5-6\`.
+
+- Give ${t.create} a self-contained brief. ${delivery}
+- For existing threads, use ${t.send} and request a reply to this ID if needed, unless you subscribe to its finished runs. Report back once when asked. Replies start new turns. Finish independent work and end yours without polling or sleeping.
+- Use ${t.stop} for requested stops or superseded delegations. ${t.done} moves a thread to Done without stopping it. Done tabs appear in the group's Done menu and stay visible while selected or running. To hide the group, mark its container Done. Members become read and retain individual Done states.`,
+    "## Share work",
+    full && "Prompts are slash commands. Skills bundle procedures and files. Project agent prompts define role and voice. `SOUL.md` is reserved.",
+    `${full ? `If this thread has no task, link the task you create for it via ${t.attachTask}. ` : ""}Use ${t.createArtifact}. Read ${t.listComments}, edit in place and resolve only addressed feedback via ${t.resolveComment}.`,
+    full && "Use this run's `convoy threads attach` for requested files or evidence like screenshots and short videos. Inspect, caption and size-check each file. Never exceed 10 MB (10,000,000 bytes) per file. Compress a copy and recheck, or skip and explain.",
+    `## PRs
+
+When authorized to open and follow a PR, call ${t.watch} once. Check initial failures and base conflicts. Handle check, conflict, review, comment, merge and closure messages within scope. End each turn. Merge requires permission.
+
+Confirm cleanup when starting the watch unless already agreed. After confirmed merge, remove only an authorized clean worktree from the main checkout. Never force removal. Delete branches only on request.`,
+  ].filter(Boolean).join("\n\n");
+  return `<convoy-guide>\n${guide}\n</convoy-guide>`;
+}
+
+/** The thread's identity line and Convoy guide, on every delivery path. `convoyMcp`: the bridge gave this run its MCP server. */
+export function convoyInstructions(options: GuideOptions, convoyMcp: boolean): string {
+  return [threadIdentityInstruction(options.threadId), convoyGuide(options, convoyMcp)].filter(Boolean).join("\n\n");
+}
+
+const deliveryFile = (threadId: string) =>
+  join(homedir(), CONFIG_DIR_NAME, "thread-guides", threadId.replace(/[^\w-]/g, "_"));
+const deliveryRecord = (sessionId: string, options: GuideOptions, convoyMcp: boolean) =>
+  `${sessionId} ${createHash("sha256").update(convoyInstructions(options, convoyMcp)).digest("hex")}`;
+
+/** Whether this runtime session's transcript already holds the current instructions. */
+export function hasConvoyInstructions(sessionId: string, options: GuideOptions, convoyMcp: boolean): boolean {
+  try {
+    return readFileSync(deliveryFile(options.threadId), "utf8") === deliveryRecord(sessionId, options, convoyMcp);
+  } catch {
+    return false;
+  }
+}
+
+/** First-message runtimes call this once the runtime took the prompt, so the session's next run omits the instructions. */
+export function recordConvoyInstructions(
+  sessionId: string,
+  options: GuideOptions & Pick<RunnerExecutionOptions, "rawRuntimeCommand">,
+  convoyMcp: boolean,
+): void {
+  if (options.rawRuntimeCommand || hasConvoyInstructions(sessionId, options, convoyMcp)) return;
+  const file = deliveryFile(options.threadId);
+  try {
+    mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
+    writeFileSync(file, deliveryRecord(sessionId, options, convoyMcp), { mode: 0o600 });
+  } catch (error) {
+    // The next run repeats the guide; never fail a run over it.
+    console.warn(`[Guide] delivery not recorded: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** After a compaction, which may have dropped the instructions, the session's next run gets them again. */
+export function forgetConvoyInstructions(threadId: string): void {
+  try {
+    rmSync(deliveryFile(threadId), { force: true });
+  } catch (error) {
+    console.warn(`[Guide] delivery record not cleared: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** Spec: docs/specs/agent-files.md#files-instructions. Each slice adds the lines for the files it accepts. */
@@ -49,33 +177,23 @@ export function agentInstructionsBlock(
 }
 
 /**
- * First-message prompt delivery (OS-1138, OS-1223): runtimes without a per-invocation
- * system-prompt append channel prepend the bound Project agent's prompt and the
- * thread-identity line to the first message of a fresh session. Resumed sessions get no
- * injection — the runtime's own transcript already carries both. Block format:
- * `docs/specs/cli-thread-agents.md` ("Prompt Delivery").
+ * First-message prompt delivery (OS-1138, OS-1223): runtimes without a system-prompt append channel get the agent
+ * block, identity line and Convoy guide before a fresh session's first message. A resumed session gets only the last
+ * two, when its transcript lacks the current text (OS-3292). Spec: `docs/specs/cli-thread-agents.md` ("Prompt Delivery").
  */
 export function withFirstMessageAgentInstructions(
   prompt: string,
-  options: Pick<
+  options: GuideOptions & Pick<
     RunnerExecutionOptions,
-    "agentPrompt" | "agentName" | "agentFiles" | "threadContext" | "team" | "continuationId" | "threadId" | "workspaceNotice" | "rawRuntimeCommand"
+    "agentPrompt" | "agentName" | "agentFiles" | "continuationId" | "workspaceNotice" | "rawRuntimeCommand"
   >,
+  convoyMcp: boolean,
 ): string {
   if (options.rawRuntimeCommand) return prompt;
   if (options.workspaceNotice) prompt = `${options.workspaceNotice}\n\n${prompt}`;
-  if (options.continuationId) {
-    return prompt;
-  }
-
-  const parts: string[] = [];
-
-  const agentBlock = agentInstructionsBlock(options, "tagged");
-  if (agentBlock) parts.push(agentBlock);
-
-  parts.push(threadIdentityInstruction(options.threadId));
-
-  return [parts.join("\n\n"), "", prompt].join("\n");
+  if (options.continuationId && hasConvoyInstructions(options.continuationId, options, convoyMcp)) return prompt;
+  const agentBlock = options.continuationId ? undefined : agentInstructionsBlock(options, "tagged");
+  return [agentBlock, convoyInstructions(options, convoyMcp), prompt].filter((part) => part !== undefined).join("\n\n");
 }
 
 /**

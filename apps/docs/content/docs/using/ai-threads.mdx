@@ -76,6 +76,23 @@ cause, then choose Continue or Retry to finish that work first. The queued
 messages run once it finishes. To skip it, choose Send now on the first queued
 message. Sending another message also runs the queue, with your message last.
 
+## Asking for follow-ups and other threads
+
+Threads on a machine you connected know how to use Convoy, with no skill to
+install. Ask in your own words:
+
+- "Have another thread review this and tell me when it's done." The agent
+  starts a thread you can open, and its result comes back to this one.
+- "Check the deployment again in 30 minutes." The agent schedules a message to
+  its own thread, at least five minutes ahead.
+- "Every Monday at 9:00 Berlin time, create a triage task." The agent creates a
+  recurring task. It starts a thread for each one only if you ask for that.
+
+The agent can do this only where it has permission. Threads in a team Space and
+workflow steps can't start other threads or schedule messages. If you name
+another tool, such as your calendar, the agent uses it when it is connected, and
+otherwise tells you it can't.
+
 ## Sharing with teammates
 
 From a thread's actions menu, choose Share with project team and send the copied

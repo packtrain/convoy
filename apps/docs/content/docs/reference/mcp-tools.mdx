@@ -1463,8 +1463,11 @@ in the same project. Thread groups and workflow runs can neither send nor
 receive — pass a group ID to [`list_threads`](#list_threads) and use one of
 its members.
 
-To make a spawned agent report back, say so in the prompt you give it and
-include your own thread ID. Every runtime is told its thread ID at the
+To hear back from a thread you spawn, pass `subscribe` to
+[`create_thread`](#create_thread) with `finished` among the events: Convoy
+delivers the last reply of each run that finishes, for as long as you stay
+subscribed. Without that event, or for a thread you aren't subscribed to, ask
+for a reply in your message and include your own thread ID. Every runtime is told its thread ID at the
 start of a session — usually in the `CONVOY_THREAD_ID` environment
 variable, though OpenCode receives it in the prompt instead. Nothing
 enforces the report-back; the agent has to cooperate.

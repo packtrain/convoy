@@ -1,33 +1,80 @@
-import { describe, expect, it } from "vitest";
+import { rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   AGENT_FILES_INSTRUCTIONS,
   agentInstructionsBlock,
-  threadIdentityInstruction,
+  convoyInstructions,
+  recordConvoyInstructions,
   withFirstMessageAgentInstructions,
   withRunAttachmentInstructions,
 } from "./agent-instructions.js";
 
 const THREAD_ID = "k17thread";
-const IDENTITY_LINE = threadIdentityInstruction(THREAD_ID);
+const CONVOY_INSTRUCTIONS = convoyInstructions({ threadId: THREAD_ID }, false);
 
-describe("threadIdentityInstruction", () => {
-  it("names the thread id", () => {
-    expect(IDENTITY_LINE).toContain(THREAD_ID);
+describe("convoyInstructions (OS-3292)", () => {
+  const signed = { threadId: THREAD_ID, threadContext: "signed.context" };
+
+  it("names the thread, then the MCP tools when the bridge supplies them, else the convoy commands", () => {
+    const mcp = convoyInstructions(signed, true);
+    const cli = convoyInstructions(signed, false);
+    for (const text of [mcp, cli]) {
+      expect(text.startsWith(`Your Convoy thread ID is ${THREAD_ID}.`)).toBe(true);
+      expect(text.match(/<convoy-guide>/g)).toHaveLength(1);
+      expect(text).not.toContain("signed.context");
+      // Without it, Claude Code used its own wakeup, which is lost when the run ends.
+      expect(text).toContain("wakeup, cron and reminder tools don't survive the end of your turn");
+      expect(text).not.toMatch(/undefined|false/);
+    }
+    expect(mcp).toContain('`subscribe: ["finished","failed","stopped"]`');
+    expect(mcp).toContain("`send_thread_message` with `sendAt`");
+    expect(cli).toContain("`--subscribe`");
+    expect(cli).toContain("`convoy threads send` with `--in` or `--at`");
+    expect(cli).toContain("as `--source-thread` to `convoy threads send` and `convoy threads stop`");
+    // A bare project artifact is visible to the whole team.
+    expect(mcp).toContain('`visibility: "private"`');
+    expect(cli).toContain("`--private`");
+    for (const text of [mcp, cli]) expect(text).toContain("unless you subscribe to its finished runs");
+    expect(cli).not.toMatch(/create_thread|sourceThreadId|create_task|_artifact|watch_pull_request/);
+  });
+
+  it("offers no subscription without a signed context, since the create would fail", () => {
+    const text = convoyInstructions({ threadId: THREAD_ID }, true);
+    expect(text).not.toContain("subscribe:");
+    expect(text).toContain("ask for one reply to this ID");
+  });
+
+  it("cuts a team Space's guide to artifacts and PR watches, and drops it when the run can't call Convoy", () => {
+    const team = convoyInstructions({ ...signed, team: true }, true);
+    expect(team).toContain("`create_artifact`");
+    expect(team).toContain("`watch_pull_request`");
+    expect(team).not.toMatch(/create_thread|send_thread_message|recurrence|automations|attach_task_to_thread|convoy threads attach/);
+    const identity = `Your Convoy thread ID is ${THREAD_ID}. Reference it when calling Convoy MCP thread tools about the current thread.`;
+    expect(convoyInstructions({ threadId: THREAD_ID, team: true }, true)).toBe(identity);
+    expect(convoyInstructions({ ...signed, team: true, projectRun: true }, true)).toBe(identity);
+    // The server refuses a workflow step's subscriptions, self-messages and PR watches.
+    expect(convoyInstructions({ ...signed, workflowStep: true }, true)).toBe(identity);
   });
 });
 
 describe("withFirstMessageAgentInstructions", () => {
+  // Each test starts as a session from before the guide: nothing recorded.
+  beforeEach(() => rmSync(join(homedir(), ".config/convoy/thread-guides"), { recursive: true, force: true }));
+
   it("delivers a recovered working directory on resumed sessions", () => {
+    recordConvoyInstructions("existing", { threadId: THREAD_ID }, false);
     expect(withFirstMessageAgentInstructions("Continue", {
       continuationId: "existing", threadId: THREAD_ID, workspaceNotice: "The working directory is now /workspace.",
-    })).toBe("The working directory is now /workspace.\n\nContinue");
+    }, false)).toBe("The working directory is now /workspace.\n\nContinue");
   });
   it("prepends the delimited agent block and identity line on a fresh session", () => {
     const result = withFirstMessageAgentInstructions("Fix the bug", {
       agentPrompt: "You are a meticulous reviewer.",
       agentName: "Reviewer",
       threadId: THREAD_ID,
-    });
+    }, false);
 
     expect(result).toBe(
       [
@@ -35,7 +82,7 @@ describe("withFirstMessageAgentInstructions", () => {
         "You are a meticulous reviewer.",
         "</agent-instructions>",
         "",
-        IDENTITY_LINE,
+        CONVOY_INSTRUCTIONS,
         "",
         "Fix the bug",
       ].join("\n"),
@@ -46,7 +93,7 @@ describe("withFirstMessageAgentInstructions", () => {
     const result = withFirstMessageAgentInstructions("Hello", {
       agentPrompt: "Be terse.",
       threadId: THREAD_ID,
-    });
+    }, false);
 
     expect(result).toBe(
       [
@@ -54,22 +101,31 @@ describe("withFirstMessageAgentInstructions", () => {
         "Be terse.",
         "</agent-instructions>",
         "",
-        IDENTITY_LINE,
+        CONVOY_INSTRUCTIONS,
         "",
         "Hello",
       ].join("\n"),
     );
   });
 
-  it("does not inject on resumed runtime sessions", () => {
-    const result = withFirstMessageAgentInstructions("Hello", {
-      agentPrompt: "Be terse.",
-      agentName: "Reviewer",
-      continuationId: "ses_1",
-      threadId: THREAD_ID,
-    });
+  it("gives a resumed session the guide once: when its transcript lacks the current text, without the persona", () => {
+    const resumed = { agentPrompt: "Be terse.", agentName: "Reviewer", continuationId: "ses_1", threadId: THREAD_ID };
+    const guided = `${CONVOY_INSTRUCTIONS}\n\nHello`;
+    const send = (options = {}, mcp = false) => withFirstMessageAgentInstructions("Hello", { ...resumed, ...options }, mcp);
 
-    expect(result).toBe("Hello");
+    // Before the upgrade nothing was recorded; an undelivered prompt or a raw command records nothing either.
+    expect(send()).toBe(guided);
+    expect(send({ rawRuntimeCommand: true })).toBe("Hello");
+    recordConvoyInstructions("ses_1", { ...resumed, rawRuntimeCommand: true }, false);
+    expect(send()).toBe(guided);
+
+    recordConvoyInstructions("ses_1", resumed, false);
+    expect(send()).toBe("Hello");
+    // A new session, another thread's fork, or changed text each need their own copy.
+    expect(send({ continuationId: "ses_2" })).toBe(guided);
+    expect(send({ threadId: "k17fork" })).toContain("Your Convoy thread ID is k17fork.");
+    expect(send({ threadContext: "signed.context" })).toContain("<convoy-guide>");
+    expect(send({}, true)).toContain("`create_thread`");
   });
 
   it("injects the identity line without an agent prompt (OS-1223)", () => {
@@ -77,10 +133,10 @@ describe("withFirstMessageAgentInstructions", () => {
       withFirstMessageAgentInstructions("Hello", {
         agentName: "Reviewer",
         threadId: THREAD_ID,
-      }),
-    ).toBe([IDENTITY_LINE, "", "Hello"].join("\n"));
-    expect(withFirstMessageAgentInstructions("Hello", { threadId: THREAD_ID })).toBe(
-      [IDENTITY_LINE, "", "Hello"].join("\n"),
+      }, false),
+    ).toBe([CONVOY_INSTRUCTIONS, "", "Hello"].join("\n"));
+    expect(withFirstMessageAgentInstructions("Hello", { threadId: THREAD_ID }, false)).toBe(
+      [CONVOY_INSTRUCTIONS, "", "Hello"].join("\n"),
     );
   });
 
@@ -98,7 +154,7 @@ describe("withFirstMessageAgentInstructions", () => {
       agentFiles,
       threadContext: "signed.context",
       threadId: THREAD_ID,
-    });
+    }, false);
 
     expect(result).toBe(
       [
@@ -117,7 +173,7 @@ describe("withFirstMessageAgentInstructions", () => {
         "",
         AGENT_FILES_INSTRUCTIONS,
         "",
-        IDENTITY_LINE,
+        convoyInstructions({ threadId: THREAD_ID, threadContext: "signed.context" }, false),
         "",
         "Hello",
       ].join("\n"),
@@ -129,7 +185,7 @@ describe("withFirstMessageAgentInstructions", () => {
       agentPrompt: "Be terse.",
       agentName: 'The "Reviewer"',
       threadId: THREAD_ID,
-    });
+    }, false);
 
     expect(result.startsWith("<agent-instructions agent=\"The 'Reviewer'\">")).toBe(
       true,

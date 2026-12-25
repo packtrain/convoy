@@ -538,7 +538,7 @@ describe("message-handler", () => {
     const mutate = mockMutation.getMockImplementation()!;
     mockMutation.mockImplementation(async (fn, args) => {
       const result = await Reflect.apply(mutate, undefined, [fn, args]);
-      if (getFunctionName(fn) === "cli/messages:startRunResponse") return { ...result, workspace };
+      if (getFunctionName(fn) === "cli/messages:startRunResponse") return { ...result, workspace, workflowStep: true };
       if (getFunctionName(fn) === "cli/worktrees:resolveCreated") {
         workspace = { ...workspace, path: args.path, worktree: { ...chat.worktree!, status: "created" } };
       }
@@ -551,7 +551,7 @@ describe("message-handler", () => {
     handler.enqueueChat(chat);
     try {
       await waitFor(() => expect(handler.isProcessing()).toBe(false));
-      expect(mockRunner.execute).toHaveBeenCalledWith(join(root, "repo-worktrees", "feat-test"), expect.any(String), expect.anything());
+      expect(mockRunner.execute).toHaveBeenCalledWith(join(root, "repo-worktrees", "feat-test"), expect.any(String), expect.objectContaining({ workflowStep: true }));
       expect(mockQuery.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace"))
         .toHaveLength(1);
     } finally {
@@ -952,6 +952,7 @@ describe("message-handler", () => {
       const [run] = vi.mocked(mockRunner.execute).mock.calls;
       expect(run[1]).not.toContain("git repositories");
       expect(run[2].additionalDirectories).toBeUndefined();
+      expect(run[2]).toMatchObject({ team: true, projectRun: true });
       expect(syncRepos).toHaveBeenCalledWith(TEST_ROOT);
     } finally {
       await handler.shutdown();

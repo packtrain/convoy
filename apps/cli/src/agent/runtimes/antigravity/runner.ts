@@ -11,7 +11,7 @@ import {
   type RunnerExecutionResult,
 } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
-import { agentInstructionsBlock, threadIdentityInstruction } from "../agent-instructions.js";
+import { agentInstructionsBlock, convoyInstructions, forgetConvoyInstructions, hasConvoyInstructions, recordConvoyInstructions, withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import {
   ACP_AUTH_REQUIRED_CODE,
   createAcpClient,
@@ -67,8 +67,8 @@ function addUsage(total: Record<string, number>, usage: unknown): void {
   }
 }
 
-function systemAppend(options: RunnerExecutionOptions): string {
-  return [agentInstructionsBlock(options, "raw"), threadIdentityInstruction(options.threadId), options.workspaceNotice]
+function systemAppend(options: RunnerExecutionOptions, convoyMcp: boolean): string {
+  return [agentInstructionsBlock(options, "raw"), convoyInstructions(options, convoyMcp), options.workspaceNotice]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
     .join("\n\n");
 }
@@ -310,7 +310,7 @@ export function createAntigravityRunner(factoryOptions: {
 
       try {
         const initialized = await acp.initialize({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
-        const append = systemAppend(options);
+        const append = systemAppend(options, geminiDir !== undefined);
         const meta = isRecord(initialized.agentCapabilities?._meta) ? initialized.agentCapabilities._meta : {};
         const canAppend = isRecord(meta.antigravity) && isRecord(meta.antigravity.systemPrompt) && meta.antigravity.systemPrompt.append === true;
         const opened = await openSession(acp, workingDirectory, options, canAppend ? { antigravity: { systemPrompt: { append } } } : undefined, auth?.mode === "managed");
@@ -338,12 +338,17 @@ export function createAntigravityRunner(factoryOptions: {
           openPrompts += 1;
           acp.prompt(openedSession, blocks).then(
             (result) => {
+              if (!canAppend) recordConvoyInstructions(openedSession, options, geminiDir !== undefined);
               addUsage(usage, result.usage);
               // A steered prompt answers the one before it with end_turn; the turn goes on.
               if (--openPrompts > 0) return;
               interactions.endPrompt();
               closeSegment();
-              if (compacting) push(compaction(result.stopReason === "end_turn" ? "completed" : "failed"));
+              if (compacting) {
+                const compacted = result.stopReason === "end_turn";
+                if (compacted) forgetConvoyInstructions(options.threadId);
+                push(compaction(compacted ? "completed" : "failed"));
+              }
               const summed = Object.keys(usage).length > 0 ? { usage } : {};
               const model = effectiveModel ? { model: effectiveModel } : {};
               push({ type: "convoy/acp_prompt_result", data: JSON.stringify({ sessionId, ...result, ...summed, ...model }) });
@@ -362,8 +367,11 @@ export function createAntigravityRunner(factoryOptions: {
             }
           );
         };
-        // A prefix would turn a raw command back into prose.
-        const text = canAppend || options.rawRuntimeCommand ? prompt : `${append}\n\n${prompt}`;
+        // A session can open without taking the instructions (model refused, raw command), so the record decides, not the resume.
+        const instructed = hasConvoyInstructions(openedSession, options, geminiDir !== undefined);
+        const text = canAppend
+          ? prompt
+          : withFirstMessageAgentInstructions(prompt, instructed ? options : { ...options, continuationId: undefined }, geminiDir !== undefined);
         sendPrompt([...images, { type: "text", text }]);
         // Steering is another session/prompt; with none open the message waits for the next run.
         activeSteer = (blocks) => {

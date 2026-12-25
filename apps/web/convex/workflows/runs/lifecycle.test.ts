@@ -2087,6 +2087,8 @@ describe("Stop in a lane thread", () => {
       userMessageIds: [first.userMessageId!],
       apiKey: apiKey.key,
     });
+    // The CLI leaves the Convoy guide out of a step's run (docs/specs/cli-thread-agents.md#convoy-guide-os-3292).
+    expect(started.workflowStep).toBe(true);
     await h.t.mutation(api.cli.interactionRequests.create, {
       threadId: first.threadId!,
       messageId: started.assistantMessageId,

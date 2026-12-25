@@ -1986,6 +1986,8 @@ const startRunResponseReturns = {
   worktreeSetup: v.optional(worktreeSetupForRunValidator),
   resolvedCliModel: v.optional(v.string()),
   resolvedCliEffort: v.optional(v.string()),
+  // The CLI leaves the Convoy guide out of a workflow step's run.
+  workflowStep: v.optional(v.boolean()),
 };
 
 type StartRunResponseArgs = {
@@ -2140,6 +2142,7 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
       ...(worktreeSetup ? { worktreeSetup } : {}),
       ...(resolvedCliModel !== undefined ? { resolvedCliModel } : {}),
       ...(resolvedCliEffort !== undefined ? { resolvedCliEffort } : {}),
+      ...(chat.workflowRunId !== undefined ? { workflowStep: true } : {}),
     };
 }
 
