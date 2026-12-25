@@ -45,4 +45,3 @@ export {
   formatUsageLimitWindowLabel,
   getUsageLimitSeverity,
 } from "./usage-limit";
-export { shouldRebootstrap } from "./recovery";
