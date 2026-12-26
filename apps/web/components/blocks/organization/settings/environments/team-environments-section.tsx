@@ -94,7 +94,15 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
         <DropdownMenuContent align="end" className="w-44">
           {!environment.connected && <DropdownMenuItem onSelect={onNewCommand}><Terminal className="size-3.5" />New command</DropdownMenuItem>}
           {environment.enrolled && <DropdownMenuItem onSelect={onSpaces}><Users className="size-3.5" />Workspaces</DropdownMenuItem>}
-          <DropdownMenuItem onSelect={onProjects}><FolderCog className="size-3.5" />Edit projects</DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={onProjects}
+            onPointerLeave={(event) => {
+              // Radix otherwise refocuses the closing menu as the dialog covers it.
+              if (event.currentTarget.closest('[role="menu"]')?.getAttribute("data-state") === "closed") event.preventDefault();
+            }}
+          >
+            <FolderCog className="size-3.5" />Edit projects
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={onRename}><Pencil className="size-3.5" />Rename</DropdownMenuItem>
           <DropdownMenuItem onSelect={onCleanup}><Eraser className="size-3.5" />Worktree cleanup</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={onDelete}><Unplug className="size-3.5" />Deregister</DropdownMenuItem>

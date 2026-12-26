@@ -124,13 +124,13 @@ machine's next heartbeat reports the environment deleted. Files stay.
 **Add environment** opens a form:
 
 - Name, required, up to 100 characters.
-- Projects: **All projects, including ones added later**, or a selection of
-  the organization's active (not archived) projects, at most 100, each shown
-  with its alias. The form counts the selection and, past 100, says "Pick at
-  most 100 projects, or allow all projects." and disables Add. With one active project it is ticked by default and can be
-  unticked; opened from Project settings, that project is. With all projects
-  ticked the form needs no active project yet. The dialog scrolls when the
-  list is longer than the screen. `createTeam` takes `projects: "all" | Id[]` and refuses an empty
+- **Project access** offers **All projects** including future ones, or up to
+  100 active projects. If there is only one active project, it starts enabled.
+  Opening the form from Project settings enables that project by default.
+  The admin can turn either default off. All projects works even with no active projects.
+  Past 100 picks the form disables Add and says "Pick at most 100 projects,
+  or allow all projects." The dialog scrolls on short screens.
+  `createTeam` takes `projects: "all" | Id[]` and refuses an empty
   selection, a project of another organization, an archived or deleted one
   ("Pick active projects in this organization."), and more than 100 ("Pick at
   most 100 projects, or allow all projects."). Duplicates count once. Each
@@ -175,14 +175,24 @@ picker for an environment that exists. `cli/environments.setProjects` takes the
 same `projects: "all" | Id[]` and the same people as Rename: organization
 owners and admins. It refuses what Add refuses, with one exception: an archived
 project that is already listed or connected shows as "Archived" and may stay.
-Under all projects none is listed, so only a connected one may. A connected
-project says "Connected" beside its alias, since unticking it ends access.
-The machine name wraps below the Edit projects title. Both Add and Edit
-keep the checklist visible for inspection under **All projects**, with
-individual checkboxes disabled. Search matches name or alias regardless of
-case. Filtering leaves the selection and count intact. Arrow keys move
-between search and the available checkboxes. Search never submits the form.
-This is a local filter on projects already loaded, so it needs no CLI command.
+Under all projects none is listed, so only a connected one may.
+
+The machine name wraps below the Edit projects title. Save stays disabled
+until the admin changes the access mode or the set of projects and the
+selection is valid. Turning off a connected project warns in its row that
+saving will disconnect it.
+
+Both forms show the enabled count beside **Project access**. Its info button
+explains who connects a project and when the machine runs. A separate **All
+projects** switch turns every project switch on and disables it. Turning it
+off restores the draft picks. Each row shows a folder, the name, any
+"Archived" or "Connected" state and a switch. Only projects that share a
+name show their aliases. Names can wrap on phones.
+
+With eight or more available projects, search matches names and aliases
+regardless of case. Filtering leaves the selection and count intact. Tab
+reaches each enabled switch. Arrow keys move between search and the available
+switches. Search never submits the form. This local filter needs no CLI command.
 
 - Adding a project gives its admin permission to connect it. The Connected
   label appears once the admin does so.
@@ -195,7 +205,8 @@ This is a local filter on projects already loaded, so it needs no CLI command.
   the admin checks the list again. The prompt closes when a project it names is
   disconnected meanwhile, so a reconnected one is counted and asked about again.
 - Switching to all projects disconnects nothing. Switching back to a selection
-  starts with the connected projects ticked, and disconnects the ones left out.
+  restores the draft. If the environment already allowed all projects when
+  the form opened, the draft starts with the connected projects enabled.
 
 Two admins editing at once: the last save wins, except that it never drops a
 connection its admin wasn't asked about.

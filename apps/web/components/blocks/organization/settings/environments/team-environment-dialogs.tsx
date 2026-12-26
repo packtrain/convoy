@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
+import { Folder, Info } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -13,7 +14,8 @@ import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
 import { getSearchablePickerItemProps, handleSearchablePickerKeyDown } from "@/components/custom/searchable-picker-keyboard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ActionButton } from "@/components/custom/action-button";
 import { CommandBlock } from "@/components/blocks/thread/no-profiles-state";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -77,86 +79,115 @@ function useProjectSelection(organizationId: Id<"organizations">, { open = true,
   };
 }
 
-function ProjectPicker({ state: { options, allProjects, setAllProjects, selected, overLimit, toggle }, connected = [], disabled, autoFocusSearch }: {
+const PROJECT_ROW = "flex min-h-12 items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4";
+
+function ProjectPicker({ state: { options, allProjects, setAllProjects, selected, overLimit, toggle }, connected = [], disabled, autoFocus }: {
   state: ReturnType<typeof useProjectSelection>;
-  /** Projects using the environment now, which unticking disconnects. */
+  /** Saving without a connected project will disconnect it. */
   connected?: Id<"projects">[];
   disabled?: boolean;
-  autoFocusSearch?: boolean;
+  autoFocus?: boolean;
 }) {
   const [search, setSearch] = useState("");
-  const query = search.trim().toLowerCase();
-  const matches = options?.filter(({ name, alias }) => name.toLowerCase().includes(query) || alias.toLowerCase().includes(query));
+  const [showHelp, setShowHelp] = useState(false);
+  const searchable = (options?.length ?? 0) >= 8;
+  const query = searchable ? search.trim().toLowerCase() : "";
+  const matches = query ? options?.filter(({ name, alias }) => name.toLowerCase().includes(query) || alias.toLowerCase().includes(query)) : options;
+  const nameCounts = new Map<string, number>();
+  for (const { name } of options ?? []) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
   const readOnly = allProjects || disabled;
+  const focusSearch = autoFocus && searchable && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches;
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3">
       <legend className="sr-only">Projects</legend>
       <div className="flex items-center justify-between gap-2">
-        <Label className="cursor-pointer gap-3">
-          <Checkbox checked={allProjects} aria-label="All projects, including ones added later" onCheckedChange={(checked) => setAllProjects(checked === true)} />
-          <span className="grid gap-0.5 leading-5">
-            All projects
-            <span className="text-xs font-normal text-muted-foreground">Include new projects automatically</span>
+        <h3 className="flex items-center gap-1 font-medium">
+          Project access
+          <Tooltip open={showHelp} onOpenChange={setShowHelp}>
+            <TooltipTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" className="size-5 text-muted-foreground" aria-label="About project access"
+                onClick={(event) => { event.preventDefault(); setShowHelp(true); }}>
+                <Info className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Project admins connect each project in Project settings. Nothing runs until a member uses the machine.</TooltipContent>
+          </Tooltip>
+        </h3>
+        {options ? (
+          <span className={cn("shrink-0 text-xs tabular-nums text-muted-foreground", overLimit && "text-destructive")}>
+            {allProjects ? options.length : selected.length} of {options.length} enabled
           </span>
-        </Label>
-        {!allProjects && !!options?.length && (
-          <span className={cn("ml-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground", overLimit && "text-destructive")}>
-            {selected.length} selected
-          </span>
-        )}
+        ) : <Skeleton className="h-4 w-20" />}
       </div>
+      <Label className="cursor-pointer justify-between rounded-lg bg-muted/50 px-3 py-2.5 sm:px-4">
+        <span className="grid gap-0.5 leading-5">
+          All projects
+          <span className="text-xs font-normal text-muted-foreground">Include new projects automatically</span>
+        </span>
+        <Switch aria-label="All projects, including ones added later" autoFocus={autoFocus && !focusSearch}
+          checked={allProjects} onCheckedChange={setAllProjects} />
+      </Label>
       {overLimit && <p role="alert" className="text-xs text-destructive">Pick at most 100 projects, or allow all projects.</p>}
       {options?.length === 0 ? (
         !allProjects && <p className="text-xs text-muted-foreground">This organization has no active project. Create one, or unarchive one, first.</p>
       ) : (
-        <div className="overflow-hidden rounded-lg border" onKeyDownCapture={(event) => {
+        <div className="overflow-hidden rounded-xl border" onKeyDownCapture={(event) => {
+          if (!searchable) return;
           if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
           handleSearchablePickerKeyDown(event, event.currentTarget);
         }}>
-          <DropdownSearchInput
-            autoFocus={autoFocusSearch && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches}
-            aria-label="Search projects"
-            placeholder="Search by name or alias"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            onClear={() => setSearch("")}
-            showClearButton={!!search}
-            wrapperClassName="border-b p-1"
-          />
+          {searchable && (
+            <DropdownSearchInput
+              autoFocus={focusSearch}
+              aria-label="Search projects"
+              placeholder="Search by name or alias"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onClear={() => setSearch("")}
+              showClearButton={!!search}
+              wrapperClassName="border-b p-1"
+            />
+          )}
           {matches === undefined ? (
-            <div role="status" aria-label="Loading projects" className="p-1">
+            <div role="status" aria-label="Loading projects" className="divide-y">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="flex h-12 items-center gap-3 px-2">
+                <div key={i} className={PROJECT_ROW}>
                   <Skeleton className="size-4" />
-                  <div className="space-y-1"><Skeleton className="h-4 w-32" /><Skeleton className="h-3 w-10" /></div>
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="ml-auto h-5 w-8 rounded-full" />
                 </div>
               ))}
             </div>
           ) : (
-            <div className="max-h-[min(36dvh,21.5rem)] overflow-y-auto overscroll-contain p-1"
-              style={{ minHeight: `min(36dvh, 21.5rem, ${(options?.length ?? 0) * 3 + 0.5}rem)` }}>
+            <div className={cn("divide-y overflow-y-auto overscroll-contain", searchable ? "h-[min(42dvh,24rem)]" : "max-h-[min(48dvh,24rem)]")}>
               {matches.length === 0 && <p role="status" className="p-4 text-center text-sm text-muted-foreground">No matching projects</p>}
               {matches.map((project) => {
+                const checked = allProjects || selected.includes(project._id);
                 const isConnected = connected.includes(project._id);
+                const showAlias = nameCounts.get(project.name) !== 1;
+                const warningId = isConnected && !checked ? `disconnect-${project._id}` : undefined;
+                const status = [project.isArchived && "Archived", isConnected && "Connected"].filter(Boolean).join(" · ");
                 return (
-                  <Label key={project._id} className={cn("min-h-12 gap-3 rounded-md px-2 py-1.5 font-normal focus-within:bg-accent", !readOnly && "cursor-pointer hover:bg-accent")}>
-                    <Checkbox
-                      {...getSearchablePickerItemProps(!readOnly)}
-                      aria-label={`${project.name} ${project.alias}${project.isArchived ? " · Archived" : ""}${isConnected ? " · Connected" : ""}`}
-                      checked={allProjects || selected.includes(project._id)}
-                      disabled={readOnly}
-                      onCheckedChange={(checked) => toggle(project._id, checked === true)}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block leading-5 [overflow-wrap:anywhere]">{project.name}</span>
-                      <span className="block text-xs text-muted-foreground">{project.alias}{project.isArchived && " · Archived"}</span>
-                    </span>
-                    {isConnected && (
-                      <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                        <span className="size-1.5 rounded-full bg-success" />
-                        Connected
+                  <Label key={project._id} className={cn(PROJECT_ROW, "focus-within:bg-accent", !readOnly && "cursor-pointer hover:bg-accent")}>
+                    <span className="flex min-w-0 flex-1 items-start gap-2 leading-5 sm:gap-3">
+                      <Folder className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        {project.name}
+                        {showAlias && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{project.alias}</span>}
+                        {warningId && (
+                          <span id={warningId} role="status" className="mt-1 block text-xs font-normal text-warning">Disconnects on save</span>
+                        )}
                       </span>
-                    )}
+                    </span>
+                    {status && <span className="shrink-0 text-xs font-normal text-muted-foreground">{status}</span>}
+                    <Switch
+                      {...getSearchablePickerItemProps(!readOnly)}
+                      aria-label={`${project.name}${showAlias ? " " + project.alias : ""}${status ? " · " + status : ""}`}
+                      aria-describedby={warningId}
+                      checked={checked}
+                      disabled={readOnly}
+                      onCheckedChange={(enabled) => toggle(project._id, enabled)}
+                    />
                   </Label>
                 );
               })}
@@ -164,7 +195,6 @@ function ProjectPicker({ state: { options, allProjects, setAllProjects, selected
           )}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Project admins connect each project in Project settings. Nothing runs until a member uses the machine.</p>
     </fieldset>
   );
 }
@@ -205,7 +235,7 @@ export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, ope
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
-      <DialogContent className={cn(TALL_DIALOG, !enrollment && "sm:max-w-lg")}>
+      <DialogContent className={cn(TALL_DIALOG, !enrollment && "sm:max-w-xl")}>
         {enrollment ? (
           <>
             <DialogHeader>
@@ -273,6 +303,10 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
   // It goes with any connection it names, so a reconnected project is counted and asked about again.
   if (confirming && !confirming.dropped.every(({ _id }) => environment.projects.some((project) => project._id === _id && project.connected))) setConfirming(null);
   const busy = saving || confirming?.running === null;
+  const changed = projects.allProjects !== environment.allProjects || (
+    !projects.allProjects && (projects.selected.length !== current.length || projects.selected.some((id) => !current.includes(id)))
+  );
+  const canSave = changed && !!projects.selection && !busy;
 
   const save = async (selection: "all" | Id<"projects">[], dropped: EditableEnvironment["projects"]) => {
     setSaving(true);
@@ -290,7 +324,7 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const { selection } = projects;
-    if (!selection || busy) return;
+    if (!selection || !canSave) return;
     const dropped = selection === "all" ? [] : environment.projects.filter((project) => project.connected && !selection.includes(project._id));
     if (selection === "all" || dropped.length === 0) return save(selection, []);
     const asked = { selection, dropped, running: null };
@@ -309,7 +343,7 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
     <>
       <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
         <DialogContent
-          className={cn(NAMED_DIALOG, "sm:max-w-lg")}
+          className={cn(NAMED_DIALOG, "sm:max-w-xl")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             returnFocus()?.focus();
@@ -320,10 +354,10 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
               <DialogTitle className="text-base font-semibold">Edit projects{" "}<span className="sr-only">on {environment.name}</span></DialogTitle>
               <DialogDescription>{environment.name}</DialogDescription>
             </DialogHeader>
-            <ProjectPicker state={projects} autoFocusSearch connected={environment.projects.filter((project) => project.connected).map((project) => project._id)} disabled={busy} />
+            <ProjectPicker state={projects} autoFocus connected={environment.projects.filter((project) => project.connected).map((project) => project._id)} disabled={busy} />
             <DialogFooter className="flex-row justify-end">
               <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-              <ActionButton ref={saveButton} busy={busy} disabled={!projects.selection || busy}>Save</ActionButton>
+              <ActionButton ref={saveButton} busy={busy} disabled={!canSave}>Save</ActionButton>
             </DialogFooter>
           </form>
         </DialogContent>

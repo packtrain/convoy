@@ -76,7 +76,7 @@ test("only organization admins can add a machine with this project selected from
   expect(screen.getByRole("status", { name: "Loading projects" })).toBeTruthy();
   queries.projectsLoaded = true;
   view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
-  expect(screen.getByRole("checkbox", { name: /^Web/ }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("switch", { name: /^Web/ }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   queries.role = "member";
   view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
