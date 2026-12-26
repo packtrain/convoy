@@ -455,6 +455,10 @@ they become runnable, and the security posture should be revisited then.
 - Routes: list `/o/{organizationSlug}/settings/skills`, create
   `/o/{organizationSlug}/settings/skills/new`, detail/edit
   `/o/{organizationSlug}/settings/skills/{skillId}`.
+- When there are no skills, organization and project settings show the shared
+  "No skills yet" panel below the page header. **Create skill** is the primary
+  action and opens the editor in the current scope. Anyone without permission
+  to manage skills sees the panel without actions.
 - The list, category navigation, client-side search, and read-only detail follow
   the Prompts patterns in `docs/specs/slash-commands.md`.
 - The list loads 50 Skills at a time and ends in a `Load more` row while more
@@ -488,12 +492,10 @@ they become runnable, and the security posture should be revisited then.
 - A row's version badge reads `Skill v{n}` for a project Skill authored in the
   project and `Organization template v{n}` for a template: a Skill authored in the
   project versions only itself.
-- Installing an organization Skill sits behind the section's `New skill` button
-  group, following `project-agents-section.tsx`: an `Install org skill` dropdown
-  item opens a dialog listing the organization Skills with their own search and a
-  per-row Install action, and the empty state offers the same dialog in a matching
-  button beside `Create skill`. The templates are not a second list on the page,
-  and an organization with no Skills gets neither affordance.
+- When the organization has templates, project admins and members can open the
+  **Install org skill** dialog to search and install them. The empty panel
+  offers it as a secondary action beside **Create skill**. Once the project
+  has skills, the **New skill** menu offers the same dialog.
 - The dialog stays open after an install, so several Skills can be installed one
   after another. An already-installed template keeps its row — dimmed and marked
   `Installed` — rather than disappearing: the dialog is the organization catalog,
