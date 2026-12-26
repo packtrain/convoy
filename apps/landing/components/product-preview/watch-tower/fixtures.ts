@@ -8,25 +8,20 @@ export const sections = [
   { id: "done", title: "Done", description: "Threads you marked as done, newest first.", label: "Done" },
 ] as const;
 
+/** Northstar's Watch Tower, on the homepage and behind the hero's sidebar. */
 export const watchThreads = [
   { ...threads[0], status: "needs_review", project: "Northstar", cli: "codex", branch: "fix/delivery-retries", added: 86, removed: 12 },
   { ...threads[1], status: "waiting_input", project: "Northstar", cli: "claude-code", branch: "plan/webhook-delivery", added: 24, removed: 3, result: "Should retries share the original event's idempotency key? I need your decision before updating the delivery plan.", checks: [] },
   { ...threads[2], status: "needs_review", project: "Northstar", cli: "codex", branch: "feat/delivery-filters", added: 42, removed: 8 },
   { id: "NS-135", type: "feature", title: "Add event payload previews", age: "Now", status: "running", project: "Northstar", cli: "codex", branch: "feat/payload-preview", added: 31, removed: 4, prompt: "Add a JSON preview to the event details.", intro: "I'll check the existing event detail view.", tools: [{label: "Read event details", detail: "src/events/detail.tsx"}], result: "I'm updating the payload renderer and checking large event bodies.", checks: [] },
-  { id: "DOC-28", type: "task", title: "Document webhook authentication", age: "4m", status: "waiting_input", project: "Documentation", cli: "claude-code", branch: "docs/webhook-auth", added: 48, removed: 2, prompt: "Document authentication for incoming webhooks.", intro: "I've compared the endpoint examples with the authentication code.", tools: [{ label: "Read authentication guide", detail: "docs/webhooks/authentication.md" }], result: "Should the guide recommend a separate signing secret for each environment? I'm waiting for your decision before finishing the examples.", checks: [] },
-  { id: "WEB-41", type: "bug", title: "Fix the signup form validation", age: "8m", status: "failed", project: "Website", cli: "codex", branch: "fix/signup-validation", added: 18, removed: 6, prompt: "Fix validation on the signup form and run its tests.", intro: "I'll check the validation rules and the form tests.", tools: [{ label: "Run form tests", detail: "pnpm test signup" }], result: "The run stopped because the test browser could not start. The validation change is saved, but verification is incomplete.", checks: [] },
-  { id: "NS-119", type: "bug", title: "Fix duplicate event timestamps", age: "1h", status: "done", project: "Northstar", cli: "claude-code", branch: "fix/event-timestamps", added: 12, removed: 5, prompt: "Fix duplicate timestamps in the event log.", intro: "I traced the duplicate entries to the event serializer.", tools: [{label: "Update event serializer", detail: "src/events/serialize.ts"}], result: "Duplicate timestamps are fixed and the regression tests pass. This thread has been marked as done.", checks: ["Event ordering tests pass"] },
-] as const;
-
-/** Northstar's own Watch Tower, which the hero's sidebar opens. */
-export const projectThreads = [
-  ...watchThreads.filter((thread) => thread.project === "Northstar"),
+  { id: "NS-130", type: "task", title: "Document webhook setup", age: "6h", status: "waiting_input", project: "Northstar", cli: "codex", branch: "docs/webhook-setup", added: 48, removed: 2, prompt: "Document endpoint setup, signing secrets and delivery retries.", intro: "I've compared the endpoint examples with the signing code.", tools: [{ label: "Read webhook guide", detail: "docs/webhooks/setup.md" }], result: "Should the guide recommend a separate signing secret for each environment? I'm waiting for your decision before finishing the examples.", checks: [] },
   { id: "NS-124", type: "task", title: "Review the event schema", age: "2d", status: "failed", project: "Northstar", cli: "claude-code", branch: "review/event-schema", added: 18, removed: 6, prompt: "Review the event schema and check it against the stored events.", intro: "I'll compare the schema with a sample of stored events.", tools: [{ label: "Run schema tests", detail: "pnpm test events" }], result: "The run stopped because the test database could not start. The schema notes are saved, but verification is incomplete.", checks: [] },
+  { id: "NS-119", type: "bug", title: "Fix duplicate event timestamps", age: "1h", status: "done", project: "Northstar", cli: "claude-code", branch: "fix/event-timestamps", added: 12, removed: 5, prompt: "Fix duplicate timestamps in the event log.", intro: "I traced the duplicate entries to the event serializer.", tools: [{label: "Update event serializer", detail: "src/events/serialize.ts"}], result: "Duplicate timestamps are fixed and the regression tests pass. This thread has been marked as done.", checks: ["Event ordering tests pass"] },
 ] as const;
 
 // The Watch Tower feature page: Northstar seen by Alex Morgan, and Alex's own threads. Team titles: watch-tower-view.ts.
 export type Bucket = "running" | "waiting_input" | "failed" | "needs_review" | "done";
-export type Row = { title: string; unread?: boolean; /** A thread group: its live child count. */ group?: number; cli: "codex" | "claude-code"; age: string; project?: string; owner?: string; branch?: string; task?: { id: string; type: "bug" | "feature" | "task" | "epic"; /** Shown when it differs from the title. */ name?: string }; added?: number; removed?: number };
+export type Row = { title: string; unread?: boolean; /** A thread group: its live child count. */ group?: number; cli: "codex" | "claude-code"; age: string; owner?: string; branch?: string; task?: { id: string; type: "bug" | "feature" | "task" | "epic"; /** Shown when it differs from the title. */ name?: string }; added?: number; removed?: number };
 type Board = Partial<Record<Bucket, Row[]>>;
 
 export const teamSections = { running: ["Running", "Agents working, and PR checks running."], waiting_input: ["Waiting for input", "Waiting for the thread owner's input."], failed: ["Failed", "Runs that stopped with an error."], needs_review: ["Needs review", "Finished threads awaiting their owner's review."], done: ["Done", "Threads marked done by their owner."] } as const;
@@ -47,14 +42,14 @@ export const team: Board = {
 };
 export const hero: Board = { running: [payload], waiting_input: [filters], needs_review: [plan] };
 
-// Alex's own Watch Tower: every project in the organization.
-const docs: Row = { title: "Document webhook authentication", cli: "claude-code", age: "4m ago", project: "Documentation", branch: "docs/webhook-auth", task: { id: "DOC-28", type: "task" }, added: 48, removed: 2 };
-const signup: Row = { title: "Fix the signup form validation", cli: "codex", age: "8m ago", project: "Website", branch: "fix/signup-validation", task: { id: "WEB-41", type: "bug" }, added: 18, removed: 6 };
+// The same Watch Tower on Only mine: Alex's own threads.
+const docs: Row = { title: "Document webhook authentication", cli: "claude-code", age: "4m ago", branch: "docs/webhook-auth", task: { id: "NS-128", type: "task" }, added: 48, removed: 2 };
+const endpoint: Row = { title: "Fix the endpoint form validation", cli: "codex", age: "8m ago", branch: "fix/endpoint-validation", task: { id: "NS-147", type: "bug" }, added: 18, removed: 6 };
 export const mine: Board = {
   running: [retries],
   waiting_input: [pick, docs],
-  failed: [{ title: "Fix the worker test", cli: "codex", age: "3m ago", branch: "fix/worker-test", added: 7, removed: 3 }, signup, { title: "Review the retry changes", cli: "codex", age: "52m ago", group: 3, branch: "fix/delivery-retries", task: { id: "NS-142", type: "bug", name: "Add retry handling for failed deliveries" } }],
-  needs_review: [attempts, { title: "Add a replay button to deliveries", cli: "codex", age: "3h ago", branch: "feat/replay-delivery", task: { id: "NS-150", type: "feature" }, added: 112, removed: 17 }, { title: "Explain retry limits in the guide", cli: "claude-code", age: "5h ago", project: "Documentation", branch: "docs/retry-limits", task: { id: "DOC-31", type: "task" }, added: 36, removed: 4 }],
+  failed: [{ title: "Fix the worker test", cli: "codex", age: "3m ago", branch: "fix/worker-test", added: 7, removed: 3 }, endpoint, { title: "Review the retry changes", cli: "codex", age: "52m ago", group: 3, branch: "fix/delivery-retries", task: { id: "NS-142", type: "bug", name: "Add retry handling for failed deliveries" } }],
+  needs_review: [attempts, { title: "Add a replay button to deliveries", cli: "codex", age: "3h ago", branch: "feat/replay-delivery", task: { id: "NS-150", type: "feature" }, added: 112, removed: 17 }, { title: "Explain retry limits in the guide", cli: "claude-code", age: "5h ago", branch: "docs/retry-limits", task: { id: "NS-149", type: "task" }, added: 36, removed: 4 }],
   done: [{ title: "Fix duplicate event timestamps", cli: "claude-code", age: "Yesterday", branch: "fix/event-timestamps", task: { id: "NS-119", type: "bug" }, added: 12, removed: 5 }, { title: "Add event type filters", cli: "codex", age: "Yesterday", branch: "feat/event-filters", task: { id: "NS-131", type: "feature" }, added: 64, removed: 11 }],
 };
 export const question = "Should a delivery stop retrying after five attempts or after ten? I need your decision before I change the worker.";

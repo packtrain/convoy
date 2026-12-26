@@ -199,8 +199,8 @@ The feature cards cover:
 - Skills for reusable procedures, agent instructions for ongoing responsibilities,
   and slash commands for reusable messages. Organization Skills and agent
   templates install as project copies that can be adapted independently.
-- Watch Tower for the user's runs across projects in an organization, with
-  List and Board views and batch triage.
+- Watch Tower for the runs in one project, with List and Board views and batch
+  triage.
 - Artifact review: an agent writes a plan, a teammate comments on a passage,
   and the agent revises it. Inline comments apply to Markdown; HTML artifacts
   provide rendered reports and interactive outputs.
@@ -303,9 +303,9 @@ the application are marketing composition. At widths where the hero sidebar
 is hidden, preview navigation sits outside the application frame. It is an
 inspection control, not a replica of the product's mobile bottom navigation.
 
-The dedicated scene spans Northstar, Documentation and Website (`watchThreads`).
-The hero's sidebar shows one project, so its Watch Tower lists Northstar's
-threads only (`projectThreads`). Waiting/failed/running
+Both scenes list Northstar's threads only (`watchThreads`), because the sidebar
+opens one project's Watch Tower (OS-3305). The organization-wide route has no
+link in the product, so the site doesn't advertise it. Waiting/failed/running
 transcripts describe their actual state. The dedicated scene has static rows;
 hero rows open local conversations. Homepage wiring remains a separate review
 step. The shared module lives under product-preview/watch-tower; the hero and

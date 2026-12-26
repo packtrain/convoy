@@ -1022,13 +1022,14 @@ the product below `sm`.
    Failed with Priya's, both whole above the fade; Needs review fades out.
    Four one-row sections do not fit the 700px stage above its caption. The
    caption says the owner's name tells you who to nudge.
-2. **Your Watch Tower** (split, mock right, one caption): "Never be the reason
-   an agent waits". Alex's own Watch Tower across Northstar, Documentation and
-   Website, fading out under the toast `notification-toasts.tsx` raises for
+2. **Only mine** (split, mock right, one caption): "Never be the reason an
+   agent waits". Northstar's Watch Tower on Only mine, so every row is one of
+   Alex's threads in the project, fading out under the toast `notification-toasts.tsx` raises for
    "Pick a retry limit": the Claude Code icon, "is waiting for your input",
    the thread title and the question, View, and Sonner's close button on the
    top-left corner. Section 6 answers the same question from the terminal.
-   The toast sits 24px from the window's corner, and spans it below 480px.
+   Toasts follow the current project (`notifications.md`), so the caption says
+   "an agent in the project". The toast sits 24px from the window's corner, and spans it below 480px.
 3. **Sections** (three steps): "Clear the queue in order". Steps 1 and 2 are
    Board columns (`thread-board.tsx`, `thread-card.tsx`), so each card shows
    Waiting or Failed in its color: Waiting for your input and Failed, two
@@ -1037,7 +1038,7 @@ the product below `sm`.
    after you open it and leaves on a reply or Mark as read
    (`cli-thread-read-state.md`, attention acknowledgment).
 4. **Batch actions** (split, mock left): "Close out the morning in one pass".
-   Alex's own list with all three Needs your review rows selected, each
+   The Only mine list with all three Needs your review rows selected, each
    checkbox in place of its icon, and the section header's actions from
    `SectionBulkActions`: "3 selected", Mark as read, Mark as done, Delete and
    ✕; Done fades out below. Below 640px the actions take their own line and
@@ -1057,7 +1058,7 @@ the product below `sm`.
    refs. Members and models add up to the same $964.60.
 6. **CLI and MCP** (split, mock right): "Work your queue from the terminal".
    `convoy threads list`, `send`, `get` and `done`, in section 3's order, with
-   their real output, then the four thread MCP tools. `list` shows Alex's six
+   their real output, then the four thread MCP tools. `list` shows Alex's nine
    open Northstar threads newest first, the thread group as its
    `[group 3 children needs_attention]` row. A wrapped line continues under
    its indent. `list` returns only the caller's own threads (`listSummaries`),
@@ -1334,8 +1335,8 @@ For Watch Tower it checks one `h1`, twelve decorative mocks, the six section
 titles in order, no Use cases, Best practices, Overview, "step in", "answer
 for them", "sits waiting" or desktop, the hero's three sections and three
 teammates, the team stage's blocked sections with owner descriptions and your
-own row's branch, ending well above the caption, your own Watch Tower across
-three projects with the toast's question, three steps running Waiting for
+own row's branch, ending well above the caption, every row in
+Northstar and no cross-project claim, the toast's question, three steps running Waiting for
 your input, Failed and Needs your review on one bottom line with the cards'
 status words, the batch header's actions, the usage cards and the
 `$162.40 / $41.80` chip, the terminal's `list`, `send`, `get`, `done` order and

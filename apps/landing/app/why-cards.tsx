@@ -23,7 +23,7 @@ const ITEMS = [
   },
   {
     title: "See which agents need your attention.",
-    body: "Watch Tower brings your runs across an organization's projects into one place. Find unanswered questions, failures and work ready for review. Switch between List and Board views and triage runs in batches.",
+    body: "Watch Tower brings a project's agent runs into one place. Find unanswered questions, failures and work ready for review. Switch between List and Board views and triage runs in batches.",
     preview: <WatchTowerPreview crop />,
     scene: "watch-tower",
   },

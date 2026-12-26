@@ -19,10 +19,10 @@ export const watchTower: FeaturePageContent = {
     {
       kind: "split",
       side: "left",
-      label: "Your Watch Tower",
+      label: "Only mine",
       title: "Never be the reason an agent waits",
-      body: "Your own Watch Tower collects your threads from every project. When each teammate clears their own, the whole team's agents keep moving.",
-      caption: { title: "The question comes to you", body: "When an agent asks you something, a toast quotes its question on whatever Convoy page you have open." },
+      body: "Switch Watch Tower to Only mine to list just your threads in the project. When each teammate clears their own, the whole team's agents keep moving.",
+      caption: { title: "The question comes to you", body: "When an agent in the project asks you something, a toast quotes its question on whatever page you have open." },
       mock: <crops.MineWithToast />,
     },
     {

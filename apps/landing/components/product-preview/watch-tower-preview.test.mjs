@@ -91,7 +91,7 @@ test("Watch Tower navigation, layouts and responsive crops", async (t) => {
     });
     await t.test("the hero shows only the sidebar's project, and a failure opens its transcript", async () => {
       const cards = await page.getByRole("button", {name:/^Open thread/}).allTextContents();
-      assert.equal(cards.length, 6);
+      assert.equal(cards.length, 7);
       assert(cards.every((card)=>card.includes("Northstar")), cards.join(" | "));
       await page.getByRole("button", {name:"Open thread Review the event schema",exact:true}).click();
       await page.getByRole("heading", {level:2,name:"Review the event schema",exact:true}).waitFor();
@@ -127,6 +127,9 @@ test("Watch Tower navigation, layouts and responsive crops", async (t) => {
       assert.equal(edge.bottom,"0px","Faded edge has no bottom border");
       assert.deepEqual(await page.locator('[data-watch-tower] h3').allTextContents(), ["Waiting for your input", "Failed", "Needs your review"]);
       assert.equal(await page.getByRole("button", {name:/Open thread/}).count(), 0);
+      const projects = await page.locator('[data-watch-tower] [data-project]').allTextContents();
+      assert.deepEqual([...new Set(projects)], ["Northstar"], "Watch Tower shows one project");
+      assert.equal(projects.length, 5);
       await page.locator('summary[aria-label="View settings"]').click();
       await page.getByRole("button", {name:"Board",exact:true}).click();
       const board=page.getByRole("region", {name:"Watch Tower board"});

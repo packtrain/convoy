@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Plus, MoreHorizontal, Bug, Layers3, Sparkles, SquareCheckBig, PanelLeft, PanelRight, Wrench, FileText } from "lucide-react";
 import { ProjectOrganizationPreview, projectLists } from "./project-organization";
-import { WatchTowerPreview, projectThreads } from "./watch-tower";
+import { WatchTowerPreview, watchThreads } from "./watch-tower";
 import { TaskSidebar } from "./task-sidebar";
 import { PreviewComposer } from "./preview-composer";
 import { WorkspaceNavigation, ThreadNavigation, threadRows } from "./preview-navigation";
@@ -67,7 +67,7 @@ export function HeroPreview({ autoPlay = false }: { autoPlay?: boolean }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(threads[0].id);
-  const selectedWatchThread = projectThreads.find((thread) => thread.id === selectedId);
+  const selectedWatchThread = watchThreads.find((thread) => thread.id === selectedId);
   const selectedRow = threadRows.find((thread) => thread.id === selectedId) ?? projectTasks.find((task) => task.id === selectedId) ?? threadRows[0];
   const body = selectedWatchThread ?? threads.find((thread) => thread.id === selectedId);
   const selected = body ?? {
