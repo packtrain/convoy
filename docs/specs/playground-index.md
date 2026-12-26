@@ -9,6 +9,48 @@ Hide Recent during search so each match appears once. Clearing the field or
 pressing Escape in it restores the directory. This is local navigation only,
 so it needs no CLI command.
 
+## Assistants
+
+OS-3233, `/playground/assistants`. Open a private conversation by picking
+an assistant from the searchable list. The [project sidebar](playground-single-project-sidebar.md)
+starts as an icon rail. Expand it from the brand button to switch projects.
+The header holds the Rows and Cards switch and the create button, followed
+by a separate search row. Rows opens by default with 14 px above and below
+the content. Cards restores the inset rounded layout and larger avatars.
+Switching preserves the selected conversation, drafts and search.
+Pinned and Unpinned use the same collapsible sections as the Issues browser.
+Search across both groups in one list. On phones the list opens first, with
+pinned shortcuts at the top. Back returns from chat to the list.
+
+Each assistant has one conversation. Use the thread message components
+and footers with Copy, Side chat and message actions. Side chat opens
+under its reply and keeps its own draft, history and next-run model.
+There is no Fork command. Open the release note or edit, approve or skip
+the proposed question for Maya. Only the question would be shared.
+
+Choose a profile once at creation. The first send locks the provider.
+Settings and both composers offer only models from that provider afterward.
+Changing the composer model or reasoning effort applies to the next send.
+If the first send changes provider, its model becomes the compatible default.
+Both chats use the thread composer's input and footer layout. Below the
+message, group + and the model picker on the left and put Send on the
+right. Choose reasoning effort inside the model picker. The + menu can
+attach local files, tasks or pull requests.
+The demo keeps attachment names in memory and never uploads files.
+
+The thread sidebar has Tasks and Settings tabs. Tasks uses the shared add row
+and a recurring section for scheduled work. Settings has an avatar
+button, name field and pin toggle on one line, with full-width separators
+between sections. The profile stays read-only. Below model and effort,
+use the Prompt and Memory tabs to edit AGENTS.md and MEMORY.md in the shared
+Agents editor. Both files update locally as you type. Chat reads and
+appends to the same memory document. Expand sits beside the mode switch
+in the editor toolbar. It opens a wider dialog on desktop and hides the
+other settings on mobile.
+Choose from Portraits, Critters and Dev kit. The two pixel collections support
+custom colors. Mobile creation and sidebar panels use drawers. Project data
+resets on reload. Replies and schedules are simulated. No CLI command.
+
 ## Personal inbox and project navigation
 
 At `/playground/personal-inbox`, Inbox and Assistants span organizations.

@@ -1,0 +1,44 @@
+.editor {
+  container-type: inline-size;
+}
+
+.editor :global(.mdx-editor-kit__content) {
+  min-height: 0 !important;
+  font-size: 0.875rem !important;
+  line-height: 1.5 !important;
+}
+
+.editor :global(.mdx-editor-kit__toolbar) {
+  padding-right: 36px;
+}
+
+@container (width < 480px) {
+  .editor :global(.mdx-editor-kit__toolbar) {
+    column-gap: 4px;
+    padding-left: 4px;
+  }
+
+  .editor :global(.mdx-editor-kit__toolbar) > div {
+    gap: 0;
+  }
+
+  .editor :global(.mdx-editor-kit__toolbar) button:not([role="combobox"]) {
+    width: clamp(24px, 6.8cqw, 32px);
+  }
+}
+
+@container (width < 360px) {
+  .editor :global(.mdx-editor-kit__toolbar) {
+    column-gap: 1px;
+  }
+
+  .editor :global(.mdx-editor-kit__toolbar) > [data-orientation="vertical"] {
+    display: none;
+  }
+}
+
+@container (width < 320px) {
+  .editor :global(.mdx-editor-kit__toolbar) button:not([role="combobox"]) {
+    width: calc((100cqw - 80px) / 10);
+  }
+}
