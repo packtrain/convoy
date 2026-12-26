@@ -605,8 +605,9 @@ No setting limits how many threads a project runs at once. Each Space's worker
 runs at most 10 by default and knows only its own, so ten members can start 100.
 On a Linux host with systemd and cgroup v2, the [memory
 cap](cli-project-isolation.md#memory-cap-cli-02660-os-2679) is the one limit
-they share. The plan is to act on the machine's resource usage instead of a
-fixed number (OS-2672, OS-3290); the number is v2 (OS-3318).
+they share. Members see how busy the machine is ([environment
+load](cli-environment-load.md)). The plan is to queue on that instead of a fixed
+number (OS-3290); the number is v2 (OS-3318).
 
 ### Cloning the project's repositories
 

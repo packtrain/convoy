@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { showConvexErrorToast } from "@/lib/errors";
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
-import { cn } from "@/lib/utils";
+import { EnvironmentDot, EnvironmentLoad } from "@/components/blocks/cli/environment-load";
 import { DisconnectDialog, EnvironmentList, SpacesDialog } from "@/components/blocks/organization/settings/environments";
 import { PROJECT_SETTINGS_SECTION_DESCRIPTIONS } from "@/components/blocks/project/settings/project-settings-config";
 
@@ -24,8 +24,9 @@ function presence({ enrolled, isOnline, lastSeenAt }: AllowedEnvironment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-function EnvironmentRow({ environment, onConnect, onDisconnect, onSpaces, connecting, checking }: {
+function EnvironmentRow({ environment, projectId, onConnect, onDisconnect, onSpaces, connecting, checking }: {
   environment: AllowedEnvironment;
+  projectId: Id<"projects">;
   onConnect: () => void;
   onDisconnect: () => void;
   onSpaces: () => void;
@@ -35,16 +36,17 @@ function EnvironmentRow({ environment, onConnect, onDisconnect, onSpaces, connec
 }) {
   const { online, label } = presence(environment);
   return (
-    <div className="flex min-w-0 items-center gap-3 px-4 py-3">
+    <div className="flex min-w-0 items-center gap-3 px-4 py-3 max-sm:flex-wrap max-sm:gap-y-1">
       <div className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} aria-hidden />
+          <EnvironmentDot isOnline={online} level={environment.loadLevel} />
           <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
           {label}{!environment.connected ? " · Not connected" : !environment.enrolled ? " · Members see it once the machine enrolls" : ""}
         </span>
       </div>
+      {online && <EnvironmentLoad.Button environmentId={environment._id} projectId={projectId} name={environment.name} level={environment.loadLevel} />}
       {environment.connected ? (
         <>
           {environment.enrolled && <Button variant="ghost" size="sm" className="shrink-0 cursor-pointer" onClick={onSpaces}>Workspaces</Button>}
@@ -104,6 +106,7 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
           <EnvironmentRow
             key={environment._id}
             environment={environment}
+            projectId={projectId}
             connecting={connecting === environment._id}
             onSpaces={() => setSpacesId(environment._id)}
             checking={toDisconnect?._id === environment._id && toDisconnect.running === null}

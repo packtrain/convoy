@@ -10,6 +10,9 @@ export const PROFILE_KEY_PATTERN = /^[a-z][a-z0-9_-]{0,79}$/;
 // The offline sweep flips a session offline after this long without a heartbeat (OS-2549).
 export const ONLINE_THRESHOLD_MS = 60 * 1000; // 60 seconds
 
+// A load sample older than this is dropped when a heartbeat brings no new one (docs/specs/cli-environment-load.md#heartbeat).
+export const LOAD_MAX_AGE_MS = 5 * 60 * 1000;
+
 // The offline sweep disconnects (deletes) a session offline this long.
 export const VISIBLE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
 

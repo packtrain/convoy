@@ -10,11 +10,14 @@ export function ProfileHoverCard({
   profile,
   disabled = false,
   triggerAsChild = false,
+  load,
   children,
 }: {
   profile: ProfileDetailsData;
   disabled?: boolean;
   triggerAsChild?: boolean;
+  /** Its environment's load, read once the card opens. */
+  load?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -48,7 +51,7 @@ export function ProfileHoverCard({
           </span>
         )}
       </HoverCardTrigger>
-      <HoverCardContent side={isMobile ? "bottom" : "right"} align="start" sideOffset={8} collisionPadding={8} className="z-[70] w-80 max-w-[calc(100vw-16px)] p-3">
+      <HoverCardContent side={isMobile ? "bottom" : "right"} align="start" sideOffset={8} collisionPadding={8} className="z-[70] max-h-(--radix-hover-card-content-available-height) w-80 max-w-[calc(100vw-16px)] overflow-y-auto p-3">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate font-semibold text-foreground">{profile.name}</p>
@@ -62,6 +65,7 @@ export function ProfileHoverCard({
             {profile.isOnline ? "Online" : "Offline"}
           </span>
         </div>
+        {load && <div className="mb-3 border-b border-border pb-3">{load}</div>}
         <ProfileDetails profile={profile} />
       </HoverCardContent>
     </HoverCard>

@@ -506,3 +506,13 @@ pnpm --filter @useconvoy/cli run dev -- profiles list --project WEB
 pnpm --filter @useconvoy/cli run dev -- profiles list --project WEB --org acme
 pnpm --filter @useconvoy/cli run dev -- profiles list --json
 ```
+
+---
+
+## `environment list`
+
+```bash
+pnpm --filter @useconvoy/cli run dev -- environment list
+pnpm --filter @useconvoy/cli run dev -- environment list --project WEB --org acme
+pnpm --filter @useconvoy/cli run dev -- environment list --json
+```

@@ -83,6 +83,7 @@ Commands covered:
 - `convoy threads checks <threadId>`
 - `convoy threads move-worktree <threadId> <path>`
 - `convoy profiles list`
+- `convoy environment list`
 
 This feature intentionally does **not** add `convoy mcp ...` command surface.
 
@@ -1017,6 +1018,15 @@ with no task.
 - `availableClis` entries are objects (`availableCliValidator`), printed as
   `type version`, the same pair the web hover card shows. `hostname` is optional
   and falls back to `Unknown`, as it does in the web UI.
+
+### `environment list`
+
+- Calls `api.cli.environmentLoad.listByProject`: the caller's user environments
+  and the team environments connected to the project, with level, running and
+  queued threads, CPU and memory. See [environment load](cli-environment-load.md).
+- The only `convoy environment` subcommand that reads the server instead of a
+  managed container, so it takes no `--env` and runs on Windows too.
+- JSON adds the raw totals and `sampledAt`.
 
 ## Error Semantics
 

@@ -13,7 +13,7 @@ import { CLI_LOGIN_CLEANUP_GRACE_MS, TEAM_ENROLLMENT_TOKEN_TTL_MS } from "./lib/
 import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnrollmentRequests } from "./lib/login/requestsRepo";
 import { getOrgMembership } from "../lib/accessRepo";
 import { cliTypeValidator } from "./lib/runtimes/validators";
-import { environmentModeValidator, environmentWorktreeCleanupValidator, setupRequestStatusValidator, toWorktreeCleanup } from "../lib/contracts/validators";
+import { environmentLoadLevelValidator, environmentModeValidator, environmentWorktreeCleanupValidator, setupRequestStatusValidator, toWorktreeCleanup } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
@@ -64,6 +64,7 @@ export const listMine = query({
       hostname: v.optional(v.string()),
       mode: environmentModeValidator,
       isOnline: v.boolean(),
+      loadLevel: v.optional(environmentLoadLevelValidator),
       lastSeenAt: v.optional(v.number()),
       projectCount: v.number(),
       failedCount: v.number(),
@@ -84,6 +85,7 @@ export const listMine = query({
           hostname: environment.hostname,
           mode: environment.mode,
           isOnline: environment.isOnline === true,
+          loadLevel: environment.loadLevel,
           lastSeenAt: environment.lastSeenAt,
           projectCount: new Set(profiles.map((p) => p.projectId)).size,
           failedCount: (await listSetupRequestsByStatus(ctx, environment._id, "failed")).length,
@@ -192,6 +194,7 @@ export const listTeam = query({
       name: v.string(),
       hostname: v.optional(v.string()),
       isOnline: v.boolean(),
+      loadLevel: v.optional(environmentLoadLevelValidator),
       lastSeenAt: v.optional(v.number()),
       // False until the machine exchanges its token.
       enrolled: v.boolean(),
@@ -223,6 +226,7 @@ export const listTeam = query({
         name: environment.name,
         hostname: environment.hostname,
         isOnline: environment.isOnline === true,
+        loadLevel: environment.loadLevel,
         lastSeenAt: environment.lastSeenAt,
         enrolled: environment.apiKeyId !== undefined,
         connected: hasConnected(environment),
@@ -249,6 +253,7 @@ export const listForProject = query({
       _id: v.id("environments"),
       name: v.string(),
       isOnline: v.boolean(),
+      loadLevel: v.optional(environmentLoadLevelValidator),
       lastSeenAt: v.optional(v.number()),
       enrolled: v.boolean(),
       connected: v.boolean(),
@@ -264,6 +269,7 @@ export const listForProject = query({
         _id: environment._id,
         name: environment.name,
         isOnline: environment.isOnline === true,
+        loadLevel: environment.loadLevel,
         lastSeenAt: environment.lastSeenAt,
         enrolled: environment.apiKeyId !== undefined,
         connected: (environment.connectedProjectIds ?? []).includes(project._id),
@@ -545,18 +551,21 @@ function hasConnected(environment: Doc<"environments">) {
 
 /**
  * The service's 30 s heartbeat for one enrollment: one call, stamping only `environmentHeartbeats`
- * (OS-2549, OS-2551). A different live service on the key is a conflict unless it names this one as its predecessor.
+ * unless its presence, holder or load level changed (OS-2549, OS-2551). A different live service on the key is a conflict unless it names this one as its predecessor.
  */
 export const heartbeatByKey = mutation({
   args: {
     apiKey: v.string(),
     instanceId: v.string(),
     previousInstanceId: v.optional(v.string()),
+    // Sent only after an `ok` with `acceptsLoad`. Checked where it is stored, so a report that doesn't fit is dropped
+    // instead of failing the heartbeat (docs/specs/cli-environment-load.md#heartbeat).
+    load: v.optional(v.any()),
   },
   returns: v.union(
     // `apiKeyId`: the environment key now, so the service can tell which worker keys a re-enroll replaced (OS-2669).
     // `teamKeyRuntimes` on a team environment: what the machine last reported, null before it has; it reports a change (OS-2690).
-    v.object({ status: v.literal("ok"), environmentId: v.id("environments"), name: v.string(), apiKeyId: v.id("apiKeys"),
+    v.object({ status: v.literal("ok"), environmentId: v.id("environments"), name: v.string(), apiKeyId: v.id("apiKeys"), acceptsLoad: v.literal(true),
       teamKeyRuntimes: v.optional(v.union(v.null(), v.array(cliTypeValidator))) }),
     v.object({ status: v.literal("conflict"), hostname: v.optional(v.string()) }),
     v.object({ status: v.literal("not_found") }),
@@ -576,9 +585,9 @@ export const heartbeatByKey = mutation({
     const holderLive = heartbeat !== null && heartbeat.lastHeartbeatAt > Date.now() - ONLINE_THRESHOLD_MS;
     if (!sameService && holderLive) return { status: "conflict" as const, hostname: environment.hostname };
 
-    await touchEnvironmentHeartbeat(ctx, environment, heartbeat, args.instanceId);
+    await touchEnvironmentHeartbeat(ctx, environment, heartbeat, args.instanceId, args.load);
     await touchLastUsedAtIfStale(ctx, key, API_KEY_USAGE_MIN_INTERVAL_MS);
-    return { status: "ok" as const, environmentId: environment._id, name: environment.name, apiKeyId: key._id,
+    return { status: "ok" as const, environmentId: environment._id, name: environment.name, apiKeyId: key._id, acceptsLoad: true as const,
       ...(environment.scope === "team" ? { teamKeyRuntimes: environment.teamKeyRuntimes ?? null } : {}) };
   },
 });

@@ -24,10 +24,11 @@ import { applyTeamBindings, dropTeamBindings, teamDefaultRuntimes } from "../../
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import type { ManagedRuntime } from "../../lib/config/credentials/validators.js";
 import { toUserFacingError } from "../../lib/convex-error.js";
+import type { Load, LoadReport } from "./load/index.js";
 
 const HEARTBEAT_MS = 30_000;
 type HeartbeatResult = FunctionReturnType<typeof api.cli.environments.heartbeatByKey>;
-export type HeartbeatSend = (url: string, apiKey: string, args: { instanceId: string; previousInstanceId?: string }) => Promise<HeartbeatResult>;
+export type HeartbeatSend = (url: string, apiKey: string, args: { instanceId: string; previousInstanceId?: string; load?: LoadReport }) => Promise<HeartbeatResult>;
 
 /** One mutation call per heartbeat (OS-2551); the HTTP client times out after 15 s. */
 const sendHeartbeat: HeartbeatSend = (url, apiKey, args) =>
@@ -62,6 +63,10 @@ export class EnrollmentMonitor {
   private timer?: ReturnType<typeof setInterval>;
   /** Called after each heartbeat round. */
   onBeat?: () => void;
+  /** Samples the machine once per round (docs/specs/cli-environment-load.md). */
+  sampleLoad?: () => Promise<Load | undefined>;
+  /** By key: backends that said they take load. An older one refuses the argument, and with it the heartbeat. */
+  private takesLoad = new Set<string>();
 
   constructor(private home = homedir(), private send: HeartbeatSend = sendHeartbeat,
     private instancesFile = join(home, ".convoy", "service", "environment-instances.json"), private teamKeys: TeamKeys = machineTeamKeys) {}
@@ -132,21 +137,27 @@ export class EnrollmentMonitor {
   }
 
   beat(): Promise<void> {
-    this.beating ??= Promise.all(this.read().filter(item => this.states.get(item.apiKey)?.state !== "deleted").map(item => this.beatOne(item)))
+    if (this.beating) return this.beating;
+    const enrollments = this.read().filter(item => this.states.get(item.apiKey)?.state !== "deleted");
+    // Sampled before any backend takes it too: CPU needs an earlier sample to compare with.
+    const load = enrollments.length ? this.sampleLoad?.() : undefined;
+    this.beating = Promise.all(enrollments.map(item => this.beatOne(item, load)))
       .then(() => {}).finally(() => { this.beating = undefined; this.onBeat?.(); });
     return this.beating;
   }
 
-  private async beatOne(enrollment: Enrollment) {
+  private async beatOne(enrollment: Enrollment, sampled?: Promise<Load | undefined>) {
     const previousInstanceId = readInstances(this.instancesFile)[enrollment.url];
+    const load = this.takesLoad.has(enrollment.apiKey) ? (await sampled)?.(enrollment.url) : undefined;
     let result;
     try {
-      result = await this.send(normalizeConvexUrl(enrollment.url), enrollment.apiKey, { instanceId: this.instanceId, ...(previousInstanceId ? { previousInstanceId } : {}) });
-    } catch { return; }
+      result = await this.send(normalizeConvexUrl(enrollment.url), enrollment.apiKey, { instanceId: this.instanceId, ...(previousInstanceId ? { previousInstanceId } : {}), ...(load ? { load } : {}) });
+    } catch { this.takesLoad.delete(enrollment.apiKey); return; }
     const name = enrollment.name;
     if (result.status === "ok") {
       this.states.set(enrollment.apiKey, { state: "online", name: result.name.slice(0, 100) });
       if (result.apiKeyId) this.keyIds.set(enrollment.apiKey, result.apiKeyId);
+      if (result.acceptsLoad) this.takesLoad.add(enrollment.apiKey);
       if (previousInstanceId !== this.instanceId) this.saveInstance(enrollment.url);
       // An older backend sends no `teamKeyRuntimes`, and is never asked.
       if (enrollment.scope === "team" && result.teamKeyRuntimes !== undefined) await this.reportKeys(enrollment, result.teamKeyRuntimes);

@@ -4,6 +4,7 @@ import { useRef, type ReactNode, type SyntheticEvent } from "react";
 import { ModelSelectorDropdownGroup, ModelSelectorDropdownItem } from "@/components/ai-elements/model-selector-dropdown";
 import { CircleAlert, Clock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EnvironmentDot, type RunningLabel } from "@/components/blocks/cli/environment-load";
 import { rowLabels, setupStatus, type EnvironmentSetup, type OfferedEnvironment } from "./use-environment-setup";
 
 // The row's first action; on the highlighted row it keeps its shape against the highlight.
@@ -34,9 +35,9 @@ function RowAction({ label, onClick, children }: { label: string; onClick: () =>
   );
 }
 
-type RowProps = { environment: OfferedEnvironment; onSetUp: () => void; onDiscard: () => void };
+type RowProps = { environment: OfferedEnvironment; running: string | null; onSetUp: () => void; onDiscard: () => void };
 
-function TeamRow({ environment, onSetUp }: RowProps) {
+function TeamRow({ environment, running, onSetUp }: RowProps) {
   const status = setupStatus(environment);
   const labels = rowLabels(environment);
   const Icon = status?.failed ? CircleAlert : environment.isOnline ? Loader2 : Clock;
@@ -47,18 +48,18 @@ function TeamRow({ environment, onSetUp }: RowProps) {
       aria-haspopup={status ? "dialog" : undefined}
       showCheckIcon={false}
     >
-      <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
-      <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
+      <EnvironmentDot isOnline={environment.isOnline} level={environment.loadLevel} />
       <span className="truncate">{environment.name}</span>
       {status && <Icon aria-hidden className={cn("size-3.5 shrink-0", status.failed ? "text-destructive" : "text-muted-foreground", !status.failed && environment.isOnline && "animate-spin")} />}
       <span className="sr-only">{status?.failed ? "Workspace setup failed" : status ? "Setup pending" : "Set up workspace"}</span>
       <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
+      {running && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running}</span>}
     </ModelSelectorDropdownItem>
   );
 }
 
 function EnvironmentRow(props: RowProps) {
-  const { environment, onSetUp, onDiscard } = props;
+  const { environment, running, onSetUp, onDiscard } = props;
   const pointer = useRef(false);
   if (environment.scope === "team") return <TeamRow {...props} />;
   const status = setupStatus(environment);
@@ -83,10 +84,10 @@ function EnvironmentRow(props: RowProps) {
       className={cn(pending && "cursor-default")}
     >
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
-        <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
+        <EnvironmentDot isOnline={environment.isOnline} level={environment.loadLevel} />
         <span className="truncate">{environment.name}</span>
         <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
+        {running && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running}</span>}
       </span>
       <span className="ml-2 flex shrink-0 items-center gap-1.5">
         {status && <StatusIcon status={status} online={environment.isOnline} />}
@@ -108,12 +109,12 @@ function StatusIcon({ status, online }: { status: { text: string; failed: boolea
 }
 
 /** The dropdown's group of environments not set up in this project, below the profile groups. It has no heading. */
-export function NotSetUpGroup({ setup, onSetUp }: { setup: EnvironmentSetup; onSetUp: (environment: OfferedEnvironment) => void }) {
+export function NotSetUpGroup({ setup, running, onSetUp }: { setup: EnvironmentSetup; running: RunningLabel; onSetUp: (environment: OfferedEnvironment) => void }) {
   if (setup.environments.length === 0) return null;
   return (
     <ModelSelectorDropdownGroup>
       {setup.environments.map((environment) => (
-        <EnvironmentRow key={environment._id} environment={environment} onSetUp={() => onSetUp(environment)} onDiscard={() => setup.discard(environment)} />
+        <EnvironmentRow key={environment._id} environment={environment} running={running(environment._id)} onSetUp={() => onSetUp(environment)} onDiscard={() => setup.discard(environment)} />
       ))}
     </ModelSelectorDropdownGroup>
   );

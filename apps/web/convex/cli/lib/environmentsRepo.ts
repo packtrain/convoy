@@ -1,8 +1,9 @@
 import type { PaginationResult } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import type { EnvironmentMode } from "../../lib/contracts/validators";
+import { toEnvironmentLoadReport, toEnvironmentLoadTotals, type EnvironmentLoad, type EnvironmentLoadReport, type EnvironmentMode } from "../../lib/contracts/validators";
 import { getApiKeyById } from "../../apiKeys/lib/apiKeysRepo";
+import { LOAD_MAX_AGE_MS } from "./constants";
 import { listActiveProfilesByUser } from "./cliProfilesRepo";
 import { listSetupRequestsByUser } from "./setupRequestsRepo";
 
@@ -70,6 +71,12 @@ export async function listActiveEnvironmentsByOrganization(ctx: Ctx, organizatio
     .withIndex("by_organizationId_and_isDeleted", (q) => q.eq("organizationId", organizationId).eq("isDeleted", false))
     .take(MAX_ENVIRONMENT_FANOUT);
   return environments.filter((environment) => environment.scope === "team");
+}
+
+/** The environments a member can use in a project: their own, and the team ones connected to it. */
+export async function listUsableEnvironments(ctx: Ctx, userId: Id<"users">, project: Doc<"projects">): Promise<Doc<"environments">[]> {
+  const [own, team] = await Promise.all([listActiveEnvironmentsByUser(ctx, userId), listActiveEnvironmentsByOrganization(ctx, project.organizationId)]);
+  return [...own, ...team.filter((environment) => isConnectedTeamEnvironment(environment, project._id))];
 }
 
 export async function listActiveProfilesByEnvironment(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"cliProfiles">[]> {
@@ -148,7 +155,7 @@ export async function patchEnvironment(
 export async function softDeleteEnvironment(ctx: MutationCtx, environmentId: Id<"environments">): Promise<void> {
   const heartbeat = await getEnvironmentHeartbeat(ctx, environmentId);
   if (heartbeat) await ctx.db.delete("environmentHeartbeats", heartbeat._id);
-  await ctx.db.patch("environments", environmentId, { isDeleted: true, deletedAt: Date.now(), isOnline: false });
+  await ctx.db.patch("environments", environmentId, { isDeleted: true, deletedAt: Date.now(), isOnline: false, loadLevel: undefined });
 }
 
 export async function getEnvironmentHeartbeat(ctx: Ctx, environmentId: Id<"environments">): Promise<Doc<"environmentHeartbeats"> | null> {
@@ -158,19 +165,33 @@ export async function getEnvironmentHeartbeat(ctx: Ctx, environmentId: Id<"envir
     .unique();
 }
 
+/** The sample to store. */
+function toStoredLoad(ctx: Ctx, load: EnvironmentLoadReport): EnvironmentLoad {
+  return { ...toEnvironmentLoadTotals(load), projects: load.projects.flatMap((row) => {
+    const projectId = ctx.db.normalizeId("projects", row.projectId);
+    return projectId ? [{ ...row, projectId }] : [];
+  }) };
+}
+
 /**
- * Stamp the heartbeat row; the environment row is written only to go online or change holder,
- * so a healthy heartbeat re-runs no subscription (OS-2549).
+ * Stamp the heartbeat row with the sample; the environment row is written only to go online, change holder or change
+ * load level, so a healthy heartbeat re-runs no subscription (OS-2549, OS-2672).
  */
-export async function touchEnvironmentHeartbeat(ctx: MutationCtx, environment: Doc<"environments">, heartbeat: Doc<"environmentHeartbeats"> | null, instanceId: string): Promise<void> {
+export async function touchEnvironmentHeartbeat(ctx: MutationCtx, environment: Doc<"environments">, heartbeat: Doc<"environmentHeartbeats"> | null, instanceId: string, sent?: unknown): Promise<void> {
   const now = Date.now();
+  const load = toEnvironmentLoadReport(sent, (id) => ctx.db.normalizeId("projects", id) !== null);
+  const arrived = environment.isOnline !== true || environment.serviceInstanceId !== instanceId;
+  // A beat without a sample keeps the last one for a while, but never another service's.
+  const dropped = arrived || (heartbeat?.loadSampledAt !== undefined && heartbeat.loadSampledAt < now - LOAD_MAX_AGE_MS);
+  const sample = load ? { load: toStoredLoad(ctx, load), loadSampledAt: now } : dropped ? { load: undefined, loadSampledAt: undefined } : {};
   if (heartbeat) {
-    await ctx.db.patch("environmentHeartbeats", heartbeat._id, { lastHeartbeatAt: now });
+    await ctx.db.patch("environmentHeartbeats", heartbeat._id, { lastHeartbeatAt: now, ...sample });
   } else {
-    await ctx.db.insert("environmentHeartbeats", { environmentId: environment._id, lastHeartbeatAt: now });
+    await ctx.db.insert("environmentHeartbeats", { environmentId: environment._id, lastHeartbeatAt: now, ...sample });
   }
-  if (environment.isOnline !== true || environment.serviceInstanceId !== instanceId) {
-    await ctx.db.patch("environments", environment._id, { isOnline: true, serviceInstanceId: instanceId });
+  const loadLevel = load || dropped ? load?.level : environment.loadLevel;
+  if (arrived || loadLevel !== environment.loadLevel) {
+    await ctx.db.patch("environments", environment._id, { isOnline: true, serviceInstanceId: instanceId, loadLevel });
   }
 }
 
@@ -183,7 +204,7 @@ export async function sweepOfflineEnvironments(ctx: MutationCtx, before: number,
   for (const heartbeat of stale) {
     await ctx.db.delete("environmentHeartbeats", heartbeat._id);
     if (await ctx.db.get("environments", heartbeat.environmentId)) {
-      await ctx.db.patch("environments", heartbeat.environmentId, { isOnline: false, lastSeenAt: heartbeat.lastHeartbeatAt });
+      await ctx.db.patch("environments", heartbeat.environmentId, { isOnline: false, lastSeenAt: heartbeat.lastHeartbeatAt, loadLevel: undefined });
     }
   }
 }

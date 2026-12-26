@@ -13,7 +13,7 @@ describe("Windows refusals (OS-2982)", () => {
     let reached: Command | undefined;
     const leaf = (command: Command) => command.option("--env, --environment <name>").option("--mode <mode>").option("--target <name>").action((...args: unknown[]) => { reached = args.at(-1) as Command; });
     for (const name of ["run", "attach", "connect"]) leaf(program.command(name).argument("[folder]"));
-    for (const [root, subs] of [["environment", ["enroll", "unenroll", "status", "enrollment"]], ["remote", ["add"]], ["project", ["add", "list"]]] as const) {
+    for (const [root, subs] of [["environment", ["enroll", "unenroll", "list", "status", "enrollment"]], ["remote", ["add"]], ["project", ["add", "list"]]] as const) {
       const parent = program.command(root);
       if (root === "environment") parent.alias("env");
       for (const sub of subs) leaf(parent.command(sub).argument("[name]"));
@@ -29,7 +29,7 @@ describe("Windows refusals (OS-2982)", () => {
     expect(windowsRefusal(action(argv), "win32")).toContain(message);
     expect(windowsRefusal(action(argv), "linux")).toBeUndefined();
   });
-  it.each([[["environment", "enroll"]], [["env", "unenroll"]], [["remote", "add", "vm", "--mode", "isolated"]], [["project", "list"]], [["connect"]],
+  it.each([[["environment", "enroll"]], [["env", "unenroll"]], [["env", "list"]], [["remote", "add", "vm", "--mode", "isolated"]], [["project", "list"]], [["connect"]],
     // OS-2782: shared registrations run in the Windows service once config.toml passes its check.
     [["project", "add", "--mode", "shared"]], [["project", "add"]]])("allows %j", argv => {
     expect(windowsRefusal(action(argv), "win32")).toBeUndefined();

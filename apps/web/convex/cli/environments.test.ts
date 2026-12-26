@@ -8,6 +8,8 @@ import { MIN_SUPPORTED_CLI_VERSION } from "../lib/http/registerBody";
 import { errors } from "./errors";
 import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, STREAM_SPACE_REMOVED_REASON } from "./lib/constants";
 import { extendThreadClaimLease } from "./threads/lib/cliThreadsRepo";
+import { toEnvironmentLoadReport } from "../lib/contracts/validators";
+import { LoadSampler } from "../../../cli/src/commands/service/load";
 import { insertAutomationRun } from "../automations/lib/automationRunsRepo";
 import { patchAutomation } from "../automations/lib/automationsRepo";
 import { AGENT, getOptionalAuthenticatedAccess } from "../lib/access/auth";
@@ -154,9 +156,46 @@ describe("cli/environments", () => {
       // The row Settings subscribes to is untouched by a healthy heartbeat.
       expect(await environmentRow()).toEqual(online);
 
+      // A sample writes that row only when its level differs (OS-2672).
+      const load = (level: "calm" | "busy") => t.mutation(api.cli.environments.heartbeatByKey, { apiKey, instanceId: "a", load: { ...sample(level, [{ projectId: "garbage", memoryBytes: 1 }]), fromANewerCli: true } });
+      const heartbeatRow = () => t.run(async (db) => db.db.query("environmentHeartbeats").unique());
+      expect(await load("busy")).toMatchObject({ status: "ok", acceptsLoad: true });
+      const busy = await environmentRow();
+      expect(busy).toEqual({ ...online, loadLevel: "busy" });
+      const sampled = await heartbeatRow();
+      expect(sampled).toMatchObject({ load: { environment: { cpu: { used: 3, total: 4 } }, projects: [] }, loadSampledAt: sampled!.lastHeartbeatAt });
+      vi.advanceTimersByTime(30_000);
+      await beat("a");
+      // A sample that doesn't fit is dropped: a newer CLI's report never fails the heartbeat.
+      const totals = sample("calm"), projectId = (await ctx.setupProject()).project._id;
+      for (const load of ["text", { ...totals, level: "melting" }, { ...totals, environment: { memory: { used: 1, total: 0 } } }, { ...totals, environment: { cpu: { used: NaN, total: 4 } } },
+        { ...totals, host: { memory: { used: -1, total: 4 } } }, { ...totals, environment: { cpu: { used: 1, total: Infinity } } }, { ...totals, environment: { stalled: { io: 125 } } },
+        { ...totals, projects: [{ projectId, memoryBytes: Infinity }] }, { ...totals, projects: "none" }, { ...totals, environment: { cpu: { used: 99, total: 1 } } },
+        { ...totals, environment: new ArrayBuffer(8) }]) {
+        expect(await t.mutation(api.cli.environments.heartbeatByKey, { apiKey, instanceId: "a", load })).toMatchObject({ status: "ok" });
+      }
+      expect(await environmentRow()).toEqual(busy);
+      const later = await heartbeatRow();
+      expect(later).toMatchObject({ load: sampled!.load, loadSampledAt: sampled!.loadSampledAt });
+      expect(later!.lastHeartbeatAt).toBeGreaterThan(sampled!.lastHeartbeatAt);
+      // Rows past the cap or without a project go alone, whatever they measure. So does a field named like an object's own, or of a type JSON lacks.
+      const rows = [{ projectId: 7, memoryBytes: 1 }, { projectId: "garbage", memoryBytes: -1 }, { projectId, memoryBytes: 3 }];
+      await t.mutation(api.cli.environments.heartbeatByKey, { apiKey, instanceId: "a", load: { ...sample("busy"), environment: { memory: { used: 1, total: 2 }, constructor: "x" }, projects: [...rows, ...Array.from({ length: 127 }, () => ({ projectId, memoryBytes: 1 })), { projectId, memoryBytes: -1 }], later: BigInt(5) } });
+      expect((await heartbeatRow())?.load?.environment).toEqual({ memory: { used: 1, total: 2 } });
+      expect((await heartbeatRow())?.load?.projects).toHaveLength(128);
+      // A service that can no longer measure doesn't hold its last level for good.
+      for (let beats = 0; beats < 11; beats++) { vi.advanceTimersByTime(30_000); await beat("a"); }
+      expect((await environmentRow())?.loadLevel).toBeUndefined();
+      expect((await heartbeatRow())?.load).toBeUndefined();
+      await load("busy");
+      expect(await asUser.query(api.cli.environments.listMine, {})).toEqual([expect.objectContaining({ loadLevel: "busy" })]);
+
       expect(await beat("clone")).toEqual({ status: "conflict", hostname: "devbox" });
       // A restarted service names the one it replaces.
       expect(await beat("b", "a")).toMatchObject({ status: "ok" });
+      // It may be an older CLI that measures nothing, so the last service's sample goes.
+      expect((await environmentRow())?.loadLevel).toBeUndefined();
+      expect((await heartbeatRow())?.load).toBeUndefined();
       // A holder silent past the online window can be replaced.
       vi.advanceTimersByTime(ONLINE_THRESHOLD_MS + 1);
       expect(await beat("c")).toMatchObject({ status: "ok" });
@@ -165,18 +204,29 @@ describe("cli/environments", () => {
     }
   });
 
+  // Closest is the heartbeat test above, which sends a hand-written sample; this keeps the CLI's own in step (OS-2672).
+  test("what the CLI measures on this machine is stored as it was sent", async () => {
+    const sampler = new LoadSampler({ folder: process.cwd(), workers: () => [{ url: "https://a.convex.cloud", projectId: "p1", pid: process.pid }] });
+    const report = (await sampler.sample())!("https://a.convex.cloud");
+    expect(report.environment.memory).toBeDefined();
+    expect(toEnvironmentLoadReport(report, () => true)).toEqual(report);
+  });
+
   test("the offline sweep flips a silent environment offline with lastSeenAt; its next heartbeat brings it back", async () => {
     vi.useFakeTimers();
     try {
       const ctx = createTestContext();
       const { asUser, t } = await ctx.setupUser();
       const { apiKey, environmentId } = await enroll(t, asUser);
-      await t.mutation(api.cli.environments.heartbeatByKey, { apiKey, instanceId: "a" });
+      await t.mutation(api.cli.environments.heartbeatByKey, { apiKey, instanceId: "a", load: sample("overloaded") });
+      expect(await asUser.query(api.cli.environments.listMine, {})).toEqual([expect.objectContaining({ loadLevel: "overloaded" })]);
       const beatAt = await t.run(async (db) => (await db.db.query("environmentHeartbeats").unique())?.lastHeartbeatAt);
 
       vi.advanceTimersByTime(ONLINE_THRESHOLD_MS + 1_000);
       await t.mutation(internal.cli.sessions.sweepOfflineSessions, {});
-      expect(await asUser.query(api.cli.environments.listMine, {})).toEqual([expect.objectContaining({ isOnline: false, lastSeenAt: beatAt })]);
+      const [offline] = await asUser.query(api.cli.environments.listMine, {});
+      expect(offline).toMatchObject({ isOnline: false, lastSeenAt: beatAt });
+      expect(offline.loadLevel).toBeUndefined();
       expect(await t.run(async (db) => db.db.query("environmentHeartbeats").collect())).toEqual([]);
 
       await t.mutation(api.cli.environments.heartbeatByKey, { apiKey, instanceId: "a" });
@@ -532,6 +582,12 @@ describe("team environments (docs/specs/cli-team-environments.md)", () => {
   });
 });
 
+const GB = 1024 ** 3;
+/** One machine sample: 6 of 8 GB and 3 of 4 cores used. */
+const sample = (level: "calm" | "busy" | "overloaded", projects: Array<{ projectId: string; memoryBytes: number; cpuCores?: number }> = []) => ({
+  level, hostKind: "machine" as const, environment: { cpu: { used: 3, total: 4 }, memory: { used: 6 * GB, total: 8 * GB } }, projects,
+});
+
 /** An enrolled, online team environment for project OS, connected by its admin, with Bob a project member. */
 async function connectedTeamEnvironment(ctx: Ctx, existing?: Awaited<ReturnType<Ctx["setupProject"]>>) {
   const setup = existing ?? await ctx.setupProject({ project: { alias: "OS" } });
@@ -634,7 +690,7 @@ describe("team environments slice 2: connect once, a private workspace per membe
 
     expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual([expect.objectContaining({ _id: bobs })]);
     expect(await asUser.query(api.cli.profiles.listByProject, { projectId: project._id })).toEqual([
-      expect.objectContaining({ _id: alice.profileId, profileKey: alice.profileKey, environmentId, environment: { name: "Build box", mode: "isolated", scope: "team" } }),
+      expect.objectContaining({ _id: alice.profileId, profileKey: alice.profileKey, environmentId, environment: { name: "Build box", mode: "isolated", scope: "team", isOnline: true } }),
     ]);
     expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([]);
     await expect(asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).rejects.toThrow(errors.SETUP_ALREADY_DONE);
@@ -1042,7 +1098,7 @@ describe("team environments slice 3: the agent uses Convoy as the agent for the 
   });
 });
 
-async function setProjectRole(t: T, projectId: Id<"projects">, userId: Id<"users">, role: "project-admin" | "member") {
+async function setProjectRole(t: T, projectId: Id<"projects">, userId: Id<"users">, role: "project-admin" | "member" | "viewer") {
   await t.run(async (db) => {
     const membership = await db.db.query("projectMembers").withIndex("by_project_and_user", (q) => q.eq("projectId", projectId).eq("userId", userId)).first();
     if (membership) await db.db.patch("projectMembers", membership._id, { role });
@@ -1397,6 +1453,77 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
     });
     return { ...setup, web, bobWeb, carol, pending, pendingKey, heartbeat, turn, environment };
   }
+
+  // Closest are the Space list's access checks above; load is also for members, and hides other projects' names (OS-2672).
+  test("everyone who can use the environment sees its load; a project is named only for who can see it", async () => {
+    vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+    try {
+      const ctx = createTestContext();
+      const { asUser, t, org, project, web, environmentId, machineKey, bob, bobWeb, carol } = await twoConnectedProjects(ctx);
+      const target = { environmentId, projectId: project._id };
+      const measured = sample("busy", [{ projectId: project._id, memoryBytes: 2 * GB, cpuCores: 1 }, { projectId: web._id, memoryBytes: 3 * GB, cpuCores: 1.5 }]);
+      await t.mutation(api.cli.environments.heartbeatByKey, { apiKey: machineKey, instanceId: "s1", load: measured });
+      // Waits for Bob's WEB worker.
+      await ctx.cliThread(bob.user._id, web._id, bobWeb.profileId, { hasPendingUserMessages: true, status: "pending" });
+      const os = { projectId: project._id, name: project.name, memoryBytes: 2 * GB, cpuCores: 1, running: 2 };
+      const webRow = { projectId: web._id, name: web.name, memoryBytes: 3 * GB, cpuCores: 1.5, running: 0 };
+      const totals = { hostKind: "machine", environment: measured.environment };
+      const shared = { level: "busy", running: 2, queued: 1, totals, other: { memoryBytes: GB, cpuCores: 0.5 } };
+
+      // The org owner names no project; Bob is in both; Carol only in OS.
+      expect(await asUser.query(api.cli.environmentLoad.get, { environmentId })).toMatchObject({ ...shared, projects: [webRow, os] });
+      expect(await bob.asUser.query(api.cli.environmentLoad.get, target)).toMatchObject({ ...shared, projects: [webRow, os] });
+      const carols = await carol.asUser.query(api.cli.environmentLoad.get, target);
+      expect(carols).toMatchObject({ ...shared, projects: [os], otherProjects: { count: 1, memoryBytes: 3 * GB, cpuCores: 1.5, running: 0 } });
+      expect(JSON.stringify(carols)).not.toContain(web._id);
+
+      expect(await carol.asUser.query(api.cli.environmentLoad.listByProject, { projectId: project._id })).toEqual([
+        { _id: environmentId, name: "Build box", mode: "isolated", scope: "team", isOnline: true, level: "busy", running: 2, queued: 1, totals, sampledAt: expect.any(Number) },
+      ]);
+      expect((await carol.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([expect.objectContaining({ loadLevel: "busy" })]);
+      expect(await bob.asUser.query(api.cli.profiles.listByProject, { projectId: web._id })).toEqual([
+        expect.objectContaining({ environment: { name: "Build box", mode: "isolated", scope: "team", isOnline: true, loadLevel: "busy" } }),
+      ]);
+      expect(await asUser.query(api.cli.environments.listTeam, { organizationId: org._id })).toEqual([expect.objectContaining({ loadLevel: "busy" })]);
+      expect(await asUser.query(api.cli.environments.listForProject, { projectId: web._id })).toEqual([expect.objectContaining({ loadLevel: "busy" })]);
+
+      // Carol without a project, or naming one she isn't in; a viewer; a stranger; and a Space's own key.
+      const viewer = await ctx.setupUser();
+      await ctx.orgMember(org._id, viewer.user._id, "member");
+      await ctx.projectMember(project._id, viewer.user._id, "viewer");
+      const stranger = await ctx.setupUser();
+      const refused: Array<[AsUser, { environmentId: Id<"environments">; projectId?: Id<"projects"> }]> = [
+        [carol.asUser, { environmentId }], [carol.asUser, { environmentId, projectId: web._id }], [viewer.asUser, target], [stranger.asUser, target],
+      ];
+      for (const [as, args] of refused) await expect(as.query(api.cli.environmentLoad.get, args)).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+      await expect(viewer.asUser.query(api.cli.environmentLoad.listByProject, { projectId: project._id })).rejects.toThrow();
+      await expect(t.query(api.cli.environmentLoad.listByProject, { projectId: web._id, apiKey: bobWeb.worker.key })).rejects.toThrow();
+      // A member demoted to viewer keeps the profile of their Space, without the machine's load.
+      await setProjectRole(t, web._id, bob.user._id, "viewer");
+      const [kept] = await bob.asUser.query(api.cli.profiles.listByProject, { projectId: web._id });
+      expect(kept.environment).toEqual({ name: "Build box", mode: "isolated", scope: "team" });
+      await setProjectRole(t, web._id, bob.user._id, "member");
+
+      // Disconnected: members lose it, its admin still sees the machine it may connect again.
+      const spaceLevel = async () => (await bob.asUser.query(api.cli.profiles.listByProject, { projectId: project._id })).map(({ environment }) => environment?.loadLevel);
+      expect(await spaceLevel()).toEqual(["busy"]);
+      await asUser.mutation(api.cli.environments.disconnectProject, target);
+      // Before the scheduled cleanup removes the Space.
+      expect(await spaceLevel()).toEqual([undefined]);
+      await expect(carol.asUser.query(api.cli.environmentLoad.get, target)).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+      await setProjectRole(t, project._id, carol.user._id, "project-admin");
+      expect(await carol.asUser.query(api.cli.environmentLoad.get, target)).toMatchObject({ level: "busy" });
+
+      // A user environment is its owner's alone, and offered in every project of theirs.
+      const personal = await enroll(t, bob.asUser);
+      await expect(asUser.query(api.cli.environmentLoad.get, { environmentId: personal.environmentId })).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+      const unmeasured = await bob.asUser.query(api.cli.environmentLoad.get, { environmentId: personal.environmentId });
+      expect(unmeasured).toEqual({ running: 0, queued: 0, projects: [] });
+      expect((await bob.asUser.query(api.cli.environmentLoad.listByProject, { projectId: web._id })).map(({ name }) => name).sort()).toEqual(["Build box", "devbox"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   /** `copies` more of this Space's profile and session, each running `turns` turns, with a profile row near the 1 MiB cap, as a long worktree list makes it. */
   async function copyBusySpace(t: T, space: { profileId: Id<"cliProfiles">; sessionId: Id<"cliSessions">; thread: { _id: Id<"cliThreads"> }; run: { assistantMessageId: Id<"cliMessages"> } }, copies: number, turns: number) {

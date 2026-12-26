@@ -2076,6 +2076,7 @@ export function getToolDefinitions(
       name: "list_cli_profiles",
       description:
         "List the caller's CLI profiles (connected machines) in a project, with online state, " +
+        "load (calm, busy or overloaded, when its environment measures it; prefer a calmer one), " +
         "available CLI runtimes, and the checkouts each one exposes. Use it to pick a spawn target: " +
         "a profileId, one of its pathIds, and a cliType from availableClis. A path with kind \"repo\" is a git repo " +
         "inside the project folder its parentPathId names: a thread on it starts in that repo and can still reach the " +

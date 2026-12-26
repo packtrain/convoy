@@ -61,6 +61,36 @@ it("withholds a backend's key until its first heartbeat is accepted, then maps k
   ]);
 });
 
+// Closest is the per-backend key test above; it answers once, and load depends on the previous answer (OS-2672).
+it("sends load only to a backend that takes it, each its own projects, and never fails a heartbeat over it", async () => {
+  const home = enrolledHome();
+  const sent: Array<[string, unknown]> = [];
+  let failing = false;
+  const send: HeartbeatSend = async (url, apiKey, args) => {
+    sent.push([apiKey, args.load]);
+    if (failing) throw new Error("ArgumentValidationError");
+    return { status: "ok" as const, environmentId: "env", name: "Box", apiKeyId: `id-${apiKey}`, ...(url === URL_A ? { acceptsLoad: true } : {}) };
+  };
+  const monitor = new EnrollmentMonitor(home, send, instancesFile(home));
+  const report = (projectId: string) => ({ environment: {}, hostKind: "machine" as const, projects: [{ projectId, memoryBytes: 1 }] });
+  const sampleLoad = vi.fn<NonNullable<EnrollmentMonitor["sampleLoad"]>>(async () => url => report(url));
+  monitor.sampleLoad = sampleLoad;
+  const round = async () => { sent.length = 0; await monitor.beat(); return Object.fromEntries(sent); };
+
+  expect(await round()).toEqual({ "key-a": undefined, "key-b": undefined });
+  // The first round measures too, so the second has CPU; the older backend never sees the argument.
+  expect(sampleLoad).toHaveBeenCalledTimes(1);
+  expect(await round()).toEqual({ "key-a": report(URL_A), "key-b": undefined });
+  sampleLoad.mockResolvedValueOnce(undefined);
+  expect(await round()).toEqual({ "key-a": undefined, "key-b": undefined });
+
+  // Rolled back under the running service: one lost heartbeat, then none.
+  failing = true; await round();
+  failing = false;
+  expect(await round()).toEqual({ "key-a": undefined, "key-b": undefined });
+  expect(await round()).toEqual({ "key-a": report(URL_A), "key-b": undefined });
+});
+
 // OS-2782 CR1 #5: an unsafe record must not read as "not enrolled", which would move registrations to their own keys.
 it.skipIf(process.platform === "win32")("refuses keys for an unreadable record, so reconcile keeps its workers and logs why", async () => {
   const home = enrolledHome();

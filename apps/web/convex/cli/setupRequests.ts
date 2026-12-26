@@ -6,7 +6,7 @@ import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/acces
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission, hasProjectPermission } from "../../lib/authz/permissions";
 import type { ProjectRole } from "../../lib/authz/roles";
-import { environmentModeValidator, setupRequestStatusValidator, setupSourceValidator, isConfiguredPath } from "../lib/contracts/validators";
+import { environmentLoadLevelValidator, environmentModeValidator, setupRequestStatusValidator, setupSourceValidator, isConfiguredPath } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { getActiveOrganizationById } from "../organizations/lib/organizationsRepo";
 import { getProjectById, stampProjectServiceSpaceRequest } from "../projects/lib/projectsRepo";
@@ -27,8 +27,7 @@ import {
   findEnvironmentByApiKeyId,
   getEnvironmentById,
   isConnectedTeamEnvironment,
-  listActiveEnvironmentsByOrganization,
-  listActiveEnvironmentsByUser,
+  listUsableEnvironments,
   listActiveProfilesByEnvironment,
   hasOthersRemovedProfileKey,
   type UserEnvironment,
@@ -102,6 +101,7 @@ export const listOffered = query({
         // A team environment sets up on first use, with no popup (cli-team-environments.md).
         scope: v.union(v.literal("user"), v.literal("team")),
         isOnline: v.boolean(),
+        loadLevel: v.optional(environmentLoadLevelValidator),
         request: v.union(requestValidator, v.null()),
       })
     ),
@@ -111,9 +111,7 @@ export const listOffered = query({
     const access = user ? await authorizeProjectAccess(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD) : null;
     if (!user || !access) return { projectName: "", projectAlias: "", environments: [] };
     const { name: projectName, alias: projectAlias } = access.project;
-    const teams = (await listActiveEnvironmentsByOrganization(ctx, access.project.organizationId))
-      .filter((environment) => isConnectedTeamEnvironment(environment, access.project._id));
-    const environments = [...await listActiveEnvironmentsByUser(ctx, user._id), ...teams];
+    const environments = await listUsableEnvironments(ctx, user._id, access.project);
     if (environments.length === 0) return { projectName, projectAlias, environments: [] };
     const setUp = new Set((await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId)).map((profile) => profile.environmentId));
     const requests = new Map((await listSetupRequestsByUserAndProject(ctx, user._id, args.projectId)).map((request) => [request.environmentId, request]));
@@ -125,6 +123,7 @@ export const listOffered = query({
         mode: environment.mode,
         scope: environment.scope,
         isOnline: environment.isOnline === true,
+        loadLevel: environment.loadLevel,
         request: request ? { _id: request._id, status: request.status, error: request.error, profileKey: request.profileKey, folder: request.folder, cloneUrl: request.cloneUrl } : null,
       };
     }) };

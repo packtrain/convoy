@@ -5,6 +5,7 @@ import { BOARD_GROUP_BY_VALUES } from "../../../lib/navigation/constants";
  */
 import { isRecord } from "../../../lib/type-guards";
 import { deriveUniqueWorktreeBranchName } from "../../../lib/threads/worktree-branches";
+import { parse } from "convex-helpers/validators";
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS } from "../../cli/lib/constants";
@@ -1317,6 +1318,68 @@ export type CliLoginRequestStatus = Infer<typeof cliLoginRequestStatusValidator>
 // Project separation of an environment; fixed at enrollment. See docs/specs/cli-user-environments.md.
 export const environmentModeValidator = v.union(v.literal("shared"), v.literal("isolated"));
 export type EnvironmentMode = Infer<typeof environmentModeValidator>;
+
+// How busy an environment is (docs/specs/cli-environment-load.md).
+export const environmentLoadLevelValidator = v.union(v.literal("calm"), v.literal("busy"), v.literal("overloaded"));
+export type EnvironmentLoadLevel = Infer<typeof environmentLoadLevelValidator>;
+const amountValidator = v.object({ used: v.number(), total: v.number() });
+const stalledValidator = v.object({ cpu: v.optional(v.number()), memory: v.optional(v.number()), io: v.optional(v.number()) });
+/** CPU in cores, memory and disk in bytes, `stalled` in percent of recent time. */
+const environmentUsageValidator = v.object({
+  cpu: v.optional(amountValidator),
+  memory: v.optional(amountValidator),
+  disk: v.optional(amountValidator),
+  stalled: v.optional(stalledValidator),
+});
+/** One sample without its projects: what the machine reports and the popover shows alike. */
+export const environmentLoadTotalsValidator = v.object({
+  bottleneck: v.optional(v.object({
+    place: v.union(v.literal("environment"), v.literal("host"), v.literal("agents")),
+    resource: v.union(v.literal("cpu"), v.literal("memory"), v.literal("io"), v.literal("disk")),
+  })),
+  environment: environmentUsageValidator,
+  // Only when its numbers differ from the environment's own.
+  host: v.optional(environmentUsageValidator),
+  hostKind: v.union(v.literal("machine"), v.literal("docker-vm")),
+  // The slice all agents of an isolated host share (OS-2679).
+  agents: v.optional(environmentUsageValidator),
+});
+export type EnvironmentLoadTotals = Infer<typeof environmentLoadTotalsValidator>;
+export function toEnvironmentLoadTotals({ bottleneck, environment, host, hostKind, agents }: EnvironmentLoadTotals): EnvironmentLoadTotals {
+  return { bottleneck, environment, host, hostKind, agents };
+}
+export const environmentLoadValidator = environmentLoadTotalsValidator.extend({
+  projects: v.array(v.object({ projectId: v.id("projects"), memoryBytes: v.number(), cpuCores: v.optional(v.number()) })),
+});
+export type EnvironmentLoad = Infer<typeof environmentLoadValidator>;
+/** The heartbeat's sample. Project ids are plain strings, so a bad one is dropped instead of failing the heartbeat. */
+export const environmentLoadReportValidator = environmentLoadTotalsValidator.extend({
+  level: v.optional(environmentLoadLevelValidator),
+  projects: v.array(v.object({ projectId: v.string(), memoryBytes: v.number(), cpuCores: v.optional(v.number()) })),
+});
+export type EnvironmentLoadReport = Infer<typeof environmentLoadReportValidator>;
+/** Project rows one sample keeps: the service runs at most 128 workspaces. */
+const MAX_LOAD_PROJECTS = 128;
+/** Without fields named like an object's own, `constructor` say, which `parse` lets through. */
+function withoutInheritedNames(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutInheritedNames);
+  // Bytes are no record, and stay what they are for `parse` to refuse.
+  if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+  return Object.fromEntries(Object.entries(value as object).filter(([key]) => !(key in Object.prototype)).map(([key, item]) => [key, withoutInheritedNames(item)]));
+}
+const isAmount = (value: number) => Number.isFinite(value) && value >= 0;
+/** A machine's report without fields this backend doesn't know and rows without a project, or null when a value it keeps doesn't fit. */
+export function toEnvironmentLoadReport(value: unknown, isProject: (id: string) => boolean): EnvironmentLoadReport | null {
+  if (!isRecord(value) || !Array.isArray(value.projects)) return null;
+  const projects = value.projects.filter((row) => isRecord(row) && typeof row.projectId === "string" && isProject(row.projectId)).slice(0, MAX_LOAD_PROJECTS);
+  let report: EnvironmentLoadReport;
+  try { report = parse(environmentLoadReportValidator, withoutInheritedNames({ ...value, projects })); } catch { return null; }
+  const fits = [report.environment, report.host, report.agents].every((usage) => !usage || (
+    [usage.cpu, usage.memory, usage.disk].every((amount) => !amount || (isAmount(amount.used) && isAmount(amount.total) && amount.total > 0)) &&
+    (!usage.cpu || usage.cpu.used <= usage.cpu.total) &&
+    [usage.stalled?.cpu, usage.stalled?.memory, usage.stalled?.io].every((percent = 0) => isAmount(percent) && percent <= 100)));
+  return fits && report.projects.every(({ memoryBytes, cpuCores = 0 }) => isAmount(memoryBytes) && isAmount(cpuCores)) ? report : null;
+}
 
 // First-use setup on an environment (cli-user-environments.md#first-use-in-a-project). OS-2299 adds clone.
 export const setupSourceValidator = v.union(v.literal("empty"), v.literal("clone"));

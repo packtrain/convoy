@@ -328,7 +328,8 @@ service restarts that worker under its usual limit of three retries.
 
 **Per-project load.** Each scope has `memory.current` and `cpu.stat`, world
 readable under `/sys/fs/cgroup/convoy.slice/convoy-projects.slice/`. A
-project's load is the sum of its members' scopes, matched by UID (OS-2672).
+project's load is the sum of the scopes of its members' and service account's
+UIDs ([environment load](cli-environment-load.md#projects)).
 
 Checked on 2026-12-23 in emulated arm64 VMs: Debian 12 (systemd 252), Ubuntu
 22.04 (249), Ubuntu 24.04 (255), and AlmaLinux 8 (239, cgroup v1) for the

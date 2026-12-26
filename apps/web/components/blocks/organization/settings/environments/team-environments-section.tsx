@@ -14,7 +14,7 @@ import { DeleteEnvironmentDialog, RenameEnvironmentDialog, WorktreeCleanupDialog
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { CLI_TYPE_MAP } from "@/lib/cli-runtime-ui/registry";
 import { showConvexErrorToast } from "@/lib/errors";
-import { cn } from "@/lib/utils";
+import { EnvironmentDot, EnvironmentLoad } from "@/components/blocks/cli/environment-load";
 import { EnvironmentList } from "./environment-list";
 import { EditProjectsDialog, EnrollCommandDialog, type Enrollment } from "./team-environment-dialogs";
 import { SpacesDialog } from "./spaces-dialog";
@@ -58,10 +58,10 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
   const keys = keyState(environment);
   const states = projectStates(environment);
   return (
-    <div className="flex min-w-0 items-center gap-3 px-4 py-3">
+    <div className="flex min-w-0 items-center gap-3 px-4 py-3 max-sm:flex-wrap max-sm:gap-y-1">
       <div className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")} aria-hidden />
+          <EnvironmentDot isOnline={online} level={environment.loadLevel} />
           <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
         </span>
         {/* State first, so a narrow row cuts the hostname, not the state. */}
@@ -73,6 +73,7 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
         <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={states}>{states}</span>
         {keys && <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">{keys}</span>}
       </div>
+      {online && <EnvironmentLoad.Button environmentId={environment._id} name={environment.name} level={environment.loadLevel} />}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button ref={menuButton} variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>

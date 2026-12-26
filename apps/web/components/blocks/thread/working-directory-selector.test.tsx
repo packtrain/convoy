@@ -42,6 +42,10 @@ const modelSelectorContentHandlers = vi.hoisted(
     }) satisfies { current: ModelSelectorContentHandlers | null }
 );
 const modelSelectorRoot = vi.hoisted(() => ({ onOpenChange: undefined as ((open: boolean) => void) | undefined }));
+const readLoads = vi.hoisted(() => vi.fn<(args: unknown) => Promise<Array<{ _id: string; isOnline: boolean; running: number }>>>(async () => []));
+const convexClient = vi.hoisted(() => ({
+  query: async (query: { type: string }, args: unknown) => query.type === "listLoads" ? readLoads(args) : query.type === "getLoad" ? { running: 0, queued: 0, projects: [] } : { profileKey: "os", folder: "~/convoy/os" },
+}));
 const renameProfileMock = vi.fn();
 const renameEnvironmentMock = vi.fn();
 const deleteProfileMock = vi.fn();
@@ -50,6 +54,7 @@ vi.mock("@/convex/_generated/api", () => ({
   api: {
     cli: {
       environments: { rename: { type: "renameEnvironment" } },
+      environmentLoad: { listByProject: { type: "listLoads" }, get: { type: "getLoad" } },
       profiles: {
         rename: mutationRefs.rename,
         remove: mutationRefs.remove,
@@ -69,7 +74,7 @@ vi.mock("convex/react", () => ({
   useMutation: (mutation: unknown) =>
     mutation === api.cli.profiles.rename ? renameProfileMock : mutation === api.cli.environments.rename ? renameEnvironmentMock : mutation === api.cli.setupRequests.create ? createSetupMock : mutation === api.cli.setupRequests.remove ? removeSetupMock : mutation === api.cli.setupRequests.createTeam ? createTeamSetupMock : deleteProfileMock,
   useQuery: (_query: unknown, args: unknown) => (args === "skip" ? undefined : offered.value),
-  useConvex: () => ({ query: async () => ({ profileKey: "os", folder: "~/convoy/os" }) }),
+  useConvex: () => convexClient,
 }));
 
 vi.mock("sonner", () => ({
@@ -488,9 +493,32 @@ describe("WorkingDirectorySelector", () => {
     );
 
     expect(screen.getByText("os-local")).toBeDefined();
-    const statusText = screen.getByText("online");
-    expect(statusText.classList.contains("sr-only")).toBe(true);
+    // The trigger's and the heading's.
+    const statusTexts = screen.getAllByText("online");
+    expect(statusTexts).toHaveLength(2);
+    expect(statusTexts.every((text) => text.classList.contains("sr-only"))).toBe(true);
     expect(screen.queryByText("offline")).toBeNull();
+  });
+
+  // Closest is the heading test above; counts are read only when the menu opens, so this one opens it (OS-2672).
+  test("reads running threads once per open, and says how loaded the selected environment is", async () => {
+    offered.value = { projectName: "Alpha", projectAlias: "OS", environments: [{ _id: "env_2", name: "Spare", mode: "shared", scope: "user", isOnline: true, loadLevel: "calm", request: null }] };
+    readLoads.mockResolvedValue([{ _id: "env_1", isOnline: true, running: 3 }, { _id: "env_2", isOnline: true, running: 0 }]);
+    // This member's worker is down; the machine and its other threads are not.
+    const profile = { ...singleOptionProfiles[0], isOnline: false, environmentId: "env_1" as Id<"environments">, environment: { name: "Box", mode: "shared" as const, isOnline: true, loadLevel: "busy" as const } };
+    render(<WorkingDirectorySelector projectId={"project_1" as Id<"projects">} profiles={[profile]} profileId="profile_1" pathId="path_1" onChange={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /^Box \/ .* \(busy\)$/ })).toBeDefined();
+    expect(readLoads).not.toHaveBeenCalled();
+    await act(async () => modelSelectorRoot.onOpenChange?.(true));
+    expect(readLoads.mock.calls).toEqual([[{ projectId: "project_1" }]]);
+    expect(screen.getByText("3 running")).toBeDefined();
+    expect(screen.getByText("0 running")).toBeDefined();
+    offered.value = undefined;
+    // A machine that hasn't measured yet has its card too.
+    cleanup();
+    render(<WorkingDirectorySelector projectId={"project_1" as Id<"projects">} profiles={[{ ...profile, environment: { ...profile.environment, loadLevel: undefined } }]} profileId="profile_1" pathId="path_1" onChange={vi.fn()} />);
+    fireEvent.pointerEnter(screen.getByRole("button", { name: /^Box \// }));
+    expect(await screen.findByText(/^Not measured yet/)).toBeDefined();
   });
 
   test("drops the path suffix in a narrow composer bar (OS-2144)", () => {

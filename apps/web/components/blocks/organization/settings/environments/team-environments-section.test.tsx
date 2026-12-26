@@ -15,8 +15,10 @@ const countRunning = vi.hoisted(() => vi.fn(async () => [] as { projectId: strin
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
 const projects = vi.hoisted(() => ({ list: [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }] as { _id: string; name: string; alias?: string; isArchived: boolean }[] }));
+const convex = vi.hoisted(() => ({ query: (name: string, args: unknown): Promise<unknown> =>
+  name === "getLoad" ? Promise.resolve({ running: 2, queued: 0, projects: [] }) : (countRunning as (name: string, args: unknown) => Promise<unknown>)(name, args) }));
 vi.mock("convex/react", () => ({
-  useConvex: () => ({ query: countRunning }),
+  useConvex: () => convex,
   useQuery: (name: string, args: unknown) => args === "skip" ? undefined : name === "getMyRole" ? queries.role : name === "listTeam" ? queries.environments
     : name === "listAllForOrganization" ? projects.list : name === "listSpaces" ? queries.spaces : [],
   useMutation: (name: string) => name === "createEnrollmentToken" ? createToken : name === "createTeam" ? createTeam : name === "removeSpace" ? removeSpace : name === "setProjects" ? setProjects : vi.fn(),
@@ -25,7 +27,7 @@ vi.mock("@/convex/_generated/api", () => ({
   api: {
     organizations: { members: { getMyRole: "getMyRole" } },
     projects: { core: { listAllForOrganization: "listAllForOrganization" } },
-    cli: { environments: { listTeam: "listTeam", createTeam: "createTeam", createEnrollmentToken: "createEnrollmentToken", rename: "rename", remove: "remove",
+    cli: { environmentLoad: { get: "getLoad" }, environments: { listTeam: "listTeam", createTeam: "createTeam", createEnrollmentToken: "createEnrollmentToken", rename: "rename", remove: "remove",
       listSpaces: "listSpaces", removeSpace: "removeSpace", setProjects: "setProjects", countRunningThreads: "countRunningThreads" } },
   },
 }));
@@ -52,6 +54,9 @@ test("a row waiting for its machine shows the project and creator, and New comma
   expect(screen.getByText("Waiting for the machine · Added by Ana")).toBeTruthy();
   // State first, so a narrow row cuts the hostname, not the state (UXR round 1).
   expect(screen.getByText("Online · old · Added by Ana")).toBeTruthy();
+  // Only the online row has a load to read (OS-2672).
+  expect(await screen.findAllByRole("button", { name: /^Load of/ })).toHaveLength(1);
+  expect(await screen.findByRole("button", { name: "Load of Old box: 2 running" })).toBeTruthy();
   expect(screen.getAllByText("0 of 1 connected · Web (WEB) not connected")).toHaveLength(2);
   const search = screen.getByLabelText("Search environments");
   fireEvent.change(search, { target: { value: " OLD " } });

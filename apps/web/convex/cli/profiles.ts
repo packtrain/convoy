@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation, internalMutation, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { authorizeProjectAccess, getAccessibleProjectsById, requireAuthorizedProject } from "../lib/access/permissions";
+import { authorizeProjectAccess, getAccessibleProjectsById, hasAuthorizedProjectPermission, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { getAuthenticatedAccess, getAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import {
@@ -11,6 +11,7 @@ import {
   cliProfilePathEntryValidator,
   cliRuntimeSummaryValidator,
   toRuntimeSummaries,
+  environmentLoadLevelValidator,
   environmentModeValidator,
 } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
@@ -39,7 +40,7 @@ import { disconnectSession } from "./lib/disconnectSession";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
-import { getEnvironmentById, paginateActiveProfilesByEnvironment } from "./lib/environmentsRepo";
+import { getEnvironmentById, isConnectedTeamEnvironment, paginateActiveProfilesByEnvironment } from "./lib/environmentsRepo";
 import { deleteProfile, endProfile } from "./lib/profiles/lifecycle";
 import { paginateThreadsByProfile } from "./threads/lib/cliThreadsRepo";
 import { settleGuideRun } from "../integrations/github/lib/integrationPullRequestGuidesRepo";
@@ -68,7 +69,9 @@ const cliProfileItemValidator = v.object({
   // Set when the profile is an environment's setup; the dropdown heads it with the environment
   // (cli-user-environments.md#first-use-in-a-project).
   environmentId: v.optional(v.id("environments")),
-  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator, scope: v.union(v.literal("user"), v.literal("team")) })),
+  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator, scope: v.union(v.literal("user"), v.literal("team")),
+    // The machine's own state, for who may see its load; `isOnline` above is this profile's worker.
+    isOnline: v.optional(v.boolean()), loadLevel: v.optional(environmentLoadLevelValidator) })),
 });
 
 const userProfileItemValidator = v.object({
@@ -281,7 +284,7 @@ export const listByProject = query({
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Check project access
-    await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_VIEW);
+    const access = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_VIEW);
 
     const owned = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
     // A team worker key sees only its own Space's profile.
@@ -291,9 +294,14 @@ export const listByProject = query({
     // The caller's own profiles only: another member's session changes never re-run this (OS-2549).
     const bestSessionByProfileId = await getOnlineSessionsByProfiles(ctx, profiles.map((profile) => profile._id));
     const environmentIds = [...new Set(profiles.flatMap((profile) => (profile.environmentId ? [profile.environmentId] : [])))];
-    const environments = new Map((await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id))))
-      .filter((environment) => environment !== null && !environment.isDeleted)
-      .map((environment) => [environment!._id, { name: environment!.name, mode: environment!.mode, scope: environment!.scope }]));
+    const active = (await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id)))).flatMap((environment) => environment && !environment.isDeleted ? [environment] : []);
+    // A demoted member keeps their profile, and a disconnected project its profiles until cleanup; neither sees a team machine's load.
+    const runsThreads = hasAuthorizedProjectPermission(access, ProjectPermission.CLI_THREAD);
+    const environments = new Map(active.map((environment) => {
+      const { _id, name, mode, scope, loadLevel } = environment;
+      const seesLoad = scope === "user" || (runsThreads && isConnectedTeamEnvironment(environment, access.project._id));
+      return [_id, { name, mode, scope, ...(seesLoad && { isOnline: environment.isOnline === true, loadLevel }) }];
+    }));
 
     return profiles.map((profile) => {
       const session = bestSessionByProfileId.get(profile._id);

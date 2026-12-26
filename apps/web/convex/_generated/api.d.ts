@@ -60,6 +60,7 @@ import type * as checks_lib_constants from "../checks/lib/constants.js";
 import type * as checks_lib_naming from "../checks/lib/naming.js";
 import type * as checks_lib_resolution from "../checks/lib/resolution.js";
 import type * as checks_results from "../checks/results.js";
+import type * as cli_environmentLoad from "../cli/environmentLoad.js";
 import type * as cli_environments from "../cli/environments.js";
 import type * as cli_errors from "../cli/errors.js";
 import type * as cli_facts from "../cli/facts.js";
@@ -527,6 +528,7 @@ declare const fullApi: ApiFromModules<{
   "checks/lib/naming": typeof checks_lib_naming;
   "checks/lib/resolution": typeof checks_lib_resolution;
   "checks/results": typeof checks_results;
+  "cli/environmentLoad": typeof cli_environmentLoad;
   "cli/environments": typeof cli_environments;
   "cli/errors": typeof cli_errors;
   "cli/facts": typeof cli_facts;

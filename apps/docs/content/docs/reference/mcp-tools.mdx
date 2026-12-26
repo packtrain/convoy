@@ -1155,7 +1155,8 @@ thread.
 
 Per profile, returns `profileId`, `name`, `hostname`, `isOnline`,
 `lastConnectedAt`, `appVersion` (the `@useconvoy/cli` version the online
-session reported), `availableClis` (`{ type, version, provider?, login?, cliModels? }` —
+session reported), `load` (`calm`, `busy` or `overloaded`, for a profile on an
+environment that reports it), `availableClis` (`{ type, version, provider?, login?, cliModels? }` —
 `type` is a `cliType`, `login: "signed-out"` means the runtime is not logged in on that machine, and `cliModels` is `{ model, efforts? }[]`: the `cliModel`
 values that runtime accepts on that machine, each with its valid `cliEffort`
 values; omit either to use the runtime's own defaults), and `paths` (`{ pathId, path, label, gitRemoteUrl?, kind?,

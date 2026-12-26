@@ -367,7 +367,9 @@ export async function runService(
       void serialize(reconcile).catch(() => {}).finally(() => { polling = false; });
     }, 2000) : undefined;
     void done.then(() => { if (poll) clearInterval(poll); });
-    return { done, stop: async () => { await stop(); finish?.(); }, close: async () => {
+    // How the load sampler finds shared workers: by their processes.
+    const running = () => [...workers.values()].flatMap(({ entry, child }) => child ? [{ entry, pid: child.pid }] : []);
+    return { done, running, stop: async () => { await stop(); finish?.(); }, close: async () => {
       if (poll) clearInterval(poll);
       let failure: unknown;
       try { await stop(); } catch (error) { failure = error; }

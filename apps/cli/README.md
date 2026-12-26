@@ -266,6 +266,18 @@ convoy profiles list --project WEB
 convoy profiles list --output json
 ```
 
+### `environment list`
+
+List the environments you can use in the resolved project, with their load
+(`calm`, `busy` or `overloaded`), running and queued threads, CPU and memory.
+Unlike the other `environment` commands it reads the server, so it takes no
+`--env`.
+
+```bash
+convoy environment list
+convoy environment list --project WEB --output json
+```
+
 ### `threads`
 
 Read and drive CLI threads. A thread group lists as one row with a child count;

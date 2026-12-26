@@ -1,6 +1,6 @@
 "use client";
 
-import { folderRepos, isConfiguredPath, type CliKeyUsageLimit, type CliProfilePathEntry } from "@/convex/lib/contracts/validators";
+import { folderRepos, isConfiguredPath, type CliKeyUsageLimit, type CliProfilePathEntry, type EnvironmentLoadLevel } from "@/convex/lib/contracts/validators";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { createPortal } from "react-dom";
@@ -28,6 +28,7 @@ import { toProfileDetails } from "@/components/blocks/cli/profiles/profile-detai
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AvailableCliInfo } from "@/lib/threads/types";
+import { EnvironmentDot, EnvironmentLoad, useRunningThreads } from "@/components/blocks/cli/environment-load";
 import { NotSetUpGroup, useEnvironmentSetup } from "@/components/blocks/cli/environment-setup";
 
 export type WorkingDirectorySelectorProfile = {
@@ -45,7 +46,7 @@ export type WorkingDirectorySelectorProfile = {
   keyUsageLimits?: readonly CliKeyUsageLimit[];
   environmentId?: Id<"environments">;
   /** Heads the profile in the dropdown in place of its own name. */
-  environment?: { name: string; mode: "shared" | "isolated"; scope?: "user" | "team" };
+  environment?: { name: string; mode: "shared" | "isolated"; scope?: "user" | "team"; isOnline?: boolean; loadLevel?: EnvironmentLoadLevel };
   paths: Array<{
     id: string;
     path: string;
@@ -73,8 +74,9 @@ function displayName(profile: WorkingDirectorySelectorProfile) {
   return profile.environment?.name ?? profile.name;
 }
 
-function StatusDot({ isOnline }: { isOnline: boolean }) {
-  return <span className={cn("size-2 shrink-0 rounded-full", isOnline ? "bg-success" : "bg-muted-foreground/40")} />;
+/** The card's Load section while the machine is up, even when this profile's worker is down. */
+function loadSection({ environmentId, environment }: WorkingDirectorySelectorProfile, projectId: Id<"projects"> | undefined) {
+  return environmentId && environment?.isOnline ? <EnvironmentLoad.Section environmentId={environmentId} projectId={projectId} /> : undefined;
 }
 
 function truncatePath(path: string, maxLength = 40) {
@@ -132,6 +134,7 @@ export function WorkingDirectorySelector({
   }, [cardSuppressed]);
   const renameProfile = useMutation(api.cli.profiles.rename);
   const setup = useEnvironmentSetup(disabled ? undefined : projectId);
+  const running = useRunningThreads(projectId, open);
 
   // A setup submitted here selects its new working directory once the profile registers.
   const setUpProfile = setup.awaiting ? profiles.find((profile) => profile.environmentId === setup.awaiting) : undefined;
@@ -152,7 +155,8 @@ export function WorkingDirectorySelector({
   const currentFolder = currentRepo && currentProfile?.paths.find((p) => p.id === currentRepo.parentPathId);
   const currentPathLabel = currentPath && [currentFolder?.label, currentRepo !== currentPath ? currentRepo?.label : undefined, currentPath.label]
     .filter(Boolean).join(" / ");
-  const triggerTitle = currentProfile ? `${displayName(currentProfile)}${currentPathLabel ? ` / ${currentPathLabel}` : ""}` : "Select working directory";
+  const level = currentProfile?.environment?.loadLevel;
+  const triggerTitle = currentProfile ? `${displayName(currentProfile)}${currentPathLabel ? ` / ${currentPathLabel}` : ""}${level && level !== "calm" ? ` (${level})` : ""}` : "Select working directory";
   // Inside a folder, a narrow bar shows the repo, not the profile name; the branch chip names a worktree.
   const narrowLabel = currentFolder ? currentRepo?.label : undefined;
 
@@ -280,7 +284,7 @@ export function WorkingDirectorySelector({
         title={triggerTitle}
         aria-label={triggerTitle}
       >
-        <StatusDot isOnline={currentProfile?.isOnline ?? false} />
+        <EnvironmentDot isOnline={currentProfile?.isOnline ?? false} level={currentProfile?.environment?.loadLevel} />
         <span className="flex min-w-0">
           <span className={cn("min-w-0 truncate", narrowLabel && "@max-lg/composer-bar:hidden")}>{currentProfile ? displayName(currentProfile) : "Select working directory"}</span>
           {narrowLabel && (
@@ -319,7 +323,7 @@ export function WorkingDirectorySelector({
         }}
       >
         {currentProfile ? (
-          <ProfileHoverCard profile={toProfileDetails(currentProfile, pathId)} disabled={open || cardSuppressed || setup.dialogOpen} triggerAsChild>
+          <ProfileHoverCard profile={toProfileDetails(currentProfile, pathId)} load={loadSection(currentProfile, projectId)} disabled={open || cardSuppressed || setup.dialogOpen} triggerAsChild>
             {selectorTrigger}
           </ProfileHoverCard>
         ) : (
@@ -366,19 +370,20 @@ export function WorkingDirectorySelector({
                     <ProfileHoverCard
                       key={`${profile._id}-${optionsMenu ? "blocked" : "active"}`}
                       profile={toProfileDetails(profile, profile._id === profileId ? pathId : undefined)}
+                      load={loadSection(profile, projectId)}
                       disabled={optionsMenu !== null}
                     >
-                      <StatusDot isOnline={isOnline} />
-                      <span className="sr-only">{isOnline ? "online" : "offline"}</span>
+                      <EnvironmentDot isOnline={isOnline} level={environment?.loadLevel} />
                       {/* An environment's profile is headed by the environment, so renaming it renames the heading. */}
-                      <span>{displayName(profile)}</span>
+                      <span className="min-w-0 truncate">{displayName(profile)}</span>
                       {environment && (
-                        <span className="rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.scope === "team" ? "Team" : environment.mode}</span>
+                        <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.scope === "team" ? "Team" : environment.mode}</span>
                       )}
                       {profile.profileKey && (
-                        <span className="rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
+                        <span className="min-w-0 shrink-[99] truncate rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
                       )}
                     </ProfileHoverCard>
+                    {running(profile.environmentId) && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running(profile.environmentId)}</span>}
                     {!disabled && (
                       <button
                         type="button"
@@ -430,6 +435,7 @@ export function WorkingDirectorySelector({
             })}
             <NotSetUpGroup
               setup={setup}
+              running={running}
               onSetUp={(environment) => {
                 setOpen(false);
                 setSearch("");

@@ -175,13 +175,14 @@ current execution environment. A manually configured VM uses the latter route.
 | `run` | Create/reuse a container, start its service and attach; `--env <name>` defaults to `default` |
 | `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes. `--token <token>` enrolls an isolated machine as a team environment with the one-time command from Organization settings → Environments, with no browser step |
 | `environment unenroll` | Delete this machine's environment from the backend and drop its enrollment; stops the service when nothing else is registered. `--url <url>` picks the backend when enrolled on more than one; `--env <name>` unenrolls a managed environment from the host; `--id <environmentId>` refuses unless the enrollment is that environment |
+| `environment list` | List the environments you can use in a project, with their load, running and queued threads, CPU and memory. Takes `--project`, `--org` and `--output <text\|json>`, and no `--env` |
 | `environment status` | Inspect container/service state and versions |
 | `environment stop` | Stop the service and container, retaining data volumes |
 | `environment restart` | Restart the service; `--interrupt` permits stopping active connections/work |
 | `environment update --version <version>` | Stage an exact published inner CLI version; `--interrupt` permits stopping active work |
 | `environment rebuild` | Rebuild the container image, retain volumes; accepts `--interrupt`, `--package <tgz>`, repeatable `--mount <folder>` to replace the mounted host folders and `--no-mounts` to clear them |
 
-Every `environment` subcommand except `enroll` requires `--env <name>` and accepts `--json`.
+Every `environment` subcommand except `enroll`, `unenroll` and `list` requires `--env <name>` and accepts `--json`.
 `run` accepts `--no-attach` to return after readiness, `--json` for NDJSON
 attachment, `--deployment <name>` and `--domains <comma-separated-domains>` for
 initial network setup, `--mode shared|isolated` (default `shared` for a new

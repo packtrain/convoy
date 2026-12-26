@@ -1557,6 +1557,8 @@ entry per profile the caller owns in the project:
   `hostname`
 - `isOnline`, `lastConnectedAt`, `appVersion` (the `@useconvoy/cli` version the
   online session reported)
+- `load`: `calm`, `busy` or `overloaded` for a profile on an online environment
+  that measures it ([environment load](cli-environment-load.md))
 - `availableClis` — `{ type, version, provider?, login?, cliModels? }` per runtime the
   connected CLI advertises; `type` is the `cliType` argument for thread creation.
   `login: "signed-out"` means a shared service found the runtime logged out

@@ -25,7 +25,7 @@ export function windowsRefusal(action: Command, platform: NodeJS.Platform = proc
   const path = commandPath(action);
   const options = action.optsWithGlobals();
   if (path[0] === "run") return windowsUnsupported("Managed Docker (convoy run)");
-  if (options.environment !== undefined || (path[0] === "environment" && !["enroll", "unenroll"].includes(path[1]))) return windowsUnsupported("A managed Docker environment");
+  if (options.environment !== undefined || (path[0] === "environment" && !["enroll", "unenroll", "list"].includes(path[1]))) return windowsUnsupported("A managed Docker environment");
   if (options.isolated) return windowsUnsupported("The --isolated sandbox");
   if (options.mode === "isolated" && path[0] !== "remote") return windowsUnsupported("Isolated mode");
 }

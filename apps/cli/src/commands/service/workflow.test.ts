@@ -9,7 +9,7 @@ import { connect, Socket } from "node:net";
 import { runService } from "./workflow.js";
 import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
-import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
+import { isolatedSnapshot, serviceSnapshot, sharedRegistrations, sharedServiceSnapshot } from "./resolution.js";
 import { ServiceLogs } from "./logs.js";
 import { ServiceStartupError } from "./errors.js";
 import { isRunning } from "../../__tests__/test-helpers.js";
@@ -67,6 +67,11 @@ describe("shared startup snapshot", () => {
     const { project_mode: _mode, project_organization: _org, ...ordinary } = sharedProfile();
     expect(sharedServiceSnapshot({ profiles: { a: ordinary, b: sharedProfile(resolve("/Users/me/code/b")) } }).map(entry => entry.key)).toEqual(["b"]);
   });
+  // Closest is the ordinary-profile test above; the snapshot leaves out registrations that wait for their key (OS-2672).
+  it("lists every shared registration for the load, waiting ones too", () => {
+    const { project_mode: _mode, project_organization: _org, ...ordinary } = sharedProfile();
+    expect(sharedRegistrations({ profiles: { a: ordinary, b: sharedProfile() } })).toEqual([{ url: "https://example.convex.cloud", projectId: "project", folder: resolve("/Users/me/code/a") }]);
+  });
   it("refuses isolated registrations, and the isolated snapshot refuses shared ones", () => {
     const { config, environment } = snapshot();
     expect(() => sharedServiceSnapshot({ profiles: { a: config.profiles.a, b: sharedProfile() } })).toThrow("isolated registrations");
@@ -99,6 +104,15 @@ describe("startup snapshot", () => {
     const { config, environment } = snapshot();
     expect(() => serviceSnapshot({ profiles: { ["a".repeat(65536)]: config.profiles.a } }, environment))
       .toThrow("Invalid service registration");
+  });
+  // Closest is the alias test below; the snapshot leaves out workers that wait, and their accounts still use the machine (OS-2672).
+  it("measures every registered account, whether or not its worker runs", () => {
+    const { config, environment } = snapshot();
+    const account = { url: "https://example.convex.cloud", projectId: "project", uid: 20000 };
+    const waiting = { profiles: { a: { ...config.profiles.a, project_isolation: { ...config.profiles.a.project_isolation, environment_key_id: "key" } } } };
+    expect(isolatedSnapshot(waiting, environment, undefined, () => true)).toEqual({ profiles: [], accounts: [account] });
+    // An edit the service refuses moves no account to another project.
+    expect(() => isolatedSnapshot({ profiles: { a: { ...config.profiles.a, project_id: "other" } } }, environment)).toThrow("Invalid service registration");
   });
   it("accepts empty configuration and collapses aliases without mixing credentials", () => {
     expect(serviceSnapshot({ profiles: {} }, { workspace: "/srv/work", registrations: [] })).toEqual([]);

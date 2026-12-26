@@ -12,8 +12,11 @@ const removeSpace = vi.hoisted(() => vi.fn(async () => null));
 const disconnect = vi.hoisted(() => vi.fn(async () => null));
 const countRunning = vi.hoisted(() => vi.fn(async () => [] as { projectId: string; running: number }[]));
 const listSpacesArgs = vi.hoisted(() => [] as unknown[]);
+const readLoad = vi.hoisted(() => vi.fn<(args: unknown) => Promise<unknown>>(async () => ({ running: 2, queued: 0, projects: [] })));
+const convex = vi.hoisted(() => ({ query: (name: string, args: unknown): Promise<unknown> =>
+  name === "getLoad" ? readLoad(args) : (countRunning as (name: string, args: unknown) => Promise<unknown>)(name, args) }));
 vi.mock("convex/react", () => ({
-  useConvex: () => ({ query: countRunning }),
+  useConvex: () => convex,
   useQuery: (name: string, args: unknown) => {
     if (args === "skip") return undefined;
     if (name === "role") return (args as { organizationId: string }).organizationId === "org1" ? queries.role : null;
@@ -23,7 +26,7 @@ vi.mock("convex/react", () => ({
   },
   useMutation: (name: string) => (name === "removeSpace" ? removeSpace : name === "disconnectProject" ? disconnect : connect),
 }));
-vi.mock("@/convex/_generated/api", () => ({ api: { organizations: { members: { getMyRole: "role" } }, projects: { core: { listAllForOrganization: "projects" } }, cli: { environments: {
+vi.mock("@/convex/_generated/api", () => ({ api: { organizations: { members: { getMyRole: "role" } }, projects: { core: { listAllForOrganization: "projects" } }, cli: { environmentLoad: { get: "getLoad" }, environments: {
   listForProject: "listForProject", connectProject: "connectProject", listSpaces: "listSpaces", removeSpace: "removeSpace",
   disconnectProject: "disconnectProject", countRunningThreads: "countRunningThreads" } } } }));
 
@@ -42,6 +45,9 @@ test("lists the environments the organization allows here; Connect connects one,
   // The page description says who sees a connected one, so the row doesn't repeat it (UXR round 1).
   expect(screen.getByText("Online")).toBeTruthy();
   expect(screen.getAllByText("Connected")).toHaveLength(2);
+  // The project is what gives its admin the load (OS-2672).
+  expect(await screen.findByRole("button", { name: "Load of GPU box: 2 running" })).toBeTruthy();
+  expect(readLoad.mock.calls.map(([args]) => args)).toEqual([{ environmentId: "e1", projectId: "p1" }, { environmentId: "e3", projectId: "p1" }]);
   expect(screen.queryByRole("button", { name: "Add environment" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Search environments"), { target: { value: "build" } });
   expect(screen.queryByText("GPU box")).toBeNull();

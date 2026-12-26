@@ -50,6 +50,8 @@ import {
   cliWorktreeOpStatusValidator,
   cliLoginRequestStatusValidator,
   apiKeyKindValidator,
+  environmentLoadLevelValidator,
+  environmentLoadValidator,
   environmentModeValidator,
   environmentWorktreeCleanupValidator,
   oversizedWorktreeValidator,
@@ -140,6 +142,8 @@ const environmentFields = {
   isOnline: v.optional(v.boolean()),
   // Last heartbeat, stamped by the offline sweep.
   lastSeenAt: v.optional(v.number()),
+  // Written only when it changes; absent while offline or not measured (docs/specs/cli-environment-load.md).
+  loadLevel: v.optional(environmentLoadLevelValidator),
   // The service process holding the environment; a different live one is a conflict.
   serviceInstanceId: v.optional(v.string()),
   // Idle worktree cleanup (docs/specs/cli-worktrees.md#automatic-cleanup); absent is the scope's default.
@@ -1155,11 +1159,14 @@ export default defineSchema({
     .index("by_userId_and_isDeleted", ["userId", "isDeleted"])
     .index("by_organizationId_and_isDeleted", ["organizationId", "isDeleted"]),
 
-  // The service's 30 s environment heartbeat, one row per online environment. Only the
-  // conflict check and the offline sweep read it, as with `cliSessionHeartbeats` (OS-2549).
+  // The service's 30 s environment heartbeat, one row per online environment. No subscription
+  // reads it, as with `cliSessionHeartbeats` (OS-2549).
   environmentHeartbeats: defineTable({
     environmentId: v.id("environments"),
     lastHeartbeatAt: v.number(),
+    // The last sample and its time, read once when a popover opens (docs/specs/cli-environment-load.md).
+    load: v.optional(environmentLoadValidator),
+    loadSampledAt: v.optional(v.number()),
   })
     .index("by_environmentId", ["environmentId"])
     .index("by_lastHeartbeatAt", ["lastHeartbeatAt"]),

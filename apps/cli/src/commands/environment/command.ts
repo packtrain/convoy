@@ -12,6 +12,7 @@ import { containerName, type Environment } from "./validators.js";
 import type { LoginRuntime } from "../project/validators.js";
 import { requireToken, enrollLocal, enrollManaged, enrollmentHint, enrollmentSummaries, receiveEnrollment, unenrollLocal, unenrollManaged } from "./enroll.js";
 import { enrollmentSchema } from "./validators.js";
+import { listEnvironmentsCommand } from "./list.js";
 
 async function readStdin(limit = 64 * 1024) {
   let input = "";
@@ -86,6 +87,7 @@ export function registerEnvironmentCommands(program: Command) {
       if (options.environment) await enrollManaged(await loadEnvironment(options.environment), options);
       else await enrollLocal(options);
     }));
+  command.addCommand(listEnvironmentsCommand);
   command.command("unenroll").description("Delete this machine's environment, or a managed one with --env, from a Convoy backend")
     .option("--env, --environment <name>", "Managed environment to unenroll from this host")
     .option("--url <url>", "Convoy backend URL; needed when enrolled on more than one")

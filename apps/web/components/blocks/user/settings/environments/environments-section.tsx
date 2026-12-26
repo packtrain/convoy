@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { EmptyState } from "@/components/custom/empty-state";
 import { cn } from "@/lib/utils";
+import { EnvironmentDot, EnvironmentLoad } from "@/components/blocks/cli/environment-load";
 import { formatFileSize } from "@/lib/tasks/files";
 import { WORKTREE_SAVED_CHANGES_MAX_BYTES } from "@/convex/cli/lib/constants";
 
@@ -91,7 +92,7 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
   const projects = environment.projectCount === 1 ? "1 project set up" : `${environment.projectCount} projects set up`;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg border border-border bg-background">
-      <div className="flex min-w-0 items-center gap-3 px-3 py-2.5">
+      <div className="flex min-w-0 items-center gap-3 px-3 py-2.5 max-sm:flex-wrap max-sm:gap-y-1">
         <CollapsibleTrigger asChild>
           <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`${open ? "Hide" : "Show"} projects for ${environment.name}`}>
             <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
@@ -99,10 +100,7 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
         </CollapsibleTrigger>
         <div className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span
-              className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")}
-              aria-label={online ? "Online" : "Offline"}
-            />
+            <EnvironmentDot isOnline={online} level={environment.loadLevel} />
             <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
             <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal capitalize" title={MODE_MEANING[environment.mode]}>{environment.mode}</Badge>
           </span>
@@ -119,6 +117,7 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
             </span>
           )}
         </div>
+        {online && <EnvironmentLoad.Button environmentId={environment._id} name={environment.name} level={environment.loadLevel} />}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>
