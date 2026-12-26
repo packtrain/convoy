@@ -74,7 +74,7 @@ export function MobileMenuPanel({
             />
           </MobileDrawerPanel>
         </div>
-        <NavUser currentOrgId={organizationId} />
+        <NavUser currentOrgId={organizationId} onSettingsClose={onClose} />
       </div>
     </div>
   );

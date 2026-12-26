@@ -176,9 +176,11 @@ profile.
 ## First use in a project
 
 The composer's working-directory dropdown lists profiles grouped as today. A
-profile with `environmentId` shows the environment's name and mode as its group
-heading, and renaming the environment renames the heading. `listByProject`
-returns them with the profile, so a locked composer shows them too. The
+profile with `environmentId` uses the environment's current name as its
+group heading. Only a team machine has a **Team** badge and matches that
+search keyword. Personal isolation modes appear in Settings → Environments.
+The composer omits them from labels and search, including offers to set up
+a machine. `listByProject` returns the environment with the profile. The
 selector's trigger, search and options menu use the same name, and so does the
 profile's row in the sidebar's Connected CLIs, online or offline. The menu's
 Rename on such a profile renames the environment, with the dialog Settings
@@ -190,7 +192,7 @@ it that picks between working locally and a worktree stops calling itself
 "Environment" and reads "Worktree".
 
 Below the groups, a group with no heading lists the owner's other
-offered environments, each with its mode and a Set up action. Set up opens a
+offered environments, each with a Set up action. Set up opens a
 popup titled "Set up {project} on {environment}". It asks for the source and
 the project folder. Source is a two-option control above the folder: Empty
 folder, the default, or Clone from URL. Choosing Clone adds one field,

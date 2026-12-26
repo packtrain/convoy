@@ -30,7 +30,7 @@ function LoadButton({ environmentId, projectId, name, level }: Props & { name: s
           <ChevronDown aria-hidden className="size-3.5" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" collisionPadding={8} className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-16px)] overflow-y-auto p-3" aria-label={`Load of ${name}`}>
+      <PopoverContent align="end" collisionPadding={8} className="max-h-(--radix-popover-content-available-height) max-md:z-60 w-96 max-w-[calc(100vw-16px)] overflow-y-auto p-3" aria-label={`Load of ${name}`}>
         <LoadDetails load={load} />
       </PopoverContent>
     </Popover>

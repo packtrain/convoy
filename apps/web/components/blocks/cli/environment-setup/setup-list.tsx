@@ -28,7 +28,7 @@ export function SetupList({ setup }: { setup: EnvironmentSetup }) {
               <span className="flex min-w-0 items-center gap-2">
                 <EnvironmentDot isOnline={environment.isOnline} level={environment.loadLevel} />
                 <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
-                <span className="rounded-sm bg-muted px-1 text-[10px] capitalize text-muted-foreground">{labels.badge}</span>
+                {labels.badge && <span className="rounded-sm bg-muted px-1 text-[10px] text-muted-foreground">{labels.badge}</span>}
               </span>
               <span className={cn("mt-0.5 flex min-w-0 items-start gap-1 text-xs", status?.failed ? "text-destructive" : "text-muted-foreground")}>
                 {pending && environment.isOnline && <Loader2 className="mt-0.5 size-3 shrink-0 animate-spin" aria-hidden />}

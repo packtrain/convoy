@@ -97,15 +97,13 @@ the search field. With no environments, the Connections-style **No environments*
 panel replaces the toolbar and list and offers Add to the same roles.
 
 Each row shows the name, the hostname when it differs, Online or "Last seen
-…", and who added it. A second line shows each allowed project's connection
-state, apart from any member's setup, by name and alias, since names can
-repeat: "1 of 2 connected · Web (WEB) connected · API (API) not connected", or
-for all projects "All projects · 1 connected · Web (WEB)". The count comes
-first so a cut-off line still says how many; the full line is the row's
-tooltip. A third line, once the machine has reported, shows its team default
-keys and wraps: "Team default key for Claude Code, Codex", or "No team default
-key. On the machine, run convoy keys use &lt;name&gt; --team". It names the
-defaults only: a workspace's own `--profile` assignment can differ. A row whose machine has not
+…", and who added it. The row counts project connections separately
+from member setups. A fixed selection reads "1 of 2 projects connected".
+An open list reads "All projects · 5 connected" because the row only loads
+connected projects in that case. **Edit projects** shows the full list.
+Once the machine reports its team keys, a short key button opens the runtime
+list or the command to set a default. A workspace's own `--profile`
+assignment can differ. A row whose machine has not
 connected yet (no heartbeat accepted) reads "Waiting for the machine" and
 offers **New command** in its menu. Rename and **Deregister** are in the menu for every
 row and reuse the user environment dialogs. The title and button say Deregister.
@@ -179,11 +177,15 @@ owners and admins. It refuses what Add refuses, with one exception: an archived
 project that is already listed or connected shows as "Archived" and may stay.
 Under all projects none is listed, so only a connected one may. A connected
 project says "Connected" beside its alias, since unticking it ends access.
-The list is inline, not the dropdown our Forms guideline asks for: these
-dialogs are about the projects, and the list shows their state.
+The machine name wraps below the Edit projects title. Both Add and Edit
+keep the checklist visible for inspection under **All projects**, with
+individual checkboxes disabled. Search matches name or alias regardless of
+case. Filtering leaves the selection and count intact. Arrow keys move
+between search and the available checkboxes. Search never submits the form.
+This is a local filter on projects already loaded, so it needs no CLI command.
 
-- A project added is only allowed. Its row reads "not connected" until its
-  project admin connects it.
+- Adding a project gives its admin permission to connect it. The Connected
+  label appears once the admin does so.
 - A connected project left out is
   [disconnected](#disconnecting-a-project). The dialog asks first, naming the
   projects and how many running threads will fail. Canceling returns focus to

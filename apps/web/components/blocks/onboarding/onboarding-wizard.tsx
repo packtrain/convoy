@@ -449,6 +449,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
         )}
       </div>
       <UserSettingsDialog
+        startInSection
         open={settingsSection !== null}
         onOpenChange={(open) => !open && setSettingsSection(null)}
         section={settingsSection ?? "api-keys"}

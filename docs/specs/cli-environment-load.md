@@ -12,7 +12,8 @@ the member sends it. Queueing under pressure is OS-3290.
 
 | Place | Shows |
 |---|---|
-| Composer's working-directory menu, set-up and "Not set up" environments | A dot, and "Busy · N running" once the menu is open. A calm one reads "N running", an unmeasured one "Not measured · N running" |
+| Composer's working-directory menu, profile group heading | A status dot. Folder and repository options and the Profile options button have an accessible description with the load and running count |
+| "Not set up" rows without a hover card | A dot and "Busy · N running", "N running" when calm or "Not measured · N running" |
 | Hover card of a set-up environment there, which a tap opens too | The dot, and a Load section with the raw numbers |
 | Settings → Environments, Organization settings → Environments, Project settings → Environments | A dot and a button that opens the Load popover: "3 running", "Busy · 3 running" in the warning color, "Overloaded · 3 running" in the destructive color, or "Not measured · 3 running". On a phone the button has its own line |
 | Composer, above the input | A warning while the selected environment is overloaded |
@@ -20,13 +21,12 @@ the member sends it. Queueing under pressure is OS-3290.
 | MCP `list_cli_profiles` | `load`: `calm`, `busy` or `overloaded` |
 
 The dot is gray when offline, green when calm or not measured, amber when busy,
-red when overloaded. Color never stands alone: the menu and the button write
-busy and overloaded out. In the menu it is also gray while only the member's own
-worker is down, since a run can't start there; the count, the card and the
-warning still tell the machine's load. Screen readers get the dot's word. An
-environment with no level (an older CLI, or a service up for less than a minute)
-has the online dot, and the menu, its button and its popover say "Not measured".
-The level in these labels is live; the count beside it is from the last read.
+red when overloaded. Screen readers get the dot's state. The profile dot also turns
+gray while the member's worker is down. The card, button description and
+warning still report the machine's load. An older CLI or a service up for
+less than a minute may report no level. It gets the online dot and the
+load details say "Not measured". The level updates live. The count comes
+from the last read.
 
 ### Load popover
 

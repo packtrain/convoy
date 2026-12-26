@@ -57,7 +57,7 @@ test("a row waiting for its machine shows the project and creator, and New comma
   // Only the online row has a load to read (OS-2672).
   expect(await screen.findAllByRole("button", { name: /^Load of/ })).toHaveLength(1);
   expect(await screen.findByRole("button", { name: "Load of Old box: 2 running" })).toBeTruthy();
-  expect(screen.getAllByText("0 of 1 connected · Web (WEB) not connected")).toHaveLength(2);
+  expect(screen.getAllByText("0 of 1 project connected")).toHaveLength(2);
   const search = screen.getByLabelText("Search environments");
   fireEvent.change(search, { target: { value: " OLD " } });
   expect(screen.queryByText("Build box")).toBeNull();
@@ -154,7 +154,8 @@ test("the picker counts the selection and refuses more than 100, leaving All pro
   expect(screen.getByText("100 selected")).toBeTruthy();
   expect(submit().disabled).toBe(false);
   fireEvent.click(boxes[100]);
-  expect(screen.getByText("101 selected. Pick at most 100 projects, or allow all projects.")).toBeTruthy();
+  expect(screen.getByText("101 selected")).toBeTruthy();
+  expect(screen.getByText("Pick at most 100 projects, or allow all projects.")).toBeTruthy();
   expect(submit().disabled).toBe(true);
   fireEvent.click(screen.getByRole("checkbox", { name: "All projects, including ones added later" }));
   expect(submit().disabled).toBe(false);
@@ -165,7 +166,17 @@ test("two projects with one name are told apart by alias in the picker (CR OS-26
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
   expect(screen.getByRole("checkbox", { name: "Web WEB" })).toBeTruthy();
-  expect(screen.getByRole("checkbox", { name: "Web WEB2" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB2" }));
+  const search = screen.getByLabelText("Search projects");
+  fireEvent.change(search, { target: { value: " web2 " } });
+  expect(screen.queryByRole("checkbox", { name: "Web WEB" })).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "Web WEB2" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.change(search, { target: { value: "missing" } });
+  expect(screen.getByText("No matching projects")).toBeTruthy();
+  fireEvent.click(screen.getByText("1 selected"));
+  expect(screen.getByRole("checkbox", { name: /All projects/ }).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.getByRole("checkbox", { name: "Web WEB2" }).getAttribute("aria-checked")).toBe("true");
 });
 
 test("a create that finishes after Cancel never shows its command in the next Add (CR round 1 #6)", async () => {
@@ -253,29 +264,28 @@ test("Add allows several projects, or all of them (OS-2690)", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Box" } });
   fireEvent.click(screen.getByRole("checkbox", { name: "All projects, including ones added later" }));
-  expect(screen.queryByRole("checkbox", { name: "Web WEB" })).toBeNull();
+  expect((screen.getByRole("checkbox", { name: "Web WEB" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(submit());
   await waitFor(() => expect(createTeam).toHaveBeenLastCalledWith({ organizationId, name: "Box", projects: "all" }));
 });
 
-test("a row shows each project's connection and the machine's organization keys, apart from member setups (OS-2690)", () => {
+test("rows summarize connections and keep key details on demand (OS-2690)", () => {
   queries.environments = [
     { ...row, enrolled: true, connected: true, projects: [{ _id: "p1", name: "Web", alias: "WEB", connected: true }, { _id: "p2", name: "API", alias: "API", connected: false }], teamKeyRuntimes: ["claude-code", "codex"] },
     { ...row, _id: "e2", name: "All box", allProjects: true, projects: [{ _id: "p1", name: "Web", alias: "WEB", connected: true }], teamKeyRuntimes: [] },
     { ...row, _id: "e3", name: "New box", allProjects: true, projects: [] },
   ];
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
-  // A count first, so a cut-off line still says how many; the full list is its title (CR OS-2690 round 1 #4).
-  const states = screen.getByText("1 of 2 connected · Web (WEB) connected · API (API) not connected");
-  expect(states.getAttribute("title")).toBe(states.textContent);
-  // It says team default: a workspace's own assignment can differ (CR round 2 #6).
-  expect(screen.getByText("Team default key for Claude Code, Codex")).toBeTruthy();
-  // All projects counts too (CR round 2 #7).
-  expect(screen.getByText("All projects · 1 connected · Web (WEB)")).toBeTruthy();
-  expect(screen.getByText("No team default key. On the machine, run convoy keys use <name> --team")).toBeTruthy();
+  expect(screen.getByText("1 of 2 projects connected")).toBeTruthy();
+  expect(screen.queryByText(/Web \(WEB\)/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Team default keys for Build box" })).toBeTruthy();
+  expect(screen.getByText("All projects · 1 connected")).toBeTruthy();
+  expect(screen.getByText("No team key")).toBeTruthy();
+  expect(screen.queryByText(/convoy keys use/)).toBeNull();
+  fireEvent.click(screen.getByText("No team key"));
+  expect(screen.getByText(/convoy keys use/)).toBeTruthy();
   expect(screen.getByText("All projects · 0 connected")).toBeTruthy();
-  // Not reported yet: no keys line.
-  expect(screen.getAllByText(/team default key/i)).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /^Team default keys for/ })).toHaveLength(2);
 });
 
 // Closest is the Workspaces test below; its Spaces are all in one project, so no alias is needed to tell them apart.
@@ -417,6 +427,15 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
   // A modal menu still closing under a dialog that goes first leaves the page unclickable (UXR slices 6–9.5 round 1).
   expect(document.body.style.pointerEvents).toBe("");
   fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" }));
+  const search = screen.getByLabelText("Search projects");
+  expect(document.activeElement).toBe(search);
+  fireEvent.change(search, { target: { value: "web" } });
+  search.focus();
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Web WEB · Connected" }));
+  fireEvent.change(search, { target: { value: "api" } });
+  expect(screen.getByText("2 selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
   // An archived project already allowed stays pickable; another one isn't offered.
   expect(screen.getByRole("checkbox", { name: "Old OLD · Archived" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.queryByRole("checkbox", { name: /Gone/ })).toBeNull();
@@ -480,7 +499,7 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
   openMenu("GPU box");
   fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" }));
   await act(async () => saved());
-  expect(screen.getByRole("dialog", { name: "Projects on GPU box" })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "Edit projects on GPU box" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   // Nor does it close a new draft for the same environment (CR round 3 #4).
   setProjects.mockImplementationOnce(() => new Promise((resolve) => { saved = () => resolve(null); }));
@@ -506,6 +525,7 @@ test("switching from all projects to a selection starts with the connected ones 
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
   openMenu("Build box");
   fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" }));
+  expect((screen.getByRole("checkbox", { name: "API API · Connected" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("checkbox", { name: "All projects, including ones added later" }));
   expect(screen.getByRole("checkbox", { name: "API API · Connected" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByRole("checkbox", { name: "Web WEB" }).getAttribute("aria-checked")).toBe("false");

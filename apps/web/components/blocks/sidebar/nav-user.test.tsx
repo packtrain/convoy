@@ -176,7 +176,8 @@ vi.mock("@/components/blocks/mobile/mobile-drawer-panel", () => ({
 }));
 
 vi.mock("@/components/blocks/user/settings", () => ({
-  UserSettingsDialog: () => null,
+  UserSettingsDialog: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) =>
+    open ? <button onClick={() => onOpenChange(false)}>Close settings</button> : null,
 }));
 
 vi.mock("@/components/blocks/organization/organization-dialog", () => ({
@@ -281,7 +282,8 @@ describe("NavUser", () => {
 
   test("uses a bottom drawer for the user menu on mobile", () => {
     isMobileSidebar = true;
-    render(<NavUser currentOrgId={"org_1" as Id<"organizations">} />);
+    const closeMenu = vi.fn();
+    render(<NavUser onSettingsClose={closeMenu} currentOrgId={"org_1" as Id<"organizations">} />);
 
     expect(screen.queryByTestId("mobile-user-drawer")).toBeNull();
 
@@ -292,5 +294,8 @@ describe("NavUser", () => {
     expect(screen.getByText("Beta Workspace")).toBeDefined();
     expect(screen.getByRole("button", { name: /profile settings/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /log out/i })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /profile settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(closeMenu).toHaveBeenCalledOnce();
   });
 });

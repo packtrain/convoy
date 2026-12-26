@@ -69,7 +69,7 @@ function EnvironmentRow(props: RowProps) {
   // A click on a pending row's name must not cancel it; the Cancel button is the pointer's way.
   return (
     <ModelSelectorDropdownItem
-      value={`${environment._id} ${environment.name} ${labels.badge} not set up`}
+      value={`${environment._id} ${environment.name} not set up`}
       onPointerDown={() => { pointer.current = true; }}
       onPointerLeave={() => { pointer.current = false; }}
       // Enter runs the row's action: Set up, the Retry popup, or Cancel.
@@ -86,7 +86,6 @@ function EnvironmentRow(props: RowProps) {
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <EnvironmentDot isOnline={environment.isOnline} level={environment.loadLevel} />
         <span className="truncate">{environment.name}</span>
-        <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
         {running && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running}</span>}
       </span>
       <span className="ml-2 flex shrink-0 items-center gap-1.5">

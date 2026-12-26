@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -87,6 +88,7 @@ function EnvironmentProjects({ environment }: { environment: Environment }) {
 }
 
 function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { environment: Environment; onRename: () => void; onCleanup: () => void; onDelete: () => void }) {
+  const isMobile = useIsMobile();
   const { online, label } = presence(environment);
   const [open, setOpen] = useState(false);
   const projects = environment.projectCount === 1 ? "1 project set up" : `${environment.projectCount} projects set up`;
@@ -98,7 +100,7 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
             <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
           </Button>
         </CollapsibleTrigger>
-        <div className="min-w-0 flex-1 max-sm:order-first max-sm:basis-full">
+        <div className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
             <EnvironmentDot isOnline={online} level={environment.loadLevel} />
             <span className="truncate text-sm font-medium text-foreground max-sm:break-words max-sm:whitespace-normal">{environment.name}</span>
@@ -118,7 +120,7 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
           )}
         </div>
         {online && <EnvironmentLoad.Button environmentId={environment._id} name={environment.name} level={environment.loadLevel} />}
-        <DropdownMenu>
+        <DropdownMenu modal={!isMobile}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>
               <MoreHorizontal />
@@ -145,10 +147,11 @@ function EnvironmentsLoading() {
       {[0, 1].map((value) => (
         <div key={value} className="flex min-w-0 items-center gap-3 rounded-lg border border-border px-3 py-2.5 max-sm:flex-wrap max-sm:gap-y-1">
           <Skeleton className="size-7 rounded-md" />
-          <div className="min-w-0 flex-1 space-y-1.5 max-sm:order-first max-sm:basis-full">
+          <div className="min-w-0 flex-1 space-y-1.5">
             <Skeleton className="h-4 w-40 max-w-full" />
             <Skeleton className="h-3 w-64 max-w-full" />
           </div>
+          <Skeleton className="h-7 w-24 max-sm:order-last max-sm:basis-full" />
           <Skeleton className="size-7 rounded-md" />
         </div>
       ))}

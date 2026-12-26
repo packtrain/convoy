@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -115,6 +116,7 @@ function ProfileRow({
   onRename: () => void;
   onDelete: () => void;
 }) {
+  const isMobile = useIsMobile();
   const connectionStatus = formatProfileConnectionStatus(profile);
 
   return (
@@ -136,7 +138,7 @@ function ProfileRow({
         <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" onClick={onExpand} aria-label={`${expanded ? "Hide" : "Show"} details for ${profile.name}`}>
           <ChevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} />
         </Button>
-        <DropdownMenu>
+        <DropdownMenu modal={!isMobile}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Profile options for ${profile.name}`}>
               <MoreHorizontal />

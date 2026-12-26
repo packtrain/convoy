@@ -1,7 +1,7 @@
 "use client";
 
 import { folderRepos, isConfiguredPath, type CliKeyUsageLimit, type CliProfilePathEntry, type EnvironmentLoadLevel } from "@/convex/lib/contracts/validators";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { createPortal } from "react-dom";
 import { MoreHorizontal, ChevronDown, FolderGit2, Pencil, Trash2 } from "lucide-react";
@@ -134,6 +134,7 @@ export function WorkingDirectorySelector({
   }, [cardSuppressed]);
   const renameProfile = useMutation(api.cli.profiles.rename);
   const setup = useEnvironmentSetup(disabled ? undefined : projectId);
+  const loadId = useId();
   const running = useRunningThreads(projectId, open);
 
   // A setup submitted here selects its new working directory once the profile registers.
@@ -363,6 +364,8 @@ export function WorkingDirectorySelector({
             <ModelSelectorDropdownEmpty>No working directories found.</ModelSelectorDropdownEmpty>
             {profiles.map((profile) => {
               const { environment, isOnline } = profile;
+              const description = running(profile.environmentId, environment);
+              const descriptionId = `${loadId}-${profile._id}`;
               return (
               <ModelSelectorDropdownGroup
                 key={profile._id}
@@ -378,20 +381,21 @@ export function WorkingDirectorySelector({
                       <EnvironmentDot isOnline={isOnline} level={environment?.loadLevel} />
                       {/* An environment's profile is headed by the environment, so renaming it renames the heading. */}
                       <span className="min-w-0 truncate">{displayName(profile)}</span>
-                      {environment && (
-                        <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.scope === "team" ? "Team" : environment.mode}</span>
+                      {environment?.scope === "team" && (
+                        <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">Team</span>
                       )}
                       {/* A Space's key repeats as its folder below. The key gives way first: at 99 the name still lost a fraction of a pixel, enough for an ellipsis. */}
                       {profile.profileKey && environment?.scope !== "team" && (
                         <span className="min-w-0 shrink-[9999] truncate rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
                       )}
                     </ProfileHoverCard>
-                    {running(profile.environmentId, environment) && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running(profile.environmentId, environment)}</span>}
+                    {description && <span hidden id={descriptionId}>{description}</span>}
                     {!disabled && (
                       <button
                         type="button"
                         data-profile-options-trigger={profile._id}
                         aria-label={`Profile options for ${displayName(profile)}`}
+                        aria-describedby={description ? descriptionId : undefined}
                         aria-haspopup="menu"
                         aria-expanded={optionsMenu?.profile._id === profile._id}
                         aria-controls={`profile-options-menu-${profile._id}`}
@@ -425,7 +429,8 @@ export function WorkingDirectorySelector({
                   <FolderRows
                     key={path.id}
                     profileName={displayName(profile)}
-                    keywords={environment ? [environment.scope === "team" ? "Team" : environment.mode] : undefined}
+                    loadDescriptionId={description ? descriptionId : undefined}
+                    keywords={environment?.scope === "team" ? ["Team"] : undefined}
                     folder={path}
                     repos={folderRepos(profile.paths, path.id)}
                     selectedId={profile._id === profileId ? pathId : undefined}
@@ -527,6 +532,7 @@ export function WorkingDirectorySelector({
 /** A configured path's row, then its repos indented under it. */
 function FolderRows({
   profileName,
+  loadDescriptionId,
   keywords,
   folder,
   repos,
@@ -535,6 +541,7 @@ function FolderRows({
   onPick,
 }: {
   profileName: string;
+  loadDescriptionId?: string;
   /** Searchable but not part of the value, which defaultHighlight matches. */
   keywords?: string[];
   folder: CliProfilePathEntry;
@@ -548,6 +555,7 @@ function FolderRows({
       <ModelSelectorDropdownItem
         value={`${profileName} ${folder.label} ${folder.path}`}
         keywords={keywords}
+        aria-describedby={loadDescriptionId}
         onSelect={() => onPick(folder.id)}
         data-checked={folder.id === selectedId ? true : undefined}
       >
@@ -564,6 +572,7 @@ function FolderRows({
           className="pl-6"
           value={`${profileName} ${folder.label} ${repo.label} ${repo.path}`}
           keywords={keywords}
+          aria-describedby={loadDescriptionId}
           onSelect={() => onPick(repo.id)}
           data-checked={repo.id === selectedId ? true : undefined}
         >

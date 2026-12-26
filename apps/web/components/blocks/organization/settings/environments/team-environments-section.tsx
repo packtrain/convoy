@@ -4,11 +4,12 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { Eraser, FolderCog, MoreHorizontal, Pencil, Terminal, Unplug, Users } from "lucide-react";
+import { Eraser, FolderCog, KeyRound, MoreHorizontal, Pencil, Terminal, Unplug, Users } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Empty } from "@/components/custom/empty-state";
 import { DeleteEnvironmentDialog, RenameEnvironmentDialog, WorktreeCleanupDialog } from "@/components/blocks/user/settings/environments";
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
@@ -29,19 +30,28 @@ function presence({ enrolled, isOnline, lastSeenAt }: TeamEnvironment) {
 
 /** Which projects may use it, and which of them connected it: separate from any member's setup (OS-2690). */
 function projectStates({ allProjects, projects }: TeamEnvironment) {
-  const label = (project: TeamEnvironment["projects"][number]) => `${project.name} (${project.alias})`;
-  const connected = projects.filter((project) => project.connected).map(label);
-  if (allProjects) return ["All projects", `${connected.length} connected`, ...connected].join(" · ");
-  if (!projects.length) return "No project";
-  // The count first, so a cut-off line still says how many.
-  return [`${connected.length} of ${projects.length} connected`, ...projects.map((project) => `${label(project)} ${project.connected ? "connected" : "not connected"}`)].join(" · ");
+  const connected = projects.filter((project) => project.connected).length;
+  if (allProjects) return `All projects · ${connected} connected`;
+  if (!projects.length) return "No projects";
+  return `${connected} of ${projects.length} ${projects.length === 1 ? "project" : "projects"} connected`;
 }
 
-/** The machine's team default keys; nothing until it reports them. */
-function keyState({ teamKeyRuntimes }: TeamEnvironment) {
-  if (teamKeyRuntimes === undefined) return null;
-  if (!teamKeyRuntimes.length) return "No team default key. On the machine, run convoy keys use <name> --team";
-  return `Team default key for ${teamKeyRuntimes.map((runtime) => CLI_TYPE_MAP[runtime as keyof typeof CLI_TYPE_MAP] ?? runtime).join(", ")}`;
+function TeamKeys({ name, teamKeyRuntimes }: TeamEnvironment) {
+  if (!teamKeyRuntimes) return null;
+  const runtimes = teamKeyRuntimes.map((runtime) => CLI_TYPE_MAP[runtime as keyof typeof CLI_TYPE_MAP] ?? runtime);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm" aria-label={`Team default keys for ${name}`} className="-my-1 h-6 cursor-pointer gap-1 px-1 text-xs font-normal">
+          <KeyRound className="size-3" />
+          {runtimes.length ? `${runtimes.length} team ${runtimes.length === 1 ? "key" : "keys"}` : "No team key"}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="max-w-[calc(100vw-1rem)] p-3 text-sm">
+        {runtimes.length ? `Team default key for ${runtimes.join(", ")}` : "No team default key. On the machine, run convoy keys use <name> --team"}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, onProjects, onRename, onCleanup, onDelete }: {
@@ -55,14 +65,12 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
   onDelete: () => void;
 }) {
   const { online, label } = presence(environment);
-  const keys = keyState(environment);
-  const states = projectStates(environment);
   return (
     <div className="flex min-w-0 items-center gap-3 px-4 py-3 max-sm:flex-wrap max-sm:gap-y-1">
       <div className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
           <EnvironmentDot isOnline={online} level={environment.loadLevel} />
-          <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
+          <span title={environment.name} className="truncate text-sm font-medium text-foreground">{environment.name}</span>
         </span>
         {/* State first, so a narrow row cuts the hostname, not the state. */}
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
@@ -70,8 +78,10 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
           {environment.hostname && environment.hostname !== environment.name && ` · ${environment.hostname}`}
           {environment.createdByName && ` · Added by ${environment.createdByName}`}
         </span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={states}>{states}</span>
-        {keys && <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">{keys}</span>}
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span>{projectStates(environment)}</span>
+          <TeamKeys {...environment} />
+        </div>
       </div>
       {online && <EnvironmentLoad.Button environmentId={environment._id} name={environment.name} level={environment.loadLevel} />}
       {/* Not modal: a modal menu still closing under a dialog that goes first leaves the page unclickable. */}

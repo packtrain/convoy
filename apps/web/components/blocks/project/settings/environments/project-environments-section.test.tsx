@@ -73,7 +73,7 @@ test("only organization admins can add a machine with this project selected from
   expect(screen.getByRole("link", { name: "Organization environments" }).getAttribute("href")).toBe("/o/acme/settings/environments");
   expect(screen.getByRole("region", { name: "No environments" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
-  expect(screen.getByText("Loading projects…")).toBeTruthy();
+  expect(screen.getByRole("status", { name: "Loading projects" })).toBeTruthy();
   queries.projectsLoaded = true;
   view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
   expect(screen.getByRole("checkbox", { name: /^Web/ }).getAttribute("aria-checked")).toBe("true");

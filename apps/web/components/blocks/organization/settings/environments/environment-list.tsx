@@ -69,13 +69,14 @@ export function EnvironmentList<Row extends { name: string }>({ environments, or
             {matches === undefined ? (
               <div role="status" aria-label="Loading environments" className="divide-y">
                 {[0, 1].map((index) => (
-                  <div key={index} className="flex items-center gap-3 px-4 py-3">
+                  <div key={index} className="flex flex-wrap items-center gap-3 px-4 py-3 max-sm:gap-y-1">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <Skeleton className="h-4 w-40 max-w-full" />
                       <Skeleton className="h-3 w-72 max-w-full" />
                       {/* Organization rows add the projects' connection states. */}
                       {!projectId && <Skeleton className="h-3 w-56 max-w-full" />}
                     </div>
+                    {!projectId && <Skeleton className="h-7 w-24 max-sm:order-last max-sm:basis-full" />}
                     <Skeleton className={projectId ? "h-7 w-20" : "size-7"} />
                   </div>
                 ))}

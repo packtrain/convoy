@@ -148,8 +148,6 @@ const ROW_LABELS: Record<OfferedEnvironment["scope"], { action: string; pending:
   team: { action: "Use", pending: "Preparing your workspace…", badge: "Team" },
 };
 
-/** The row's badge (the mode, or Team) and first action. */
-export function rowLabels(environment: OfferedEnvironment): { badge: string; action: string } {
-  const labels = ROW_LABELS[environment.scope];
-  return { badge: labels.badge ?? environment.mode, action: labels.action };
+export function rowLabels(environment: OfferedEnvironment) {
+  return ROW_LABELS[environment.scope];
 }

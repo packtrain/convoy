@@ -50,10 +50,11 @@ import { cn, getInitials } from "@/lib/utils"
 import { setLastOrganizationSlug } from "@/lib/routing/last-org-storage"
 
 interface NavUserProps {
+  onSettingsClose?: () => void;
   currentOrgId: Id<"organizations">;
 }
 
-export function NavUser({ currentOrgId }: NavUserProps) {
+export function NavUser({ currentOrgId, onSettingsClose }: NavUserProps) {
   const { isMobile } = useSidebar()
   const signOut = useAppSignOut()
   const { user } = useAppUser()
@@ -161,7 +162,10 @@ export function NavUser({ currentOrgId }: NavUserProps) {
 
       <UserSettingsDialog
         open={settingsOpen}
-        onOpenChange={setSettingsOpen}
+        onOpenChange={(open) => {
+          setSettingsOpen(open)
+          if (!open) onSettingsClose?.()
+        }}
         section={settingsSection}
         onSectionChange={setSettingsSection}
       />

@@ -17,6 +17,8 @@ test("a row keeps no check-icon slot, so its action sits at the right edge (OS-2
   const setup = { projectName: "Alpha", environments: [environment], discard: vi.fn() } as unknown as EnvironmentSetup;
   const { container } = render(<Command><CommandList><NotSetUpGroup setup={setup} running={(environmentId, environment) => `${environment?.loadLevel} · 4 running on ${environmentId}`} onSetUp={vi.fn()} /></CommandList></Command>);
   expect(container.querySelector("[data-slot=command-item]")?.textContent).toContain("Set up");
+  expect(screen.queryByText(/^shared$/i)).toBeNull();
+  expect(screen.getByRole("option").getAttribute("data-value")).not.toContain("shared");
   // Its load, before anyone sets it up (OS-2672).
   expect(screen.getByText("online, overloaded")).toBeTruthy();
   expect(screen.getByText("overloaded · 4 running on e1")).toBeTruthy();

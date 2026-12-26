@@ -62,7 +62,7 @@ export function ProfileHoverCard({
         // In a sheet the card sits outside it, where the sheet's scroll lock would cancel these.
         onTouchMove={(event) => event.stopPropagation()}
         onWheel={(event) => event.stopPropagation()}
-        className="z-[70] max-h-(--radix-hover-card-content-available-height) w-80 max-w-[calc(100vw-16px)] overflow-y-auto p-3"
+        className="z-[70] max-h-(--radix-hover-card-content-available-height) w-96 max-w-[calc(100vw-16px)] overflow-y-auto p-3"
       >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">

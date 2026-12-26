@@ -145,14 +145,16 @@ vi.mock("@/components/ai-elements/model-selector-dropdown", () => ({
     onSelect,
     onPointerDown,
     keywords,
+    "aria-describedby": describedBy,
   }: {
     children: ReactNode;
     onSelect?: () => void;
     onPointerDown?: () => void;
     keywords?: string[];
+    "aria-describedby"?: string;
   }) => (
     // A click here is cmdk's keyboard select; tests add pointerDown for a pointer pick.
-    <button type="button" onClick={onSelect} onPointerDown={onPointerDown} data-keywords={keywords?.join(" ")}>
+    <button type="button" onClick={onSelect} onPointerDown={onPointerDown} data-keywords={keywords?.join(" ")} aria-describedby={describedBy}>
       {children}
     </button>
   ),
@@ -519,8 +521,11 @@ describe("WorkingDirectorySelector", () => {
     expect(readLoads).not.toHaveBeenCalled();
     await act(async () => modelSelectorRoot.onOpenChange?.(true));
     expect(readLoads.mock.calls).toEqual([[{ projectId: "project_1" }]]);
-    // The level in words too: a small dot's color isn't enough (UXR slices 6–9.5 round 1).
-    expect(screen.getByText("Busy · 3 running")).toBeDefined();
+    const options = screen.getByRole("button", { name: "Profile options for Box" });
+    const load = document.getElementById(options.getAttribute("aria-describedby") ?? "");
+    expect(load?.textContent).toBe("Busy · 3 running");
+    expect(load?.hidden).toBe(true);
+    expect(screen.getByRole("button", { name: /^project/, description: "Busy · 3 running" })).toBeTruthy();
     // Its dot is green, as a calm one's is.
     expect(screen.getByText("Not measured · 0 running")).toBeDefined();
     // The level is live and the count isn't, so a first sample shows at once (CR UX fixes round 1 #2).
@@ -821,7 +826,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     render(<WorkingDirectorySelector profiles={[environmentProfile]} profileId="profile_env" pathId="env_path" onChange={vi.fn()} projectId={projectId} disabled />);
 
     expect(screen.getByRole("button", { name: "devbox / os" })).toBeDefined();
-    expect(screen.getByText("shared")).toBeDefined();
+    expect(screen.queryByText("shared")).toBeNull();
     expect(screen.queryByText("Alpha")).toBeNull();
     expect(screen.queryByText(/Not set up in/)).toBeNull();
   });
@@ -932,6 +937,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     const space = { ...environmentProfile, environment: { name: "Build box", mode: "isolated" as const, scope: "team" as const } };
     render(<WorkingDirectorySelector profiles={[space]} profileId="profile_env" pathId="env_path" onChange={vi.fn()} projectId={projectId} />);
     expect(screen.getByText("Team")).toBeDefined();
+    expect(document.querySelector('[data-keywords~="Team"]')).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Profile options for Build box" }));
     expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDefined();
@@ -1017,9 +1023,10 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Default profile / project"));
   });
 
-  test("searching an environment's mode keeps its set-up profile (UX round 1)", () => {
+  test("a personal profile omits its isolation mode from the heading and search", () => {
     render(<WorkingDirectorySelector profiles={[environmentProfile]} profileId="profile_env" pathId="env_path" onChange={vi.fn()} projectId={projectId} />);
-    expect(document.querySelector('[data-keywords~="shared"]')).not.toBeNull();
+    expect(document.querySelector('[data-keywords~="shared"]')).toBeNull();
+    expect(screen.queryByText(/^shared$/i)).toBeNull();
   });
 
   test("a pointer on a pending row's name doesn't cancel it; only Enter or Cancel does (UX round 2)", () => {

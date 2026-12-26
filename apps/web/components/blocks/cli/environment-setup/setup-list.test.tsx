@@ -19,6 +19,7 @@ test("a failed row says one short line and keeps the full error behind its alert
   const row = screen.getByRole("listitem");
   expect(row.textContent).toContain("Setup failed");
   expect(row.textContent).not.toContain(error);
+  expect(row.textContent).not.toContain("isolated");
 
   const icon = screen.getByRole("button", { name: "Why setup failed on Box" });
   await act(async () => icon.focus());
