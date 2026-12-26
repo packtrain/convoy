@@ -74,7 +74,8 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
         {keys && <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">{keys}</span>}
       </div>
       {online && <EnvironmentLoad.Button environmentId={environment._id} name={environment.name} level={environment.loadLevel} />}
-      <DropdownMenu>
+      {/* Not modal: a modal menu still closing under a dialog that goes first leaves the page unclickable. */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button ref={menuButton} variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>
             <MoreHorizontal />

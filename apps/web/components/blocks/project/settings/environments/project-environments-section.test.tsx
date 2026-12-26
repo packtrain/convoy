@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ProjectEnvironmentsSection } from "./index";
@@ -12,7 +12,7 @@ const removeSpace = vi.hoisted(() => vi.fn(async () => null));
 const disconnect = vi.hoisted(() => vi.fn(async () => null));
 const countRunning = vi.hoisted(() => vi.fn(async () => [] as { projectId: string; running: number }[]));
 const listSpacesArgs = vi.hoisted(() => [] as unknown[]);
-const readLoad = vi.hoisted(() => vi.fn<(args: unknown) => Promise<unknown>>(async () => ({ running: 2, queued: 0, projects: [] })));
+const readLoad = vi.hoisted(() => vi.fn<(args: unknown) => Promise<unknown>>(async () => ({ running: 2, queued: 0, projects: [], totals: {} })));
 const convex = vi.hoisted(() => ({ query: (name: string, args: unknown): Promise<unknown> =>
   name === "getLoad" ? readLoad(args) : (countRunning as (name: string, args: unknown) => Promise<unknown>)(name, args) }));
 vi.mock("convex/react", () => ({
@@ -33,13 +33,13 @@ vi.mock("@/convex/_generated/api", () => ({ api: { organizations: { members: { g
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 const organizationId = "org1" as Id<"organizations">;
 const projectId = "p1" as Id<"projects">;
-const row = { _id: "e1", name: "Build box", isOnline: true, enrolled: true, connected: false };
+const row = { _id: "e1", name: "Build box", isOnline: true, enrolled: true, connected: false, loadLevel: "calm" };
 afterEach(() => { cleanup(); queries.role = "member"; queries.projectsLoaded = false; queries.environments = []; queries.spaces = []; listSpacesArgs.length = 0; vi.clearAllMocks(); });
 
 test("lists the environments the organization allows here; Connect connects one, and a connected one says so", async () => {
   queries.environments = [row, { ...row, _id: "e2", name: "CI box", isOnline: false, enrolled: false, connected: true },
     { ...row, _id: "e3", name: "GPU box", connected: true }];
-  render(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  const view = render(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
   expect(screen.getByText("Online · Not connected")).toBeTruthy();
   expect(screen.getByText("Waiting for the machine · Members see it once the machine enrolls")).toBeTruthy();
   // The page description says who sees a connected one, so the row doesn't repeat it (UXR round 1).
@@ -53,6 +53,18 @@ test("lists the environments the organization allows here; Connect connects one,
   expect(screen.queryByText("GPU box")).toBeNull();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect" })); });
   expect(connect).toHaveBeenCalledWith({ environmentId: "e1", projectId: "p1" });
+  // Connect is gone from the row then, so focus goes to its menu button (UXR slices 6–9.5 round 1).
+  queries.environments = [{ ...row, connected: true }];
+  view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Environment options for Build box" }));
+  // A connection that shows up late leaves focus where the user has moved it (CR UX fixes round 1 #4).
+  queries.environments = [row];
+  view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect" })); });
+  screen.getByLabelText("Search environments").focus();
+  queries.environments = [{ ...row, connected: true }];
+  view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
+  expect(document.activeElement).toBe(screen.getByLabelText("Search environments"));
 });
 
 test("only organization admins can add a machine with this project selected from the empty panel", () => {
@@ -104,6 +116,13 @@ test("Disconnect says how many running threads fail, then disconnects this proje
   await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect" })); });
   expect(countRunning).toHaveBeenCalledWith("countRunningThreads", { environmentId: "e2", projectId: "p1" });
   expect(screen.getByRole("dialog", { name: "Disconnect GPU box" }).textContent).toContain("1 running thread will fail.");
+  // Canceled, focus goes back to the row (UXR slices 6–9.5 round 1).
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Environment options for GPU box" })));
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for GPU box" }), { button: 0, ctrlKey: false });
+  // A modal menu still closing under a dialog that goes first leaves the page unclickable.
+  expect(document.body.style.pointerEvents).toBe("");
+  await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect" })); });
   expect(disconnect).not.toHaveBeenCalled();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Disconnect" })); });
   expect(disconnect).toHaveBeenCalledWith({ environmentId: "e2", projectId: "p1" });

@@ -155,6 +155,8 @@ export function WorkingDirectorySelector({
   const currentFolder = currentRepo && currentProfile?.paths.find((p) => p.id === currentRepo.parentPathId);
   const currentPathLabel = currentPath && [currentFolder?.label, currentRepo !== currentPath ? currentRepo?.label : undefined, currentPath.label]
     .filter(Boolean).join(" / ");
+  // A Space's one folder is named after the environment, so beside the environment's name only the repo tells more.
+  const triggerPathLabel = currentFolder && currentProfile?.environment?.scope === "team" ? currentPathLabel?.slice(currentFolder.label.length + 3) : currentPathLabel;
   const level = currentProfile?.environment?.loadLevel;
   const triggerTitle = currentProfile ? `${displayName(currentProfile)}${currentPathLabel ? ` / ${currentPathLabel}` : ""}${level && level !== "calm" ? ` (${level})` : ""}` : "Select working directory";
   // Inside a folder, a narrow bar shows the repo, not the profile name; the branch chip names a worktree.
@@ -294,7 +296,7 @@ export function WorkingDirectorySelector({
             // Capped and middle-truncated: long worktree labels share their prefix, the end tells them apart.
             <span className={cn("flex min-w-0 max-w-56 @max-lg/composer-bar:hidden", !disabled && "text-muted-foreground")}>
               <span className="shrink-0 whitespace-pre">{" / "}</span>
-              <MiddleTruncate text={currentPathLabel ?? currentPath.label} />
+              <MiddleTruncate text={triggerPathLabel ?? currentPath.label} />
             </span>
           )}
         </span>
@@ -379,11 +381,12 @@ export function WorkingDirectorySelector({
                       {environment && (
                         <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] capitalize text-muted-foreground">{environment.scope === "team" ? "Team" : environment.mode}</span>
                       )}
-                      {profile.profileKey && (
-                        <span className="min-w-0 shrink-[99] truncate rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
+                      {/* A Space's key repeats as its folder below. The key gives way first: at 99 the name still lost a fraction of a pixel, enough for an ellipsis. */}
+                      {profile.profileKey && environment?.scope !== "team" && (
+                        <span className="min-w-0 shrink-[9999] truncate rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
                       )}
                     </ProfileHoverCard>
-                    {running(profile.environmentId) && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running(profile.environmentId)}</span>}
+                    {running(profile.environmentId, environment) && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running(profile.environmentId, environment)}</span>}
                     {!disabled && (
                       <button
                         type="button"

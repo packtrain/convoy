@@ -177,13 +177,17 @@ picker for an environment that exists. `cli/environments.setProjects` takes the
 same `projects: "all" | Id[]` and the same people as Rename: organization
 owners and admins. It refuses what Add refuses, with one exception: an archived
 project that is already listed or connected shows as "Archived" and may stay.
-Under all projects none is listed, so only a connected one may.
+Under all projects none is listed, so only a connected one may. A connected
+project says "Connected" beside its alias, since unticking it ends access.
+The list is inline, not the dropdown our Forms guideline asks for: these
+dialogs are about the projects, and the list shows their state.
 
 - A project added is only allowed. Its row reads "not connected" until its
   project admin connects it.
 - A connected project left out is
   [disconnected](#disconnecting-a-project). The dialog asks first, naming the
-  projects and how many running threads will fail. It saves the pick it asked
+  projects and how many running threads will fail. Canceling returns focus to
+  Save. It saves the pick it asked
   about, and sends those projects as `disconnect`. When the save would drop
   another connection, made since the form loaded, the server refuses it and
   the admin checks the list again. The prompt closes when a project it names is
@@ -326,11 +330,14 @@ rename or delete the environment.
 
 OS-2691. A connected row's menu has **Disconnect**, for the people who may
 connect it. It always asks for confirmation, because it removes every member's
-workspace, and says how many running threads will fail when there are any. The
+workspace. How many running threads will fail comes first, on its own line,
+when there are any. The
 count (`countRunningThreads`) is read once, when the admin asks. It includes a
 turn whose worker went offline and leaves out one that waits for its user's
 answer, since that one ends without failing. The prompt closes with the
-connection it is about.
+connection it is about, and focus returns to the row's control: Connect after a
+disconnect, the row menu after a cancel or a connect.
+
 Organization settings and Project settings share the prompt, `DisconnectDialog`,
 so the organization folder's `index.ts` has four exports, one over rule 15.
 
@@ -375,7 +382,7 @@ back. Threads queued on a removed Space stay queued, as after Remove.
 A member with `CLI_THREAD` in a connected project sees the environment once,
 in the composer's group of environments not set up here
 (`cli/setupRequests.listOffered`), with a **Team** badge. A status icon
-appears after the name while setup runs or if it fails. Every
+appears after the name while setup runs, and "Setup failed" if it fails. Every
 starter built on the working-directory selector gets it: the composer, quick
 thread, a task's composer, workflow runs, and the Generate guide and Run checks
 dialogs. Those two buttons open while no profile is online if an online team
@@ -403,7 +410,10 @@ fallback key, and the removed Space's own member and project get the key back
 history is never read whole. Concurrent first uses by one member, and Retry, land
 on the same request: Convex serializes the transactions, and `createTeam`
 returns the existing request (a failed one goes back to pending). The row
-stays on one line.
+stays on one line. A failed one says "Setup failed" there instead of an icon,
+which is easy to miss beside the running count. With a repository picked, the
+composer's button leaves out the Space's folder ("GPU trainer / ml-models"): it
+repeats the environment's name. The tooltip keeps the whole path.
 
 If a request exists, selecting the row closes the picker and opens a dialog
 or a bottom drawer on phones. It shows “Preparing your workspace…” or

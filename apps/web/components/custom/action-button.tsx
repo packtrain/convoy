@@ -1,5 +1,6 @@
 "use client";
 
+import type { Ref } from "react";
 import { ArrowRightIcon } from "lucide-react";
 import { ButtonExt, ButtonExtProps } from "./button-ext";
 import { cn } from "@/lib/utils";
@@ -10,7 +11,7 @@ export function ActionButton({
   roundedFull,
   showIcon = true,
   ...props
-}: ButtonExtProps & { roundedFull?: boolean; showIcon?: boolean }) {
+}: ButtonExtProps & { roundedFull?: boolean; showIcon?: boolean; ref?: Ref<HTMLButtonElement> }) {
   if (!showIcon) {
     return (
       <ButtonExt

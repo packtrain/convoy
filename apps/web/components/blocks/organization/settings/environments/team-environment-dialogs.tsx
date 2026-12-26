@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -15,6 +15,11 @@ import { CommandBlock } from "@/components/blocks/thread/no-profiles-state";
 import { showConvexErrorToast } from "@/lib/errors";
 
 const MAX_SELECTED_PROJECTS = 100;
+
+/** Fits the viewport, clear of the mobile nav, and scrolls when a list is long. */
+const TALL_DIALOG = "max-h-[calc(100dvh-2*var(--mobile-nav-clearance))] overflow-y-auto md:max-h-[calc(100dvh-2rem)]";
+/** With a machine's name in the title: it wraps, clear of the close button. */
+const NAMED_DIALOG = `${TALL_DIALOG} [overflow-wrap:anywhere] **:data-[slot=dialog-title]:pr-8 **:data-[slot=dialog-title]:leading-snug`;
 
 /** A machine to enroll with its one-time token. */
 export type Enrollment = { name: string; token: string };
@@ -68,7 +73,12 @@ function useProjectSelection(organizationId: Id<"organizations">, { open = true,
   };
 }
 
-function ProjectPicker({ state: { options, allProjects, setAllProjects, selected, overLimit, toggle }, disabled }: { state: ReturnType<typeof useProjectSelection>; disabled?: boolean }) {
+function ProjectPicker({ state: { options, allProjects, setAllProjects, selected, overLimit, toggle }, connected = [], disabled }: {
+  state: ReturnType<typeof useProjectSelection>;
+  /** Projects using the environment now, which unticking disconnects. */
+  connected?: Id<"projects">[];
+  disabled?: boolean;
+}) {
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">
       <legend className="text-sm font-medium">Projects</legend>
@@ -83,12 +93,12 @@ function ProjectPicker({ state: { options, allProjects, setAllProjects, selected
       ) : (
         <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border border-border px-3 py-2">
           {options.map((project) => (
-            <Label key={project._id} className="font-normal">
+            <Label key={project._id} className="items-start font-normal *:data-[slot=checkbox]:mt-0.5">
               <Checkbox checked={selected.includes(project._id)} onCheckedChange={(checked) => toggle(project._id, checked === true)} />
-              <span className="min-w-0 truncate">{project.name}</span>
+              <span className="min-w-0 leading-5 break-words">{project.name}</span>
               {" "}
               {/* Names can repeat; aliases can't. */}
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground">{project.alias}{project.isArchived && " · Archived"}</span>
+              <span className="ml-auto shrink-0 text-xs leading-5 text-muted-foreground">{project.alias}{connected.includes(project._id) && " · Connected"}{project.isArchived && " · Archived"}</span>
             </Label>
           ))}
         </div>
@@ -139,8 +149,7 @@ export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, ope
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
-      {/* Fits the viewport, clear of the mobile nav, and scrolls when the project list is long. */}
-      <DialogContent className="max-h-[calc(100dvh-2*var(--mobile-nav-clearance))] overflow-y-auto md:max-h-[calc(100dvh-2rem)]">
+      <DialogContent className={TALL_DIALOG}>
         {enrollment ? (
           <>
             <DialogHeader>
@@ -202,6 +211,7 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
   // From all projects, the connected ones start ticked, so switching to a selection disconnects none by surprise.
   const projects = useProjectSelection(organizationId, { keepArchived: current, initial: { all: environment.allProjects, picked: current } });
   const [saving, setSaving] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
   // What the confirmation names, counts and saves, fixed when it was asked for. It opens once `running` is known.
   const [confirming, setConfirming] = useState<{ selection: Id<"projects">[]; dropped: EditableEnvironment["projects"]; running: number | null } | null>(null);
   // It goes with any connection it names, so a reconnected project is counted and asked about again.
@@ -243,7 +253,7 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
     <>
       <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
         <DialogContent
-          className="max-h-[calc(100dvh-2*var(--mobile-nav-clearance))] overflow-y-auto md:max-h-[calc(100dvh-2rem)]"
+          className={NAMED_DIALOG}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             returnFocus()?.focus();
@@ -251,13 +261,13 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
         >
           <form onSubmit={(event) => void submit(event)} className="min-w-0 space-y-4">
             <DialogHeader>
-              <DialogTitle className="[overflow-wrap:anywhere]">Projects on {environment.name}</DialogTitle>
+              <DialogTitle>Projects on {environment.name}</DialogTitle>
               <DialogDescription>Which projects may connect this environment.</DialogDescription>
             </DialogHeader>
-            <ProjectPicker state={projects} disabled={busy} />
+            <ProjectPicker state={projects} connected={environment.projects.filter((project) => project.connected).map((project) => project._id)} disabled={busy} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-              <ActionButton busy={busy} disabled={!projects.selection || busy}>Save</ActionButton>
+              <ActionButton ref={saveButton} busy={busy} disabled={!projects.selection || busy}>Save</ActionButton>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -269,6 +279,7 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
           running={confirming.running}
           busy={saving}
           onConfirm={() => void save(confirming.selection, confirming.dropped)}
+          returnFocus={() => saveButton.current}
           onClose={() => setConfirming(null)}
         >
           <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border px-3 py-2 text-sm [overflow-wrap:anywhere]">
@@ -281,24 +292,33 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
 }
 
 /** Confirms a disconnect, with how many running threads it fails. Used by Organization and Project settings. */
-export function DisconnectDialog({ title, subject, running, busy, onConfirm, onClose, children }: {
+export function DisconnectDialog({ title, subject, running, busy, returnFocus, onConfirm, onClose, children }: {
   title: string;
   subject: string;
   running: number;
   busy: boolean;
+  /** Where focus goes on close: what opened it is gone or was disabled by then. */
+  returnFocus: () => HTMLElement | null | undefined;
   onConfirm: () => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
-  const threads = running === 0 ? "" : ` ${running} running ${running === 1 ? "thread" : "threads"} will fail.`;
   return (
     <ConfirmDialog
       open
       onClose={onClose}
       title={title}
-      // Fits the viewport, clear of the mobile nav, and wraps a long machine name.
-      dialogContentClassName="max-h-[calc(100dvh-2*var(--mobile-nav-clearance))] overflow-y-auto [overflow-wrap:anywhere] md:max-h-[calc(100dvh-2rem)]"
-      description={`${subject}${threads} Every workspace there is removed. Project automations that use this machine skip new events until their workspace is set up again. Files stay on the machine.`}
+      dialogContentClassName={NAMED_DIALOG}
+      description={(
+        <>
+          {running > 0 && <span className="mb-1 block font-medium text-foreground">{running} running {running === 1 ? "thread" : "threads"} will fail.</span>}
+          {subject} Every workspace there is removed. Project automations that use this machine skip new events until their workspace is set up again. Files stay on the machine.
+        </>
+      )}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        returnFocus()?.focus();
+      }}
       busy={busy}
       confirm={{ label: "Disconnect", variant: "destructive", onClick: onConfirm, autoCloseOnClick: false }}
       cancel={{ label: "Cancel" }}

@@ -12,23 +12,25 @@ the member sends it. Queueing under pressure is OS-3290.
 
 | Place | Shows |
 |---|---|
-| Composer's working-directory menu, set-up and "Not set up" environments | A dot, and "N running" once the menu is open |
-| Hover card of a set-up environment there | Load section with the raw numbers |
-| Settings → Environments, Organization settings → Environments, Project settings → Environments | A dot and a "N running" button that opens the Load popover. On a phone the button has its own line |
+| Composer's working-directory menu, set-up and "Not set up" environments | A dot, and "Busy · N running" once the menu is open. A calm one reads "N running", an unmeasured one "Not measured · N running" |
+| Hover card of a set-up environment there, which a tap opens too | The dot, and a Load section with the raw numbers |
+| Settings → Environments, Organization settings → Environments, Project settings → Environments | A dot and a button that opens the Load popover: "3 running", "Busy · 3 running" in the warning color, "Overloaded · 3 running" in the destructive color, or "Not measured · 3 running". On a phone the button has its own line |
 | Composer, above the input | A warning while the selected environment is overloaded |
 | `convoy environment list` | Level, running and queued threads, CPU, memory |
 | MCP `list_cli_profiles` | `load`: `calm`, `busy` or `overloaded` |
 
 The dot is gray when offline, green when calm or not measured, amber when busy,
-red when overloaded. In the menu it is also gray while only the member's own
+red when overloaded. Color never stands alone: the menu and the button write
+busy and overloaded out. In the menu it is also gray while only the member's own
 worker is down, since a run can't start there; the count, the card and the
-warning still tell the machine's load. Screen readers get the word. An
+warning still tell the machine's load. Screen readers get the dot's word. An
 environment with no level (an older CLI, or a service up for less than a minute)
-reads as online, and the popover says "Not measured".
+has the online dot, and the menu, its button and its popover say "Not measured".
+The level in these labels is live; the count beside it is from the last read.
 
 ### Load popover
 
-- The environment: CPU, memory, disk. Then the host, when its numbers are
+- The environment: CPU, memory, disk, each with the share in use. Then the host, when its numbers are
   readable and differ. On Docker Desktop and OrbStack the host is the Docker VM,
   not the Mac or PC, and the row says "Docker VM".
 - "Agents' memory" and "Agents' time waiting", on an isolated host with the shared
@@ -39,8 +41,9 @@ reads as online, and the popover says "Not measured".
 - What makes the level busy or overloaded, for example "Memory on the Docker VM
   is the bottleneck."
 - Running and queued threads.
-- One row per set-up project: memory, CPU, running threads. "Other" is the
-  environment's total minus the projects. A long list scrolls inside the panel.
+- One row per set-up project: memory, CPU, running threads. "Outside projects"
+  is the environment's total minus the projects. A long list scrolls inside the
+  panel, and long names and values wrap.
 
 The numbers are read once when the popover or card opens, with their age. They
 don't tick.
@@ -71,9 +74,13 @@ is set up and has the same repository, compared by host and path so HTTPS and
 SSH remotes match. Another SSH port is another server, and a remote that is a
 local path matches nothing. The case of the path counts, except on github.com,
 gitlab.com and bitbucket.org. A selected folder without repositories matches
-only an environment whose single folder has none either. Otherwise, and for one
-that isn't set up, the warning names the environment and leaves the choice to
-the menu. A thread that already runs somewhere shows no warning, because its
+only an environment whose single folder has none either. Otherwise there is no
+button, and the warning says why: the environment doesn't have the repository,
+the member has to pick a folder on it, or it isn't set up yet. Among equally
+loaded environments, one with the repository comes first, then one that isn't
+set up, then one that lacks the repository. When the selected folder has no
+repository of its own, one that is set up comes before one that isn't. **Use <name>** moves focus to the
+message input, since the warning goes away with its button. A thread that already runs somewhere shows no warning, because its
 environment is fixed. Nor does a composer stored for later runs (automations,
 repeats): a passing spike says nothing about them.
 
@@ -149,7 +156,7 @@ environment on its own if one gets close.
 
 The service takes one sample per heartbeat round and uses it for every backend it
 is enrolled on. Each backend gets only its own projects; work for another
-backend is part of "Other". CPU is the difference between two samples, so it is
+backend is part of "Outside projects". CPU is the difference between two samples, so it is
 missing from the first, and from a project whose processes are new since the last.
 
 ### Totals
@@ -187,14 +194,14 @@ A container on cgroup v1 reports the host's numbers only.
 - **Isolated, without scopes.** Every process of those accounts, found by UID in
   `/proc`, detached ones included.
 - **Shared.** The worker process and everything below it. A daemon that left the
-  tree falls into "Other".
+  tree falls into "Outside projects".
 - **Shared, one registered project in a container.** The container's cgroup. A
   second registered project ends that, even while its worker is stopped, because
   what it left running isn't the first one's.
 - **Windows.** No project rows.
 
 Without a cgroup, memory is the sum of resident sizes. Shared pages count once
-per process, so a project can read high, and "Other" stops at zero.
+per process, so a project can read high, and "Outside projects" stops at zero.
 
 ### Levels
 

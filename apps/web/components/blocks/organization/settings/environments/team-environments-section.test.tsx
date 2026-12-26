@@ -16,7 +16,7 @@ const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
 const projects = vi.hoisted(() => ({ list: [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }] as { _id: string; name: string; alias?: string; isArchived: boolean }[] }));
 const convex = vi.hoisted(() => ({ query: (name: string, args: unknown): Promise<unknown> =>
-  name === "getLoad" ? Promise.resolve({ running: 2, queued: 0, projects: [] }) : (countRunning as (name: string, args: unknown) => Promise<unknown>)(name, args) }));
+  name === "getLoad" ? Promise.resolve({ running: 2, queued: 0, projects: [], totals: {} }) : (countRunning as (name: string, args: unknown) => Promise<unknown>)(name, args) }));
 vi.mock("convex/react", () => ({
   useConvex: () => convex,
   useQuery: (name: string, args: unknown) => args === "skip" ? undefined : name === "getMyRole" ? queries.role : name === "listTeam" ? queries.environments
@@ -49,7 +49,7 @@ test("a member who is not an admin sees the notice and no list", () => {
 });
 
 test("a row waiting for its machine shows the project and creator, and New command shows a fresh enroll command", async () => {
-  queries.environments = [row, { ...row, _id: "e2", name: "Old box", hostname: "old", enrolled: true, connected: true, isOnline: true }];
+  queries.environments = [row, { ...row, _id: "e2", name: "Old box", hostname: "old", enrolled: true, connected: true, isOnline: true, loadLevel: "calm" }];
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
   expect(screen.getByText("Waiting for the machine · Added by Ana")).toBeTruthy();
   // State first, so a narrow row cuts the hostname, not the state (UXR round 1).
@@ -413,7 +413,10 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
   const open = () => { openMenu("Build box"); fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" })); };
   // The name still holds the spinner's for a moment after a busy spell.
   const save = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Save/ })); });
-  open();
+  openMenu("Build box");
+  // A modal menu still closing under a dialog that goes first leaves the page unclickable (UXR slices 6–9.5 round 1).
+  expect(document.body.style.pointerEvents).toBe("");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" }));
   // An archived project already allowed stays pickable; another one isn't offered.
   expect(screen.getByRole("checkbox", { name: "Old OLD · Archived" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.queryByRole("checkbox", { name: /Gone/ })).toBeNull();
@@ -426,7 +429,7 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Environment options for Build box" })));
 
   open();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB · Connected" }));
   // The pick can't change while its count loads (CR round 1 #3).
   let counted: (counts: { projectId: string; running: number }[]) => void = () => {};
   countRunning.mockImplementationOnce(() => new Promise((resolve) => { counted = resolve; }));
@@ -437,6 +440,10 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
   const confirmation = screen.getByRole("dialog", { name: "Disconnect 1 project" });
   expect(confirmation.textContent).toContain("2 running threads will fail.");
   expect(within(confirmation).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Web (WEB)"]);
+  // Canceled, focus goes back to Save, which asked (UXR slices 6–9.5 round 1).
+  fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Save/ })));
+  await save();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Disconnect" })); });
   expect(setProjects).toHaveBeenLastCalledWith({ environmentId: "e1", projects: ["p3"], disconnect: ["p1"] });
 
@@ -450,7 +457,7 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
   };
   const prompt = () => screen.queryByRole("dialog", { name: "Disconnect 1 project" });
   open();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB · Connected" }));
   await save();
   expect(prompt()).not.toBeNull();
   reconnect();
@@ -488,7 +495,7 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
 
   // Nothing ticked can't be saved: stored empty, it would allow every project.
   open();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web WEB · Connected" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Old OLD · Archived" }));
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
 });
@@ -500,7 +507,7 @@ test("switching from all projects to a selection starts with the connected ones 
   openMenu("Build box");
   fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "All projects, including ones added later" }));
-  expect(screen.getByRole("checkbox", { name: "API API" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("checkbox", { name: "API API · Connected" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByRole("checkbox", { name: "Web WEB" }).getAttribute("aria-checked")).toBe("false");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
   expect(setProjects).toHaveBeenCalledWith({ environmentId: "e1", projects: ["p2"], disconnect: [] });

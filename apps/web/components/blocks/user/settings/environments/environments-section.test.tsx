@@ -37,12 +37,17 @@ test("presence comes from the stored isOnline, not a client clock (OS-2549); an 
   expect(screen.getByText("3 running, 1 queued")).toBeTruthy();
 });
 
-test("the row skips a hostname equal to the name, counts failed setups, and explains the mode on its badge (OS-2298)", () => {
-  useQueryMock.mockReturnValue([
-    { _id: "e1", name: "mbp.local", hostname: "mbp.local", mode: "shared", isOnline: true, projectCount: 1, failedCount: 2, createdAt: 0 },
-  ]);
-  render(<EnvironmentsSection />);
+test("the row skips a hostname equal to the name, counts failed setups, and explains the mode on its badge (OS-2298)", async () => {
+  const machine = { _id: "e1", name: "mbp.local", hostname: "mbp.local", mode: "shared", isOnline: true, projectCount: 1, failedCount: 2, createdAt: 0 };
+  useQueryMock.mockReturnValue([machine]);
+  const view = render(<EnvironmentsSection />);
   expect(screen.getByText("Online · 1 project set up ·").textContent).toBe("Online · 1 project set up · 2 failed");
+  // No level and no numbers: not the same as calm (UXR slices 6–9.5 round 1).
+  expect(await screen.findByText("Not measured · 3 running")).toBeTruthy();
+  // The first sample changes the level, not the count read earlier (CR UX fixes round 1 #2).
+  useQueryMock.mockReturnValue([{ ...machine, loadLevel: "calm" }]);
+  view.rerender(<EnvironmentsSection />);
+  expect(screen.getByText("3 running")).toBeTruthy();
   expect(screen.getByText("2 failed").className).toContain("text-destructive");
   expect(screen.getByText("shared").getAttribute("title")).toBe("Projects run as this machine's account, with its logins and files.");
 });

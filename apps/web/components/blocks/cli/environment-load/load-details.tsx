@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { EnvironmentLoadLevel } from "@/convex/lib/contracts/validators";
 import { formatFileSize } from "@/lib/tasks/files";
 import type { Load } from "./use-load";
 
@@ -9,13 +10,19 @@ type Usage = Totals["environment"];
 type Amount = NonNullable<Usage["memory"]>;
 type Bottleneck = NonNullable<Totals["bottleneck"]>;
 
-export const LEVEL_LABELS = { calm: "Calm", busy: "Busy", overloaded: "Overloaded" } as const;
+const LEVEL_LABELS = { calm: "Calm", busy: "Busy", overloaded: "Overloaded" } as const;
+/** "Busy · 3 running": the live level beside a count read once. No level means "Not measured" only once a read came back. */
+export function loadLabel(level: EnvironmentLoadLevel | undefined, running: number | undefined) {
+  const state = level ? level !== "calm" && LEVEL_LABELS[level] : running !== undefined && "Not measured";
+  return [state, running !== undefined && `${running} running`].filter(Boolean).join(" · ") || null;
+}
+
 const RESOURCE_LABELS: Record<Bottleneck["resource"], string> = { cpu: "CPU", memory: "Memory", io: "Disk speed", disk: "Disk space" };
 const STALL_LABELS = { cpu: "CPU", memory: "memory", io: "disk" } as const;
 
 const cores = (count: number) => `${parseFloat(count.toFixed(1))} ${count === 1 ? "core" : "cores"}`;
 const percent = (part: number, whole: number) => `${Math.round((part / whole) * 100)}%`;
-const space = ({ used, total }: Amount) => `${formatFileSize(used)} of ${formatFileSize(total)}`;
+const space = ({ used, total }: Amount) => `${formatFileSize(used)} of ${formatFileSize(total)} · ${percent(used, total)}`;
 const threads = (running: number, queued: number) => `${running} running${queued > 0 ? `, ${queued} queued` : ""}`;
 
 function hostName(totals: Totals) {
@@ -31,7 +38,7 @@ function bottleneckText({ place, resource }: Bottleneck, totals: Totals) {
 function stallText({ stalled }: Usage) {
   const waits = (["cpu", "memory", "io"] as const).flatMap((resource) => {
     const share = Math.round(stalled?.[resource] ?? 0);
-    return share > 0 ? [`${STALL_LABELS[resource]} ${share}%`] : [];
+    return share > 0 ? [`${STALL_LABELS[resource]}\u00a0${share}%`] : [];
   });
   return waits.length > 0 ? waits.join(", ") : null;
 }
@@ -40,7 +47,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate text-right text-foreground tabular-nums">{children}</dd>
+      <dd className="min-w-0 text-right text-foreground tabular-nums">{children}</dd>
     </div>
   );
 }
@@ -63,7 +70,7 @@ function ProjectTable({ load }: { load: Load }) {
   const rows = [
     ...load.projects.map((project) => ({ key: project.projectId as string, ...project, running: project.running as number | undefined })),
     ...(otherProjects ? [{ key: "projects", name: `Other projects (${otherProjects.count})`, ...otherProjects }] : []),
-    ...(other ? [{ key: "other", name: "Other", ...other, running: undefined }] : []),
+    ...(other ? [{ key: "other", name: "Outside projects", ...other, running: undefined }] : []),
   ];
   if (rows.length === 0) return null;
   return (
@@ -78,8 +85,8 @@ function ProjectTable({ load }: { load: Load }) {
       </thead>
       <tbody className="tabular-nums">
         {rows.map((row) => (
-          <tr key={row.key} className="*:py-0.5">
-            <th scope="row" className="truncate text-left font-normal text-foreground" title={row.name}>{row.name}</th>
+          <tr key={row.key} className="align-top *:py-0.5">
+            <th scope="row" className="pr-2 text-left font-normal break-words text-foreground">{row.name}</th>
             <td className="text-right">{row.memoryBytes === undefined ? "–" : formatFileSize(row.memoryBytes)}</td>
             <td className="text-right">{row.cpuCores === undefined || !total ? "–" : percent(row.cpuCores, total)}</td>
             <td className="text-right">{row.running ?? "–"}</td>

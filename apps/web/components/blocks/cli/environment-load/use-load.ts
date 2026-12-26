@@ -3,6 +3,8 @@ import { useConvex } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { EnvironmentLoadLevel } from "@/convex/lib/contracts/validators";
+import { loadLabel } from "./load-details";
 
 export type Load = FunctionReturnType<typeof api.cli.environmentLoad.get>;
 
@@ -21,9 +23,9 @@ export function useLoad(environmentId: Id<"environments">, projectId: Id<"projec
   return load;
 }
 
-export type RunningLabel = (environmentId: Id<"environments"> | undefined) => string | null;
+export type RunningLabel = (environmentId: Id<"environments"> | undefined, environment: { isOnline?: boolean; loadLevel?: EnvironmentLoadLevel } | undefined) => string | null;
 
-/** "3 running" for each online environment, read once each time the menu opens. A failed read shows no counts. */
+/** An online environment's `loadLabel`, its count read once each time the menu opens. */
 export function useRunningThreads(projectId: Id<"projects"> | undefined, open: boolean): RunningLabel {
   const convex = useConvex();
   const [counts, setCounts] = useState<ReadonlyMap<string, number>>(new Map());
@@ -31,13 +33,10 @@ export function useRunningThreads(projectId: Id<"projects"> | undefined, open: b
     if (!open || !projectId) return;
     let current = true;
     convex.query(api.cli.environmentLoad.listByProject, { projectId }).then(
-      (environments) => { if (current) setCounts(new Map(environments.flatMap(({ _id, isOnline, running }) => (isOnline ? [[_id, running]] : [])))); },
+      (environments) => { if (current) setCounts(new Map(environments.map(({ _id, running }) => [_id, running]))); },
       () => { if (current) setCounts(new Map()); },
     );
     return () => { current = false; };
   }, [convex, projectId, open]);
-  return (environmentId) => {
-    const count = environmentId ? counts.get(environmentId) : undefined;
-    return count === undefined ? null : `${count} running`;
-  };
+  return (environmentId, environment) => (environmentId && environment?.isOnline ? loadLabel(environment.loadLevel, counts.get(environmentId)) : null);
 }

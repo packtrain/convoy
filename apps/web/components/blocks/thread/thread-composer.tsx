@@ -1620,7 +1620,11 @@ function ThreadComposerContent({
               profileId={selectorsProps.profileId}
               pathId={selectorsProps.pathId}
               cliType={selectorsProps.cliType}
-              onChange={selectorsProps.onPathChange}
+              onChange={(profileId, pathId) => {
+                selectorsProps.onPathChange?.(profileId, pathId);
+                // The warning and its button are gone then.
+                mentionApiRef.current?.focus();
+              }}
             />
           ) : null}
           <div className={cn("flex flex-col", collapsible && "relative")}>

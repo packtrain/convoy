@@ -34,13 +34,15 @@ test("the numbers name the bottleneck and the Docker VM, sum hidden projects, an
   expect(screen.getByText("Memory on the Docker VM is the bottleneck.")).toBeTruthy();
   expect(screen.getByText("4 running, 2 queued")).toBeTruthy();
   expect(screen.getByText("75% of 2 cores")).toBeTruthy();
-  expect(screen.getByText("900 GB of 2 TB")).toBeTruthy();
+  // A share too, so a nearly full disk doesn't read "1.8 TB of 1.8 TB" (UXR slices 6–9.5 round 1).
+  expect(screen.getByText("900 GB of 2 TB · 44%")).toBeTruthy();
   expect(screen.getByText("memory 12%")).toBeTruthy();
-  expect(screen.getByText("Agents' time waiting").parentElement!.textContent).toContain("memory 30%");
+  // Unbreakable, so a wrapped line never starts with a bare number.
+  expect(screen.getByText("Agents' time waiting").parentElement!.textContent).toContain("memory\u00a030%");
   // CPU waited less than half a percent.
   expect(screen.getAllByText("Time spent waiting")).toHaveLength(1);
   expect(screen.getAllByRole("row").map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
-    ["Project", "Memory", "CPU", "Running"], ["Web", "1 GB", "25%", "3"], ["Other projects (2)", "1.5 GB", "–", "1"], ["Other", "512 MB", "–", "–"],
+    ["Project", "Memory", "CPU", "Running"], ["Web", "1 GB", "25%", "3"], ["Other projects (2)", "1.5 GB", "–", "1"], ["Outside projects", "512 MB", "–", "–"],
   ]);
 });
 
@@ -83,7 +85,8 @@ test("Use picks the same repository only: over HTTPS or SSH, a worktree's too, a
     cleanup();
     render(<OverloadWarning cliType="codex" projectId={project("p1")} profiles={[{ ...profile("hot", "overloaded", []), paths: selected }, { ...profile("cool", "calm", []), paths: target }]} profileId="hot" pathId={pathId} onChange={onChange} />);
     const button = screen.queryByRole("button", { name: "Use cool" });
-    if (!button) { expect(screen.getByRole("status").textContent).toContain("cool is less loaded. Pick it in the environment menu"); return null; }
+    // Without a button it says why: the repository isn't there, or the folder is the member's to pick (UXR slices 6–9.5 round 1).
+    if (!button) { expect(screen.getByRole("status").textContent).toMatch(/cool is less loaded(, but doesn't have (web|Web|Operations)\.|\. Pick a folder on it in the environment menu\.)$/); return null; }
     fireEvent.click(button);
     return onChange.mock.lastCall![1];
   };
@@ -102,6 +105,11 @@ test("Use picks the same repository only: over HTTPS or SSH, a worktree's too, a
   // Another SSH port is another server, and a path is another machine's disk.
   expect(over([path("p", "ssh://git@host:2222/acme/web")], "p", [path("only", "ssh://git@host:2223/acme/web")])).toBeNull();
   expect(over([path("p", "/srv/git/web.git")], "p", [path("only", "/srv/git/web.git")])).toBeNull();
+  // So nothing says the other machine lacks it (CR UX fixes round 1 #1).
+  expect(screen.getByRole("status").textContent).toContain("cool is less loaded. Pick a folder on it");
+  // A remote's query can hold a credential.
+  expect(over([path("p", "https://git.example/acme/Web.git?token=EXAMPLE#frag")], "p", [path("only", https)])).toBeNull();
+  expect(screen.getByRole("status").textContent).toContain("cool is less loaded, but doesn't have Web.");
 });
 
 // Closest is the calmest-environment test above, whose machines report no runtimes.
@@ -117,10 +125,29 @@ test("a machine without the draft's runtime is no suggestion, however calm", () 
 test("the warning only names one that isn't set up, and suggests nothing when all are as loaded", () => {
   offered.environments = [{ _id: "e1", name: "Pending", isOnline: true, loadLevel: "calm", request: { status: "pending" } }, { _id: "e2", name: "Spare", isOnline: true, loadLevel: "calm", request: null }];
   warn([profile("hot", "overloaded", ["web"]), profile("mild", "busy", ["web"])]);
-  expect(screen.getByRole("status").textContent).toContain("Spare is less loaded. Pick it in the environment menu to use it here.");
+  expect(screen.getByRole("status").textContent).toContain("Spare is less loaded. Set it up in the environment menu to use it.");
   expect(screen.queryByRole("button")).toBeNull();
   cleanup();
   offered.environments = [];
   warn([profile("hot", "overloaded", ["web"])]);
   expect(screen.getByRole("status").textContent).toBe("hot is overloaded. New runs may be slow or fail.");
+});
+
+// Closest is the calmest-environment test above, whose machines all have the repository or lose on level.
+test("among equally calm machines it prefers one with the repository, then one to set up, over one without it", () => {
+  const without = profile("bare", "calm", ["docs"]);
+  warn([profile("hot", "overloaded", ["web"]), without, profile("cool", "calm", ["web"])]);
+  expect(screen.getByRole("button", { name: "Use cool" })).toBeTruthy();
+  cleanup();
+  offered.environments = [{ _id: "e2", name: "Spare", isOnline: true, loadLevel: "calm", request: null }];
+  warn([profile("hot", "overloaded", ["web"]), without]);
+  expect(screen.getByRole("status").textContent).toContain("Spare is less loaded.");
+  cleanup();
+  // A plain folder names no repository to miss, so a machine that is ready beats one to set up (UXR slices 6–9.5 round 2).
+  warn([{ ...profile("hot", "overloaded", []), paths: [path("hot-0"), path("hot-1", undefined, { kind: "repo", parentPathId: "hot-0" })] }, without]);
+  expect(screen.getByRole("status").textContent).toContain("bare is less loaded. Pick a folder on it in the environment menu.");
+  cleanup();
+  offered.environments = [];
+  warn([profile("hot", "overloaded", ["web"]), without]);
+  expect(screen.getByRole("status").textContent).toContain("bare is less loaded, but doesn't have web.");
 });

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createRef, type ComponentProps, type ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -149,6 +149,13 @@ vi.mock("@/components/blocks/thread/working-directory-selector", () => ({
   ),
 }));
 
+vi.mock("@/components/blocks/cli/environment-load", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/blocks/cli/environment-load")>()),
+  OverloadWarning: ({ onChange }: { onChange: (profileId: string, pathId: string) => void }) => (
+    <button type="button" onClick={() => onChange("spare", "path")}>Use Spare box</button>
+  ),
+}));
+
 vi.mock("@/components/blocks/thread/base-ref-selector", () => ({
   BaseRefSelector: ({
     compact,
@@ -288,6 +295,16 @@ describe("ThreadComposer", () => {
       />
     );
     expect(uiTooltipDelays).toEqual([]);
+  });
+
+  // The overload warning unmounts with its button, which would drop focus to the page.
+  test("switching to the suggested environment moves focus to the editor", async () => {
+    const onPathChange = vi.fn();
+    render(<ThreadComposer onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={{ profiles: [], profileId: "", pathId: "", cliType: "claude-code", mode: "agent", cliModel: undefined, onModeChange: vi.fn(), onPathChange }} />);
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    fireEvent.click(screen.getByRole("button", { name: "Use Spare box" }));
+    expect(onPathChange).toHaveBeenCalledWith("spare", "path");
+    await waitFor(() => expect(document.activeElement).toBe(editor));
   });
 
   // Sending makes the editor non-editable, so the browser drops its focus.

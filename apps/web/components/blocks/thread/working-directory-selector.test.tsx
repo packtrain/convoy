@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Slot } from "radix-ui";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -290,6 +290,12 @@ describe("WorkingDirectorySelector repos of a folder (OS-2647)", () => {
     const trigger = screen.getByRole("button", { name: "Default profile / acme / new-app" });
     // The narrow composer bar shows the repo instead of the profile name.
     expect(trigger.querySelector("[data-narrow-label]")?.textContent).toBe("new-app");
+    expect(trigger.textContent).toContain("acme / ");
+    cleanup();
+    // A Space has one folder, named after the environment, which would only push the environment's name out.
+    const space = { ...folderProfiles[0], environment: { name: "Build box", mode: "isolated" as const, scope: "team" as const } };
+    render(<WorkingDirectorySelector profiles={[space]} profileId="profile_1" pathId="new-app" onChange={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Build box / acme / new-app" }).textContent).not.toContain("acme");
   });
 
   test("opening the menu focuses search, so typing and arrows work at once", () => {
@@ -502,17 +508,28 @@ describe("WorkingDirectorySelector", () => {
 
   // Closest is the heading test above; counts are read only when the menu opens, so this one opens it (OS-2672).
   test("reads running threads once per open, and says how loaded the selected environment is", async () => {
-    offered.value = { projectName: "Alpha", projectAlias: "OS", environments: [{ _id: "env_2", name: "Spare", mode: "shared", scope: "user", isOnline: true, loadLevel: "calm", request: null }] };
+    const spare = (state: object) => ({ projectName: "Alpha", projectAlias: "OS", environments: [{ _id: "env_2", name: "Spare", mode: "shared", scope: "user", isOnline: true, request: null, ...state }] });
+    offered.value = spare({});
     readLoads.mockResolvedValue([{ _id: "env_1", isOnline: true, running: 3 }, { _id: "env_2", isOnline: true, running: 0 }]);
     // This member's worker is down; the machine and its other threads are not.
     const profile = { ...singleOptionProfiles[0], isOnline: false, environmentId: "env_1" as Id<"environments">, environment: { name: "Box", mode: "shared" as const, isOnline: true, loadLevel: "busy" as const } };
-    render(<WorkingDirectorySelector projectId={"project_1" as Id<"projects">} profiles={[profile]} profileId="profile_1" pathId="path_1" onChange={vi.fn()} />);
+    const selector = () => <WorkingDirectorySelector projectId={"project_1" as Id<"projects">} profiles={[profile]} profileId="profile_1" pathId="path_1" onChange={vi.fn()} />;
+    const view = render(selector());
     expect(screen.getByRole("button", { name: /^Box \/ .* \(busy\)$/ })).toBeDefined();
     expect(readLoads).not.toHaveBeenCalled();
     await act(async () => modelSelectorRoot.onOpenChange?.(true));
     expect(readLoads.mock.calls).toEqual([[{ projectId: "project_1" }]]);
-    expect(screen.getByText("3 running")).toBeDefined();
+    // The level in words too: a small dot's color isn't enough (UXR slices 6–9.5 round 1).
+    expect(screen.getByText("Busy · 3 running")).toBeDefined();
+    // Its dot is green, as a calm one's is.
+    expect(screen.getByText("Not measured · 0 running")).toBeDefined();
+    // The level is live and the count isn't, so a first sample shows at once (CR UX fixes round 1 #2).
+    offered.value = spare({ loadLevel: "calm" });
+    view.rerender(selector());
     expect(screen.getByText("0 running")).toBeDefined();
+    offered.value = spare({ isOnline: false });
+    view.rerender(selector());
+    expect(screen.queryByText(/0 running/)).toBeNull();
     offered.value = undefined;
     // A machine that hasn't measured yet has its card too.
     cleanup();
@@ -888,7 +905,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     fireEvent.click(screen.getByText("CI runner"));
     offer({ ...pending, status: "failed" });
     view.rerender(selector());
-    expect(screen.getByText("Setup failed")).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).getByText("Setup failed")).toBeTruthy();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Default profile / project"));

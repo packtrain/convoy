@@ -98,13 +98,13 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
             <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
           </Button>
         </CollapsibleTrigger>
-        <div className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2">
+        <div className="min-w-0 flex-1 max-sm:order-first max-sm:basis-full">
+          <span className="flex min-w-0 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
             <EnvironmentDot isOnline={online} level={environment.loadLevel} />
-            <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
+            <span className="truncate text-sm font-medium text-foreground max-sm:break-words max-sm:whitespace-normal">{environment.name}</span>
             <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal capitalize" title={MODE_MEANING[environment.mode]}>{environment.mode}</Badge>
           </span>
-          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground max-sm:break-words max-sm:whitespace-normal">
             {environment.hostname && environment.hostname !== environment.name && `${environment.hostname} · `}
             {label} · {projects}
             {environment.failedCount > 0 && <> · <span className="text-destructive">{environment.failedCount} failed</span></>}
@@ -143,11 +143,11 @@ function EnvironmentsLoading() {
   return (
     <div className="space-y-2" aria-label="Loading environments">
       {[0, 1].map((value) => (
-        <div key={value} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2.5">
+        <div key={value} className="flex min-w-0 items-center gap-3 rounded-lg border border-border px-3 py-2.5 max-sm:flex-wrap max-sm:gap-y-1">
           <Skeleton className="size-7 rounded-md" />
-          <div className="flex-1 space-y-1.5">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-3 w-64" />
+          <div className="min-w-0 flex-1 space-y-1.5 max-sm:order-first max-sm:basis-full">
+            <Skeleton className="h-4 w-40 max-w-full" />
+            <Skeleton className="h-3 w-64 max-w-full" />
           </div>
           <Skeleton className="size-7 rounded-md" />
         </div>

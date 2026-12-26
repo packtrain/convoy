@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
@@ -24,9 +24,11 @@ function presence({ enrolled, isOnline, lastSeenAt }: AllowedEnvironment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-function EnvironmentRow({ environment, projectId, onConnect, onDisconnect, onSpaces, connecting, checking }: {
+function EnvironmentRow({ environment, projectId, actionButton, onConnect, onDisconnect, onSpaces, connecting, checking }: {
   environment: AllowedEnvironment;
   projectId: Id<"projects">;
+  /** The menu button, or Connect while it isn't connected. */
+  actionButton: (element: HTMLButtonElement | null) => void;
   onConnect: () => void;
   onDisconnect: () => void;
   onSpaces: () => void;
@@ -51,9 +53,10 @@ function EnvironmentRow({ environment, projectId, onConnect, onDisconnect, onSpa
         <>
           {environment.enrolled && <Button variant="ghost" size="sm" className="shrink-0 cursor-pointer" onClick={onSpaces}>Workspaces</Button>}
           <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden /><span className="max-sm:sr-only">Connected</span></span>
-          <DropdownMenu>
+          {/* Not modal: a modal menu still closing under a dialog that goes first leaves the page unclickable. */}
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`} aria-busy={checking}>{checking ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}</Button>
+              <Button ref={actionButton} variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`} aria-busy={checking}>{checking ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}</Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem variant="destructive" onSelect={onDisconnect}><Unplug className="size-3.5" />Disconnect</DropdownMenuItem>
@@ -61,7 +64,7 @@ function EnvironmentRow({ environment, projectId, onConnect, onDisconnect, onSpa
           </DropdownMenu>
         </>
       ) : (
-        <Button variant="secondary" size="sm" className="shrink-0 cursor-pointer" disabled={connecting} onClick={onConnect}>Connect</Button>
+        <Button ref={actionButton} variant="secondary" size="sm" className="shrink-0 cursor-pointer" disabled={connecting} onClick={onConnect}>Connect</Button>
       )}
     </div>
   );
@@ -81,6 +84,16 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
   const environments = useQuery(api.cli.environments.listForProject, projectId ? { projectId } : "skip");
   const connect = useMutation(api.cli.environments.connectProject);
   const [connecting, setConnecting] = useState<Id<"environments"> | null>(null);
+  // Each row's menu button or Connect, for the focus that goes with the prompt or with Connect itself.
+  const actionButtons = useRef(new Map<Id<"environments">, HTMLButtonElement>());
+  const justConnected = useRef<Id<"environments"> | null>(null);
+  useEffect(() => {
+    const id = justConnected.current;
+    if (!id || !environments?.some((environment) => environment._id === id && environment.connected)) return;
+    justConnected.current = null;
+    // Only the focus Connect lost by going away; the user may be typing elsewhere by now.
+    if (document.activeElement === document.body) actionButtons.current.get(id)?.focus();
+  }, [environments]);
   // By id, so an open Workspaces follows a rename and closes when the environment goes.
   const [spacesId, setSpacesId] = useState<Id<"environments"> | null>(null);
   const convex = useConvex();
@@ -107,6 +120,7 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
             key={environment._id}
             environment={environment}
             projectId={projectId}
+            actionButton={(element) => { if (element) actionButtons.current.set(environment._id, element); else actionButtons.current.delete(environment._id); }}
             connecting={connecting === environment._id}
             onSpaces={() => setSpacesId(environment._id)}
             checking={toDisconnect?._id === environment._id && toDisconnect.running === null}
@@ -123,8 +137,10 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
             }}
             onConnect={() => {
               setConnecting(environment._id);
+              justConnected.current = environment._id;
               connect({ environmentId: environment._id, projectId })
-                .catch((error: unknown) => showConvexErrorToast(error, "Failed to connect"))
+                .then(() => toast.success(`${environment.name} connected`))
+                .catch((error: unknown) => { if (justConnected.current === environment._id) justConnected.current = null; showConvexErrorToast(error, "Failed to connect"); })
                 .finally(() => setConnecting(null));
             }}
           />
@@ -148,6 +164,7 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
               .catch((error: unknown) => showConvexErrorToast(error, "Failed to disconnect"))
               .finally(() => setDisconnecting(false));
           }}
+          returnFocus={() => actionButtons.current.get(disconnectRow._id)}
           onClose={() => setToDisconnect(null)}
         />
       )}

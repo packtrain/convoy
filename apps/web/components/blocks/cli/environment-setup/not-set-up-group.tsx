@@ -40,7 +40,7 @@ type RowProps = { environment: OfferedEnvironment; running: string | null; onSet
 function TeamRow({ environment, running, onSetUp }: RowProps) {
   const status = setupStatus(environment);
   const labels = rowLabels(environment);
-  const Icon = status?.failed ? CircleAlert : environment.isOnline ? Loader2 : Clock;
+  const Icon = environment.isOnline ? Loader2 : Clock;
   return (
     <ModelSelectorDropdownItem
       value={`${environment._id} ${environment.name} ${labels.badge} not set up`}
@@ -50,8 +50,8 @@ function TeamRow({ environment, running, onSetUp }: RowProps) {
     >
       <EnvironmentDot isOnline={environment.isOnline} level={environment.loadLevel} />
       <span className="truncate">{environment.name}</span>
-      {status && <Icon aria-hidden className={cn("size-3.5 shrink-0", status.failed ? "text-destructive" : "text-muted-foreground", !status.failed && environment.isOnline && "animate-spin")} />}
-      <span className="sr-only">{status?.failed ? "Workspace setup failed" : status ? "Setup pending" : "Set up workspace"}</span>
+      {status && !status.failed && <Icon aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground", environment.isOnline && "animate-spin")} />}
+      {status?.failed ? <span className="shrink-0 text-[10px] text-destructive">Setup failed</span> : <span className="sr-only">{status ? "Setup pending" : "Set up workspace"}</span>}
       <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
       {running && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running}</span>}
     </ModelSelectorDropdownItem>
@@ -114,7 +114,7 @@ export function NotSetUpGroup({ setup, running, onSetUp }: { setup: EnvironmentS
   return (
     <ModelSelectorDropdownGroup>
       {setup.environments.map((environment) => (
-        <EnvironmentRow key={environment._id} environment={environment} running={running(environment._id)} onSetUp={() => onSetUp(environment)} onDiscard={() => setup.discard(environment)} />
+        <EnvironmentRow key={environment._id} environment={environment} running={running(environment._id, environment)} onSetUp={() => onSetUp(environment)} onDiscard={() => setup.discard(environment)} />
       ))}
     </ModelSelectorDropdownGroup>
   );

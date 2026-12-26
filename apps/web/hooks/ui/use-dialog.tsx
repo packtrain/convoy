@@ -3,7 +3,7 @@ import type { TitledDialogProps } from "@/components/ui/dialog";
 
 export interface UseDialogReturn {
   title?: string;
-  description?: string;
+  description?: TitledDialogProps["description"];
   isOpen: boolean;
   open: () => void;
   close: () => void;
