@@ -532,3 +532,73 @@ test("two accounts of one service stay apart: a choice is required, and a saved 
   expect(request).not.toHaveBeenCalled();
   for (const read of [sibling, twin]) expect(await asUser.action(connectors.execute, read)).toHaveProperty("issue");
 });
+
+// Closest: "an organization admin manages accounts" above. It covers who may ask, but has no connections to list.
+test("the overview lists every project's connections apart, with nothing about what they reach", async () => {
+  const { context, asUser, org, project, other, user, gatewayAccountId, enable, disable, connect, t } = await fixture();
+  const organizationId = org._id;
+  const overview = (caller = asUser, apiKey?: string) => caller.query(connectors.overview, { organizationId, apiKey });
+  expect(await overview()).toEqual([]);
+  const staging = await asUser.action(gateways.add, { organizationId, name: "Staging", gatewayKey: "demo_beta_1" });
+  await asUser.mutation(gateways.update, { organizationId, gatewayAccountId: staging, enable: [project._id] });
+  await enable(project._id, other._id);
+  const first = await connect(project._id, "Issues");
+  const second = await connect(project._id, "Issues 2", "team_eng", staging);
+  const elsewhere = await connect(other._id, "Issues");
+  const direct = await asUser.mutation(connectors.add, { projectId: project._id, name: "Sites", resources: ["north"], kind: "oauth" });
+
+  // The admin sees a project they aren't a member of, and gets no access to it.
+  const admin = await context.user({ name: "Ada" });
+  const membership = await context.orgMember(organizationId, admin._id, "admin");
+  const asAdmin = context.asUser(admin);
+  const rows = await overview(asAdmin);
+  await expect(asAdmin.query(connectors.settings, { projectId: other._id })).rejects.toThrow();
+  const byId = Object.fromEntries(rows.map((row) => [row.connectionId, row]));
+  expect(rows).toHaveLength(4);
+  expect(byId[first.connectionId]).toEqual({
+    connectionId: first.connectionId,
+    project: { projectId: project._id, alias: project.alias, name: project.name },
+    provider: "linear",
+    name: "Issues",
+    health: "connected",
+    connectedBy: { name: user.name, avatarUrl: user.avatarUrl ?? null },
+    route: { gatewayAccountId, name: "Production" },
+  });
+  expect(byId[second.connectionId]).toMatchObject({ project: { alias: project.alias }, route: { gatewayAccountId: staging, name: "Staging" } });
+  expect(byId[elsewhere.connectionId]).toMatchObject({ name: "Issues", project: { alias: "OTHER" }, route: { gatewayAccountId } });
+  expect(byId[direct]).toMatchObject({ provider: "reference", health: "connected", route: null, connectedBy: { name: user.name } });
+  // No workspace, team, site, key or upstream authorization.
+  expect(JSON.stringify(rows)).not.toMatch(/acme|beta|team_eng|Engineering|north|1234|convoy:/);
+
+  // One lost project blocks one row; a disconnected account keeps its rows visible.
+  await disable(other._id);
+  await asUser.mutation(gateways.disconnect, { organizationId, gatewayAccountId: staging, reviewed: [second.connectionId] });
+  const health = async () => Object.fromEntries((await overview(asAdmin)).map((row) => [row.connectionId, row.health]));
+  expect(await health()).toMatchObject({ [first.connectionId]: "connected", [second.connectionId]: "disconnected", [elsewhere.connectionId]: "blocked" });
+  await t.run((ctx) => ctx.db.patch("gatewayAccounts", gatewayAccountId, { rejected: true }));
+  expect(await health()).toMatchObject({ [first.connectionId]: "expired", [elsewhere.connectionId]: "blocked" });
+
+  // A personal account in a project stays private, and a row from before connectedBy still shows.
+  await t.run(async (ctx) => {
+    const { projectId, provider, kind, resources, route } = (await ctx.db.get("connectorConnections", first.connectionId))!;
+    await ctx.db.insert("connectorConnections", { projectId, provider, kind, resources, route, name: "Private", owner: { kind: "personal", userId: user._id } });
+    await ctx.db.patch("connectorConnections", first.connectionId, { connectedBy: undefined });
+  });
+  const later = await overview(asAdmin);
+  expect(later).toHaveLength(4);
+  expect(later.find((row) => row.connectionId === first.connectionId)?.connectedBy).toBeNull();
+
+  // Refused on every request: a member who runs a project, another organization, a project's key, a lost role.
+  const member = await context.user();
+  await context.orgMember(organizationId, member._id, "member");
+  await context.projectMember(project._id, member._id, "project-admin");
+  const outsider = await context.setupProject();
+  const scoped = await asUser.mutation(api.apiKeys.core.create, { name: "Scoped", expiresAt: Date.now() + 86400000, scope: { organizationId, projectIds: [project._id] } });
+  const broad = await asUser.mutation(api.apiKeys.core.create, { name: "Broad", expiresAt: Date.now() + 86400000 });
+  expect(await overview(t as never, broad.key)).toHaveLength(4);
+  await t.run((ctx) => ctx.db.patch("organizationMembers", membership._id, { role: "member" }));
+  for (const [caller, apiKey] of [[context.asUser(member)], [outsider.asUser], [asAdmin], [t, scoped.key]] as const)
+    await expect(overview(caller as never, apiKey)).rejects.toThrow(errors.overview);
+  await expect(t.query(connectors.overview, { organizationId })).rejects.toThrow();
+  expect(await outsider.asUser.query(connectors.overview, { organizationId: outsider.org._id })).toEqual([]);
+});

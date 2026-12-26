@@ -189,6 +189,7 @@ export const create = mutation({
       route: { gatewayAccountId, accountId, userId: `convoy:${setup._id}` },
       identity,
       options,
+      connectedBy: userId,
     });
     await deleteConnectorSetup(ctx, setup._id);
     await audit(ctx, { projectId, connectionId, userId, operation: "add", added: [args.resourceId] });

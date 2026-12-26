@@ -2,6 +2,7 @@ import type { GatewayIssue, GatewayIssues } from "@convoy/integrations";
 import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
+import { installationHealthValidator } from "../../lib/contracts/github";
 import { credentialKind, namedResource } from "../../lib/contracts/integrations";
 
 export const connectionInfo = v.object({
@@ -57,6 +58,21 @@ export const managedConnection = v.object({
   route: v.union(gatewayAccountOption, v.null()),
 });
 export type ManagedConnection = Infer<typeof managedConnection>;
+
+/** One project connection for organization admins: whether it works, never what it reaches (docs/specs/connectors.md#organization-overview). */
+export const connectionOverview = v.object({
+  /** `github-<installationId>` for GitHub, which two projects can share. */
+  connectionId: v.string(),
+  project: v.object({ projectId: v.id("projects"), alias: v.string(), name: v.string() }),
+  provider: v.string(),
+  name: v.string(),
+  health: v.union(...health.members, ...installationHealthValidator.members),
+  /** Null when it wasn't recorded or the user is gone. */
+  connectedBy: v.union(v.object({ name: v.string(), avatarUrl: nullableString }), v.null()),
+  /** The gateway account it runs through; null for a direct connection. */
+  route: v.union(gatewayAccountOption, v.null()),
+});
+export type ConnectionOverview = Infer<typeof connectionOverview>;
 
 export function toConnectionInfo(
   row: Doc<"connectorConnections">,

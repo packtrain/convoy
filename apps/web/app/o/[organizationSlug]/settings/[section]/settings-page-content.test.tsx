@@ -93,6 +93,7 @@ vi.mock("@/components/blocks/organization/settings/agents/agents-section", () =>
 }));
 
 vi.mock("@/components/blocks/integrations", () => ({
+  ConnectionOverviewSection: ({ organizationId }: { organizationId: string }) => <div>Connections content for {organizationId}</div>,
   GatewayAccountsSection: ({ organizationId, organizationSlug }: { organizationId: string; organizationSlug: string }) => (
     <div>
       Gateways content for {organizationId} / {organizationSlug}
@@ -167,18 +168,22 @@ describe("SettingsPageContent", () => {
   });
 
   // Closest: the agents test above; every section has its own branch.
-  test("renders gateway accounts only with the Connections preview", () => {
+  test.each([
+    ["gateways", "Gateways content for org_1 / acme"],
+    ["connections", "Connections content for org_1"],
+  ] as const)("renders %s only with the Connections preview", (section, content) => {
     useQueryMock.mockReturnValue({ _id: "org_1", name: "Acme", slug: "acme" });
+    devSettings.connectionsPreview = true;
 
-    render(<SettingsPageContent section="gateways" />);
+    render(<SettingsPageContent section={section} />);
 
-    expect(screen.getByText("Gateways content for org_1 / acme")).toBeDefined();
+    expect(screen.getByText(content)).toBeDefined();
     expect(screen.queryByText("General content without header")).toBeNull();
     cleanup();
     devSettings.connectionsPreview = false;
-    render(<SettingsPageContent section="gateways" />);
-    expect(screen.queryByText("Gateways content for org_1 / acme")).toBeNull();
+    render(<SettingsPageContent section={section} />);
+    expect(screen.queryByText(content)).toBeNull();
     expect(screen.queryByText("Danger Zone content")).toBeNull();
-    expect(screen.getByText(/aren’t available here/)).toBeDefined();
+    expect(screen.getByText(/isn’t available here/)).toBeDefined();
   });
 });

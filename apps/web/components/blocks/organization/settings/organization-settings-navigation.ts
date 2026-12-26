@@ -5,6 +5,7 @@ import {
   HardDrive,
   LayoutTemplate,
   MessageSquareText,
+  Plug,
   Router,
   Settings,
   Sparkles,
@@ -112,6 +113,13 @@ export function getOrganizationSettingsNavItems(
     // With the project's Connections preview, in the same builds (docs/specs/connectors.md#gateway-accounts).
     ...(APP_ENVIRONMENT === "dev" && devSettings.connectionsPreview
       ? [
+          {
+            id: "connections",
+            label: ORGANIZATION_SETTINGS_SECTION_LABELS.connections,
+            icon: Plug,
+            href: appRoute.organizationSettings(organizationSlug, "connections"),
+            isActive: activeSection === "connections",
+          },
           {
             id: "gateways",
             label: ORGANIZATION_SETTINGS_SECTION_LABELS.gateways,

@@ -79,6 +79,7 @@ export const ORGANIZATION_SETTINGS_SECTIONS = [
   "agents",
   "skills",
   "environments",
+  "connections",
   "gateways",
 ] as const;
 
@@ -93,6 +94,7 @@ export const ORGANIZATION_SETTINGS_SECTION_LABELS = {
   agents: "Agents",
   skills: "Skills",
   environments: "Environments",
+  connections: "Connections",
   gateways: "Gateway accounts",
 } satisfies Record<OrganizationSettingsSection, string>;
 
@@ -105,6 +107,7 @@ export const ORGANIZATION_SETTINGS_SECTION_DESCRIPTIONS = {
   agents: "Agent templates you can copy into any project in this organization.",
   skills: "Skill templates to install into projects. Agents only see installed skills.",
   environments: "Machines the organization owns, where the team's agents run when laptops are offline.",
+  connections: "Every project’s connections, read-only. Project admins manage them in project settings.",
   gateways: "Accounts that projects can connect services through.",
 } satisfies Record<OrganizationSettingsSection, string>;
 

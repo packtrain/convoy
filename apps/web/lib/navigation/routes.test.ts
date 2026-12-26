@@ -172,6 +172,7 @@ describe("appRoute", () => {
       "agents",
       "skills",
       "environments",
+      "connections",
       "gateways",
     ]);
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.general).toBe("General");

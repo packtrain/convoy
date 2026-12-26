@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from "react";
-import { ArrowLeft, Boxes, Check, ChevronDown, ChevronRight, CircleAlert, Globe, Plus, Search } from "lucide-react";
+import { ArrowLeft, Boxes, Check, ChevronDown, ChevronRight, CircleAlert, Github, Globe, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
@@ -10,7 +10,8 @@ import { useMobileNavBarHidden } from "@/components/blocks/mobile/mobile-nav-con
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import type { GatewayServiceId, GatewayServices } from "@convoy/integrations";
-import type { GatewayHealth, ManagedConnection } from "@/convex/integrations/lib/validators";
+import type { ConnectionOverview, GatewayHealth, ManagedConnection } from "@/convex/integrations/lib/validators";
+import { repositoryCount } from "../github/use-integration-status";
 
 export const group = "divide-y overflow-hidden rounded-xl border";
 export const row = "flex items-center gap-3 px-4 py-3";
@@ -31,6 +32,14 @@ export const reference: Service = {
   summary: (count: number) => `${count} ${count === 1 ? "site" : "sites"}`,
   native: "Show test counts for the selected sites on this page.",
   agent: "Allow project agents to read selected site counts through Convoy CLI and MCP.",
+};
+
+export const github: Service = {
+  name: "GitHub",
+  icon: Github,
+  tint: "text-[#8197b7]",
+  resourceLabel: "Repositories",
+  summary: repositoryCount,
 };
 
 function LinearIcon({ className }: { className?: string }) {
@@ -123,7 +132,12 @@ export const healthLabels = {
   blocked: "Blocked",
   disconnected: "Blocked",
   off: "Blocked",
-} as const;
+  // GitHub and the reference connector.
+  importing: "Importing",
+  failed: "Sync failed",
+  unavailable: "Unavailable",
+  retained: "Disconnected",
+} as const satisfies Record<ConnectionOverview["health"], string>;
 const problems: Record<GatewayHealth, (account: string) => string | undefined> = {
   connected: () => undefined,
   expired: (account) => `Reads are stopped: ${account} needs a new API key. An organization admin can replace it in Gateway accounts.`,

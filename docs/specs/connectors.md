@@ -142,6 +142,56 @@ disabled. `connectorAudit` covers the connections. Neither holds keys.
 or `--from-env NAME`, never from an argument. There is no MCP tool: an agent has
 no reason to manage an organization's credential.
 
+## Organization overview
+
+Organization settings → Connections lists the connections of every project, so an
+admin can find the ones that stopped working (OS-3135). It is read-only and gives no
+access: the admin doesn't have to be a member of a project to see its rows, and
+still can't open one there. The page shows with the Connections preview, in the same
+development builds.
+
+Each row is one connection in one project:
+
+| Shown | Source |
+|---|---|
+| Name and service | The connection. For GitHub, the App installation's account |
+| Project | Name and alias, since names repeat |
+| Connected by | `connectedBy`, set when the connection is created. For GitHub, whoever connected the oldest repository that is still connected. "Not recorded" on connections made before OS-3135 |
+| Route | "Composio · Production", or Direct |
+| Status | The same rules as the project's page |
+
+Rows are never merged. Two accounts of one service are two rows, and so is one
+GitHub installation in two projects. Those two share a `connectionId`, so
+`project.projectId` and `connectionId` identify a row together. A blocked connection keeps its row and route.
+Gateway accounts are not rows. They have their own page.
+
+`connectors.overview` returns nothing else: no verified identity of the external
+account, resource, repository, permission, credential or key hint. A name can still
+reveal the account. The connect panel suggests the workspace's name, and a GitHub row
+is named after the installation's account. That is fine for an admin who has to
+recognize the connection, and who could join the project anyway. It leaves out
+connections with a personal or organization owner, and members' own GitHub accounts.
+Archived projects are included, because their connections still work.
+
+It needs `projects:manage_all`, which owners and admins hold, and checks it on every
+request. A member, a project admin, an API key limited to projects and an admin of
+another organization all get the same refusal.
+
+The page reads the list once when it opens. It isn't a subscription, because every
+repository sync in the organization would run the query again. Losing the role hides
+a list that is already on screen. Search covers name, service, project, route and
+person. Project, service and status filters add up. On phones the filters open as
+sheets. Wherever the page is too narrow for columns, also on a tablet beside the
+sidebar, each row stacks its route and person under the name.
+
+`convoy connectors overview --org ORG` prints the same rows. Its `health` keeps apart
+what the page shows as Blocked: `blocked` (the project lost access), `disconnected`
+(the gateway account is gone) and `off`. `retained` is a GitHub installation with no
+connected repository left. There is no MCP tool: reviewing an organization is an
+admin's job, and an agent that is asked to do it has the CLI.
+
+OS-3320 adds when a connection was last used.
+
 ## Composio
 
 A project admin picks Linear or Sentry in Add connection. One panel shows

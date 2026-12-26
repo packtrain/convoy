@@ -28,7 +28,7 @@ export function getConnection(ctx: QueryCtx, id: Id<"connectorConnections">) {
 
 type Fields = Omit<Doc<"connectorConnections">, "_id" | "_creationTime">;
 
-export function insertConnection(ctx: MutationCtx, fields: Fields) {
+export function insertConnection(ctx: MutationCtx, fields: Fields & { connectedBy: Id<"users"> }) {
   return ctx.db.insert("connectorConnections", fields);
 }
 

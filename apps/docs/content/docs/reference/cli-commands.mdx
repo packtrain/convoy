@@ -332,6 +332,30 @@ which to use. Save the project, connection, resource and operation IDs for retri
 If access is denied, stop and ask an admin to check the grant in Project Settings
 → Connections. Never ask for credentials or switch accounts automatically.
 
+### `convoy connectors overview`
+
+Organization owners and admins can list the connections of every project, with who
+connected each one, its route and whether it works. It gives no access to them:
+
+```bash
+convoy connectors overview --org ORG
+```
+
+Use `project.projectId` and `connectionId` together to identify a row. Projects that
+share a GitHub installation have the same `connectionId`.
+
+| `health` | Meaning |
+| --- | --- |
+| `connected` | It works |
+| `expired` | Its gateway account needs a new API key |
+| `blocked` | The project can't use the gateway account anymore |
+| `disconnected` | The gateway account was disconnected for good |
+| `off` | Gateway calls are off on this deployment |
+| `unavailable` | The deployment isn't set up for this service |
+| `importing` | GitHub repositories are importing |
+| `failed` | A GitHub repository failed to sync |
+| `retained` | Every GitHub repository is disconnected, and its data isn't deleted yet |
+
 ### `convoy gateways`
 
 Organization owners and admins manage the Composio accounts that projects

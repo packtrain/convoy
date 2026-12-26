@@ -14,6 +14,7 @@ export const errors = {
   credential: "Connector credential unavailable. Restore the key or rotate the credential.",
   provider: "Connector read failed",
   organization: "Organization not found",
+  overview: "Only organization owners and admins can review every project's connections. An API key limited to projects can't.",
   gatewayRole: "Only organization owners and admins can manage gateway accounts",
   gatewayScope: "This API key can't manage gateway accounts. Use one that isn't limited to projects.",
   gatewayUnavailable: "Gateway account unavailable",

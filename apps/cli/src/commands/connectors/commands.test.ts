@@ -10,7 +10,7 @@ vi.mock("../../lib/one-shot-command.js", () => ({
 }));
 
 it("passes the discovered IDs to a read without resolving a display name", async () => {
-  for (const command of connectorsCommand.commands) {
+  for (const command of connectorsCommand.commands.filter((item) => item.name() !== "overview")) {
     expect(command.helpInformation().replace(/\s+/g, " ")).toContain("Never ask for credentials");
   }
   const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -46,4 +46,15 @@ it("passes the discovered IDs to a read without resolving a display name", async
     expect(String(stderr.mock.calls)).toContain('"issue" must be a string');
     exit.mockRestore(); stderr.mockRestore();
   } finally { log.mockRestore(); }
+});
+
+// Closest: the test above, which resolves a project and runs a read. This one takes an organization and only lists.
+it("prints an organization's connections", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const rows = [{ connectionId: "account_1", health: "expired" }];
+  query.mockResolvedValueOnce({ _id: "org_1" }).mockResolvedValueOnce(rows);
+  await connectorsCommand.parseAsync(["overview", "--org", "acme"], { from: "user" });
+  expect(query).toHaveBeenLastCalledWith(api.integrations.connectors.overview, { organizationId: "org_1" });
+  expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual(rows);
+  log.mockRestore();
 });

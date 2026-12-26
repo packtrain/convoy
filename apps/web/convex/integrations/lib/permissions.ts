@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { OrgPermission, ProjectPermission } from "../../../lib/authz/permissions";
@@ -24,4 +25,16 @@ export async function authorizeGateways(ctx: QueryCtx, args: { organizationId: I
     },
   });
   return principal;
+}
+
+/** For the read-only overview of every project's connections. One answer to every refusal, so it doesn't tell if an organization exists. */
+export async function authorizeOverview(ctx: QueryCtx, args: { organizationId: Id<"organizations">; apiKey?: string }) {
+  const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+  const { overview } = errors;
+  await requireOrganizationManage(ctx, principal, args.organizationId, {
+    managePermission: OrgPermission.PROJECTS_MANAGE_ALL,
+    errors: { organizationNotFound: overview, organizationForbidden: overview, projectScopedKey: overview, membershipRequired: overview },
+  }).catch(() => {
+    throw new ConvexError(overview);
+  });
 }

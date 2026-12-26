@@ -14,6 +14,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { ensure } from "../lib/shared/ensure";
+import { listActiveProjectsByOrganization } from "../projects/lib/projectsRepo";
+import { getUsersByIds } from "../users/lib/usersRepo";
 import {
   audit,
   getAudit,
@@ -30,10 +32,18 @@ import { hasCurrentKey, openCredential, seal } from "./lib/credentials";
 import { auditGateway, getGatewayAccount, listGatewayAccounts, rejectGatewayKey, updateGatewayAccount } from "./lib/gatewayAccountsRepo";
 import { removeConnection } from "./lib/lifecycle";
 import { requireConnectionName } from "./lib/naming";
-import { authorize } from "./lib/permissions";
+import { authorize, authorizeOverview } from "./lib/permissions";
 import { allowedReads, gatewayHealth, resolveRoute, reviewedRead } from "./lib/resolution";
 import { connectionRoute, credentialKind, sealedCredential } from "../lib/contracts/integrations";
-import { connectionInfo, gatewayAccountOption, issueResult, managedConnection, toConnectionInfo } from "./lib/validators";
+import {
+  connectionInfo,
+  connectionOverview,
+  gatewayAccountOption,
+  issueResult,
+  managedConnection,
+  toConnectionInfo,
+  type ConnectionOverview,
+} from "./lib/validators";
 
 const projectId = v.id("projects");
 const connectionId = v.id("connectorConnections");
@@ -178,6 +188,61 @@ export const list = query({
   },
 });
 
+// ponytail: one read per project, account, person and connected repository, so about 4,000 of them together near a query's limit; page by project then.
+/** Every project's connections, for organization admins. It grants nothing: managing one still takes that project's admin. */
+export const overview = query({
+  args: { organizationId: v.id("organizations"), apiKey: agent.apiKey },
+  returns: v.array(connectionOverview),
+  handler: async (ctx, args): Promise<ConnectionOverview[]> => {
+    await authorizeOverview(ctx, args);
+    const projects = await listActiveProjectsByOrganization(ctx, args.organizationId);
+    const catalog = providers();
+    const usable = await hasCurrentKey();
+    const own = await Promise.all(
+      projects.map(async (project) => (await listConnections(ctx, project._id)).filter((row) => granted(row, project._id)).map((row) => ({ project, row })))
+    );
+    // Each account once, disconnected ones too: they still name a route.
+    const accountIds = [...new Set(own.flat().flatMap(({ row }) => row.route?.gatewayAccountId ?? []))];
+    const accounts = new Map(await Promise.all(accountIds.map(async (id) => [id, await getGatewayAccount(ctx, id)] as const)));
+    const connections = own.flat().map(({ project, row }) => {
+      const account = row.route ? (accounts.get(row.route.gatewayAccountId) ?? null) : null;
+      const direct = usable && catalog.has(row.provider) ? "connected" : "unavailable";
+      return {
+        projectId: project._id,
+        connectionId: row._id as string,
+        provider: row.provider,
+        name: row.name,
+        connectedBy: row.connectedBy ?? null,
+        health: row.route ? gatewayHealth(account, project) : (direct as "connected" | "unavailable"),
+        route: row.route ? { gatewayAccountId: row.route.gatewayAccountId, name: account?.name ?? "" } : null,
+      };
+    });
+    const installations = await ctx.runQuery(internal.integrations.github.core.listInstallations, { organizationId: args.organizationId });
+    const rows = [
+      ...connections,
+      ...installations.map(({ installationId, accountLogin, ...row }) => ({
+        ...row,
+        connectionId: `github-${installationId}`,
+        provider: "github",
+        name: accountLogin,
+        route: null,
+      })),
+    ];
+    const people = [...new Set(rows.flatMap((row) => row.connectedBy ?? []))];
+    const users = new Map((await getUsersByIds(ctx, people)).flatMap((user) => (user ? [[user._id, user] as const] : [])));
+    const named = new Map(projects.map(({ _id, alias, name }) => [_id, { projectId: _id, alias, name }]));
+    return rows
+      .flatMap(({ projectId, connectedBy, ...row }) => {
+        const project = named.get(projectId);
+        const user = connectedBy && users.get(connectedBy);
+        return project ? [{ ...row, project, connectedBy: user ? { name: user.name, avatarUrl: user.avatarUrl ?? null } : null }] : [];
+      })
+      .sort(
+        (a, b) => a.project.name.localeCompare(b.project.name) || a.project.alias.localeCompare(b.project.alias) || a.name.localeCompare(b.name)
+      );
+  },
+});
+
 export const add = mutation({
   args: { projectId, ...grant, kind: credentialKind, mode: v.optional(mode) },
   returns: connectionId,
@@ -198,6 +263,7 @@ export const add = mutation({
       native: false,
       agent: false,
       kind: args.kind,
+      connectedBy: userId,
       sealed: { keyId: "", iv: new ArrayBuffer(0), ciphertext: new ArrayBuffer(0) },
     });
     const identity = { projectId: args.projectId, connectionId: id };

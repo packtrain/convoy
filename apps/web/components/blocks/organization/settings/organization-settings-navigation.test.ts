@@ -47,11 +47,13 @@ describe("getOrganizationSettingsNavItems", () => {
   });
 
   // Closest: the Environments test above; this one is behind another setting.
-  test("shows Gateway accounts only with the Connections preview", () => {
+  test("shows Connections and Gateway accounts only with the Connections preview", () => {
     const hidden = getOrganizationSettingsNavItems("acme", "general", DEV_SETTINGS_ALL_DISABLED);
     expect(hidden.map((item) => item.id)).not.toContain("gateways");
+    expect(hidden.map((item) => item.id)).not.toContain("connections");
 
     const shown = getOrganizationSettingsNavItems("acme", "gateways", { ...DEV_SETTINGS_ALL_DISABLED, connectionsPreview: true });
+    expect(shown.find((item) => item.id === "connections")).toMatchObject({ href: { pathname: "/o/acme/settings/connections" }, isActive: false });
     expect(shown.find((item) => item.id === "gateways")).toMatchObject({ href: { pathname: "/o/acme/settings/gateways" }, isActive: true });
   });
 });

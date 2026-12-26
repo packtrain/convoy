@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation } from "convex/react";
-import { ArrowUpRight, Ellipsis, Github, LockKeyhole, Plus, Unplug } from "lucide-react";
+import { ArrowUpRight, Ellipsis, LockKeyhole, Plus, Unplug } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { toInstallationHealth } from "@/convex/lib/contracts/github";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -10,8 +11,8 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { type RouteTarget } from "@/lib/navigation";
 import { IssuesSwitch, RepositoryRow, syncSummary } from "../github/github-connection";
 import { YourGithubAccountSection } from "../github/linked-github-account";
-import { repositoryCount, type IntegrationStatus } from "../github/use-integration-status";
-import { DetailHeader, group, type Entry, type Service } from "./presentation";
+import type { IntegrationStatus } from "../github/use-integration-status";
+import { DetailHeader, github, group, healthLabels, type Entry } from "./presentation";
 
 type Connection = IntegrationStatus["connections"][number];
 export type GithubAccount = Entry & { connections: Connection[] };
@@ -23,14 +24,6 @@ export function installationOf(connectionId: string | null): number | undefined 
   return Number.isSafeInteger(id) ? id : undefined;
 }
 
-export const github: Service = {
-  name: "GitHub",
-  icon: Github,
-  tint: "text-[#8197b7]",
-  resourceLabel: "Repositories",
-  summary: repositoryCount,
-};
-
 /** One row per App installation with links in this project, active or retained (docs/specs/connectors.md#github). */
 export function presentGithub(status: IntegrationStatus | null): GithubAccount[] {
   const configured = status?.configured === true;
@@ -40,7 +33,6 @@ export function presentGithub(status: IntegrationStatus | null): GithubAccount[]
   }
   return [...installations].map(([installationId, connections]) => {
     const active = connections.filter((connection) => connection.status === "active");
-    const sync = (state: string) => active.some((connection) => connection.repository.syncStatus === state);
     return {
       connectionId: `${PREFIX}${installationId}`,
       name: connections[0].accountLogin,
@@ -50,15 +42,7 @@ export function presentGithub(status: IntegrationStatus | null): GithubAccount[]
       keywords: connections.map(({ repository }) => `${repository.owner}/${repository.name}`),
       native: active.length > 0,
       agent: null,
-      health: !active.length
-        ? "Disconnected"
-        : !configured
-          ? "Unavailable"
-          : sync("error")
-            ? "Sync failed"
-            : sync("importing")
-              ? "Importing"
-              : "Connected",
+      health: healthLabels[toInstallationHealth(active.map(({ repository }) => repository.syncStatus), configured)],
       connections,
     };
   });

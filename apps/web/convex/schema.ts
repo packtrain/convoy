@@ -170,6 +170,8 @@ export default defineSchema({
     // The reads an admin turned on for agents, instead of `agent`, on a gateway-backed connection.
     operations: v.optional(v.array(v.string())),
     identity: v.optional(namedResource), options: v.optional(v.array(namedResource)),
+    // Absent on rows created before OS-3135.
+    connectedBy: v.optional(v.id("users")),
   })
     .index("by_project", ["projectId"])
     .index("by_route_gatewayAccountId_and_projectId", ["route.gatewayAccountId", "projectId"]),

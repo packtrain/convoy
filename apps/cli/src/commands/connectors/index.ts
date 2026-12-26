@@ -3,6 +3,7 @@ import { addGlobalOptions } from "../../cli.js";
 import { api } from "../../convex/_generated/api.js";
 import { threadAttributionArgs } from "../../lib/constants.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
+import { resolveOrganizationId } from "../../lib/organization-resolution.js";
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 
 function command(name: string, description: string) {
@@ -88,9 +89,22 @@ const access = command("access", "Change one account permission (admin only)")
     });
   });
 
+// Not a `command()`: its guidance is for running reads.
+const overview = addGlobalOptions(
+  new Command("overview")
+    .description("List every project's connections and whether they work, without access to them (organization admins only)")
+    .option("--org <org>", "Organization ID or slug")
+).action(async (options, cmd: Command) => {
+  await runOneShotCommand(cmd, async ({ client, config }) => {
+    const organizationId = await resolveOrganizationId(client, config, cmd, options.org);
+    console.log(JSON.stringify(await client.query(api.integrations.connectors.overview, { organizationId }), null, 2));
+  });
+});
+
 export const connectorsCommand = new Command("connectors")
   .description("Project connectors")
   .addCommand(list)
   .addCommand(run)
   .addCommand(permissions)
-  .addCommand(access);
+  .addCommand(access)
+  .addCommand(overview);

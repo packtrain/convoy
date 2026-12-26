@@ -10,7 +10,7 @@ import { AgentsSection } from "@/components/blocks/organization/settings/agents/
 import { SlashCommandsSection } from "@/components/blocks/organization/settings/prompts/slash-commands-section";
 import { SkillsSection } from "@/components/blocks/organization/settings/skills/skills-section";
 import { TeamEnvironmentsSection } from "@/components/blocks/organization/settings/environments";
-import { GatewayAccountsSection } from "@/components/blocks/integrations";
+import { ConnectionOverviewSection, GatewayAccountsSection } from "@/components/blocks/integrations";
 import { SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { api } from "@/convex/_generated/api";
 import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
@@ -83,9 +83,10 @@ export function SettingsPageContent({
     return <TeamEnvironmentsSection organizationId={organizationId} />;
   }
 
-  if (section === "gateways") {
+  if (section === "connections" || section === "gateways") {
     if (APP_ENVIRONMENT !== "dev" || !connectionsPreview)
-      return <p className="text-sm text-muted-foreground">Gateway accounts aren’t available here. They need the Connections preview.</p>;
+      return <p className="text-sm text-muted-foreground">This page isn’t available here. It needs the Connections preview.</p>;
+    if (section === "connections") return <ConnectionOverviewSection organizationId={organizationId} />;
     return <GatewayAccountsSection organizationId={organizationId} organizationSlug={organizationSlug} />;
   }
 
