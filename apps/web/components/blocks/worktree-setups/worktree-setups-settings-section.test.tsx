@@ -50,6 +50,8 @@ describe("WorktreeSetupsSettingsSection", () => {
   test("explains where repos come from when there are none", () => {
     render(<WorktreeSetupsSettingsSection projectId={projectId} canEdit />);
 
+    const panel = screen.getByRole("region", { name: "No repositories yet" });
+    expect(within(panel).queryByRole("button")).toBeNull();
     expect(screen.getByText(/connects a path with a Git origin/)).toBeDefined();
   });
 

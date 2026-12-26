@@ -49,10 +49,15 @@ page). A "Danger zone" section is listed last. The legacy
 are hidden unless the `extraProjectSettings` dev setting is enabled, and
 render as disabled nav entries under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items).
 
-A section with nothing to list (Agents, Prompts, Skills, Workflows, Labels,
-Automations, Usage) renders the shared empty state
-(`docs/guidelines/frontend-development.md#empty-states`) centered in the space
-below the page header, with the create action inside it.
+Empty sections use the [shared panel](../guidelines/frontend-development.md#empty-states)
+at the top of the settings column. Members, Workflows and Labels show
+**Add member**, **Create workflow** and **Create label** respectively as the
+primary action for people who can use it. The organization’s project detail
+page shares the same Members panel. Search misses keep their own message.
+
+Worktrees and Usage have no panel action. Usage explains that costs appear
+after agent threads run. A history gap still shows the dashboard and its
+warning. These presentation changes add no CLI commands.
 
 ## General Settings
 
@@ -306,7 +311,7 @@ How and when it runs, the approval rule, and the script environment are in
 - Only `project:update` holders (project admins) can save or remove. Everyone
   else opens the editor read-only, under a notice that only project admins can
   edit setup scripts.
-- With no repositories, the empty state says a repository appears once one of
+- With no repositories, the panel says a repository appears once one of
   the caller's CLIs connects a path with a Git origin.
 - While loading, the page shows skeleton rows in the same list frame.
 - Read-only, the editor starts focused on the script, shows it unwrapped on a

@@ -397,7 +397,10 @@ sends no task types, which leaves theirs as they are
 ([github-integration.md → Pull request settings](github-integration.md#pull-request-settings)).
 The Checklists group stays hidden until the project has a Check or a
 Checklist, since a Checklist needs Checks to group. Until then the Checks group
-drops its heading too, leaving only the "No checks yet" empty state.
+drops its heading too, leaving only the "No checks yet" panel. Once a Check
+exists, an empty Checklists group shows the "No checklists yet" panel below
+its heading. Editors see **Create check** or **Create checklist** as the
+respective panel’s primary action. Viewers see neither action.
 
 - A key is 1–40 characters of `a-z`, `0-9`, `-` and `_`, starting with a letter
   or digit, unique in the project. It cannot change after creation, because

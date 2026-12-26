@@ -2,11 +2,10 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ReactNode } from "react";
 import { WorkflowsSection } from "./workflows-section";
-import { expectEmptyState, expectVerticallyCentered } from "@/test-utils/empty-state";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const useMutationMock = vi.hoisted(() => vi.fn());
@@ -137,27 +136,18 @@ describe("WorkflowsSection", () => {
     mockQueries([]);
 
     renderSection(true);
-    expect(screen.getByText("No workflows yet")).toBeDefined();
-    expect(screen.getByRole("link", { name: /Create workflow/ }).getAttribute("href")).toBe(
+    const panel = screen.getByRole("region", { name: "No workflows yet" });
+    const action = within(panel).getByRole("link", { name: "Create workflow" });
+    expect(action.getAttribute("data-variant")).toBe("default");
+    expect(action.getAttribute("href")).toBe(
       "/o/acme/WEB/settings/workflows/new"
     );
 
     cleanup();
     mockQueries([]);
     renderSection(false);
+    expect(screen.getByRole("region", { name: "No workflows yet" })).toBeDefined();
     expect(screen.queryByRole("link", { name: /Create workflow/ })).toBeNull();
-  });
-
-  test("the empty state is the shared unframed pattern, centered in the section", () => {
-    mockQueries([]);
-
-    renderSection(true);
-    const section = screen.getByTestId("workflows-section");
-    const empty = expectEmptyState("No workflows yet", {
-      boundary: section,
-      action: { role: "link", name: /Create workflow/ },
-    });
-    expectVerticallyCentered(empty, section);
   });
 
   test("a search with no matches shows the shared empty state", () => {

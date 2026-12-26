@@ -115,6 +115,8 @@ export function WorktreeSetupsSettingsSection({ projectId, canEdit }: { projectI
     return (
       <div className="space-y-3">
         <EmptyState
+          variant="panel"
+          titleAs="h2"
           icon={FolderGit2}
           title="No repositories yet"
           description="A repository appears here once one of your CLIs connects a path with a Git origin."
